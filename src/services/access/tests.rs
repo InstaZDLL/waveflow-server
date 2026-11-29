@@ -41,9 +41,12 @@ async fn an_administrator_demoted_while_waiting_for_the_gate_changes_nothing() {
     let c = account(&state, "listener-c", "user").await;
 
     for (target, disable) in [("admin-b", true), ("listener-c", false)] {
+        // Cloned before the count is read: a clone of the services holds the
+        // gate's `Arc` too.
+        let services = state.services.clone();
         let gate = state.db.writer_guard().await;
+        let before = state.db.writer_handles();
         let request = tokio::spawn({
-            let services = state.services.clone();
             async move {
                 if disable {
                     services
@@ -65,8 +68,19 @@ async fn an_administrator_demoted_while_waiting_for_the_gate_changes_nothing() {
                 }
             }
         });
-        // Let the request pass its first check and reach the gate.
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        // The request has passed its first check once it waits for the gate:
+        // `writer_guard` clones the gate's `Arc` before awaiting it. A
+        // request refused by that first check would never get there, and the
+        // wait below would time out rather than let the test pass without the
+        // second check running.
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while state.db.writer_handles() == before {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the request reaches the writer gate");
+        assert!(!request.is_finished(), "{target}");
         sqlx::query("UPDATE account SET role = 'user' WHERE id = ?")
             .bind(a.to_string())
             .execute(state.db.pool())

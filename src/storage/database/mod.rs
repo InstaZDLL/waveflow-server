@@ -374,6 +374,15 @@ impl Database {
         Arc::clone(&self.writer).lock_owned().await
     }
 
+    /// How many handles hold the writer gate's `Arc`: every clone of this
+    /// database, the guard held, and each caller of [`Self::writer_guard`]
+    /// waiting for it, which clones the `Arc` before it awaits the lock. A
+    /// test holding the gate reads a waiter arriving as this count rising.
+    #[cfg(test)]
+    pub(crate) fn writer_handles(&self) -> usize {
+        Arc::strong_count(&self.writer)
+    }
+
     /// A write transaction, opened `BEGIN IMMEDIATE` under the writer gate.
     ///
     /// The gate is not the whole of the lock. A transaction dropped on an
