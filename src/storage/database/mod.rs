@@ -17,6 +17,7 @@ mod accounts;
 mod keys;
 mod libraries;
 mod metadata;
+mod session_origin;
 mod sessions;
 mod subsonic_credentials;
 mod sync_operations;
@@ -24,6 +25,7 @@ mod sync_operations;
 pub use accounts::{AccountRecord, AccountRole};
 pub use keys::{KeyMaterial, Rekey};
 pub use libraries::{LibraryRole, LibraryVisibility};
+pub use session_origin::{CredentialKind, SessionOrigin};
 pub use sessions::{
     AccessRecord, ApiTokenRecord, AuthorizationRecord, NewApiToken, NewAuthorization, NewSession,
     SessionRecord,

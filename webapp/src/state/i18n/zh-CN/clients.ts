@@ -30,6 +30,8 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "在你重新设置密码并逐一填入各个 Subsonic 客户端之前，它们都将无法使用。",
   "subsonic.none":
     "你还没有 Subsonic 密码，因此任何 Subsonic 客户端都无法读取你的音乐库。请向管理员申请。",
+  "subsonic.disabled":
+    "此服务器已关闭 Subsonic API，因此不保存 Subsonic 密码。",
   "subsonic.short": "至少需要 12 个字符。",
   "subsonic.error": "操作失败，未做任何更改。",
   "credential.password": "Subsonic 专用密码",

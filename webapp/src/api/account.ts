@@ -1,4 +1,4 @@
-import { call } from "./client";
+import { ApiError, call } from "./client";
 
 export type ApiToken = {
   id: string;
@@ -51,8 +51,25 @@ export type SubsonicCredential = {
   updated_at: number;
 };
 
-export const readOwnSubsonicCredential = () =>
-  call<SubsonicCredential | null>("/api/v2/subsonic-credential");
+/**
+ * What the read answers when the server has turned the Subsonic API off
+ * (`WAVEFLOW_SUBSONIC_ENABLED=false`): no password is kept there, and the
+ * panel says so rather than offering one that would open nothing.
+ */
+export const SUBSONIC_DISABLED = "disabled" as const;
+
+export const readOwnSubsonicCredential = async (): Promise<
+  SubsonicCredential | null | typeof SUBSONIC_DISABLED
+> => {
+  try {
+    return await call<SubsonicCredential | null>("/api/v2/subsonic-credential");
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "subsonic_disabled") {
+      return SUBSONIC_DISABLED;
+    }
+    throw error;
+  }
+};
 
 /**
  * Replaces this account's Subsonic password and API key, returning the new key

@@ -136,6 +136,14 @@ pub struct Config {
     /// links setting is on, and resolved again at every scan, so a mount that
     /// appears later is honoured and one that vanished is skipped.
     pub link_roots: Vec<PathBuf>,
+    /// Whether the Subsonic façade is served at all (RFC-031 decision 8).
+    /// `WAVEFLOW_SUBSONIC_ENABLED`, on by default. Off, `/rest/*` is not
+    /// mounted and answers the JSON `404` of every unknown API path, and the
+    /// routes that read or set a Subsonic password refuse with `409
+    /// subsonic_disabled`: for an instance used only from the web and the
+    /// desktop, or one that wants no local secret at all beside an identity
+    /// provider. Independent of OIDC.
+    pub subsonic_enabled: bool,
     /// The ReplayGain a Subsonic `stream` that is transcoded applies when the
     /// request does not say (RFC-022, what was still open).
     /// `WAVEFLOW_SUBSONIC_REPLAYGAIN`: `off`, the default, `track` or
@@ -357,6 +365,7 @@ impl std::fmt::Debug for Config {
             .field("unavailable_retention", &self.unavailable_retention)
             .field("purge_grace", &self.purge_grace)
             .field("link_roots", &self.link_roots)
+            .field("subsonic_enabled", &self.subsonic_enabled)
             .field("subsonic_replay_gain", &self.subsonic_replay_gain)
             .field("subsonic_legacy_clients", &self.subsonic_legacy_clients)
             .field("ffmpeg_path", &self.ffmpeg_path)

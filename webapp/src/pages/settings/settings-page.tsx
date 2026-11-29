@@ -6,6 +6,7 @@ import {
   revokeOwnApiToken,
   revokeOwnSubsonicCredential,
   rotateOwnSubsonicCredential,
+  SUBSONIC_DISABLED,
 } from "../../api";
 import {
   ownApiTokensQuery,
@@ -283,6 +284,8 @@ function SubsonicPassword() {
         // about them, so the test is on `undefined` and not on falsiness —
         // `!value` would call a loaded answer a pending one.
         <Loading error={null} />
+      ) : value === SUBSONIC_DISABLED ? (
+        <p className="muted">{t("subsonic.disabled")}</p>
       ) : value === null ? (
         <p className="muted">{t("subsonic.none")}</p>
       ) : (

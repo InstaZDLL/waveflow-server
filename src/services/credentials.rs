@@ -108,6 +108,7 @@ impl DomainServices {
                 now_ms: now,
                 expires_at: now + crate::auth::oauth::AUTHORIZATION_CODE_TTL_MS,
                 scopes: request.scopes,
+                origin: request.origin,
             })
             .await?;
         Ok(crate::auth::oauth::redirect_with_code(

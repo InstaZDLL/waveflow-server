@@ -52,6 +52,7 @@ impl Config {
             // Production's default: the suite purges the way a server does.
             purge_grace: Duration::from_secs(168 * 60 * 60),
             link_roots: Vec::new(),
+            subsonic_enabled: true,
             subsonic_replay_gain: crate::media::replay_gain::ReplayGainMode::Off,
             // Production's default, so the suite answers DSub as a deployment
             // does and every other client in full.

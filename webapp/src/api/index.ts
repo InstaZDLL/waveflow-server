@@ -15,6 +15,7 @@ export {
   revokeOwnApiToken,
   revokeOwnSubsonicCredential,
   rotateOwnSubsonicCredential,
+  SUBSONIC_DISABLED,
 } from "./account";
 export { artworkUrl, cachedArtworkUrl } from "./artwork";
 export type {

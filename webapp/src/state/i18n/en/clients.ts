@@ -28,6 +28,8 @@ export const clients = {
     "Your Subsonic clients will stop working until you set it again in each of them.",
   "subsonic.none":
     "You have no Subsonic password, so no Subsonic client can read your library. Ask the administrator for one.",
+  "subsonic.disabled":
+    "The Subsonic API is turned off on this server, so no Subsonic password is kept.",
   "subsonic.short": "Use at least 12 characters.",
   "subsonic.error": "That did not work. Nothing changed.",
   "credential.password": "Dedicated Subsonic password",

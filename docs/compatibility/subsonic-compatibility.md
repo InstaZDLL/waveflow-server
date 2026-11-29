@@ -705,6 +705,16 @@ share screen opens without crashing and shows each share's link; sharing *Late
 Additions* returned a link whose page lists its four tracks; and in Chrome on
 the same Android emulator, the player's own button started the first track.
 
+## Opt-in: the façade can be turned off
+
+From [RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 8.
+`WAVEFLOW_SUBSONIC_ENABLED=false` stops serving the façade altogether:
+`/rest/*` answers the JSON `404` of an unknown API path rather than a
+Subsonic envelope, so a client sees no server at all instead of an error 40. That
+is deliberate. The variable is for an instance that wants no Subsonic client,
+and an envelope would tell a client that a server is there and only its
+password is wrong. The default, `true`, changes nothing on the wire.
+
 ## The replay this alignment required
 
 These rows had all been re-run on 2026-08-19, against a catalogue whose artist

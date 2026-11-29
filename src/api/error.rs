@@ -44,6 +44,10 @@ pub enum ApiError {
     /// server with no `WAVEFLOW_PUBLIC_URL`: its link would have no address
     /// anyone outside the panel could open, so none is made.
     ShareAddressMissing,
+    /// A Subsonic password asked for, read or set while the façade is turned
+    /// off (`WAVEFLOW_SUBSONIC_ENABLED=false`, RFC-031 decision 8): it would
+    /// open nothing.
+    SubsonicDisabled,
     Unavailable,
     NotFound,
 }
@@ -78,6 +82,11 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 "share_address_missing",
                 "A share link needs the server's external address, WAVEFLOW_PUBLIC_URL",
+            ),
+            Self::SubsonicDisabled => (
+                StatusCode::CONFLICT,
+                "subsonic_disabled",
+                "The Subsonic API is turned off on this server",
             ),
             Self::OriginRejected => (
                 StatusCode::FORBIDDEN,

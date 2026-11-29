@@ -25,6 +25,7 @@ use support::*;
 mod first_library;
 mod ingress;
 mod oauth;
+mod origins;
 mod sessions;
 mod setup;
 mod subsonic_credential;
