@@ -294,12 +294,9 @@ fn discovery_with_keys_at(jwks_uri: &str) -> Discovery {
     }
 }
 
-#[tokio::test]
-async fn keys_are_held_per_address_and_a_failed_fetch_waits_like_a_good_one() {
-    use std::sync::atomic::Ordering;
-    let (address, counts, failing) = keys_server().await;
+fn provider_at(address: &str) -> provider::Provider {
     let settings = OidcSettings {
-        issuer: address.clone(),
+        issuer: address.to_owned(),
         client_id: "client".into(),
         client_secret: "secret".into(),
         scopes: vec!["openid".into()],
@@ -312,7 +309,41 @@ async fn keys_are_held_per_address_and_a_failed_fetch_waits_like_a_good_one() {
         token_auth_method: crate::config::TokenAuthMethod::ClientSecretBasic,
         redirect_uri: "http://localhost:4533/login/oidc".into(),
     };
-    let provider = provider::Provider::new(settings, Duration::from_secs(5)).unwrap();
+    provider::Provider::new(settings, Duration::from_secs(5)).unwrap()
+}
+
+#[tokio::test]
+async fn keys_that_could_not_be_fetched_are_not_asked_for_again_within_the_minute() {
+    use std::sync::atomic::Ordering;
+    let (address, counts, failing) = keys_server().await;
+    let provider = provider_at(&address);
+    let a = discovery_with_keys_at(&format!("{address}/a/keys"));
+    let b = discovery_with_keys_at(&format!("{address}/b/keys"));
+    failing.store(true, Ordering::SeqCst);
+    assert!(provider.keys(&a, false).await.is_err());
+    assert_eq!(*counts.lock().unwrap(), (1, 0));
+    // Nothing held for this address, and tried a moment ago: unavailable,
+    // without another request, however many sign-ins ask.
+    for refetch in [false, true, false] {
+        assert!(provider.keys(&a, refetch).await.is_err());
+    }
+    assert_eq!(*counts.lock().unwrap(), (1, 0));
+    // A minute after the failed attempt, it is asked again.
+    failing.store(false, Ordering::SeqCst);
+    provider.age_keys_attempt(Duration::from_secs(61)).await;
+    provider.keys(&a, false).await.unwrap();
+    assert_eq!(*counts.lock().unwrap(), (2, 0));
+    // Another address is another endpoint: the minute of the first does not
+    // hold it back.
+    provider.keys(&b, false).await.unwrap();
+    assert_eq!(*counts.lock().unwrap(), (2, 1));
+}
+
+#[tokio::test]
+async fn keys_are_held_per_address_and_a_failed_fetch_waits_like_a_good_one() {
+    use std::sync::atomic::Ordering;
+    let (address, counts, failing) = keys_server().await;
+    let provider = provider_at(&address);
     let a = discovery_with_keys_at(&format!("{address}/a/keys"));
     let b = discovery_with_keys_at(&format!("{address}/b/keys"));
 

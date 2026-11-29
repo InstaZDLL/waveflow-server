@@ -112,6 +112,11 @@ pub(super) fn settings_from(
         );
     };
     require_https("WAVEFLOW_OIDC_ISSUER", &issuer)?;
+    // Discovery §2: an issuer has no query and no fragment. With one, the
+    // discovery path would be appended to the query rather than the path.
+    if issuer.contains(['?', '#']) {
+        anyhow::bail!("WAVEFLOW_OIDC_ISSUER must have no query and no fragment");
+    }
     let Some(public_url) = public_url else {
         anyhow::bail!(
             "WAVEFLOW_OIDC_ISSUER needs WAVEFLOW_PUBLIC_URL: a provider sends the browser back to a fixed address"

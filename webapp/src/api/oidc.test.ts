@@ -34,13 +34,27 @@ describe("takeOidcAttempt", () => {
     expect(takeOidcAttempt("once", 1_000)).toBeNull();
   });
 
-  it("drops what has expired, and leaves what is not its own", () => {
-    keep("stale", { flow: "f", binding: "b", expires_at: 500 });
-    keep("live", { flow: "f", binding: "b", expires_at: 5_000 });
+  /**
+   * `expires_at` is on the server's clock. A browser running ahead of it must
+   * not throw away an attempt the server would still accept: the server
+   * decides, and refuses one that has really expired.
+   */
+  it("leaves whether an attempt is still valid to the server", () => {
+    keep("late", { flow: "f", binding: "b", expires_at: 500 });
+    expect(takeOidcAttempt("late", 1_000)?.flow).toBe("f");
+  });
+
+  it("drops only what is a day past its expiry, and leaves what is not its own", () => {
+    const day = 24 * 60 * 60 * 1_000;
+    keep("abandoned", { flow: "f", binding: "b", expires_at: 500 });
+    keep("recent", { flow: "f", binding: "b", expires_at: 500 + day });
+    keep("now", { flow: "f", binding: "b", expires_at: 5_000 + day });
+    sessionStorage.setItem("waveflow.oidc.broken", "{not json");
     sessionStorage.setItem("waveflow.after-login", "/authorize?x=1");
-    expect(takeOidcAttempt("stale", 1_000)).toBeNull();
-    expect(sessionStorage.getItem("waveflow.oidc.stale")).toBeNull();
-    expect(sessionStorage.getItem("waveflow.oidc.live")).not.toBeNull();
+    expect(takeOidcAttempt("now", 1_000 + day)).not.toBeNull();
+    expect(sessionStorage.getItem("waveflow.oidc.abandoned")).toBeNull();
+    expect(sessionStorage.getItem("waveflow.oidc.broken")).toBeNull();
+    expect(sessionStorage.getItem("waveflow.oidc.recent")).not.toBeNull();
     expect(sessionStorage.getItem("waveflow.after-login")).toBe(
       "/authorize?x=1",
     );

@@ -135,6 +135,29 @@ fn the_issuer_must_be_https_outside_loopback() {
 }
 
 #[test]
+fn an_issuer_has_no_query_and_no_fragment() {
+    for issuer in [
+        "https://idp.example.org/tenant?region=eu",
+        "https://idp.example.org/tenant?",
+        "https://idp.example.org/tenant#eu",
+    ] {
+        let mut pairs = with(&[]);
+        pairs[0] = ("WAVEFLOW_OIDC_ISSUER", issuer);
+        assert!(
+            settings_from(&lookup(&pairs), Some("https://music.example.org")).is_err(),
+            "{issuer}"
+        );
+    }
+    // A path ending in `/` is kept exactly as typed.
+    let mut pairs = with(&[]);
+    pairs[0] = ("WAVEFLOW_OIDC_ISSUER", "https://idp.example.org/tenant/");
+    let settings = settings_from(&lookup(&pairs), Some("https://music.example.org"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(settings.issuer, "https://idp.example.org/tenant/");
+}
+
+#[test]
 fn groups_and_methods_are_checked() {
     let pairs = with(&[("WAVEFLOW_OIDC_ALLOWED_GROUPS", "music, ,family")]);
     assert!(settings_from(&lookup(&pairs), Some("https://music.example.org")).is_err());

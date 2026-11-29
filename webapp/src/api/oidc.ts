@@ -62,10 +62,18 @@ export async function startOidcSignIn(
   return started.redirect_to;
 }
 
+/** How long past its expiry an abandoned attempt is kept in the tab. */
+const STALE_AFTER_MS = 24 * 60 * 60 * 1_000;
+
 /**
  * Takes the attempt the provider sent `state` back for, removing it and only
  * it, so a reload has nothing to present and no other attempt is touched.
- * Expired attempts are dropped on the way. `null` when this tab holds none.
+ * `null` when this tab holds none.
+ *
+ * Whether it is still valid is the server's to say: `expires_at` is on the
+ * server's clock, which this browser's may not match, and `complete` checks
+ * it again. Other attempts are dropped only when unreadable or a day past
+ * their expiry, a margin no clock drifts by.
  */
 export function takeOidcAttempt(
   state: string,
@@ -83,8 +91,8 @@ export function takeOidcAttempt(
     }
     if (key === KEY + state) {
       sessionStorage.removeItem(key);
-      if (kept && kept.expires_at > now) taken = kept;
-    } else if (!kept || kept.expires_at <= now) {
+      if (kept?.flow && kept.binding) taken = kept;
+    } else if (!kept || kept.expires_at + STALE_AFTER_MS <= now) {
       sessionStorage.removeItem(key);
     }
   }

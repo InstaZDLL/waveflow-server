@@ -596,6 +596,7 @@ impl DomainServices {
         let revoke_sessions = web_password_hash.is_some();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        Self::require_admin_in(&mut tx, actor_id).await?;
         // The role as it is now, under the gate: a sign-in through the
         // provider may have changed it since the lookup above. Only a request
         // for another role writes one, so asking for the role the account
@@ -674,10 +675,13 @@ impl DomainServices {
             return Err(ServiceError::Forbidden);
         }
         let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        Self::require_admin_in(&mut tx, actor_id).await?;
         sqlx::query("DELETE FROM account WHERE id=?")
             .bind(account.id.to_string())
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 

@@ -100,9 +100,10 @@ struct Keys {
     /// The last set fetched, with the address it came from: a set is only
     /// ever used for the `jwks_uri` that served it.
     set: Option<(url::Url, Arc<CoreJsonWebKeySet>)>,
-    /// When a fetch was last tried, whether or not it succeeded, so a failing
-    /// keys endpoint is not asked again on every token either.
-    attempted_at: Option<Instant>,
+    /// When a fetch was last tried and from where, whether or not it
+    /// succeeded, so a failing keys endpoint is not asked again on every
+    /// token either.
+    attempted: Option<(url::Url, Instant)>,
 }
 
 pub struct Provider {
@@ -122,7 +123,7 @@ impl Provider {
             discovery: tokio::sync::Mutex::new(None),
             keys: tokio::sync::Mutex::new(Keys {
                 set: None,
-                attempted_at: None,
+                attempted: None,
             }),
         })
     }
@@ -201,24 +202,30 @@ impl Provider {
     /// The keys, from cache unless `refetch` asks for fresh ones and the last
     /// attempt to fetch them is more than a minute old. A set fetched from
     /// another `jwks_uri` than the document now names is no cache at all.
-    /// A failed fetch keeps the set already held.
+    /// A failed fetch keeps the set already held; with none held for this
+    /// address, the provider is not asked again within the minute, and the
+    /// sign-in is told the keys are unavailable.
     pub(super) async fn keys(
         &self,
         discovery: &Discovery,
         refetch: bool,
     ) -> Result<Arc<CoreJsonWebKeySet>, Failure> {
         let mut keys = self.keys.lock().await;
-        if let Some((uri, set)) = keys.set.as_ref() {
-            if *uri == discovery.jwks_uri {
-                let recent = keys
-                    .attempted_at
-                    .is_some_and(|attempted_at| attempted_at.elapsed() < KEYS_REFETCH_FLOOR);
-                if !refetch || recent {
-                    return Ok(Arc::clone(set));
-                }
+        let recent = keys.attempted.as_ref().is_some_and(|(uri, attempted_at)| {
+            *uri == discovery.jwks_uri && attempted_at.elapsed() < KEYS_REFETCH_FLOOR
+        });
+        match keys.set.as_ref() {
+            Some((uri, set)) if *uri == discovery.jwks_uri && (!refetch || recent) => {
+                return Ok(Arc::clone(set));
             }
+            _ if recent => {
+                return Err(Failure::Unavailable(
+                    "the keys could not be fetched a moment ago",
+                ));
+            }
+            _ => {}
         }
-        keys.attempted_at = Some(Instant::now());
+        keys.attempted = Some((discovery.jwks_uri.clone(), Instant::now()));
         let set: CoreJsonWebKeySet = self.get_json(discovery.jwks_uri.as_str(), None).await?;
         let set = Arc::new(set);
         keys.set = Some((discovery.jwks_uri.clone(), Arc::clone(&set)));
@@ -230,7 +237,10 @@ impl Provider {
     #[cfg(test)]
     pub(super) async fn age_keys_attempt(&self, by: Duration) {
         let mut keys = self.keys.lock().await;
-        keys.attempted_at = keys.attempted_at.and_then(|at| at.checked_sub(by));
+        keys.attempted = keys
+            .attempted
+            .take()
+            .and_then(|(uri, at)| Some((uri, at.checked_sub(by)?)));
     }
 
     /// The provider's authorization address for one attempt.

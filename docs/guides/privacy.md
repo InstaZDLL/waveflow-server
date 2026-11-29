@@ -40,9 +40,12 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
   verdict, never with its URL or its body.
 
 The server never turns a request it receives into a request of its own, with
-two exceptions: an administrator subscribing to a podcast, or asking for an
-episode, which an operator switches on; and an account setting a radio
-station's image, which an operator can switch off — both below. Radio
+three exceptions: an administrator subscribing to a podcast, or asking for an
+episode, which an operator switches on; an account setting a radio
+station's image, which an operator can switch off; and a sign-in through an
+identity provider, which an operator switches on, and which asks that
+provider to vouch for the person signing in — all three below (the last under
+[Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
 station stream URLs are stored and handed to clients, never fetched; remote entries in
 an imported playlist are dropped; FFmpeg and ffprobe are only ever given local
 files inside a library or the data directory, and are told so: every input is
@@ -323,11 +326,13 @@ secret, userinfo the access token, the keys endpoint nothing but the request.
 **What is sent, and when.** Nothing at boot. The first sign-in fetches
 `<issuer>/.well-known/openid-configuration`, refetched hourly while sign-ins
 happen, and the keys it names, refetched at most once a minute when a token
-names a key the server does not hold. Each sign-in then makes two requests:
-the token request, which sends the code the provider issued, the PKCE
-verifier, the redirect address and the client's id and secret (in
-`Authorization: Basic`, or in the body with `client_secret_post`), and a
-userinfo request with the access token the provider just gave. The browser,
+names a key the server does not hold. Each sign-in then makes the token
+request, which sends the code the provider issued, the PKCE verifier, the
+redirect address and the client's id and secret (in `Authorization: Basic`,
+or in the body with `client_secret_post`). It makes a userinfo request too,
+with the access token the provider just gave, only when the discovery
+document names a userinfo endpoint and the token answer carries an access
+token. The browser,
 not the server, goes to the provider's sign-in page.
 
 **Under which rules.** The outbound client's, above, and `https` for every
