@@ -104,6 +104,7 @@ variable documented on it, as every setting is. OIDC is off while
 | `WAVEFLOW_OIDC_ISSUER` | unset | The issuer URL. Discovery reads `<issuer>/.well-known/openid-configuration`, with one trailing `/` of the issuer removed first so that `https://idp.example/tenant/` is not asked for `//.well-known/…` (OpenID Connect Discovery §4). The issuer itself is kept as typed, for the exact comparison of decision 10. |
 | `WAVEFLOW_OIDC_CLIENT_ID` | — | Required with the issuer. |
 | `WAVEFLOW_OIDC_CLIENT_SECRET` | — | Required with the issuer. Never logged, never in an answer. |
+| `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD` | `client_secret_basic` | How the secret is sent to the token endpoint, `client_secret_basic` or `client_secret_post`: the method registered for this client at the provider (decision 10). |
 | `WAVEFLOW_OIDC_SCOPES` | `openid profile` | Space- or comma-separated. `openid` is added if missing. Add `groups` for the providers that need it to send groups (decision 6). |
 | `WAVEFLOW_OIDC_NAME` | `single sign-on` | The provider's name on the sign-in button: *Sign in with Authentik*. |
 | `WAVEFLOW_OIDC_USERNAME_CLAIM` | `preferred_username` | The claim a new account takes its username from (decision 4). |
@@ -133,7 +134,8 @@ server that does not know its own cannot name one.
   session the callback issues is theirs. `Secure` on the cookie would not
   help, since the code travels in the query string anyway;
 - `WAVEFLOW_OIDC_ONLY=true` without an issuer;
-- an admin or allowed group that is empty after trimming.
+- an admin or allowed group that is empty after trimming;
+- a `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD` other than the two it accepts.
 
 The boot does **not** reach the provider. A server whose provider is down
 must still start, serve its Subsonic clients and its sessions, and say why
@@ -157,9 +159,10 @@ Three routes, under `/api/v2/web/auth/oidc/`, all on the main listener:
    (decision 10), resolves the account (decision 4), issues a web session
    through `issue_session_for_account` and `web_auth_response`, sets the
    session cookies, clears the flow cookie, and answers `303` to
-   `return_to`. On any failure it clears the flow cookie and answers `303`
-   to `/login?oidc_error=<code>`, where `<code>` is one of a fixed
-   vocabulary (decision 11).
+   `return_to`. On a failure it answers `303` to
+   `/login?oidc_error=<code>`, where `<code>` is one of a fixed vocabulary
+   (decision 11), and clears the flow cookie only when that cookie belonged
+   to this callback (see *Concurrent attempts* below).
 
 **The flow cookie carries the whole pending attempt, sealed.** Its value is
 the AEAD-sealed tuple `(kind, purpose, state, nonce, PKCE verifier,
@@ -217,20 +220,48 @@ decision 1 on the ingress listener) and a fixed account key of its own,
 when the round trip succeeds, and kept when the provider refuses the code,
 so a person who signs in many times is never refused and a stream of
 invented codes is. Past the limit the callback fails with `oidc_failed`
-without reaching the provider. A flow cookie is also usable once: its
-`state` is remembered as spent until the cookie's expiry, so the same
-attempt cannot be replayed even within its ten minutes.
+without reaching the provider.
 
-That set has a bound of its own, separate from the limiter's windows: a
-callback that succeeds gives its limiter slot back but leaves its `state`
-spent, so the limiter alone does not bound how fast the set grows. It holds
-at most **65,536** spent states. An entry is pruned only once its cookie has
-expired, never before, since an evicted `state` could be presented again.
-When the set is full of entries still live, a new callback is refused with
-`oidc_unavailable` before the token request, and a `warn` line says the set
-is full. It fails closed for the next sign-in rather than open for a replay,
-as RFC-017's table does for a new key. Filling it takes 65,536 successful
-round trips in ten minutes, each with a code the provider issued.
+**Concurrent attempts.** A flow cookie is usable once, and two callbacks
+presenting it at the same moment — a double click, a reload, a replay —
+must not both reach the provider. So the callback runs, in this order:
+
+1. it opens the cookie and compares its `state` with the query's;
+2. it takes its limiter slot, as above;
+3. it **reserves the `state`**, by an atomic insert-if-absent into the set
+   of spent states, under that set's lock. If the `state` is already there,
+   another callback holds it, and this one fails with `oidc_failed` without
+   reaching the provider;
+4. only then does it make the token request.
+
+**A `state` is consumed when it is reserved, whatever follows**: a provider
+that refuses the code, a token that fails validation, an account that cannot
+be resolved, or a success. Nothing makes it usable again, so a failed attempt
+is retried from `start`. A callback refused at step 1 or 2 consumes nothing.
+
+**The last attempt started in a browser wins.** `start` sets the cookie, and
+a second `start` in another tab replaces it. A callback whose `state` does not
+match the cookie it carries — the provider returning to the first tab after
+the second was started — fails with `oidc_superseded` and **leaves the cookie
+as it is**, so the newer attempt still completes. Only a callback whose
+`state` matched clears the cookie, whatever its outcome; a cookie that has
+expired or does not open is cleared too, since it serves no attempt.
+
+The set of spent states has a bound of its own, separate from the limiter's
+windows. It holds at most **65,536** entries, a hash of the `state` and its
+expiry each. An entry is pruned only once its cookie has expired, never
+before, since an evicted `state` could be presented again. When the set is
+full of entries still live, a new callback is refused with `oidc_unavailable`
+at step 3, and a `warn` line says the set is full. It fails closed for the
+next sign-in rather than open for a replay, as RFC-017's table does for a
+new key. What fills it is every callback that passed steps 1 and 2. A code
+the provider refuses keeps its limiter slot, so one address adds at most
+twenty such entries a minute, two hundred in the ten minutes an entry lives.
+Filling the set with invented codes therefore takes some 330 addresses (or
+IPv6 `/64`s) at once, or tens of thousands of successful round trips, each
+with a code the provider issued. Either way, the cost is to whoever signs in
+through the provider in those ten minutes, and the set empties as entries
+expire.
 
 **`return_to`** is a path inside the client, checked on the server, and
 stricter than `safeInternalPath` (`webapp/src/api/oauth.ts`), which checks
@@ -346,11 +377,17 @@ Three ways, and none matches a name:
 - **By its owner**, while signed in: *Settings › Account › Link to
   <provider>* calls `POST /api/v2/web/auth/oidc/start` with
   `purpose=link`, authenticated by the session's bearer token besides the
-  origin check. The account's id is sealed in the flow cookie; the callback
-  links the identity that comes back to it. The person has proved both
-  sides — the WaveFlow session and the provider — in one gesture. It is
-  refused if that identity is already linked to another account, or if this
-  account already has a link to this issuer.
+  origin check. That must be an interactive session — a web or native
+  session, never an API token. **The flow cookie seals the session's id**,
+  not only the account's. At the callback, the link is made only if that
+  session is still live: not revoked, its refresh not expired, and still the
+  account's. Signing out, a password reset that revokes the account's
+  sessions, or an administrator revoking the device between `start` and the
+  provider's return cancels the link with `oidc_failed`, and nothing is
+  written. The person has proved both sides — a WaveFlow session that is
+  still theirs and the provider — in one gesture. It is refused if that
+  identity is already linked to another account, or if this account already
+  has a link to this issuer.
 - **By an invitation an administrator issues**, the way that needs no
   identifier from the provider:
   `POST /api/v2/admin/users/{username}/oidc/invitation`, the administration
@@ -379,10 +416,29 @@ Three ways, and none matches a name:
   linked, the administration page shows its `sub`, so a value that was
   typed can at least be compared with the one that arrives.
 
-Unlinking: `DELETE /api/v2/account/oidc` by the owner, refused in the
-provider-only mode where it would lock them out;
+**Unlinking by the owner asks for their local password.**
+`DELETE /api/v2/account/oidc { password }` is refused unless `password` is
+the account's web password. It is checked by `AuthService` as a sign-in
+is, through RFC-017's limiter on the web surface, so it is no new oracle.
+Unlinking is the one gesture that could leave an owner with no way in. An
+account the provider created has a password nobody knows (decision 4), so
+once unlinked its next sign-in through the provider would fail too: no
+link, and its username is taken, by itself. Asking for the password makes
+that case impossible rather than merely warned of: an owner who cannot type
+a password has no other way in, and cannot remove the one they have. There
+is no route today for an owner to set their own web password, so such an
+owner asks an administrator to give them one first. In the provider-only
+mode, the owner's unlink is refused outright with
+`403 password_sign_in_disabled`, since no password signs in there anyway.
+
+**Unlinking by an administrator** —
 `DELETE /api/v2/admin/users/{username}/oidc` and
-`waveflow-server account unlink-oidc <username>` by an administrator.
+`waveflow-server account unlink-oidc <username>` — needs no password, and
+can therefore leave an account with no way in. The server cannot tell a
+password someone knows from one nobody does, so for every account the
+provider created (`audit_event` `oidc.account_created`), the administration
+page says so before unlinking, and offers an invitation (above) or a new
+password in the same dialog.
 
 Each is an `audit_event`: `oidc.linked`, `oidc.unlinked`. An unknown
 username on the administrative routes is `404`, like every other account
@@ -425,10 +481,17 @@ everyone a non-member: refused if an allowed group is set, `user` if an
 admin group is. The guide gives, for each of the four providers, what makes
 it send groups.
 
-**Groups act at sign-in only.** WaveFlow keeps no token of the provider's
-(decision 10), so it does not learn that someone left a group until they
-sign in through it again. Their open sessions, their API tokens and their
-Subsonic password keep working until then — see *What this RFC does not do*.
+**Groups act on sign-in through the provider, and on nothing else.**
+Removing someone from the allowed groups refuses their next sign-in through
+the provider, and that is all it does. WaveFlow keeps no token of the
+provider's (decision 10), so it does not learn of the change until that
+attempt, and **the refused attempt revokes nothing**. Their open sessions,
+web and native, their API tokens and their Subsonic password stay governed
+by their own expiry and by revocation in WaveFlow, before that attempt and
+after it. To end them, an administrator disables the account in WaveFlow —
+see *What this RFC does not do*. The same holds for a demotion by the admin
+group: it changes the role, which every request reads from the account, and
+revokes no credential.
 
 ## Decision 7 — two modes, and how to recover from the second
 
@@ -453,18 +516,69 @@ and both work for every account that has what they need.
   create an account that the provider has never seen and that signs in with
   a password of its own. This changes the frozen contract only under a mode
   an operator chose, and the compatibility document says so;
-- **the first administrator** is created through the provider: the setup
+- **the password setup is closed**: `POST /api/v2/setup` answers
+  `403 password_sign_in_disabled` after the origin check and before the
+  token, **even with the right token**. It would create an administrator
+  who signs in with a password, which is the account this mode forbids;
+- **the first administrator is created through the provider**: the setup
   page, given the setup token (RFC-019), calls `start` with `purpose=setup`
   and the token. The token is checked there, in constant time, as it is
-  today; the identity that comes back at the callback becomes the first
-  administrator, linked, and the setup gate closes. If an account was
-  created in between, the callback refuses with the `409` setup already
-  gives.
+  today. At the callback, the gate must still be open, and the account and
+  its link are created **in one transaction under the writer gate**: the
+  account by the statement `bootstrap_admin` already uses, an insert
+  `WHERE NOT EXISTS (SELECT 1 FROM account)`, then the link, then the
+  `instance.bootstrapped` audit event. An insert that adds no row means
+  another setup won, and the transaction writes nothing — no account, no
+  link — and fails with `oidc_setup_closed`. Then the gate closes, and the
+  first library is made from `WAVEFLOW_MUSIC_DIR`, as the password setup
+  does. Two setup callbacks at once — two browsers, each with its own
+  token-checked attempt — therefore make exactly one administrator and one
+  link. That is the test the implementation must have. The same setup
+  through the provider is offered alongside too, where it races the
+  password setup through the same statement;
+- **every credential is issued from a session the provider opened.** Each
+  session records how it began — `origin` on the `session` row, `password`
+  or `oidc`, inherited through refresh and through an authorization code
+  (below). In this mode, the routes that issue a new credential refuse any
+  other caller with `403 provider_sign_in_required`:
+  - the native consent, `POST /api/v2/oauth/authorize`. Today it accepts any
+    caller with `write`, and an API token with that scope could authorize a
+    new native session with no trip to the provider;
+  - issuing an API token;
+  - setting the Subsonic password.
+
+  An API token is never accepted there, whatever its scopes: it is not a
+  sign-in, and what it authorizes would carry no proof that the provider
+  was asked.
+
+**Switching the mode on** ends what was not born of the provider. At each
+boot with `WAVEFLOW_OIDC_ONLY=true`, before the listener opens, in one
+transaction:
+
+- every session whose `origin` is not `oidc` is revoked — web and native,
+  including the native sessions the desktop received from a consent given by
+  a password session;
+- every authorization code not yet redeemed whose `origin` is not `oidc` is
+  marked spent, so a consent given a minute before the switch cannot be
+  cashed in after it;
+- one `audit_event`, `oidc.only_enforced`, records how many of each.
+
+The migration that adds `origin` gives every existing row `password`, so the
+first boot in the mode revokes every session that predates OIDC. Later boots
+find nothing to revoke. Switching the mode off restores nothing.
+`oauth_authorization` gets the same column: a grant records the origin of
+the session that consented, and the session it is redeemed for inherits it.
+
+**API tokens survive the switch.** They are credentials handed to scripts,
+and revoking them would stop the scripts without asking their owners. In
+this mode they can no longer authorize a device or issue another
+credential. The administration page lists them with their creation date, so
+the operator can see what predates the switch, and the guide says to review
+them before switching. The Subsonic passwords survive too, under decision 8.
 
 What stays in this mode, and why:
 
-- **API tokens.** They are not a sign-in but a credential an account issues
-  to a script, and issuing one takes a session, which takes the provider.
+- **API tokens**, under the rules just above.
 - **The dedicated Subsonic password**, unless decision 8 turns the façade
   off.
 - **The command line.** Whoever runs `waveflow-server account …` on the
@@ -497,8 +611,8 @@ It is a local secret, and in the provider-only mode it is the one that
 remains. That is stated, not hidden:
 
 - **it is not a way around the provider's sign-in.** It opens the Subsonic
-  API alone, never a web session or a native one, and it is set only from a
-  session that the provider opened;
+  API alone, never a web session or a native one, and in this mode it is
+  set only from a session the provider opened (decision 7);
 - **for an operator who wants no local secret at all**,
   `WAVEFLOW_SUBSONIC_ENABLED=false` stops serving the façade: `/rest/*` is
   not mounted and answers the JSON `404` every unknown API path answers; the
@@ -520,11 +634,18 @@ server issues it, rotated as today. Both modes work, since the desktop never
 sends a password itself.
 
 **The Android app** signs in with `POST /api/v2/auth/login` today (the phone
-link in WaveFlow's RFC-008). That keeps working alongside, and is refused in
-the provider-only mode. To work there, it signs in as the desktop does —
-`/authorize` in a Custom Tab, a redirect to a reverse-domain scheme, which
-`validate_redirect_uri` already accepts, and PKCE. That change is the
-Android repository's; the server needs nothing more.
+link in WaveFlow's RFC-008): a username and a password, typed into the app.
+**Anyone who signs in through the provider needs another way, in either
+mode.** An account the provider created has no password anyone knows
+(decision 4), so it cannot sign in on Android at all, alongside included;
+and in the provider-only mode the route refuses every password. Only an
+account that also has a known password keeps signing in as today, and only
+alongside. The way for everyone else is the desktop's: `/authorize` in a
+Custom Tab, a redirect to a reverse-domain scheme, which
+`validate_redirect_uri` already accepts, and PKCE. Until the Android app
+does that, the operator guide says plainly that it cannot sign in an account
+the provider created. That change is the Android repository's; the server
+needs nothing more.
 
 **No provider token reaches a native client**, and the server's native
 tokens keep their meaning: whoever holds one holds a WaveFlow session, not a
@@ -540,15 +661,34 @@ used. A provider that does not list `S256` among
 `code_challenge_methods_supported` is still asked with it — most omit the
 field — and one that rejects it fails the sign-in with a code that says so.
 
+**Every address the document names is `https`.** The four the server uses —
+`authorization_endpoint`, `token_endpoint`, `userinfo_endpoint` and
+`jwks_uri` — must each be an absolute `https` URL, or the document is not
+used. The sign-in fails with `oidc_unavailable`, and a `warn` line names
+the field. The issuer's own scheme, which decision 2 checks, says nothing
+about them: a document fetched over TLS may still send the browser, the
+code or the secret somewhere in clear text. **The one exception is the
+loopback, and it is exact**: an `http` address is accepted only when the
+configured issuer is itself an `http` URL on a loopback host, and the
+address's host is a loopback host too. A loopback host is `localhost`, an
+address in `127.0.0.0/8`, or `::1`, written as such, and no name that
+resolves to one. That is a provider run on the same machine, for a trial or
+a test, and nothing else: an `https` issuer whose document names an `http`
+endpoint, even a loopback one, is refused.
+
 **The token request.** The code, the verifier and the redirect address are
-sent to the token endpoint with the client secret. The method is chosen
-from what the document lists in `token_endpoint_auth_methods_supported`:
-`client_secret_basic` when it is listed, or when the field is absent, since
-that is the specification's default; otherwise `client_secret_post` when it is
-listed, whatever else is listed beside it (`private_key_jwt`, say). A
-document that lists neither cannot be used with a client secret, and the
-sign-in fails with `oidc_unavailable`, with a `warn` line naming the methods
-offered. Those names are the provider's configuration, not a person's. A request that fails
+sent to the token endpoint with the client secret, by the method
+**`WAVEFLOW_OIDC_TOKEN_AUTH_METHOD`** names: `client_secret_basic` (the
+default, and the specification's) or `client_secret_post`. The method is
+not guessed from `token_endpoint_auth_methods_supported`. That list
+describes what the provider can do, not how this client was registered
+with it. Authelia, for one, lists both and requires the one its client
+entry names, so a choice drawn from the list can be one the provider then
+refuses. When the document lists methods and the chosen one is not among
+them, a `warn` line says so at the first discovery, and the attempt is made
+anyway: the provider is the one to refuse it. The operator guide gives, for
+each of the four providers, which method its client entry uses by default
+and which setting changes it on either side. A request that fails
 or times out fails the sign-in; nothing is retried, since a code is spent at
 the provider on its first presentation, as it is here.
 
@@ -608,6 +748,8 @@ fixed list, and nothing the provider wrote:
 | `oidc_not_allowed` | `WAVEFLOW_OIDC_ALLOWED_GROUPS` lists none of the person's groups. |
 | `oidc_account_unavailable` | No account is linked and none could be created: auto-creation is off, the username claim is missing or invalid, a username is taken, or the linked account is disabled. One code for all of them, so that it never confirms that a given account exists. |
 | `oidc_link_conflict` | A link was asked for, and the identity or the account is already linked. |
+| `oidc_superseded` | Another sign-in was started in this browser after this one; that newer attempt is left to complete (decision 3). |
+| `oidc_setup_closed` | A setup through the provider found an account already there; nothing was created (decision 7). |
 
 The provider's `error_description` is never shown: it is text from another
 host, displayed on this server's page.
@@ -678,14 +820,18 @@ Every string in the nine locales, as the client's rule requires.
 - The Subsonic wire contract, except Subsonic's `createUser` in the
   provider-only mode (decision 7) and the whole façade when an operator
   turns it off (decision 8).
-- The native Authorization Code + PKCE flow and its routes.
+- The native Authorization Code + PKCE flow and its routes, except that in
+  the provider-only mode the consent requires a session the provider
+  opened, and a grant carries that origin to the session it is redeemed
+  for (decision 7).
 - The ingress listener's rules (RFC-030).
 
 ## What this RFC does not do
 
 - **It does not end a session when the provider disables someone.** No token
   of the provider's is kept (decision 10), so the server hears nothing until
-  the person signs in again. An administrator disables the account in
+  the person tries to sign in through it again, and that refused attempt
+  revokes nothing either (decision 6). An administrator disables the account in
   WaveFlow too, which ends its sessions, its API tokens and its Subsonic
   password at once.
 - **It does not sign out of the provider.** Signing out of WaveFlow ends
@@ -710,9 +856,25 @@ Every string in the nine locales, as the client's rule requires.
    which must not reach the provider; a full set of spent states, which
    refuses a new callback and evicts nothing still live; an ordinary sign-in
    on an instance with no account, which creates none; an invitation
-   presented twice, and one revoked by a newer one; a discovery document
-   listing `client_secret_post` and `private_key_jwt` only, which uses the
-   former; a `return_to` of `//evil.example`, `/\evil.example`,
+   presented twice, and one revoked by a newer one; two callbacks presenting
+   the same cookie at once, of which exactly one reaches the provider; a
+   callback refused by the provider, whose `state` stays spent; an old tab's
+   callback after a newer `start`, which fails with `oidc_superseded` and
+   leaves the newer cookie in place; a link whose session was revoked
+   between `start` and the callback, which links nothing; an owner's unlink
+   without the right password, and one on an account the provider created;
+   a discovery document naming an `http` token, userinfo, authorization or
+   keys endpoint beside an `https` issuer, which is refused, and the
+   loopback case, which is not; `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD` sending
+   the secret the way it names, whatever the document lists; in the
+   provider-only mode, the native consent refused to an API token with
+   `write` and to a session born of a password, accepted from one born of
+   the provider, and the origin carried through the grant to the native
+   session and through refresh; the boot in that mode revoking every
+   password-born session and spending every password-born code, and
+   leaving the API tokens; `POST /api/v2/setup` refused with the right
+   token; two setup callbacks at once, which make one administrator and one
+   link and leave no half; a `return_to` of `//evil.example`, `/\evil.example`,
    `/<tab>/evil.example` and `/a/..//evil.example`, none of which may send
    the browser off the public origin; an ID token with `alg: none`,
    an HMAC algorithm, an unknown `kid`, another `iss`, another `aud`, an
@@ -721,7 +883,7 @@ Every string in the nine locales, as the client's rule requires.
    naming an existing account, which must neither link nor sign in; the
    last administrator outside the admin group, who stays one; every password
    route refused in the provider-only mode before the limiter counts
-   anything; a setup completed through the provider; the façade turned off.
+   anything; the façade turned off.
    Each of these is checked to fail with its guard removed.
 3. **The web client**, in the same pull request or the next: the sign-in
    button and its messages, the settings, the administration page, the setup
@@ -732,8 +894,8 @@ Every string in the nine locales, as the client's rule requires.
    redirect address to register, the groups each needs, the move into the
    provider-only mode and the recovery from it; and
    `docs/compatibility/subsonic-compatibility.md` for decisions 7 and 8.
-5. **The Android app**, in its repository, for the provider-only mode
-   (decision 9).
+5. **The Android app**, in its repository: the browser flow, for every
+   account that signs in through the provider, in either mode (decision 9).
 
 ## What is still open
 
