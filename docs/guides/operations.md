@@ -64,6 +64,104 @@ directory is passed over with a warning in the log, and setup succeeds anyway.
 The setting is read only at setup: it never adds a second library, nor moves
 the first. Creating the first account from the command line does not read it.
 
+## Signing in through an identity provider (OIDC)
+
+A server can let people sign in through the OpenID Connect provider the rest
+of a homelab already uses — Authentik, Keycloak, Authelia, Pocket ID — beside
+their WaveFlow password ([RFC-031](../rfcs/RFC-031-oidc-sign-in.md)). The
+sign-in page then shows *Sign in with …* above the password form. The desktop
+app needs nothing: it signs in through the server's own pages, so it gets the
+button too.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `WAVEFLOW_OIDC_ISSUER` | unset | The issuer, exactly as the provider's discovery document names it, trailing slash included. Unset, none of this happens. |
+| `WAVEFLOW_OIDC_CLIENT_ID`, `WAVEFLOW_OIDC_CLIENT_SECRET` | — | The client registered at the provider. Required with the issuer. |
+| `WAVEFLOW_OIDC_SCOPES` | `openid profile` | Add `groups` for a provider that sends groups only when asked (Authelia, Pocket ID). |
+| `WAVEFLOW_OIDC_NAME` | `single sign-on` | The provider's name on the button. |
+| `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD` | `client_secret_basic` | `client_secret_post` if the provider's client is registered that way. The server does not guess it from what the provider lists. |
+| `WAVEFLOW_OIDC_USERNAME_CLAIM` | `preferred_username` | The claim a new account takes its username from. |
+| `WAVEFLOW_OIDC_GROUPS_CLAIM` | `groups` | The claim that lists a person's groups. |
+| `WAVEFLOW_OIDC_ALLOWED_GROUPS` | empty | Comma-separated. When set, someone in none of these groups is refused, at every sign-in. |
+| `WAVEFLOW_OIDC_ADMIN_GROUP` | empty | When set, an account's role follows this group at each sign-in through the provider. |
+| `WAVEFLOW_OIDC_AUTO_CREATE` | `true` | `false` to sign in only people whose account is already linked. |
+
+**What to register at the provider.** One redirect address,
+`<WAVEFLOW_PUBLIC_URL>/login/oidc`, and a confidential client (one with a
+secret). So OIDC needs `WAVEFLOW_PUBLIC_URL`, and the server refuses to start
+when it, or the issuer, is not `https` — except on a loopback host, for a
+trial on one machine. Signing in through the provider is done from that public
+address: a page opened at another one says so.
+
+**Give WaveFlow a host name of its own** (`music.example.org`) when other
+services on the same host are not trusted as much. A browser sends a site's
+cookies to every port of that host, and the session's cookies are no
+exception.
+
+**The first sign-in creates the account.** Its username is the username claim;
+its role is `user`, or `admin` when the admin group lists it; it belongs to no
+library until an administrator adds it to one; it has no password anyone
+knows. The account is linked to the provider's subject (`sub`) and issuer,
+never to a name or an email address, so renaming the person at the provider
+renames nothing here. Nothing is created while the server has no account at
+all: the first one is made by setup, with its token. An identity whose
+username claim names an account that already exists is refused — that account
+is never taken over — with the same message as every other refusal that would
+name an account. The log, at `warn`, says which case it was, without the name.
+
+**Groups act on sign-in only.** Removing someone from an allowed group refuses
+their next sign-in through the provider and revokes nothing: their open
+sessions, API tokens and Subsonic password go on until they expire or an
+administrator disables the account here. With `WAVEFLOW_OIDC_ADMIN_GROUP` set,
+the role of a linked account is the provider's, and changing it by hand is
+refused (`409 role_managed_by_provider`). The last enabled administrator is
+never demoted by the group: the sign-in goes through and a `warn` line says
+so.
+
+**What still uses a password.** The Subsonic apps sign in with their own
+Subsonic password, which OIDC cannot replace. The Android app signs in with a
+username and password, so it cannot sign in an account the provider created
+until it learns the browser sign-in the desktop uses.
+
+### Per provider
+
+**Keycloak** — tried against Keycloak 26. Create a client with *Client
+authentication* on and the *Standard flow*, and add
+`<WAVEFLOW_PUBLIC_URL>/login/oidc` to its *Valid redirect URIs*. The issuer is
+`https://<keycloak>/realms/<realm>`. Groups need a mapper on the client's
+dedicated scope: *Group Membership*, token claim name `groups`, *Full group
+path* off, added to the ID token and to userinfo. The `sub` is the user's *ID*
+in the admin console.
+
+**Authentik** — tried against Authentik 2025.8. Create an application with an
+*OAuth2/OpenID Provider*: client type *Confidential*, redirect URI
+`<WAVEFLOW_PUBLIC_URL>/login/oidc` in *Strict* mode, and a **signing key
+selected**. Without one, Authentik signs ID tokens with the client secret
+(HS256), which WaveFlow refuses. Keep the `openid`, `profile` and `email`
+scope mappings; `profile` carries the groups. The issuer is
+`https://<authentik>/application/o/<slug>/`, trailing slash included. With the
+default subject mode, *Based on the User's hashed ID*, the `sub` is the user's
+`uid`.
+
+**Authelia** — not tried against a live instance; from Authelia's
+documentation. Declare a client under `identity_providers.oidc.clients` with
+`public: false`, its secret, `redirect_uris` set to the address above,
+`scopes: [openid, profile, groups]` and `token_endpoint_auth_method` matching
+`WAVEFLOW_OIDC_TOKEN_AUTH_METHOD`. Recent versions put the username and the
+groups in the userinfo answer rather than the ID token; WaveFlow reads both.
+Set `WAVEFLOW_OIDC_SCOPES=openid profile groups`.
+
+**Pocket ID** — not tried against a live instance; from Pocket ID's
+documentation. Create an OIDC client with the callback URL above, not public.
+Groups come with the `groups` scope: set
+`WAVEFLOW_OIDC_SCOPES=openid profile groups`.
+
+**When it fails**, the sign-in page says which of a few things happened —
+the provider could not be reached, the sign-in was declined there, it did not
+go through, the person is in no allowed group, or no account is linked and
+none could be created. The server's log has a `warn` line with the reason,
+and never a code, a token or a claim's value.
+
 ## Back up two files, together
 
 ```bash

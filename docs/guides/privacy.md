@@ -310,6 +310,33 @@ coherent, and its page is shown to administrators only, as a link.
 read, or a one-word verdict (`unreachable`, `status`, `unreadable`, `invalid`),
 never the address or the answer.
 
+## Signing in through an identity provider (OIDC)
+
+**Off until an operator sets `WAVEFLOW_OIDC_ISSUER`**
+([RFC-031](../rfcs/RFC-031-oidc-sign-in.md)), and then the server contacts
+only the provider it names, which is the operator's own.
+
+**What is sent, and when.** Nothing at boot. The first sign-in fetches
+`<issuer>/.well-known/openid-configuration`, refetched hourly while sign-ins
+happen, and the keys it names, refetched at most once a minute when a token
+names a key the server does not hold. Each sign-in then makes two requests:
+the token request, which sends the code the provider issued, the PKCE
+verifier, the redirect address and the client's id and secret (in
+`Authorization: Basic`, or in the body with `client_secret_post`), and a
+userinfo request with the access token the provider just gave. The browser,
+not the server, goes to the provider's sign-in page.
+
+**Under which rules.** The outbound client's, above, and `https` for every
+address the discovery document names, `http` only when the issuer and the
+address are both on a loopback host.
+
+**Kept.** The issuer and the subject (`sub`) of each linked identity, in
+`account_oidc_identity`. Not the ID token, the access token, or any other claim: the
+username claim becomes a new account's name, and the groups are read at
+sign-in and dropped. **What it logs**: a
+reason when a sign-in fails after the provider was reached, never a code, a
+token, a claim or the secret.
+
 ## What the browser contacts
 
 The embedded web client loads nothing from a third party: its fonts are

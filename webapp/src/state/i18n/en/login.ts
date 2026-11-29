@@ -29,4 +29,21 @@ export const login = {
   },
   "login.setupTokenDocker":
     "With Docker Compose, this command prints the token the server generated; a value set in WAVEFLOW_SETUP_TOKEN is not in that file:",
+  "login.oidcButton": "Sign in with {name}",
+  "login.oidcOr": "or with a password",
+  "login.oidcElsewhere":
+    "Signing in with {name} is done from the server’s own address, not inside Home Assistant.",
+  "login.oidcStartError":
+    "{name} could not be reached. Try again, or sign in with a password.",
+  "oidc.working": "Signing you in…",
+  "oidc.failed":
+    "The sign-in did not go through. Start again from the sign-in page.",
+  "oidc.cancelled": "The sign-in was declined at the identity provider.",
+  "oidc.unavailable":
+    "The identity provider could not be reached. Try again later, or sign in with a password.",
+  "oidc.notAllowed":
+    "Your identity is not in a group allowed on this server. Ask its administrator.",
+  "oidc.accountUnavailable":
+    "No account on this server is linked to your identity, and none could be created. Ask its administrator.",
+  "oidc.back": "Back to sign-in",
 } as const;

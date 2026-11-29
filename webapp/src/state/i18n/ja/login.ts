@@ -33,4 +33,21 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   },
   "login.setupTokenDocker":
     "Docker Compose では、サーバーが生成したトークンを次のコマンドで表示できます。WAVEFLOW_SETUP_TOKEN で設定した値はこのファイルにはありません:",
+  "login.oidcButton": "{name} でサインイン",
+  "login.oidcOr": "またはパスワードで",
+  "login.oidcElsewhere":
+    "{name} でのサインインは Home Assistant 内ではなく、サーバー自身のアドレスから行います。",
+  "login.oidcStartError":
+    "{name} に接続できませんでした。もう一度試すか、パスワードでサインインしてください。",
+  "oidc.working": "サインインしています…",
+  "oidc.failed":
+    "サインインできませんでした。サインインページからやり直してください。",
+  "oidc.cancelled": "ID プロバイダーでサインインが拒否されました。",
+  "oidc.unavailable":
+    "ID プロバイダーに接続できませんでした。後でもう一度試すか、パスワードでサインインしてください。",
+  "oidc.notAllowed":
+    "あなたの ID はこのサーバーで許可されたグループに属していません。管理者に問い合わせてください。",
+  "oidc.accountUnavailable":
+    "このサーバーにはあなたの ID に紐づくアカウントがなく、作成もできませんでした。管理者に問い合わせてください。",
+  "oidc.back": "サインインに戻る",
 };

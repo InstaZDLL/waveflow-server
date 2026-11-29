@@ -16,7 +16,9 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 const INSTANCE_KEY_BYTES: usize = 32;
-const NONCE_BYTES: usize = 12;
+/// The length of the nonce [`SecretBox::encrypt`] draws, which a sealed value
+/// carries ahead of its ciphertext.
+pub const NONCE_BYTES: usize = 12;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecurityError {

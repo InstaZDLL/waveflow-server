@@ -575,6 +575,16 @@ impl DomainServices {
         {
             return Err(ServiceError::Forbidden);
         }
+        // Refused rather than silently undone by the next sign-in through the
+        // provider. Asking for the role the account already has changes
+        // nothing, and is let through.
+        if update
+            .admin
+            .is_some_and(|admin| admin != (account.role == AccountRole::Admin))
+            && self.role_is_providers(account.id).await?
+        {
+            return Err(ServiceError::RoleManagedByProvider);
+        }
         let requested_folders = match update.folder_ids {
             Some(ids) => Some(self.resolve_library_ids(Some(ids)).await?),
             None => None,

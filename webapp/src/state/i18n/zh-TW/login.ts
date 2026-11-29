@@ -31,4 +31,17 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   },
   "login.setupTokenDocker":
     "使用 Docker Compose 時，可用以下指令查看伺服器產生的權杖；在 WAVEFLOW_SETUP_TOKEN 中設定的值不在該檔案中：",
+  "login.oidcButton": "使用 {name} 登入",
+  "login.oidcOr": "或使用密碼",
+  "login.oidcElsewhere":
+    "使用 {name} 登入需在伺服器本身的位址進行，而不是在 Home Assistant 中。",
+  "login.oidcStartError": "無法連線至 {name}。請重試，或使用密碼登入。",
+  "oidc.working": "正在登入…",
+  "oidc.failed": "登入未完成。請從登入頁面重新開始。",
+  "oidc.cancelled": "身分提供者拒絕了此次登入。",
+  "oidc.unavailable": "無法連線至身分提供者。請稍後重試，或使用密碼登入。",
+  "oidc.notAllowed": "你的身分不屬於此伺服器允許的任何群組。請聯絡管理員。",
+  "oidc.accountUnavailable":
+    "此伺服器上沒有與你的身分連結的帳戶，也無法建立。請聯絡管理員。",
+  "oidc.back": "返回登入",
 };

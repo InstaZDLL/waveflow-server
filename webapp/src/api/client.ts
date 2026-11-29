@@ -400,6 +400,43 @@ export async function login(username: string, password: string): Promise<void> {
   await announceOwner(session.user.id);
 }
 
+/**
+ * Completes a sign-in through the identity provider (RFC-031 decision 3):
+ * the same session a password gives, and the absolute address on this origin
+ * to go to next. Thrown with the server's `code` — `oidc_failed`,
+ * `oidc_cancelled` and the others — for the page to say which.
+ */
+export async function completeOidcSignIn(attempt: {
+  flow: string;
+  binding: string;
+  state: string;
+  code: string | null;
+  error: string | null;
+}): Promise<string> {
+  const response = await fetch(serverUrl("/api/v2/web/auth/oidc/complete"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(attempt),
+  });
+  if (!response.ok) {
+    const code = await errorCode(response);
+    throw new ApiError(
+      response.status,
+      "oidc sign-in failed",
+      typeof code === "string" ? code : undefined,
+    );
+  }
+  const body = await parse<WebSession & { return_to?: string }>(response);
+  session = {
+    access_token: body.access_token,
+    user: body.user,
+    device_id: body.device_id,
+  };
+  clearSessionState();
+  await announceOwner(session.user.id);
+  return body.return_to ?? serverUrl("/");
+}
+
 export const setupRequired = () =>
   call<{ required: boolean }>("/api/v2/setup", {}, false).then(
     (status) => status.required,

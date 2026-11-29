@@ -78,6 +78,10 @@ pub struct DomainServices {
     /// outbound adapter at all — the ordinary case, since RFC-010 decision 4
     /// forbids shipping any provider credential in an AGPL binary.
     scrobble_targets: scrobbling::ScrobbleTargets,
+    /// Set when `WAVEFLOW_OIDC_ADMIN_GROUP` makes the provider the source of a
+    /// linked account's role (RFC-031 decision 6), so the administration
+    /// path refuses a change the next sign-in would undo.
+    provider_roles: Option<ProviderRoles>,
     /// Every instance of every destination the operator declared, by
     /// `(provider, name)`, with the fingerprint of its URL.
     ///
@@ -145,6 +149,10 @@ pub enum ServiceError {
     Busy,
     #[error("service unavailable")]
     Unavailable,
+    /// A role change asked for an account whose role the OpenID Connect
+    /// provider sets (RFC-031 decision 6).
+    #[error("the role is managed by the identity provider")]
+    RoleManagedByProvider,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
@@ -191,6 +199,7 @@ mod playlist_admin;
 mod playlist_order;
 mod playlists;
 mod podcasts;
+mod provider_accounts;
 mod quality;
 mod radio;
 mod remote_artwork;
@@ -256,6 +265,7 @@ pub use model::{
         CanvasBlob, CommittedUpload, UploadDecision, UploadOffer, UploadSessionState, UploadVerdict,
     },
 };
+pub use provider_accounts::{ProviderAccountPolicy, ProviderRoles};
 
 pub use artist_image_search::{ArtistImageCandidate, ARTIST_IMAGE_SEARCH_DEADLINE};
 pub use artist_images::ArtistImageKind;
@@ -348,6 +358,13 @@ impl DomainServices {
             canvas_locks: Arc::new(dashmap::DashMap::new()),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),
+            provider_roles: config
+                .oidc
+                .as_ref()
+                .filter(|oidc| oidc.admin_group.is_some())
+                .map(|oidc| ProviderRoles {
+                    issuer: oidc.issuer.clone(),
+                }),
             scrobble_destinations: Arc::new(
                 config
                     .destinations

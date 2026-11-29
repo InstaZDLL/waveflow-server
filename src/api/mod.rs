@@ -33,6 +33,7 @@ mod favorites;
 mod folders;
 mod libraries;
 mod oauth;
+mod oidc;
 mod playback;
 mod playlist_moves;
 mod playlists;
@@ -65,6 +66,7 @@ pub use favorites::*;
 pub use folders::*;
 pub use libraries::*;
 pub use oauth::*;
+pub use oidc::*;
 pub use playback::*;
 pub use playlist_moves::*;
 pub use playlists::*;
@@ -112,6 +114,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v2/web/auth/login", post(web_login))
         .route("/api/v2/web/auth/refresh", post(web_refresh))
         .route("/api/v2/web/auth/logout", post(web_logout))
+        .route("/api/v2/web/auth/methods", get(sign_in_methods))
+        .route("/api/v2/web/auth/oidc/start", post(oidc_start))
+        .route("/api/v2/web/auth/oidc/complete", post(oidc_complete))
         .route("/api/v2/oauth/authorize", post(oauth_authorize))
         // No auth layer: the code plus its PKCE verifier are the credential.
         .route("/api/v2/oauth/token", post(oauth_token))

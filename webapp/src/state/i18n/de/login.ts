@@ -32,4 +32,21 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   },
   "login.setupTokenDocker":
     "Mit Docker Compose gibt dieser Befehl das vom Server erzeugte Token aus; ein in WAVEFLOW_SETUP_TOKEN gesetzter Wert steht nicht in dieser Datei:",
+  "login.oidcButton": "Mit {name} anmelden",
+  "login.oidcOr": "oder mit einem Passwort",
+  "login.oidcElsewhere":
+    "Die Anmeldung mit {name} erfolgt über die Adresse des Servers, nicht in Home Assistant.",
+  "login.oidcStartError":
+    "{name} ist nicht erreichbar. Versuche es erneut oder melde dich mit einem Passwort an.",
+  "oidc.working": "Du wirst angemeldet…",
+  "oidc.failed":
+    "Die Anmeldung ist nicht durchgegangen. Beginne erneut auf der Anmeldeseite.",
+  "oidc.cancelled": "Die Anmeldung wurde beim Identitätsanbieter abgelehnt.",
+  "oidc.unavailable":
+    "Der Identitätsanbieter ist nicht erreichbar. Versuche es später erneut oder melde dich mit einem Passwort an.",
+  "oidc.notAllowed":
+    "Deine Identität gehört zu keiner Gruppe, die auf diesem Server zugelassen ist. Wende dich an den Administrator.",
+  "oidc.accountUnavailable":
+    "Kein Konto auf diesem Server ist mit deiner Identität verknüpft, und es konnte keines angelegt werden. Wende dich an den Administrator.",
+  "oidc.back": "Zurück zur Anmeldung",
 };

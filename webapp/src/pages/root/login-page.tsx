@@ -7,8 +7,11 @@ import {
   login,
   ORIGIN_REJECTED,
   SETUP_TOKEN_REJECTED,
+  type SignInMethods,
   safeInternalPath,
   setupRequired,
+  signInMethods,
+  startOidcSignIn,
 } from "../../api";
 import { SourceOffer } from "../../components/layout/source-offer";
 import { keptSongs, offlineSupported } from "../../lib/offline";
@@ -46,6 +49,63 @@ function OfflineLink() {
 }
 
 /**
+ * The identity provider's button (RFC-031), above the password form. Inside
+ * Home Assistant's panel it says where to sign in instead: the provider sends
+ * the browser back to the server's own address, whose cookies the panel never
+ * has.
+ */
+function ProviderSignIn({
+  provider,
+  onError,
+}: {
+  provider: NonNullable<SignInMethods["oidc"]>;
+  onError: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  if (!provider.available_here) {
+    return (
+      <p className="muted">
+        {t("login.oidcElsewhere", { name: provider.name })}
+      </p>
+    );
+  }
+  async function go() {
+    setBusy(true);
+    try {
+      // The address a desktop's `/authorize?…` left before the detour
+      // through sign-in: the server checks it and seals it into the attempt.
+      const returnTo = sessionStorage.getItem("waveflow.after-login");
+      const redirect = await startOidcSignIn(returnTo);
+      sessionStorage.removeItem("waveflow.after-login");
+      window.location.assign(redirect);
+    } catch (failure) {
+      onError(
+        failure instanceof ApiError && failure.code === ORIGIN_REJECTED
+          ? t("login.originError", { origin: window.location.origin })
+          : t("login.oidcStartError", { name: provider.name }),
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="login-provider"
+        disabled={busy}
+        onClick={() => void go()}
+      >
+        {busy
+          ? t("login.wait")
+          : t("login.oidcButton", { name: provider.name })}
+      </button>
+      <p className="login-divider muted">{t("login.oidcOr")}</p>
+    </>
+  );
+}
+
+/**
  * Sign-in, and first-run setup while the server has no account (RFC-019):
  * the setup token, filled from the URL fragment when a laptop server handed
  * it over, then the administrator's name and password.
@@ -59,9 +119,12 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState(false);
+  const [methods, setMethods] = useState<SignInMethods | null>(null);
 
   useEffect(() => {
     void setupRequired().then(setSetup, () => setSetup(false));
+    // Without an answer, the password form alone, as before RFC-031.
+    void signInMethods().then(setMethods, () => setMethods(null));
   }, []);
 
   // The token a laptop server hands over in the fragment on its first start.
@@ -130,6 +193,9 @@ export function LoginPage() {
           <span className="eyebrow">{t("login.server")}</span>
           <h1>{setup ? t("login.createAdmin") : t("login.welcome")}</h1>
           {setup ? <p className="muted">{t("login.setupDetail")}</p> : null}
+          {!setup && methods?.oidc ? (
+            <ProviderSignIn provider={methods.oidc} onError={setError} />
+          ) : null}
           {setup ? (
             <label>
               {t("login.setupToken")}

@@ -12,6 +12,10 @@ pub struct WebAuthResponse {
     pub expires_in: u64,
     pub user: crate::auth::authentication::AuthUser,
     pub device_id: Uuid,
+    /// Where a sign-in through the identity provider returns (RFC-031
+    /// decision 3): an absolute URL on the public origin. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub return_to: Option<String>,
 }
 
 /// Where the browser session's cookies live, and whether they are `Secure`.
@@ -63,6 +67,7 @@ pub(super) fn web_auth_response(
     state: &AppState,
     scope: &CookieScope,
     tokens: crate::auth::authentication::AuthTokens,
+    return_to: Option<String>,
 ) -> Result<Response, ApiError> {
     let csrf_token = crate::auth::security::generate_token("wfcsrf_");
     let refresh_cookie = format!(
@@ -84,6 +89,7 @@ pub(super) fn web_auth_response(
         expires_in: tokens.expires_in,
         user: tokens.user,
         device_id: tokens.device_id,
+        return_to,
     };
     let mut response = Json(body).into_response();
     append_cookie(&mut response, refresh_cookie)?;
