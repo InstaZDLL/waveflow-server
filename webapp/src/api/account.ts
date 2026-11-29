@@ -53,8 +53,9 @@ export type SubsonicCredential = {
 
 /**
  * What the read answers when the server has turned the Subsonic API off
- * (`WAVEFLOW_SUBSONIC_ENABLED=false`): no password is kept there, and the
- * panel says so rather than offering one that would open nothing.
+ * (`WAVEFLOW_SUBSONIC_ENABLED=false`): no password can be read or set there
+ * while it is — one already stored stays, unused — and the panel says so
+ * rather than offering one that would open nothing.
  */
 export const SUBSONIC_DISABLED = "disabled" as const;
 

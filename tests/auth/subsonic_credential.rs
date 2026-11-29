@@ -277,15 +277,16 @@ async fn an_account_rotates_or_switches_off_its_own_subsonic_credential() {
         .is_none());
 }
 
-/// `WAVEFLOW_SUBSONIC_ENABLED=false` serves no façade and keeps no Subsonic
-/// password (RFC-031 decision 8).
+/// `WAVEFLOW_SUBSONIC_ENABLED=false` serves no façade, and no Subsonic password
+/// is read or set while it is (RFC-031 decision 8). One already stored stays
+/// in the database, unused.
 ///
 /// Both halves are needed: an unmounted `/rest` with a password route still
 /// open would keep a secret that opens nothing, and the routes refused with
 /// `/rest` still mounted would leave the façade answering every key already
 /// issued.
 #[tokio::test]
-async fn a_server_with_subsonic_turned_off_serves_no_facade_and_keeps_no_password() {
+async fn a_server_with_subsonic_turned_off_serves_no_facade_and_reads_or_sets_no_password() {
     let (_temp, mut config, mut state) = test_app().await;
     let (_admin, token) = admin_with_api_token(&state, "subsonic-off").await;
     config.subsonic_enabled = false;

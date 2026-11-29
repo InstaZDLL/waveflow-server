@@ -32,7 +32,7 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "subsonic.none":
     "Du hast kein Subsonic-Passwort, daher kann kein Subsonic-Client deine Bibliothek lesen. Frag den Administrator nach einem.",
   "subsonic.disabled":
-    "Die Subsonic-Schnittstelle ist auf diesem Server abgeschaltet, daher wird kein Subsonic-Passwort gespeichert.",
+    "Die Subsonic-Schnittstelle ist auf diesem Server abgeschaltet: Solange sie aus ist, kann kein Subsonic-Passwort gelesen oder festgelegt werden.",
   "subsonic.short": "Verwende mindestens 12 Zeichen.",
   "subsonic.error": "Das hat nicht geklappt. Nichts wurde geändert.",
   "credential.password": "Eigenes Subsonic-Passwort",

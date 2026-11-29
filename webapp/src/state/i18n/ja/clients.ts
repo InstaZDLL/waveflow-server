@@ -33,7 +33,7 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "subsonic.none":
     "Subsonic パスワードがないため、Subsonic クライアントからライブラリを読み込めません。管理者に発行を依頼してください。",
   "subsonic.disabled":
-    "このサーバーでは Subsonic API が無効になっているため、Subsonic パスワードは保存されません。",
+    "このサーバーでは Subsonic API が無効になっています。無効の間は Subsonic パスワードを表示することも設定することもできません。",
   "subsonic.short": "12文字以上にしてください。",
   "subsonic.error": "うまくいきませんでした。何も変更されていません。",
   "credential.password": "Subsonic 専用パスワード",
