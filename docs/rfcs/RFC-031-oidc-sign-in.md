@@ -14,9 +14,11 @@
   [RFC-030](RFC-030-home-assistant-ingress.md) (the ingress listener, its
   cookies under a prefix, its origin rule)
 - **Concerns**: the desktop app at
-  [`InstaZDLL/WaveFlow`](https://github.com/InstaZDLL/WaveFlow) and the
-  Android app, which sign in through the server's own pages and need no
-  change for the first mode (decision 9), and one for the second.
+  [`InstaZDLL/WaveFlow`](https://github.com/InstaZDLL/WaveFlow), which signs
+  in through the server's own pages and needs no change in either mode; and
+  the Android app, which signs in with a password today and needs the
+  browser flow for every account that signs in through the provider, in
+  either mode (decision 9).
 
 ## Problem
 
@@ -151,22 +153,30 @@ page of the web client between them:
    `Origin` checked by `validate_web_origin` as the password sign-in is. It
    takes `{ purpose, device_name, return_to }`, where `purpose` is
    `sign_in`, `link` (decision 5) or `setup` (decision 7). It answers
-   `{ redirect_to, flow, binding }`:
+   `{ redirect_to, state, flow, binding, expires_at }`:
    - `redirect_to` is the provider's authorization address, with
      `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state`,
      `nonce`, `code_challenge` and `code_challenge_method=S256`;
+   - `state` is the same value, which the browser sees in that address
+     anyway;
    - `flow` is the **sealed attempt** below;
    - `binding` is 256 random bits, whose SHA-256 is sealed in `flow`.
 
-   The page keeps `flow` and `binding` in **`sessionStorage`**, then navigates
-   to `redirect_to`.
+   The page keeps `flow`, `binding` and `expires_at` in **`sessionStorage`**,
+   **under a key named after the `state`** — `waveflow.oidc.<state>` — then
+   navigates to `redirect_to`. Each attempt has an entry of its own, and
+   no attempt overwrites another.
 2. The person signs in at the provider, which sends the browser to the
    redirect address, **`<public URL>/login/oidc`**, with `?code&state` (or
    `?error&state`). That is a route of the web client, not of the API: the
    server serves the client there, as it serves every client route. The
-   page reads `code` and `state`, takes `flow` and `binding` out of
-   `sessionStorage` — removing them, so a reload has nothing to present —
-   and removes the query from the address bar with `history.replaceState`.
+   page reads `code` and `state`, takes the entry **for that `state`** out of
+   `sessionStorage` — removing it, and only it, so a reload has nothing to
+   present and no other attempt is touched — drops any entry past its
+   `expires_at`, and removes the query from the address bar with
+   `history.replaceState`. No entry for that `state` means the attempt was
+   not started in this tab, or has already been presented, and the page
+   says the sign-in failed without calling the server.
 3. The page calls **`POST /api/v2/web/auth/oidc/complete`**
    `{ flow, binding, code, state, device_name }`, with `Origin` checked by
    `validate_web_origin`. The server opens `flow`, checks it against
@@ -216,8 +226,36 @@ that review found:
 
 `sessionStorage` has neither weakness. It belongs to one origin — scheme,
 host **and port** — so no other service, on another port or another host,
-can write into it. And it belongs to one tab: two attempts in two tabs are
-two values, and neither completing touches the other.
+can write into it. It belongs to one tab, and within the tab each attempt
+has its own entry, keyed by its `state`.
+
+**So no attempt wins over another: each completes on its own, within its
+ten minutes.** There is no "last tab wins" left to define:
+
+- two attempts in two tabs are two entries in two storages, and an answer
+  in one never reaches the other;
+- two attempts in one tab — the person starts one, comes back, starts
+  another — are two entries, each found by the `state` the provider brings
+  back with it. The first attempt's answer, however late, removes only its
+  own entry;
+- the server's answer to `complete` sets no cookie of the attempt and
+  clears nothing in the browser. It sets the session cookies, as a
+  password sign-in does, and a second sign-in completing afterwards
+  replaces them in the same way.
+
+An attempt stops being presentable when its entry is taken out by the page
+that received its `state`, when its ten minutes pass, or when the server
+has reserved its `state` (*Concurrent calls* below), whichever comes first.
+
+**Cookies are still shared between the ports of one host.** Moving the
+attempt out of cookies settles it for this flow, but not for the session:
+the refresh and CSRF cookies of the web session, like every cookie, are
+sent to every port of the host that set them, and can be set from any of
+them. That has been true since RFC-002, OIDC or not. The operator guide
+therefore says to give WaveFlow **a host name of its own** —
+`music.example.org`, not a port beside other services on
+`example.org` or `localhost` — whenever another service on that host is not
+trusted as much as WaveFlow is.
 
 **Bound to the browser.** The server refuses at `complete` unless `flow`
 opens, has not expired, its sealed `state` equals the presented one, and
@@ -394,8 +432,13 @@ Three ways, and none matches a name:
 - **By its owner**, while signed in: *Settings › Account › Link to
   <provider>* calls `POST /api/v2/web/auth/oidc/start` with
   `purpose=link`, authenticated by the session's bearer token besides the
-  origin check. That must be an interactive session — a web or native
-  session, never an API token. **The sealed attempt carries the session's id**,
+  origin check. That must be an **interactive** session, one whose origin
+  (decision 7) is `password` or `oidc` — a person signed in, on the web or
+  in a native app. An API token is refused, and so is a **delegated**
+  session, one that an API token authorized: it keeps every right its token
+  gave it, but proves no person, and binding an identity is a claim about a
+  person. Both answer `403 interactive_session_required`.
+  **The sealed attempt carries the session's id**,
   not only the account's. At `complete`, the link is made only if that
   session is still live: not revoked, its refresh not expired, and still the
   account's. Signing out, a password reset that revokes the account's
@@ -447,6 +490,7 @@ is no route today for an owner to set their own web password, so such an
 owner asks an administrator to give them one first. In the provider-only
 mode, the owner's unlink is refused outright with
 `403 password_sign_in_disabled`, since no password signs in there anyway.
+Unlinking by the owner also takes an interactive session, as linking does.
 
 **Unlinking by an administrator** —
 `DELETE /api/v2/admin/users/{username}/oidc` and
@@ -455,7 +499,9 @@ can therefore leave an account with no way in. The server cannot tell a
 password someone knows from one nobody does, so for every account the
 provider created (`audit_event` `oidc.account_created`), the administration
 page says so before unlinking, and offers an invitation (above) or a new
-password in the same dialog.
+password in the same dialog. In the provider-only mode it offers **the
+invitation alone**, since no web password is set there (decision 7), and it
+says so for every account, since no password signs in there anyway.
 
 Each is an `audit_event`: `oidc.linked`, `oidc.unlinked`. An unknown
 username on the administrative routes is `404`, like every other account
@@ -529,10 +575,11 @@ and both work for every account that has what they need.
   creating an account through the API takes an optional `oidc_subject`
   instead of a password;
 - **the sign-in page shows the provider's button alone**;
-- **Subsonic's `createUser`** answers error 50, *not authorized*: it would
-  create an account that the provider has never seen and that signs in with
-  a password of its own. This changes the frozen contract only under a mode
-  an operator chose, and the compatibility document says so;
+- **Subsonic's `createUser`, `updateUser` with `password` and
+  `changePassword`** answer error 50, *not authorized*: the first would
+  create an account the provider has never seen, and the other two set a
+  Subsonic password from a request that no provider sign-in stands behind.
+  The table below lists them with the other operations that open a way in;
 - **the password setup is closed**: `POST /api/v2/setup` answers
   `403 password_sign_in_disabled` after the origin check and before the
   token, **even with the right token**. It would create an administrator
@@ -553,28 +600,70 @@ and both work for every account that has what they need.
   link. That is the test the implementation must have. The same setup
   through the provider is offered alongside too, where it races the
   password setup through the same statement;
-- **every credential is issued from a session the provider opened.** Each
-  session records how it began — `origin` on the `session` row, `password`
-  or `oidc`, inherited through refresh and through an authorization code
-  (below). In this mode, the routes that issue a new credential refuse any
-  other caller with `403 provider_sign_in_required`:
-  - the native consent, `POST /api/v2/oauth/authorize`. Today it accepts any
-    caller with `write`, and an API token with that scope could authorize a
-    new native session with no trip to the provider;
-  - issuing an API token;
-  - setting the Subsonic password.
+- **a new way in is opened only from a session the provider opened** — see
+  *The origin of a session* and *What opens a new way in*, below.
 
-  An API token is never accepted there, whatever its scopes: it is not a
-  sign-in, and what it authorizes would carry no proof that the provider
-  was asked.
+**The origin of a session.** Each session records how it began, in an
+`origin` column on the `session` row, with one of three values:
+
+- `password` — a person signed in with a password, on the web or in a
+  native app;
+- `oidc` — a person signed in through the provider;
+- `delegated` — no person signed in: an API token authorized the session,
+  through the native consent. That route accepts an API token with `write`
+  today (`src/api/oauth.rs`), in both modes, and keeps doing so alongside.
+
+A session is **interactive** when its origin is `password` or `oidc`.
+`oauth_authorization` gets the same column, so the origin travels:
+
+- a grant records the origin of whatever consented — the session's, or
+  `delegated` for an API token;
+- the session a grant is redeemed for inherits it;
+- a refreshed session keeps it;
+- a consent given by a delegated session is delegated in turn.
+
+An origin is therefore never upgraded on the way. A delegated session keeps
+every right its token gave it, scopes and all (RFC-002), and is refused only
+what needs a person: binding an identity (decision 5), and, in this mode,
+opening a new way in.
+
+**What opens a new way in.** In this mode, each operation below refuses any
+caller but a session whose origin is `oidc` — never a session born of a
+password, never a delegated one, never an API token whatever its scopes —
+with `403 provider_sign_in_required` on the native API and Subsonic's error
+50 on the façade:
+
+| Surface | Operation |
+|---|---|
+| native | the device consent, `POST /api/v2/oauth/authorize` |
+| native | issuing an API token, `POST /api/v2/admin/users/{username}/tokens` |
+| native | setting or rotating a Subsonic password or key, `PUT /api/v2/subsonic-credential` and `PUT /api/v2/admin/users/{username}/subsonic-credential` |
+| native | `subsonic_password` on `PATCH /api/v2/admin/users/{username}` (`web_password` there is refused outright, above) |
+| native | creating an account, `POST /api/v2/admin/users`, which in this mode takes an `oidc_subject` instead of a password |
+| native | issuing a link invitation, and assigning a `sub` by hand (decision 5) |
+| Subsonic | `createUser`, `updateUser` with `password`, `changePassword` |
+
+The Subsonic methods are refused whoever calls them, since a Subsonic
+request is authenticated by a Subsonic credential and never carries a
+session at all. That changes the frozen contract only under a mode an
+operator chose, and the compatibility document lists all three methods.
+
+**What is not a new way in stays as it is.** Revoking anything — a session,
+a device, an API token, a Subsonic credential, a link — and administering
+accounts that exist — their role, their libraries, disabling or enabling
+them, deleting them — create no credential. They stay governed by the
+caller's role and scopes, as today, from any credential. The line is drawn
+there on purpose: this mode decides how a person gets in, and an
+administrator's token that can already demote, disable or delete accounts
+gains nothing from it that it did not have.
 
 **Switching the mode on** ends what was not born of the provider. At each
 boot with `WAVEFLOW_OIDC_ONLY=true`, before the listener opens, in one
 transaction:
 
 - every session whose `origin` is not `oidc` is revoked — web and native,
-  including the native sessions the desktop received from a consent given by
-  a password session;
+  delegated ones included, and the native sessions the desktop received
+  from a consent given by a password session;
 - every authorization code not yet redeemed whose `origin` is not `oidc` is
   marked spent, so a consent given a minute before the switch cannot be
   cashed in after it;
@@ -583,19 +672,23 @@ transaction:
 The migration that adds `origin` gives every existing row `password`, so the
 first boot in the mode revokes every session that predates OIDC. Later boots
 find nothing to revoke. Switching the mode off restores nothing.
-`oauth_authorization` gets the same column: a grant records the origin of
-the session that consented, and the session it is redeemed for inherits it.
 
-**API tokens survive the switch.** They are credentials handed to scripts,
-and revoking them would stop the scripts without asking their owners. In
-this mode they can no longer authorize a device or issue another
-credential. The administration page lists them with their creation date, so
-the operator can see what predates the switch, and the guide says to review
-them before switching. The Subsonic passwords survive too, under decision 8.
+**API tokens survive the switch, as they are.** *Decided with the
+maintainer on 2026-11-29.* A script keeps using the rights it was already
+given, with the same scopes and the same expiry. Revoking the tokens would
+stop the scripts without asking their owners, and a token is a credential
+already issued, not a sign-in. What a token cannot do in this mode is open
+a new way in, by the table above: it cannot authorize a device, issue
+another token, set a Subsonic password, create an account or bind an
+identity. That matters most for an administrator's token kept from before
+the switch. The administration page lists the tokens with their creation
+date, so the operator can see what predates the switch, and the guide says
+to review them before switching. The Subsonic passwords survive too, under
+decision 8.
 
 What stays in this mode, and why:
 
-- **API tokens**, under the rules just above.
+- **API tokens**, as they are, under the rules just above.
 - **The dedicated Subsonic password**, unless decision 8 turns the façade
   off.
 - **The command line.** Whoever runs `waveflow-server account …` on the
@@ -834,8 +927,8 @@ Every string in the nine locales, as the client's rule requires.
 
 - The password sign-in, the session, its rotation and its cookies, in the
   alongside mode and without OIDC.
-- The Subsonic wire contract, except Subsonic's `createUser` in the
-  provider-only mode (decision 7) and the whole façade when an operator
+- The Subsonic wire contract, except `createUser`, `updateUser` with
+  `password` and `changePassword` in the provider-only mode (decision 7) and the whole façade when an operator
   turns it off (decision 8).
 - The native Authorization Code + PKCE flow and its routes, except that in
   the provider-only mode the consent requires a session the provider
@@ -877,19 +970,29 @@ Every string in the nine locales, as the client's rule requires.
    revoked by a newer one; two calls presenting the same attempt at once,
    of which exactly one reaches the provider; a call refused by the
    provider, whose `state` stays spent; two attempts in two tabs, each
-   completing whatever the order of their answers; a link whose session was
+   completing whatever the order of their answers; two attempts in one tab,
+   the first still at the provider when the second starts, whose late
+   answer completes and leaves the second's entry in place, and the
+   second then completing too; a link whose session was
    revoked between `start` and `complete`, which links nothing; an owner's unlink
    without the right password, and one on an account the provider created;
    a discovery document naming an `http` token, userinfo, authorization or
    keys endpoint beside an `https` issuer, which is refused, and the
    loopback case, which is not; `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD` sending
    the secret the way it names, whatever the document lists; in the
-   provider-only mode, the native consent refused to an API token with
-   `write` and to a session born of a password, accepted from one born of
-   the provider, and the origin carried through the grant to the native
+   mixed mode, a session that an API token with `write` authorized: it is
+   `delegated`, keeps its token's rights, stays `delegated` through refresh
+   and through a consent of its own, and is refused a link with
+   `interactive_session_required`; in the provider-only mode, every
+   operation of the table in decision 7 refused to an API token, to a
+   password-born session and to a delegated one, and accepted from one born
+   of the provider; Subsonic's `createUser`, `updateUser` with `password`
+   and `changePassword` answering error 50; a revocation, a role change or
+   a deletion still accepted from an administrator's API token kept from
+   before the switch; the origin carried through the grant to the native
    session and through refresh; the boot in that mode revoking every
-   password-born session and spending every password-born code, and
-   leaving the API tokens; `POST /api/v2/setup` refused with the right
+   session not born of the provider, delegated ones included, and spending
+   every such code, and leaving the API tokens with their scopes and expiry; `POST /api/v2/setup` refused with the right
    token; two setup completions at once, which make one administrator and one
    link and leave no half; a `return_to` of `//evil.example`, `/\evil.example`,
    `/<tab>/evil.example` and `/a/..//evil.example`, none of which may send
