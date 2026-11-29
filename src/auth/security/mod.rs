@@ -164,9 +164,16 @@ pub fn verify_password(password: &str, encoded_hash: &str) -> Result<bool, Secur
 }
 
 pub fn generate_token(prefix: &str) -> String {
+    format!("{prefix}{}", random_token())
+}
+
+/// 32 bytes from the system CSPRNG, base64url: a token with no prefix, for a
+/// value that is never shown — a `state`, a nonce, a password nobody knows.
+/// Kept apart from [`generate_token`] so no literal reaches such a value.
+pub fn random_token() -> String {
     let mut bytes = [0u8; 32];
     fill_random(&mut bytes).expect("the system CSPRNG must answer");
-    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
+    URL_SAFE_NO_PAD.encode(bytes)
 }
 
 pub fn token_hash(token: &str) -> [u8; 32] {

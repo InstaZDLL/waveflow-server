@@ -75,7 +75,7 @@ impl DomainServices {
         // A password nobody knows, as Subsonic's `createUser` gives an account
         // that must not sign in on the web: until an administrator sets one,
         // the provider is this account's only way in.
-        let placeholder = security::generate_token("oidc-no-password-");
+        let placeholder = security::random_token();
         let password_hash =
             tokio::task::spawn_blocking(move || security::hash_password(&placeholder))
                 .await

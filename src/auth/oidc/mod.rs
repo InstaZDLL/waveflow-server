@@ -145,10 +145,10 @@ impl OidcService {
             log_failure(failure);
             Refusal::Unavailable
         })?;
-        let state = security::generate_token("");
-        let nonce = security::generate_token("");
-        let verifier = security::generate_token("");
-        let binding = security::generate_token("");
+        let state = security::random_token();
+        let nonce = security::random_token();
+        let verifier = security::random_token();
+        let binding = security::random_token();
         let expires_at = now_ms + ATTEMPT_TTL_MS;
         let attempt = Attempt {
             purpose,
