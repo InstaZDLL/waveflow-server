@@ -437,7 +437,9 @@ Three ways, and none matches a name:
   in a native app. An API token is refused, and so is a **delegated**
   session, one that an API token authorized: it keeps every right its token
   gave it, but proves no person, and binding an identity is a claim about a
-  person. Both answer `403 interactive_session_required`.
+  person. A **`legacy`** session, one made before the upgrade, is refused
+  too, since it may be either. All answer
+  `403 interactive_session_required`, and the client says to sign in again.
   **The sealed attempt carries the session's id**,
   not only the account's. At `complete`, the link is made only if that
   session is still live: not revoked, its refresh not expired, and still the
@@ -604,28 +606,39 @@ and both work for every account that has what they need.
   *The origin of a session* and *What opens a new way in*, below.
 
 **The origin of a session.** Each session records how it began, in an
-`origin` column on the `session` row, with one of three values:
+`origin` column on the `session` row, with one of four values:
 
 - `password` — a person signed in with a password, on the web or in a
   native app;
 - `oidc` — a person signed in through the provider;
 - `delegated` — no person signed in: an API token authorized the session,
   through the native consent. That route accepts an API token with `write`
-  today (`src/api/oauth.rs`), in both modes, and keeps doing so alongside.
+  today (`src/api/oauth.rs`), in both modes, and keeps doing so alongside;
+- `legacy` — the session or the grant was made before this column existed,
+  and nobody knows how. That is not a guess left open: the server already
+  lets an API token authorize a native session, and the database keeps no
+  trace of which sessions began that way. So a row the migration finds
+  cannot be called `password` without calling some delegated sessions
+  interactive.
 
-A session is **interactive** when its origin is `password` or `oidc`.
+A session is **interactive** when its origin is `password` or `oidc`, and
+only then: `delegated` and `legacy` are not.
 `oauth_authorization` gets the same column, so the origin travels:
 
 - a grant records the origin of whatever consented — the session's, or
   `delegated` for an API token;
 - the session a grant is redeemed for inherits it;
 - a refreshed session keeps it;
-- a consent given by a delegated session is delegated in turn.
+- a consent given by a delegated session is delegated in turn, and one
+  given by a `legacy` session is `legacy`.
 
-An origin is therefore never upgraded on the way. A delegated session keeps
-every right its token gave it, scopes and all (RFC-002), and is refused only
-what needs a person: binding an identity (decision 5), and, in this mode,
-opening a new way in.
+An origin is therefore never upgraded on the way. A delegated or `legacy`
+session keeps every right it had, scopes and all (RFC-002), and is refused
+only what needs a person: binding an identity (decision 5), and, in this
+mode, opening a new way in. A `legacy` session stays `legacy` through
+every refresh; **the person's next sign-in** — with a password or through
+the provider — makes a new session whose origin is known, and only that
+one is interactive.
 
 **What opens a new way in.** In this mode, each operation below refuses any
 caller but a session whose origin is `oidc` — never a session born of a
@@ -636,7 +649,8 @@ with `403 provider_sign_in_required` on the native API and Subsonic's error
 | Surface | Operation |
 |---|---|
 | native | the device consent, `POST /api/v2/oauth/authorize` |
-| native | issuing an API token, `POST /api/v2/admin/users/{username}/tokens` |
+| native | issuing an API token to another account, `POST /api/v2/admin/users/{username}/tokens` |
+| native | issuing an API token to oneself, `POST /api/v2/api-tokens`, which accepts any caller with `write` today (`src/api/tokens.rs`) — an API token included, so a token kept from before the switch could otherwise mint another |
 | native | setting or rotating a Subsonic password or key, `PUT /api/v2/subsonic-credential` and `PUT /api/v2/admin/users/{username}/subsonic-credential` |
 | native | `subsonic_password` on `PATCH /api/v2/admin/users/{username}` (`web_password` there is refused outright, above) |
 | native | creating an account, `POST /api/v2/admin/users`, which in this mode takes an `oidc_subject` instead of a password |
@@ -669,9 +683,19 @@ transaction:
   cashed in after it;
 - one `audit_event`, `oidc.only_enforced`, records how many of each.
 
-The migration that adds `origin` gives every existing row `password`, so the
-first boot in the mode revokes every session that predates OIDC. Later boots
-find nothing to revoke. Switching the mode off restores nothing.
+The migration that adds `origin` gives every existing row, in `session` and
+in `oauth_authorization`, the value `legacy`:
+
+- **alongside**, a session open before the upgrade keeps working as it
+  did, with its rights and its expiry, through every refresh, and is
+  refused only an identity link until the person signs in again. A code
+  issued before the upgrade and redeemed after it gives a `legacy`
+  session, the same way;
+- **in the provider-only mode**, `legacy` is not `oidc`, so the first boot
+  revokes every session and spends every code that predates the upgrade.
+  Later boots find nothing to revoke.
+
+Switching the mode off restores nothing.
 
 **API tokens survive the switch, as they are.** *Decided with the
 maintainer on 2026-11-29.* A script keeps using the rights it was already
@@ -986,13 +1010,22 @@ Every string in the nine locales, as the client's rule requires.
    `interactive_session_required`; in the provider-only mode, every
    operation of the table in decision 7 refused to an API token, to a
    password-born session and to a delegated one, and accepted from one born
-   of the provider; Subsonic's `createUser`, `updateUser` with `password`
+   of the provider, among them `POST /api/v2/api-tokens` answering an API
+   token kept from before the switch `403 provider_sign_in_required`;
+   Subsonic's `createUser`, `updateUser` with `password`
    and `changePassword` answering error 50; a revocation, a role change or
    a deletion still accepted from an administrator's API token kept from
    before the switch; the origin carried through the grant to the native
    session and through refresh; the boot in that mode revoking every
    session not born of the provider, delegated ones included, and spending
-   every such code, and leaving the API tokens with their scopes and expiry; `POST /api/v2/setup` refused with the right
+   every such code, and leaving the API tokens with their scopes and expiry;
+   in the `migrations` target, a database at the last released schema
+   holding a session already open and a code issued but not yet redeemed:
+   after the upgrade, the session keeps working and refreshing as `legacy`,
+   the code redeemed afterwards gives a `legacy` session, and both are
+   refused an identity link until a new sign-in, which is interactive; and
+   a first boot in the provider-only mode on that database revokes the
+   session and spends the code; `POST /api/v2/setup` refused with the right
    token; two setup completions at once, which make one administrator and one
    link and leave no half; a `return_to` of `//evil.example`, `/\evil.example`,
    `/<tab>/evil.example` and `/a/..//evil.example`, none of which may send
