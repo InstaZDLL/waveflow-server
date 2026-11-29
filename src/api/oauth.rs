@@ -61,6 +61,9 @@ pub async fn oauth_authorize(
                 device_name: &request.device_name,
                 state: request.state.as_deref(),
                 scopes: &user.scopes,
+                // A session hands on how it began; an API token's consent is
+                // delegated, since no person signed in to give it.
+                origin: user.credential.consent_origin(),
             },
         )
         .await
@@ -92,7 +95,12 @@ pub async fn oauth_token(
     }
     state
         .auth
-        .issue_session_for_account(grant.user_id, &grant.device_name, &grant.scopes)
+        .issue_session_for_account(
+            grant.user_id,
+            &grant.device_name,
+            &grant.scopes,
+            grant.origin,
+        )
         .await
         .map(Json)
         .map_err(|error| match error {

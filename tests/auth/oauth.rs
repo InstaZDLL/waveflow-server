@@ -52,6 +52,12 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
         .id;
     let router = waveflow_server::app(&config, state.clone());
     let token = login_token(&router, "pkce-user", password).await;
+    // A password sign-in records itself as one (RFC-031 decision 7); the
+    // rest of how origins travel is `origins.rs`.
+    assert_eq!(
+        super::origins::stored_origin(&state, &token).await,
+        "password"
+    );
 
     let verifier = "H1r8mQ2xY7pL4vC0nB6zK9tW3sD5gJ8fA2eR7uI1oP4";
     let challenge = waveflow_server::auth::oauth::challenge_for(verifier);

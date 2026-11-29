@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
 import {
+  ApiError,
   createApiToken,
   revokeApiToken,
   setSubsonicCredential,
@@ -25,8 +26,12 @@ export function CredentialForm({ user }: { user: User }) {
       const result = await setSubsonicCredential(user.username, password);
       setApiKey(result.api_key);
       setPassword("");
-    } catch {
-      setError(t("credential.error"));
+    } catch (failure) {
+      setError(
+        failure instanceof ApiError && failure.code === "subsonic_disabled"
+          ? t("subsonic.disabled")
+          : t("credential.error"),
+      );
     }
   }
   return (

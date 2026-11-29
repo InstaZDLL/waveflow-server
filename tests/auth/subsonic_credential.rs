@@ -276,3 +276,92 @@ async fn an_account_rotates_or_switches_off_its_own_subsonic_credential() {
         .unwrap()
         .is_none());
 }
+
+/// `WAVEFLOW_SUBSONIC_ENABLED=false` serves no façade, and no Subsonic password
+/// is read or set while it is (RFC-031 decision 8). One already stored stays
+/// in the database, unused.
+///
+/// Both halves are needed: an unmounted `/rest` with a password route still
+/// open would keep a secret that opens nothing, and the routes refused with
+/// `/rest` still mounted would leave the façade answering every key already
+/// issued.
+#[tokio::test]
+async fn a_server_with_subsonic_turned_off_serves_no_facade_and_reads_or_sets_no_password() {
+    let (_temp, mut config, mut state) = test_app().await;
+    let (_admin, token) = admin_with_api_token(&state, "subsonic-off").await;
+    config.subsonic_enabled = false;
+    state.subsonic_enabled = false;
+    let router = waveflow_server::app(&config, state.clone());
+
+    // The JSON 404 of any unknown API path, not the web client's shell.
+    let ping = router
+        .clone()
+        .oneshot(
+            Request::get("/rest/ping.view?u=subsonic-off&p=whatever&v=1.16.1&c=golden&f=json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ping.status(), StatusCode::NOT_FOUND);
+    assert!(
+        ping.headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("application/json")),
+        "an API path answers JSON, never the web client"
+    );
+
+    let password = serde_json::json!({ "password": "a long enough subsonic password" });
+    for (method, uri, body) in [
+        ("GET", "/api/v2/subsonic-credential", None),
+        ("PUT", "/api/v2/subsonic-credential", Some(password.clone())),
+        ("DELETE", "/api/v2/subsonic-credential", None),
+        (
+            "PUT",
+            "/api/v2/admin/users/subsonic-off/subsonic-credential",
+            Some(password.clone()),
+        ),
+        (
+            "DELETE",
+            "/api/v2/admin/users/subsonic-off/subsonic-credential",
+            None,
+        ),
+        (
+            "PATCH",
+            "/api/v2/admin/users/subsonic-off",
+            Some(serde_json::json!({ "subsonic_password": "a long enough subsonic password" })),
+        ),
+    ] {
+        let response = send_json(&router, method, uri, &token, body).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT, "{method} {uri}");
+        assert_eq!(
+            json_body(response).await["code"],
+            "subsonic_disabled",
+            "{method} {uri}"
+        );
+    }
+
+    // What has nothing to do with the façade goes on as before.
+    let unrelated = send_json(
+        &router,
+        "PATCH",
+        "/api/v2/admin/users/subsonic-off",
+        &token,
+        Some(serde_json::json!({ "library_ids": [] })),
+    )
+    .await;
+    assert_eq!(unrelated.status(), StatusCode::OK);
+
+    // And the refusal says nothing to someone who is not signed in.
+    let anonymous = router
+        .clone()
+        .oneshot(
+            Request::get("/api/v2/subsonic-credential")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+}

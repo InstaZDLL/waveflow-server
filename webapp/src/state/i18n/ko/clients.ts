@@ -31,6 +31,8 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "각 Subsonic 클라이언트에 비밀번호를 다시 설정하기 전까지는 클라이언트가 작동하지 않아요.",
   "subsonic.none":
     "Subsonic 비밀번호가 없어서 어떤 Subsonic 클라이언트도 내 보관함을 읽을 수 없어요. 관리자에게 요청하세요.",
+  "subsonic.disabled":
+    "이 서버에서는 Subsonic API가 꺼져 있어요. 꺼져 있는 동안에는 Subsonic 비밀번호를 읽거나 설정할 수 없어요.",
   "subsonic.short": "12자 이상 입력하세요.",
   "subsonic.error": "실패했어요. 아무것도 바뀌지 않았어요.",
   "credential.password": "Subsonic 전용 비밀번호",

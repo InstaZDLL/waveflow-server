@@ -202,6 +202,7 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
         canvas_body_limit: canvas_body_limit(&config.canvas),
         trusted_proxies: config.trusted_proxies.clone().into(),
         subsonic_legacy_clients: config.subsonic_legacy_clients.clone().into(),
+        subsonic_enabled: config.subsonic_enabled,
         setup,
         music_dir: config.music_dir.clone(),
         request_timeout: config.request_timeout,

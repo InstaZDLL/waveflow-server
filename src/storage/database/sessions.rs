@@ -4,7 +4,9 @@
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::{insert_audit, parse_role, parse_uuid, AccountRole, Database};
+use super::{
+    insert_audit, parse_role, parse_uuid, AccountRole, CredentialKind, Database, SessionOrigin,
+};
 
 /// One issued API token, without its secret.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
@@ -30,6 +32,8 @@ pub struct SessionRecord {
     /// and for a grant made by an unscoped credential; a narrowed token that
     /// authorized a device leaves its narrowing here.
     pub scopes: Vec<String>,
+    /// How the session began; a refresh keeps it, since it rotates this row.
+    pub origin: SessionOrigin,
 }
 
 #[derive(Debug, Clone)]
@@ -63,6 +67,9 @@ pub struct AccessRecord {
     /// itself is part of what it is for. `None` for a token issued without an
     /// expiry too — there is simply nothing to bound by.
     pub credential_expires_at: Option<i64>,
+    /// What the request arrived on: a session and how it began, or an API
+    /// token.
+    pub credential: CredentialKind,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +85,9 @@ pub struct NewSession<'a> {
     /// Carried from the credential that issued this session, so it can never
     /// be broader than what asked for it.
     pub scopes: &'a [String],
+    /// How it began. Always named: the column's default, `legacy`, is for the
+    /// rows that predate it.
+    pub origin: SessionOrigin,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +102,9 @@ pub struct NewAuthorization<'a> {
     pub expires_at: i64,
     /// The scopes of the credential that authorized this grant.
     pub scopes: &'a [String],
+    /// The origin of the credential that consented, handed to the session
+    /// this grant is redeemed for.
+    pub origin: SessionOrigin,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +116,9 @@ pub struct AuthorizationRecord {
     pub device_name: String,
     /// Handed to the session this grant is redeemed for.
     pub scopes: Vec<String>,
+    /// Handed on likewise, so a session is never more interactive than the
+    /// consent that made it.
+    pub origin: SessionOrigin,
 }
 
 impl Database {
@@ -115,8 +131,8 @@ impl Database {
         sqlx::query(
             "INSERT INTO oauth_authorization \
                (code_hash, user_id, client_id, redirect_uri, code_challenge, device_name, \
-                created_at, expires_at, scopes_json) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                created_at, expires_at, scopes_json, origin) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(grant.code_hash.as_slice())
         .bind(grant.user_id.to_string())
@@ -127,6 +143,7 @@ impl Database {
         .bind(grant.now_ms)
         .bind(grant.expires_at)
         .bind(encode_scopes(grant.scopes)?)
+        .bind(grant.origin.as_str())
         .execute(&mut *tx)
         .await?;
         // Delegating access to another application is exactly the kind of event
@@ -164,7 +181,7 @@ impl Database {
             "UPDATE oauth_authorization SET redeemed_at = ? \
              WHERE code_hash = ? AND redeemed_at IS NULL AND expires_at > ? \
              RETURNING user_id, client_id, redirect_uri, code_challenge, device_name, \
-                       scopes_json",
+                       scopes_json, origin",
         )
         .bind(now_ms)
         .bind(code_hash)
@@ -179,6 +196,7 @@ impl Database {
                 code_challenge: row.try_get("code_challenge")?,
                 device_name: row.try_get("device_name")?,
                 scopes: decode_scopes(row.try_get("scopes_json")?)?,
+                origin: SessionOrigin::parse(row.try_get("origin")?)?,
             })
         })
         .transpose()
@@ -245,8 +263,8 @@ impl Database {
         sqlx::query(
             "INSERT INTO session \
              (id, user_id, device_id, access_token_hash, refresh_token_hash, access_expires_at, \
-              refresh_expires_at, created_at, last_used_at, scopes_json) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              refresh_expires_at, created_at, last_used_at, scopes_json, origin) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(session.id.to_string())
         .bind(session.user_id.to_string())
@@ -258,6 +276,7 @@ impl Database {
         .bind(session.now_ms)
         .bind(session.now_ms)
         .bind(encode_scopes(session.scopes)?)
+        .bind(session.origin.as_str())
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -270,7 +289,7 @@ impl Database {
     ) -> Result<Option<SessionRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT s.id, s.user_id, s.device_id, a.username, a.role, s.refresh_expires_at, \
-                    s.scopes_json \
+                    s.scopes_json, s.origin \
              FROM session s JOIN account a ON a.id = s.user_id \
              WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL \
                AND s.refresh_expires_at > ? AND a.disabled = 0",
@@ -288,7 +307,7 @@ impl Database {
         now_ms: i64,
     ) -> Result<Option<AccessRecord>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT a.id, a.username, a.role, s.scopes_json FROM session s \
+            "SELECT a.id, a.username, a.role, s.scopes_json, s.origin FROM session s \
              JOIN account a ON a.id = s.user_id \
              JOIN device d ON d.id = s.device_id \
              WHERE s.access_token_hash = ? AND s.revoked_at IS NULL \
@@ -306,6 +325,7 @@ impl Database {
                 scopes: decode_scopes(row.try_get("scopes_json")?)?,
                 // A session, not an API token: see the field.
                 credential_expires_at: None,
+                credential: CredentialKind::Session(SessionOrigin::parse(row.try_get("origin")?)?),
             })
         })
         .transpose()
@@ -337,6 +357,7 @@ impl Database {
             role: parse_role(row.try_get("role")?)?,
             scopes: decode_scopes(row.try_get("scopes_json")?)?,
             credential_expires_at: row.try_get("expires_at")?,
+            credential: CredentialKind::ApiToken,
         };
         if last_used_at.is_none_or(|last_used| last_used <= now_ms.saturating_sub(60_000)) {
             let _writer = self.writer_guard().await;
@@ -562,6 +583,7 @@ fn session_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SessionRecord, sqlx:
         role: parse_role(row.try_get("role")?)?,
         refresh_expires_at: row.try_get("refresh_expires_at")?,
         scopes: decode_scopes(row.try_get("scopes_json")?)?,
+        origin: SessionOrigin::parse(row.try_get("origin")?)?,
     })
 }
 

@@ -8,7 +8,7 @@ use crate::{
     auth::security,
     auth::sign_in::{self, Refusal, SignInGuard, Surface},
     config::Config,
-    storage::database::{AccountRole, Database, NewSession},
+    storage::database::{AccountRole, CredentialKind, Database, NewSession, SessionOrigin},
 };
 
 #[derive(Clone)]
@@ -77,6 +77,13 @@ pub struct AuthUser {
     /// shape this type has on the wire is the account.
     #[serde(skip)]
     pub credential_expires_at: Option<i64>,
+    /// What this request arrived on: a session and how it began, or an API
+    /// token (RFC-031 decision 7). It decides whether a person signed in —
+    /// which binding an identity needs — and what origin a consent hands on.
+    ///
+    /// Never serialised, for the same reason as the expiry above.
+    #[serde(skip)]
+    pub credential: CredentialKind,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -219,8 +226,11 @@ impl AuthService {
             account.role,
             device_id,
             now_ms,
-            // A password login is the account itself: nothing narrows it.
-            &[],
+            SessionGrant {
+                // A password login is the account itself: nothing narrows it.
+                scopes: &[],
+                origin: SessionOrigin::Password,
+            },
         )
         .await
     }
@@ -230,11 +240,16 @@ impl AuthService {
     /// deliberately takes no password: the caller is responsible for having
     /// proved the grant, and a disabled account is still refused here so a code
     /// minted before deactivation cannot be cashed in afterwards.
+    ///
+    /// `origin` is how that identity was established — for a redeemed code,
+    /// the origin of the consent it carries (RFC-031 decision 7) — and is
+    /// recorded on the session as it is.
     pub async fn issue_session_for_account(
         &self,
         user_id: Uuid,
         device_name: &str,
         scopes: &[String],
+        origin: SessionOrigin,
     ) -> Result<AuthTokens, AuthError> {
         let device_name = device_name.trim();
         if device_name.is_empty() || device_name.len() > 120 {
@@ -261,7 +276,7 @@ impl AuthService {
             account.role,
             device_id,
             now_ms,
-            scopes,
+            SessionGrant { scopes, origin },
         )
         .await
     }
@@ -314,6 +329,9 @@ impl AuthService {
                 // A session, so nothing to bound a minted token by. See the
                 // field.
                 credential_expires_at: None,
+                // The same row, so the same origin: a refresh never upgrades
+                // a delegated or `legacy` session into an interactive one.
+                credential: CredentialKind::Session(session.origin),
             },
             device_id: session.device_id,
         })
@@ -353,6 +371,7 @@ impl AuthService {
             role: account.role,
             scopes: account.scopes,
             credential_expires_at: account.credential_expires_at,
+            credential: account.credential,
         })
     }
 
@@ -363,8 +382,9 @@ impl AuthService {
         role: AccountRole,
         device_id: Uuid,
         now_ms: i64,
-        scopes: &[String],
+        grant: SessionGrant<'_>,
     ) -> Result<AuthTokens, AuthError> {
+        let SessionGrant { scopes, origin } = grant;
         let access_token = security::generate_token("wfa_");
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
@@ -382,6 +402,7 @@ impl AuthService {
                 refresh_expires_at,
                 now_ms,
                 scopes,
+                origin,
             })
             .await
             .map_err(db_unavailable)?;
@@ -400,10 +421,18 @@ impl AuthService {
                 scopes: scopes.to_vec(),
                 // A session: see the field.
                 credential_expires_at: None,
+                credential: CredentialKind::Session(origin),
             },
             device_id,
         })
     }
+}
+
+/// What a new session is issued under: the scopes that bound it and how it
+/// began.
+struct SessionGrant<'a> {
+    scopes: &'a [String],
+    origin: SessionOrigin,
 }
 
 pub fn now_ms() -> i64 {

@@ -22,18 +22,33 @@
 
 use super::*;
 
+/// Refuses a Subsonic password route while the façade is turned off
+/// (`WAVEFLOW_SUBSONIC_ENABLED=false`, RFC-031 decision 8): a password that
+/// opens nothing is a secret kept for no purpose, so none is read or set.
+///
+/// Called after authentication, so a caller who is not signed in still learns
+/// only that.
+pub(super) fn require_subsonic(state: &AppState) -> Result<(), ApiError> {
+    if state.subsonic_enabled {
+        Ok(())
+    } else {
+        Err(ApiError::SubsonicDisabled)
+    }
+}
+
 /// Whether this account holds a Subsonic credential.
 ///
 /// `null` when it holds none, rather than a `404` or a `{"present": false}`.
 /// A `404` would be indistinguishable from a route that is not there, and a
 /// flag beside the timestamps would tell one fact twice — the body already
 /// says it by being absent.
-#[utoipa::path(get, path = "/api/v2/subsonic-credential", tag = "account", responses((status = 200, body = Option<crate::storage::database::SubsonicCredentialStatus>), (status = 401, body = ErrorResponse)))]
+#[utoipa::path(get, path = "/api/v2/subsonic-credential", tag = "account", responses((status = 200, body = Option<crate::storage::database::SubsonicCredentialStatus>), (status = 401, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn own_subsonic_credential(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Option<crate::storage::database::SubsonicCredentialStatus>>, ApiError> {
     let user = authenticated(&state, &headers, Access::Read).await?;
+    require_subsonic(&state)?;
     state
         .services
         .own_subsonic_credential(user.id)
@@ -55,13 +70,14 @@ pub async fn own_subsonic_credential(
 /// neither, so unlike an API token it cannot be narrowed to match its caller.
 /// A scoped or expiring credential is therefore refused rather than widened —
 /// see [`crate::services::DomainServices::rotate_own_subsonic_credential`].
-#[utoipa::path(put, path = "/api/v2/subsonic-credential", tag = "account", request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Forbidden. `code` is `forbidden`: the credential is scoped or expires, and the key this returns carries neither restriction, so handing one over would widen it. Retry from a signed-in session."), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(put, path = "/api/v2/subsonic-credential", tag = "account", request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Forbidden. `code` is `forbidden`: the credential is scoped or expires, and the key this returns carries neither restriction, so handing one over would widen it. Retry from a signed-in session."), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn rotate_own_subsonic_credential(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<SetSubsonicCredentialRequest>,
 ) -> Result<Json<SubsonicCredentialResponse>, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
+    require_subsonic(&state)?;
     let api_key = state
         .services
         .rotate_own_subsonic_credential(
@@ -92,12 +108,13 @@ pub async fn rotate_own_subsonic_credential(
 ///
 /// An account holding no credential answers `404`: it asked for something that
 /// is not there, and the state it wanted already holds.
-#[utoipa::path(delete, path = "/api/v2/subsonic-credential", tag = "account", responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(delete, path = "/api/v2/subsonic-credential", tag = "account", responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn revoke_own_subsonic_credential(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
+    require_subsonic(&state)?;
     state
         .services
         .revoke_own_subsonic_credential(user.id)

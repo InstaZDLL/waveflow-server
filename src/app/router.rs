@@ -128,9 +128,16 @@ pub fn app(config: &Config, state: AppState) -> Router {
         // The API reference and the script it loads, from the binary (RFC-023
         // decision 3). Outside the compression layer: the script is stored
         // compressed already.
-        .merge(reference::router(&openapi))
-        .merge(subsonic::router(state))
-        .layer(DefaultBodyLimit::max(16 * 1024));
+        .merge(reference::router(&openapi));
+    // Off, the façade is simply not mounted (RFC-031 decision 8): `/rest/*`
+    // then falls to the web client, which keeps API paths out of its
+    // fallback, so a Subsonic client gets the JSON 404 of an unknown path.
+    let router = if config.subsonic_enabled {
+        router.merge(subsonic::router(state))
+    } else {
+        router
+    }
+    .layer(DefaultBodyLimit::max(16 * 1024));
 
     // CORS goes on first so that the request-id and trace layers end up
     // outside it. `CorsLayer` answers a preflight itself without calling the

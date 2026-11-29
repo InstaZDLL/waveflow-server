@@ -1068,6 +1068,24 @@ client sends them in its `c` parameter; the comparison is exact, case included.
 The default is `DSub`, as in Navidrome. Set it empty to answer every client in
 full, or add a client that shows the same kind of confusion.
 
+## Turning the Subsonic API off
+
+An instance used only from the web client and the desktop app has no use for
+the Subsonic façade. Set **`WAVEFLOW_SUBSONIC_ENABLED=false`** (it is `true`
+by default) and the server stops serving it
+([RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 8):
+
+- `/rest/*` is not mounted, and answers the JSON `404` of any unknown API
+  path. Every Subsonic app is refused, whatever password or key it holds;
+- no Subsonic password is read or set: the routes that would do it, an
+  account's own and the administrator's, answer `409 subsonic_disabled`, and
+  the settings say that the Subsonic API is turned off.
+
+The passwords already stored stay in the database, unused, and work again if
+the variable is set back. To remove them for good, revoke them with
+`waveflow-server credential` before turning the façade off, or after it,
+since the command line is not affected.
+
 ## Inside Home Assistant (ingress)
 
 The Home Assistant app can show the web client in Home Assistant's own

@@ -65,7 +65,7 @@ pub async fn create_user(
     Ok((StatusCode::CREATED, Json(user)))
 }
 
-#[utoipa::path(patch, path = "/api/v2/admin/users/{username}", tag = "administration", params(("username" = String, Path)), request_body = UpdateUserRequest, responses((status = 200, body = crate::services::UserItem), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(patch, path = "/api/v2/admin/users/{username}", tag = "administration", params(("username" = String, Path)), request_body = UpdateUserRequest, responses((status = 200, body = crate::services::UserItem), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: `subsonic_password` was given while the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`)")))]
 pub async fn update_user(
     State(state): State<AppState>,
     Path(username): Path<String>,
@@ -73,6 +73,9 @@ pub async fn update_user(
     Json(request): Json<UpdateUserRequest>,
 ) -> Result<Json<crate::services::UserItem>, ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
+    if request.subsonic_password.is_some() {
+        require_subsonic(&state)?;
+    }
     state
         .services
         .update_user(
@@ -108,7 +111,7 @@ pub async fn delete_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(put, path = "/api/v2/admin/users/{username}/subsonic-credential", tag = "administration", params(("username" = String, Path)), request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(put, path = "/api/v2/admin/users/{username}/subsonic-credential", tag = "administration", params(("username" = String, Path)), request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn set_subsonic_credential(
     State(state): State<AppState>,
     Path(username): Path<String>,
@@ -116,6 +119,7 @@ pub async fn set_subsonic_credential(
     Json(request): Json<SetSubsonicCredentialRequest>,
 ) -> Result<Json<SubsonicCredentialResponse>, ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
+    require_subsonic(&state)?;
     let api_key = state
         .services
         .set_subsonic_credential(actor.id, &username, &request.password)
@@ -124,13 +128,14 @@ pub async fn set_subsonic_credential(
     Ok(Json(SubsonicCredentialResponse { api_key }))
 }
 
-#[utoipa::path(delete, path = "/api/v2/admin/users/{username}/subsonic-credential", tag = "administration", params(("username" = String, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(delete, path = "/api/v2/admin/users/{username}/subsonic-credential", tag = "administration", params(("username" = String, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn revoke_subsonic_credential(
     State(state): State<AppState>,
     Path(username): Path<String>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
+    require_subsonic(&state)?;
     state
         .services
         .revoke_subsonic_credential(actor.id, &username)

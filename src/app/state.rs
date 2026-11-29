@@ -46,6 +46,10 @@ pub struct AppState {
     /// `WAVEFLOW_SUBSONIC_LEGACY_CLIENTS`: the `c` values the Subsonic façade
     /// answers in plain Subsonic 1.16.1, without the OpenSubsonic additions.
     pub subsonic_legacy_clients: Arc<[String]>,
+    /// `WAVEFLOW_SUBSONIC_ENABLED`: off, the routes that read or set a
+    /// Subsonic password refuse with `409 subsonic_disabled` (RFC-031
+    /// decision 8), since the password would open nothing.
+    pub subsonic_enabled: bool,
     /// The one-time token first-run setup asks for while no account exists
     /// (RFC-019 decision 1).
     pub setup: Arc<setup_token::SetupGate>,
