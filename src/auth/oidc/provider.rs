@@ -81,6 +81,15 @@ pub struct Vouched {
     pub claims: Map<String, Value>,
 }
 
+/// An OAuth error answer (RFC 6749 §5.2), as far as this server reads it.
+#[derive(Deserialize)]
+struct ErrorAnswer {
+    error: String,
+}
+
+/// The most of an error answer read: its `error` is a short code.
+const ERROR_ANSWER_BYTES: usize = 16 * 1024;
+
 #[derive(Deserialize)]
 struct TokenAnswer {
     id_token: Option<String>,
@@ -88,8 +97,12 @@ struct TokenAnswer {
 }
 
 struct Keys {
-    set: Option<Arc<CoreJsonWebKeySet>>,
-    fetched_at: Option<Instant>,
+    /// The last set fetched, with the address it came from: a set is only
+    /// ever used for the `jwks_uri` that served it.
+    set: Option<(url::Url, Arc<CoreJsonWebKeySet>)>,
+    /// When a fetch was last tried, whether or not it succeeded, so a failing
+    /// keys endpoint is not asked again on every token either.
+    attempted_at: Option<Instant>,
 }
 
 pub struct Provider {
@@ -109,7 +122,7 @@ impl Provider {
             discovery: tokio::sync::Mutex::new(None),
             keys: tokio::sync::Mutex::new(Keys {
                 set: None,
-                fetched_at: None,
+                attempted_at: None,
             }),
         })
     }
@@ -186,26 +199,38 @@ impl Provider {
     }
 
     /// The keys, from cache unless `refetch` asks for fresh ones and the last
-    /// fetch is more than a minute old.
-    async fn keys(
+    /// attempt to fetch them is more than a minute old. A set fetched from
+    /// another `jwks_uri` than the document now names is no cache at all.
+    /// A failed fetch keeps the set already held.
+    pub(super) async fn keys(
         &self,
         discovery: &Discovery,
         refetch: bool,
     ) -> Result<Arc<CoreJsonWebKeySet>, Failure> {
         let mut keys = self.keys.lock().await;
-        if let Some(set) = keys.set.as_ref() {
-            let recent = keys
-                .fetched_at
-                .is_some_and(|fetched_at| fetched_at.elapsed() < KEYS_REFETCH_FLOOR);
-            if !refetch || recent {
-                return Ok(Arc::clone(set));
+        if let Some((uri, set)) = keys.set.as_ref() {
+            if *uri == discovery.jwks_uri {
+                let recent = keys
+                    .attempted_at
+                    .is_some_and(|attempted_at| attempted_at.elapsed() < KEYS_REFETCH_FLOOR);
+                if !refetch || recent {
+                    return Ok(Arc::clone(set));
+                }
             }
         }
+        keys.attempted_at = Some(Instant::now());
         let set: CoreJsonWebKeySet = self.get_json(discovery.jwks_uri.as_str(), None).await?;
         let set = Arc::new(set);
-        keys.set = Some(Arc::clone(&set));
-        keys.fetched_at = Some(Instant::now());
+        keys.set = Some((discovery.jwks_uri.clone(), Arc::clone(&set)));
         Ok(set)
+    }
+
+    /// Moves the last attempt to fetch the keys back by `by`, as if that much
+    /// time had passed.
+    #[cfg(test)]
+    pub(super) async fn age_keys_attempt(&self, by: Duration) {
+        let mut keys = self.keys.lock().await;
+        keys.attempted_at = keys.attempted_at.and_then(|at| at.checked_sub(by));
     }
 
     /// The provider's authorization address for one attempt.
@@ -303,7 +328,25 @@ impl Provider {
             if status.is_client_error() {
                 // Not retried: the provider spends a code on its first
                 // presentation, as this server does.
-                return Err(Failure::Refused);
+                //
+                // `invalid_client` refuses this server's own credentials,
+                // which no caller can cause: a wrong secret or method is the
+                // operator's to fix, so it is said as unavailable and the
+                // caller's slot goes back. Any other refusal — `invalid_grant`
+                // above all — is what an invented code produces. The body is
+                // read only for its `error`, and never logged.
+                let error = read_bounded_body(response, ERROR_ANSWER_BYTES)
+                    .await
+                    .ok()
+                    .and_then(|body| serde_json::from_slice::<ErrorAnswer>(&body).ok())
+                    .map(|answer| answer.error);
+                return Err(if error.as_deref() == Some("invalid_client") {
+                    Failure::Unavailable(
+                        "the token endpoint refused this server's client credentials",
+                    )
+                } else {
+                    Failure::Refused
+                });
             }
             if !status.is_success() {
                 return Err(Failure::Unavailable("the token endpoint answered an error"));

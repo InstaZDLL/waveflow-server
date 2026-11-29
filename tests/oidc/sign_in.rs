@@ -492,3 +492,21 @@ async fn a_provider_that_stalls_its_body_is_cut_off() {
         begun.elapsed()
     );
 }
+
+/// A token endpoint refusing this server's own credentials is the operator's
+/// to fix: the sign-in is said as unavailable, and no caller is charged a
+/// limiter slot for it — twenty-one in a row all reach the provider, where
+/// invented codes stop at twenty.
+#[tokio::test]
+async fn a_refused_client_secret_is_unavailable_and_costs_the_caller_nothing() {
+    let harness = harness(|settings| settings.client_secret = "not the secret".into()).await;
+    for _ in 0..21 {
+        let (status, code) =
+            code_of(sign_in(&harness, "subject-client", "client", json!({})).await).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, "oidc_unavailable")
+        );
+    }
+    assert_eq!(harness.provider.token_requests(), 21);
+}

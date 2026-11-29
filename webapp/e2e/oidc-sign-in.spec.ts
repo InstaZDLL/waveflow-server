@@ -119,6 +119,34 @@ test("a refusal is said in words, with the way back", async ({ page }) => {
   ).toBe("/authorize?client_id=d");
 });
 
+test("the button is freed when the page comes back from the back/forward cache", async ({
+  page,
+}) => {
+  await mockProvider(page, { status: 200, json: session });
+  // `start` never answers: the button stays held while it is pending.
+  await page.route("**/api/v2/web/auth/oidc/start", () => undefined);
+  await page.goto("/login");
+  // Labelled "Please wait…" while held, so found by its class.
+  const button = page.locator("button.login-provider");
+  await page.getByRole("button", { name: "Sign in with Mock IdP" }).click();
+  await expect(button).toBeDisabled();
+  // An ordinary `pageshow` frees nothing…
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: false }),
+    ),
+  );
+  await expect(button).toBeDisabled();
+  // …a restore from the cache, as after Back from the provider, does.
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText("Sign in with Mock IdP");
+});
+
 test("a return this tab did not start asks the server nothing", async ({
   page,
 }) => {

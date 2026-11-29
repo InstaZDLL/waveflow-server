@@ -63,6 +63,16 @@ function ProviderSignIn({
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
+  // Back from the provider's page, the browser may restore this one from its
+  // back/forward cache, as it was when it left: busy. Only such a restore
+  // frees the button; while `start` is pending it stays held.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
   if (!provider.available_here) {
     return (
       <p className="muted">

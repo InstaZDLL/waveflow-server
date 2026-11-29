@@ -314,7 +314,11 @@ never the address or the answer.
 
 **Off until an operator sets `WAVEFLOW_OIDC_ISSUER`**
 ([RFC-031](../rfcs/RFC-031-oidc-sign-in.md)), and then the server contacts
-only the provider it names, which is the operator's own.
+the issuer and the addresses its discovery document names: the token, keys
+and userinfo endpoints. Those may be on another host than the issuer's, under
+`https`, as the provider chose; the server does not hold them to the issuer's
+host. Which of them receives what is below: the token endpoint the client
+secret, userinfo the access token, the keys endpoint nothing but the request.
 
 **What is sent, and when.** Nothing at boot. The first sign-in fetches
 `<issuer>/.well-known/openid-configuration`, refetched hourly while sign-ins

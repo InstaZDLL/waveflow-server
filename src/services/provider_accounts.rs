@@ -241,8 +241,13 @@ impl DomainServices {
     }
 
     /// Whether `account`'s role is the provider's to set: an admin group is
-    /// configured and the account is linked to this issuer.
-    pub(super) async fn role_is_providers(&self, account: Uuid) -> Result<bool, ServiceError> {
+    /// configured and the account is linked to this issuer. Asked on the
+    /// caller's connection, so a write transaction reads it under the gate.
+    pub(super) async fn role_is_providers(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        account: Uuid,
+    ) -> Result<bool, ServiceError> {
         let Some(roles) = &self.provider_roles else {
             return Ok(false);
         };
@@ -251,7 +256,7 @@ impl DomainServices {
         )
         .bind(account.to_string())
         .bind(&roles.issuer)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(connection)
         .await?;
         Ok(linked.is_some())
     }

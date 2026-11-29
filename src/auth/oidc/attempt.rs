@@ -13,6 +13,15 @@ const KIND: &[u8] = b"waveflow/oidc-attempt/v1\0";
 /// How long an attempt may take, from `start` to `complete`.
 pub const ATTEMPT_TTL_MS: i64 = 10 * 60 * 1_000;
 
+/// The longest return address an attempt carries. A desktop's `/authorize?…`
+/// is a few hundred bytes; this leaves the sealed attempt, with every other
+/// field at its largest, well under the size [`Attempt::open`] accepts, so
+/// `start` never hands out a `flow` that `complete` would refuse.
+pub const MAX_RETURN_TO_BYTES: usize = 2 * 1024;
+
+/// The largest `flow` [`Attempt::open`] reads.
+pub const MAX_FLOW_BYTES: usize = 8 * 1024;
+
 /// What an attempt is for. Linking and setup are added with the pull requests
 /// that implement them (RFC-031 decisions 5 and 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +64,7 @@ impl Attempt {
     pub fn open(flow: &str, secret_box: &SecretBox, now_ms: i64) -> Option<Self> {
         // A sealed attempt is a few hundred bytes. Anything far larger is not
         // one, and is refused before it is decoded.
-        if flow.len() > 8 * 1024 {
+        if flow.len() > MAX_FLOW_BYTES {
             return None;
         }
         let bytes = URL_SAFE_NO_PAD.decode(flow).ok()?;
@@ -97,7 +106,8 @@ pub fn binding_hash(binding: &str) -> String {
 /// kept only if it stays on that origin; the **absolute** result is what is
 /// returned, never its path alone, because `/a/..//evil` resolves on the public
 /// origin to the path `//evil`, which used again as a relative reference names
-/// another host. Anything else becomes the public URL's root.
+/// another host. A result longer than [`MAX_RETURN_TO_BYTES`] is not carried
+/// either. Anything else becomes the public URL's root.
 pub fn resolve_return_to(public_url: &str, value: Option<&str>) -> String {
     let Ok(base) = url::Url::parse(public_url) else {
         return public_url.to_owned();
@@ -113,7 +123,12 @@ pub fn resolve_return_to(public_url: &str, value: Option<&str>) -> String {
         return root;
     }
     match base.join(value) {
-        Ok(resolved) if resolved.origin() == base.origin() => resolved.to_string(),
+        Ok(resolved)
+            if resolved.origin() == base.origin()
+                && resolved.as_str().len() <= MAX_RETURN_TO_BYTES =>
+        {
+            resolved.to_string()
+        }
         _ => root,
     }
 }

@@ -114,6 +114,35 @@ fn a_return_address_stays_on_the_public_origin() {
     );
 }
 
+/// What `start` seals, `complete` must open: a return address long enough to
+/// push the attempt past [`attempt::MAX_FLOW_BYTES`] is not carried.
+#[test]
+fn every_attempt_start_seals_is_one_complete_opens() {
+    let public = "https://music.example.org";
+    let long = format!("/authorize?{}", "a".repeat(10 * 1024));
+    assert_eq!(
+        resolve_return_to(public, Some(&long)),
+        "https://music.example.org/"
+    );
+    let longest = format!(
+        "/authorize?{}",
+        "a".repeat(attempt::MAX_RETURN_TO_BYTES - public.len() - "/authorize?".len())
+    );
+    let kept = resolve_return_to(public, Some(&longest));
+    assert_eq!(kept.len(), attempt::MAX_RETURN_TO_BYTES);
+    // Every other field at its largest: a device name of 120 control
+    // characters, each six bytes once escaped into JSON.
+    let secret_box = secret_box();
+    let worst = Attempt {
+        device_name: "\u{1}".repeat(120),
+        return_to: kept.clone(),
+        ..attempt(2_000)
+    };
+    let sealed = worst.seal(&secret_box).unwrap();
+    assert!(sealed.len() <= attempt::MAX_FLOW_BYTES, "{}", sealed.len());
+    assert_eq!(Attempt::open(&sealed, &secret_box, 1_000), Some(worst));
+}
+
 #[test]
 fn a_state_is_spent_once_and_the_set_fails_closed() {
     let spent = spent::SpentStates::default();
@@ -206,4 +235,105 @@ fn an_endpoint_is_https_unless_issuer_and_endpoint_are_both_on_loopback() {
         &url("http://idp.lan/"),
         &url("http://idp.lan/token")
     ));
+}
+
+/// A keys endpoint at `/a/keys` and `/b/keys` that counts its requests and
+/// answers 500 while `failing` is set.
+async fn keys_server() -> (
+    String,
+    std::sync::Arc<std::sync::Mutex<(usize, usize)>>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    let counts = Arc::new(Mutex::new((0usize, 0usize)));
+    let failing = Arc::new(AtomicBool::new(false));
+    let answer = |failing: &AtomicBool| {
+        if failing.load(Ordering::SeqCst) {
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        } else {
+            axum::Json(serde_json::json!({ "keys": [] })).into_response()
+        }
+    };
+    use axum::response::IntoResponse;
+    let router = axum::Router::new()
+        .route(
+            "/a/keys",
+            axum::routing::get({
+                let (counts, failing) = (Arc::clone(&counts), Arc::clone(&failing));
+                move || async move {
+                    counts.lock().unwrap().0 += 1;
+                    answer(&failing)
+                }
+            }),
+        )
+        .route(
+            "/b/keys",
+            axum::routing::get({
+                let (counts, failing) = (Arc::clone(&counts), Arc::clone(&failing));
+                move || async move {
+                    counts.lock().unwrap().1 += 1;
+                    answer(&failing)
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (address, counts, failing)
+}
+
+fn discovery_with_keys_at(jwks_uri: &str) -> Discovery {
+    let url = |value: &str| url::Url::parse(value).unwrap();
+    Discovery {
+        authorization_endpoint: url("http://127.0.0.1/authorize"),
+        token_endpoint: url("http://127.0.0.1/token"),
+        userinfo_endpoint: None,
+        jwks_uri: url(jwks_uri),
+        algorithms: provider::allowed_algorithms(&[]),
+    }
+}
+
+#[tokio::test]
+async fn keys_are_held_per_address_and_a_failed_fetch_waits_like_a_good_one() {
+    use std::sync::atomic::Ordering;
+    let (address, counts, failing) = keys_server().await;
+    let settings = OidcSettings {
+        issuer: address.clone(),
+        client_id: "client".into(),
+        client_secret: "secret".into(),
+        scopes: vec!["openid".into()],
+        name: "IdP".into(),
+        username_claim: "preferred_username".into(),
+        groups_claim: "groups".into(),
+        allowed_groups: Vec::new(),
+        admin_group: None,
+        auto_create: false,
+        token_auth_method: crate::config::TokenAuthMethod::ClientSecretBasic,
+        redirect_uri: "http://localhost:4533/login/oidc".into(),
+    };
+    let provider = provider::Provider::new(settings, Duration::from_secs(5)).unwrap();
+    let a = discovery_with_keys_at(&format!("{address}/a/keys"));
+    let b = discovery_with_keys_at(&format!("{address}/b/keys"));
+
+    provider.keys(&a, false).await.unwrap();
+    assert_eq!(*counts.lock().unwrap(), (1, 0));
+    // The document now names another address: the set from the first is no
+    // cache for it, whatever the minute says.
+    provider.keys(&b, false).await.unwrap();
+    assert_eq!(*counts.lock().unwrap(), (1, 1));
+    // Same address, within the minute: held.
+    provider.keys(&b, true).await.unwrap();
+    assert_eq!(*counts.lock().unwrap(), (1, 1));
+
+    // A minute later the endpoint fails: one request, and the set is kept.
+    provider.age_keys_attempt(Duration::from_secs(61)).await;
+    failing.store(true, Ordering::SeqCst);
+    assert!(provider.keys(&b, true).await.is_err());
+    assert_eq!(*counts.lock().unwrap(), (1, 2));
+    // The failed attempt starts the minute too: nothing more is asked.
+    for _ in 0..3 {
+        provider.keys(&b, true).await.unwrap();
+    }
+    assert_eq!(*counts.lock().unwrap(), (1, 2));
 }
