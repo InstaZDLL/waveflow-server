@@ -7,6 +7,11 @@
 use super::*;
 use crate::auth::oidc::Identity;
 
+/// The account an identity is linked to, with whether it is disabled.
+const LINKED_ACCOUNT: &str = "SELECT a.id, a.disabled FROM account_oidc_identity i \
+     JOIN account a ON a.id = i.user_id \
+     WHERE i.issuer = ? AND i.subject = ?";
+
 /// What the operator decided about accounts the provider vouches for.
 #[derive(Debug, Clone, Copy)]
 pub struct ProviderAccountPolicy<'a> {
@@ -36,27 +41,13 @@ impl DomainServices {
         policy: ProviderAccountPolicy<'_>,
     ) -> Result<Uuid, ServiceError> {
         let now = now_ms();
-        let linked = sqlx::query(
-            "SELECT a.id, a.disabled FROM account_oidc_identity i \
-             JOIN account a ON a.id = i.user_id \
-             WHERE i.issuer = ? AND i.subject = ?",
-        )
-        .bind(&identity.issuer)
-        .bind(&identity.subject)
-        .fetch_optional(self.db.pool())
-        .await?;
+        let linked = sqlx::query(LINKED_ACCOUNT)
+            .bind(&identity.issuer)
+            .bind(&identity.subject)
+            .fetch_optional(self.db.pool())
+            .await?;
         if let Some(row) = linked {
-            if row.try_get::<i64, _>("disabled")? != 0 {
-                tracing::warn!(
-                    reason = "the linked account is disabled",
-                    "an OIDC sign-in was refused"
-                );
-                return Err(ServiceError::Forbidden);
-            }
-            let id = parse_uuid(row.try_get("id")?)?;
-            self.after_provider_sign_in(id, identity, policy, now)
-                .await?;
-            return Ok(id);
+            return self.sign_in_linked(row, identity, policy, now).await;
         }
 
         if !policy.auto_create {
@@ -90,8 +81,21 @@ impl DomainServices {
                 .await
                 .map_err(|_| ServiceError::Unavailable)??;
 
-        let _writer = self.db.writer_guard().await;
-        let mut tx = self.db.begin_write(&_writer).await?;
+        let writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&writer).await?;
+        // Asked again under the writer gate: two first sign-ins of one
+        // identity, in two tabs, both find no link above, and the second must
+        // sign in to the account the first made rather than fail on it.
+        let linked = sqlx::query(LINKED_ACCOUNT)
+            .bind(&identity.issuer)
+            .bind(&identity.subject)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(row) = linked {
+            drop(tx);
+            drop(writer);
+            return self.sign_in_linked(row, identity, policy, now).await;
+        }
         let id = Uuid::new_v4();
         // `WHERE EXISTS`: while no account exists, the first one is the
         // setup's, made with the setup token (RFC-019). Checked in the insert
@@ -149,6 +153,27 @@ impl DomainServices {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        Ok(id)
+    }
+
+    /// A linked account: refused when disabled, otherwise signed in to.
+    async fn sign_in_linked(
+        &self,
+        row: sqlx::sqlite::SqliteRow,
+        identity: &Identity,
+        policy: ProviderAccountPolicy<'_>,
+        now: i64,
+    ) -> Result<Uuid, ServiceError> {
+        if row.try_get::<i64, _>("disabled")? != 0 {
+            tracing::warn!(
+                reason = "the linked account is disabled",
+                "an OIDC sign-in was refused"
+            );
+            return Err(ServiceError::Forbidden);
+        }
+        let id = parse_uuid(row.try_get("id")?)?;
+        self.after_provider_sign_in(id, identity, policy, now)
+            .await?;
         Ok(id)
     }
 

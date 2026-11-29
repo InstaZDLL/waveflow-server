@@ -75,10 +75,10 @@ function ProviderSignIn({
     try {
       // The address a desktop's `/authorize?…` left before the detour
       // through sign-in: the server checks it and seals it into the attempt.
+      // Kept until the sign-in succeeds, so a retry after a refusal still
+      // goes back to the desktop's consent.
       const returnTo = sessionStorage.getItem("waveflow.after-login");
-      const redirect = await startOidcSignIn(returnTo);
-      sessionStorage.removeItem("waveflow.after-login");
-      window.location.assign(redirect);
+      window.location.assign(await startOidcSignIn(returnTo));
     } catch (failure) {
       onError(
         failure instanceof ApiError && failure.code === ORIGIN_REJECTED

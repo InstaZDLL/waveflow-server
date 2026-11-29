@@ -289,28 +289,31 @@ impl Provider {
                 form.push(("client_secret", self.settings.client_secret.as_str()));
             }
         }
-        let response = tokio::time::timeout(
-            self.timeout,
-            request
+        // One deadline for the answer's headers and its body together: a
+        // provider that sends headers and then stalls must not hold the
+        // sign-in past it.
+        let body = tokio::time::timeout(self.timeout, async {
+            let response = request
                 .header("accept", "application/json")
                 .form(&form)
-                .send(),
-        )
+                .send()
+                .await
+                .map_err(|_| Failure::Unavailable("the token endpoint could not be reached"))?;
+            let status = response.status();
+            if status.is_client_error() {
+                // Not retried: the provider spends a code on its first
+                // presentation, as this server does.
+                return Err(Failure::Refused);
+            }
+            if !status.is_success() {
+                return Err(Failure::Unavailable("the token endpoint answered an error"));
+            }
+            read_bounded_body(response, MAX_ANSWER_BYTES)
+                .await
+                .map_err(|_| Failure::Unavailable("the token answer could not be read"))
+        })
         .await
-        .map_err(|_| Failure::Unavailable("the token endpoint did not answer in time"))?
-        .map_err(|_| Failure::Unavailable("the token endpoint could not be reached"))?;
-        let status = response.status();
-        if status.is_client_error() {
-            // Not retried: the provider spends a code on its first
-            // presentation, as this server does.
-            return Err(Failure::Refused);
-        }
-        if !status.is_success() {
-            return Err(Failure::Unavailable("the token endpoint answered an error"));
-        }
-        let body = read_bounded_body(response, MAX_ANSWER_BYTES)
-            .await
-            .map_err(|_| Failure::Unavailable("the token answer could not be read"))?;
+        .map_err(|_| Failure::Unavailable("the token endpoint did not answer in time"))??;
         serde_json::from_slice(&body)
             .map_err(|_| Failure::Unavailable("the token answer is not JSON"))
     }
@@ -387,16 +390,21 @@ impl Provider {
         if let Some(bearer) = bearer {
             request = request.bearer_auth(bearer);
         }
-        let response = tokio::time::timeout(self.timeout, request.send())
-            .await
-            .map_err(|_| Failure::Unavailable("the provider did not answer in time"))?
-            .map_err(|_| Failure::Unavailable("the provider could not be reached"))?;
-        if !response.status().is_success() {
-            return Err(Failure::Unavailable("the provider answered an error"));
-        }
-        let body = read_bounded_body(response, MAX_ANSWER_BYTES)
-            .await
-            .map_err(|_| Failure::Unavailable("the provider's answer could not be read"))?;
+        // Headers and body under one deadline, as for the token request.
+        let body = tokio::time::timeout(self.timeout, async {
+            let response = request
+                .send()
+                .await
+                .map_err(|_| Failure::Unavailable("the provider could not be reached"))?;
+            if !response.status().is_success() {
+                return Err(Failure::Unavailable("the provider answered an error"));
+            }
+            read_bounded_body(response, MAX_ANSWER_BYTES)
+                .await
+                .map_err(|_| Failure::Unavailable("the provider's answer could not be read"))
+        })
+        .await
+        .map_err(|_| Failure::Unavailable("the provider did not answer in time"))??;
         serde_json::from_slice(&body)
             .map_err(|_| Failure::Unavailable("the provider's answer is not the JSON expected"))
     }

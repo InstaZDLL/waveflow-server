@@ -265,3 +265,17 @@ async fn the_last_administrator_is_never_demoted_by_the_group() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(json_body(response).await["user"]["role"], "admin");
 }
+
+/// Two first sign-ins of one identity at once — two tabs — make one account,
+/// and both sign in to it: the link is asked again under the writer gate.
+#[tokio::test]
+async fn two_first_sign_ins_of_one_identity_make_one_account() {
+    let harness = harness(|_| {}).await;
+    let (left, right) = tokio::join!(
+        sign_in(&harness, "subject-twice", "twice", json!({})),
+        sign_in(&harness, "subject-twice", "twice", json!({}))
+    );
+    assert_eq!(left.status(), StatusCode::OK);
+    assert_eq!(right.status(), StatusCode::OK);
+    assert_eq!(accounts(&harness.state).await, 2);
+}

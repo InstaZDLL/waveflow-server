@@ -43,6 +43,9 @@ pub struct Knobs {
     pub keys_fetches: usize,
     /// Merged over the discovery document.
     pub discovery: Map<String, Value>,
+    /// When set, the token endpoint sends its headers and then never its
+    /// body.
+    pub stall_token_body: bool,
 }
 
 pub struct MockProvider {
@@ -190,6 +193,14 @@ async fn token(
 ) -> Response {
     let mut knobs = shared.knobs.lock().unwrap();
     knobs.token_requests += 1;
+    if knobs.stall_token_body {
+        let never = futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from_stream(never))
+            .unwrap();
+    }
     let basic = format!(
         "Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!(

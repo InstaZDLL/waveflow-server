@@ -471,3 +471,24 @@ async fn invented_provider_errors_are_counted_like_invented_codes() {
     );
     assert_eq!(harness.provider.token_requests(), 0);
 }
+
+/// A provider that sends its headers and then stalls is still bounded by the
+/// provider's deadline, headers and body together: the sign-in answers
+/// `oidc_unavailable` rather than hanging until the request's own timeout.
+#[tokio::test]
+async fn a_provider_that_stalls_its_body_is_cut_off() {
+    let harness = harness(|_| {}).await;
+    harness.provider.knobs.lock().unwrap().stall_token_body = true;
+    let started = start(&harness).await;
+    let begun = std::time::Instant::now();
+    let (status, code) = code_of(complete(&harness, &started, "any-code").await).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "oidc_unavailable")
+    );
+    assert!(
+        begun.elapsed() < std::time::Duration::from_secs(25),
+        "{:?}",
+        begun.elapsed()
+    );
+}

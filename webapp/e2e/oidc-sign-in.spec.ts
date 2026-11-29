@@ -87,6 +87,10 @@ test("signing in through the provider completes on this origin and lands home", 
     error: null,
   });
   await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  // Used, so gone.
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("waveflow.after-login")),
+  ).toBeNull();
 });
 
 test("a refusal is said in words, with the way back", async ({ page }) => {
@@ -95,6 +99,9 @@ test("a refusal is said in words, with the way back", async ({ page }) => {
     json: { code: "oidc_account_unavailable", message: "refused" },
   });
   await page.goto("/login");
+  await page.evaluate(() =>
+    sessionStorage.setItem("waveflow.after-login", "/authorize?client_id=d"),
+  );
   await page.getByRole("button", { name: "Sign in with Mock IdP" }).click();
   await expect(
     page.getByText(
@@ -106,6 +113,10 @@ test("a refusal is said in words, with the way back", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "Back to sign-in" }),
   ).toBeVisible();
+  // A refusal keeps the desktop's address, for the retry.
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("waveflow.after-login")),
+  ).toBe("/authorize?client_id=d");
 });
 
 test("a return this tab did not start asks the server nothing", async ({

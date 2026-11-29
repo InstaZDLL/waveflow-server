@@ -53,7 +53,11 @@ export function OidcReturnPage() {
       code: query.get("code"),
       error: query.get("error"),
     }).then(
-      (returnTo) => window.location.assign(returnTo),
+      (returnTo) => {
+        // Signed in: the address left by the detour has been used.
+        sessionStorage.removeItem("waveflow.after-login");
+        window.location.assign(returnTo);
+      },
       (failure: unknown) => setRefusal(refusalOf(failure)),
     );
   }, []);
