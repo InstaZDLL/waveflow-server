@@ -22,7 +22,11 @@ type Started = {
 export type KeptAttempt = {
   flow: string;
   binding: string;
-  expires_at: number;
+  /**
+   * When this tab kept it, on this browser's clock. The attempt's expiry is
+   * on the server's, and the two are never compared here.
+   */
+  kept_at: number;
 };
 
 /**
@@ -56,13 +60,16 @@ export async function startOidcSignIn(
   const kept: KeptAttempt = {
     flow: started.flow,
     binding: started.binding,
-    expires_at: started.expires_at,
+    kept_at: Date.now(),
   };
   sessionStorage.setItem(KEY + started.state, JSON.stringify(kept));
   return started.redirect_to;
 }
 
-/** How long past its expiry an abandoned attempt is kept in the tab. */
+/**
+ * How long this tab keeps an attempt nobody came back for, by its own clock:
+ * a day, where an attempt lives ten minutes on the server's.
+ */
 const STALE_AFTER_MS = 24 * 60 * 60 * 1_000;
 
 /**
@@ -72,8 +79,9 @@ const STALE_AFTER_MS = 24 * 60 * 60 * 1_000;
  *
  * Whether it is still valid is the server's to say: `expires_at` is on the
  * server's clock, which this browser's may not match, and `complete` checks
- * it again. Other attempts are dropped only when unreadable or a day past
- * their expiry, a margin no clock drifts by.
+ * it again. Other attempts are dropped only when unreadable, or kept a day
+ * ago by this tab's clock, which compares two readings of the same clock and
+ * so holds however far it drifts from the server's.
  */
 export function takeOidcAttempt(
   state: string,
@@ -92,7 +100,7 @@ export function takeOidcAttempt(
     if (key === KEY + state) {
       sessionStorage.removeItem(key);
       if (kept?.flow && kept.binding) taken = kept;
-    } else if (!kept || kept.expires_at + STALE_AFTER_MS <= now) {
+    } else if (!kept || now - kept.kept_at >= STALE_AFTER_MS) {
       sessionStorage.removeItem(key);
     }
   }
