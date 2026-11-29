@@ -4,10 +4,11 @@
 - **Implemented by**: four pull requests, in this order.
   [#476](https://github.com/InstaZDLL/waveflow-server/pull/476) is the first:
   the origin of sessions and codes and its `legacy` migration (decision 7),
-  and `WAVEFLOW_SUBSONIC_ENABLED` (decision 8). Still to come: signing in
-  through the provider alongside a password (decisions 1 to 4, 6, 10 to 12),
-  then the links (decision 5), then the provider-only mode (decision 7's
-  table, setup and switch). The *Status* field above never flips in this
+  and `WAVEFLOW_SUBSONIC_ENABLED` (decision 8).
+  [#477](https://github.com/InstaZDLL/waveflow-server/pull/477) is the second:
+  signing in through the provider alongside a password (decisions 1 to 4, 6,
+  10 to 12). Still to come: the links (decision 5), then the provider-only
+  mode (decision 7's table, setup and switch). The *Status* field above never flips in this
   project; this line is the one that says what is running.
 - **Date**: 2026-11-28
 - **Authors**: the WaveFlow project
