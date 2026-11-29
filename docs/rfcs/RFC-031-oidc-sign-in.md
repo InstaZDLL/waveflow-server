@@ -82,8 +82,9 @@ Code flow**, with:
   accepts;
 - **`state`** and **`nonce`**, both 256 random bits drawn per attempt;
 - **the `query` response mode**, the default. `form_post` would bring the
-  answer back as a cross-site `POST`, which only a `SameSite=None` cookie
-  survives, and nothing in this server is `SameSite=None`.
+  answer back as a cross-site `POST` to a page the server serves by `GET`
+  alone, in a body the page cannot read; `query` hands it to the page
+  (decision 3).
 
 The implicit and hybrid flows are not offered: they put tokens in the
 browser's address bar. Nor is the device flow, which has no use here (see
@@ -117,7 +118,7 @@ variable documented on it, as every setting is. OIDC is off while
 
 **The redirect address is not a setting.** It is built from
 `WAVEFLOW_PUBLIC_URL`:
-`<public URL>/api/v2/web/auth/oidc/callback`, the one value the operator
+`<public URL>/login/oidc`, a page of the web client (decision 3), the one value the operator
 registers at the provider. A second setting that had to agree with the
 first would be one more way to be wrong. So **OIDC requires
 `WAVEFLOW_PUBLIC_URL`**: a provider redirects to a fixed address, and a
@@ -128,11 +129,11 @@ server that does not know its own cannot name one.
 - an issuer without a client id or a secret, or the reverse;
 - an issuer that is not `https`, except on a loopback host;
 - an issuer without `WAVEFLOW_PUBLIC_URL`, or with a public URL that is not
-  `https`, except on a loopback host. The callback brings the code, the
-  `state` and the flow cookie back to that address; in clear text, whoever
-  sees the request can present all three before the browser does, and the
-  session the callback issues is theirs. `Secure` on the cookie would not
-  help, since the code travels in the query string anyway;
+  `https`, except on a loopback host. The provider brings the code and the
+  `state` back to that address, and the page then sends them with the
+  sealed attempt and its binding; in clear text, whoever sees the requests
+  can present them before the browser does, and the session `complete`
+  issues is theirs;
 - `WAVEFLOW_OIDC_ONLY=true` without an issuer;
 - an admin or allowed group that is empty after trimming;
 - a `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD` other than the two it accepts.
@@ -143,152 +144,168 @@ the sign-in button fails rather than fail to exist.
 
 ## Decision 3 — the round trip, step by step
 
-Three routes, under `/api/v2/web/auth/oidc/`, all on the main listener:
+Two routes under `/api/v2/web/auth/oidc/`, both on the main listener, and one
+page of the web client between them:
 
 1. **`POST /api/v2/web/auth/oidc/start`** — called by the sign-in page, with
    `Origin` checked by `validate_web_origin` as the password sign-in is. It
    takes `{ purpose, device_name, return_to }`, where `purpose` is
    `sign_in`, `link` (decision 5) or `setup` (decision 7). It answers
-   `{ redirect_to }`, the provider's authorization address with
-   `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state`,
-   `nonce`, `code_challenge` and `code_challenge_method=S256`; and it sets
-   the **flow cookie** below. The page then navigates there.
-2. The person signs in at the provider, which sends the browser to
-   **`GET /api/v2/web/auth/oidc/callback?code&state`** (or `?error&state`).
-3. The callback checks the flow, redeems the code, validates the ID token
-   (decision 10), resolves the account (decision 4), issues a web session
-   through `issue_session_for_account` and `web_auth_response`, sets the
-   session cookies, clears the flow cookie, and answers `303` to
-   `return_to`. On a failure it answers `303` to
-   `/login?oidc_error=<code>`, where `<code>` is one of a fixed vocabulary
-   (decision 11), and clears the flow cookie only when that cookie belonged
-   to this callback (see *Concurrent attempts* below).
+   `{ redirect_to, flow, binding }`:
+   - `redirect_to` is the provider's authorization address, with
+     `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state`,
+     `nonce`, `code_challenge` and `code_challenge_method=S256`;
+   - `flow` is the **sealed attempt** below;
+   - `binding` is 256 random bits, whose SHA-256 is sealed in `flow`.
 
-**The flow cookie carries the whole pending attempt, sealed.** Its value is
-the AEAD-sealed tuple `(kind, purpose, state, nonce, PKCE verifier,
-device name, return_to, the account or the invitation for a link, expiry)`,
-under the instance
-key through `SecretBox`, as stream tickets are, with a kind tag of its own so
-that no other sealed value can be presented as one. It is `HttpOnly`,
-`Max-Age=600`, and **`SameSite=Lax`** — not `Strict` like the session's,
-because the callback is a cross-site navigation from the provider, on which
-a `Strict` cookie is not sent. `Lax` is sent on that top-level `GET` and on
-nothing cross-site that can change state.
+   The page keeps `flow` and `binding` in **`sessionStorage`**, then navigates
+   to `redirect_to`.
+2. The person signs in at the provider, which sends the browser to the
+   redirect address, **`<public URL>/login/oidc`**, with `?code&state` (or
+   `?error&state`). That is a route of the web client, not of the API: the
+   server serves the client there, as it serves every client route. The
+   page reads `code` and `state`, takes `flow` and `binding` out of
+   `sessionStorage` — removing them, so a reload has nothing to present —
+   and removes the query from the address bar with `history.replaceState`.
+3. The page calls **`POST /api/v2/web/auth/oidc/complete`**
+   `{ flow, binding, code, state, device_name }`, with `Origin` checked by
+   `validate_web_origin`. The server opens `flow`, checks it against
+   `binding` and `state`, redeems the code, validates the ID token
+   (decision 10), resolves the account (decision 4), and answers as
+   `POST /api/v2/web/auth/login` does: through `issue_session_for_account`
+   and `web_auth_response`, the access token in the body and the session
+   cookies set, plus the `return_to` to navigate to. A failure answers
+   `4xx` with one code of a fixed vocabulary (decision 11), which the page
+   shows. A provider's `?error` is handed to the same route, which answers
+   `oidc_cancelled` or `oidc_failed` and consumes the attempt.
 
-**Its name pins it to this host.** On an `https` public URL — every one but
-loopback, by decision 2 — it is **`__Host-wf_oidc`**, with `Secure`,
-`Path=/` and no `Domain`, which the browser enforces for that prefix. A
-cookie without it could be set for the parent domain by any page on a
-sibling subdomain: an attacker who controls `blog.example.org` would run
-`start` themselves, plant the sealed cookie they got on the victim's browser
-for `example.org`, and send the victim to the callback with their own code
-and `state`. The cookie would open, the `state` would match, and the victim
-would be signed into the attacker's account. `__Host-` refuses a cookie that
-names a `Domain`, so no other host can set or replace it. `Path=/` sends it
-with every request to the server for ten minutes, which costs a few hundred
-bytes. On a loopback public URL, where no other host can reach the browser's
-cookies for it, it is `wf_oidc` with `Path=/api/v2/web/auth/oidc`.
+**The sealed attempt.** `flow` is the AEAD-sealed tuple `(kind, purpose,
+state, nonce, PKCE verifier, SHA-256 of binding, device name, return_to,
+the session or the invitation for a link, expiry ten minutes on)`, sealed
+under the instance key through `SecretBox`, as stream tickets are, with a
+kind tag of its own so that no other sealed value can be presented as one.
+The browser holds it but cannot read or change it.
 
-Sealing it rather than keeping it on the server is deliberate:
+Keeping it in the browser rather than on the server is deliberate:
 
 - **Nothing to fill.** `start` is reachable without an account. A table or
   a map of pending attempts is something any stranger can fill, and either
-  its bound refuses real people or its absence grows without one. A cookie
-  costs the server nothing until it comes back.
+  its bound refuses real people or its absence grows without one. A sealed
+  value costs the server nothing until it comes back.
 - **The verifier never touches the disk**, and a restart forgets nothing that
   matters: an attempt in flight simply completes.
-- **Bound to the browser.** The callback opens the cookie, compares its
-  `state` with the query's in constant time, and refuses on any difference,
-  or on a cookie that is missing, expired or does not open. That is what
-  stops *login CSRF* — an attacker who sends someone to the callback with
-  the attacker's own code, signing them into the attacker's account: the
-  attacker cannot give the victim a cookie that names the attacker's `state`.
 
-**Nothing reaches the provider before the cookie checks out.** The callback
-verifies the flow cookie and `state` first; only then does it call the
-token endpoint. A request forged at the callback without a cookie costs one
-decryption.
+**Why `sessionStorage`, and not a cookie.** An earlier draft carried the
+attempt in a cookie. A cookie is the wrong container for it, for two reasons
+that review found:
+
+- **A cookie can be set by another service on the same host.** Cookies are
+  isolated by host, not by port, and `__Host-` does not change that. A
+  service on `localhost:8000`, or on another port of the server's own
+  host, can set a cookie that the server's pages then receive. A cookie
+  without `__Host-` can be set by any sibling subdomain too. Such a service
+  runs `start` itself, plants the sealed attempt it got in the victim's
+  browser, and sends the victim to the callback with its own code and
+  `state`: the attempt opens, the `state` matches, and the victim is signed
+  into the attacker's account. That is *login CSRF*.
+- **One cookie serves one attempt, and a late answer can erase a newer
+  one.** A callback that clears the cookie after its token exchange can
+  clear the cookie of an attempt started in another tab during that
+  exchange, since a browser knows a cookie by its name, host and path
+  alone.
+
+`sessionStorage` has neither weakness. It belongs to one origin — scheme,
+host **and port** — so no other service, on another port or another host,
+can write into it. And it belongs to one tab: two attempts in two tabs are
+two values, and neither completing touches the other.
+
+**Bound to the browser.** The server refuses at `complete` unless `flow`
+opens, has not expired, its sealed `state` equals the presented one, and
+the SHA-256 of the presented `binding` equals the sealed one, both compared
+in constant time. That `Origin` names the public URL is checked too, and a
+page of another site cannot make that request without a preflight the server
+does not grant. An attacker can still send someone to `/login/oidc` with
+their own code and `state`. The victim's tab, though, holds either nothing
+or its own attempt, whose `state` and binding are not the attacker's, so the
+call fails with `oidc_failed`. The attacker cannot put their attempt into the
+victim's `sessionStorage`: only a script running on the server's own origin
+can, and a script there already acts as the victim on every route. The
+client's Content-Security-Policy (RFC-019) is what keeps such scripts out.
+
+**Nothing reaches the provider before the attempt checks out.** `complete`
+verifies `flow`, `binding` and `state` first; only then does it call the
+token endpoint. A forged call costs one decryption.
 
 **And what reaches it is bounded per address.** `start` is free, so anyone
-can draw cookies and present each with an invented code, and each would
+can draw attempts and present each with an invented code, and each would
 then cost a request to the provider — which may in turn limit this server's
-address and refuse the real sign-ins. So a callback that has passed the
-cookie and `state` checks takes a slot in RFC-017's limiter before the token
-request, under the request's address bucket (RFC-017 decision 2, RFC-030
-decision 1 on the ingress listener) and a fixed account key of its own,
-`oidc`: twenty in a sliding minute, as for passwords. A slot is given back
-when the round trip succeeds, and kept when the provider refuses the code,
-so a person who signs in many times is never refused and a stream of
-invented codes is. Past the limit the callback fails with `oidc_failed`
-without reaching the provider.
+address and refuse the real sign-ins. So a call that has passed those checks
+takes a slot in RFC-017's limiter before the token request, under the
+request's address bucket (RFC-017 decision 2, RFC-030 decision 1 on the
+ingress listener) and a fixed account key of its own, `oidc`: twenty in a
+sliding minute, as for passwords. A slot is given back when the round trip
+succeeds, and kept when the provider refuses the code, so a person who signs
+in many times is never refused and a stream of invented codes is. Past the
+limit the call fails with `oidc_failed` without reaching the provider.
 
-**Concurrent attempts.** A flow cookie is usable once, and two callbacks
-presenting it at the same moment — a double click, a reload, a replay —
-must not both reach the provider. So the callback runs, in this order:
+**Concurrent calls.** An attempt is usable once, and two calls presenting it
+at the same moment — a double click, a replay — must not both reach the
+provider. So `complete` runs, in this order:
 
-1. it opens the cookie and compares its `state` with the query's;
+1. it opens `flow` and checks it against `binding` and `state`;
 2. it takes its limiter slot, as above;
 3. it **reserves the `state`**, by an atomic insert-if-absent into the set
    of spent states, under that set's lock. If the `state` is already there,
-   another callback holds it, and this one fails with `oidc_failed` without
+   another call holds it, and this one fails with `oidc_failed` without
    reaching the provider;
 4. only then does it make the token request.
 
 **A `state` is consumed when it is reserved, whatever follows**: a provider
 that refuses the code, a token that fails validation, an account that cannot
 be resolved, or a success. Nothing makes it usable again, so a failed attempt
-is retried from `start`. A callback refused at step 1 or 2 consumes nothing.
-
-**The last attempt started in a browser wins.** `start` sets the cookie, and
-a second `start` in another tab replaces it. A callback whose `state` does not
-match the cookie it carries — the provider returning to the first tab after
-the second was started — fails with `oidc_superseded` and **leaves the cookie
-as it is**, so the newer attempt still completes. Only a callback whose
-`state` matched clears the cookie, whatever its outcome; a cookie that has
-expired or does not open is cleared too, since it serves no attempt.
+is retried from `start`. A call refused at step 1 or 2 consumes nothing.
+Nothing is cleared in the browser by the server's answer, so an answer
+arriving late cannot disturb an attempt started since.
 
 The set of spent states has a bound of its own, separate from the limiter's
 windows. It holds at most **65,536** entries, a hash of the `state` and its
-expiry each. An entry is pruned only once its cookie has expired, never
+expiry each. An entry is pruned only once its attempt has expired, never
 before, since an evicted `state` could be presented again. When the set is
-full of entries still live, a new callback is refused with `oidc_unavailable`
-at step 3, and a `warn` line says the set is full. It fails closed for the
-next sign-in rather than open for a replay, as RFC-017's table does for a
-new key. What fills it is every callback that passed steps 1 and 2. A code
-the provider refuses keeps its limiter slot, so one address adds at most
-twenty such entries a minute, two hundred in the ten minutes an entry lives.
+full of entries still live, a new call is refused with `oidc_unavailable` at
+step 3, and a `warn` line says the set is full. It fails closed for the next
+sign-in rather than open for a replay, as RFC-017's table does for a new
+key. What fills it is every call that passed steps 1 and 2. A code the
+provider refuses keeps its limiter slot, so one address adds at most twenty
+such entries a minute, two hundred in the ten minutes an entry lives.
 Filling the set with invented codes therefore takes some 330 addresses (or
 IPv6 `/64`s) at once, or tens of thousands of successful round trips, each
-with a code the provider issued. Either way, the cost is to whoever signs in
-through the provider in those ten minutes, and the set empties as entries
-expire.
+with a code the provider issued. Either way, the cost falls on whoever signs
+in through the provider in those ten minutes, and the set empties as
+entries expire.
 
-**`return_to`** is a path inside the client, checked on the server, and
-stricter than `safeInternalPath` (`webapp/src/api/oauth.ts`), which checks
-only the first two characters. A value is refused if it contains any control
-character — U+0000 to U+001F and U+007F — anywhere: a browser removes tabs
-and line breaks from a URL before resolving it, so `/\t/evil.example` would
-become `//evil.example`, another host. Then it is resolved against the
-public URL with the same URL parser the server uses for every address, and
-kept only if the result has the public URL's origin. What is sealed, and
-what the callback's `Location` carries, is that **absolute** URL, never its
-path alone: `/a/..//evil.example` resolves on the public origin to the path
-`//evil.example`, which, extracted and sent back as a relative reference,
-names another host. An absolute URL on the public origin cannot be read
-that way. Anything else becomes the public URL's root. The
-client's `safeInternalPath` gets the same control-character rule, in its
-own pull request.
-It is what carries a desktop's `/authorize?…` through the detour (decision
-9). It is sealed, so the provider never sees it and the browser cannot
-change it on the way back.
+**`return_to`** is a path inside the client, checked on the server. A value
+is refused if it contains any control character — U+0000 to U+001F and
+U+007F — anywhere: a browser removes tabs and line breaks from a URL before
+resolving it, so `/\t/evil.example` would become `//evil.example`, another
+host. The client's `safeInternalPath` (`webapp/src/api/oauth.ts`) has refused
+them since #475. Then the value is resolved against the public URL with the
+same URL parser the server uses for every address, and kept only if the
+result has the public URL's origin. What is sealed, and what `complete`
+answers, is that **absolute** URL, never its path alone: `/a/..//evil.example`
+resolves on the public origin to the path `//evil.example`, which, extracted
+and used as a relative reference, names another host. An absolute URL on the
+public origin cannot be read that way. Anything else becomes the public
+URL's root. It is what carries a desktop's `/authorize?…` through the
+detour (decision 9). It is sealed, so the provider never sees it and the
+browser cannot change it on the way back.
 
-**The flow stays on the public address.** `start` passes
+**The flow stays on the public address.** `start` and `complete` pass
 `validate_web_origin`, which, with `WAVEFLOW_PUBLIC_URL` set — and decision 2
 requires it — refuses every other origin, exactly as the password sign-in has
 since #469. A page opened at `http://192.168.1.10:4533` therefore says that
 signing in through the provider is done from the public address, and links
-to it, rather than set a cookie on an address the provider will never send
-the browser back to.
+to it, rather than start an attempt in a `sessionStorage` the provider will
+never send the browser back to.
 
 ## Decision 4 — which account an identity is
 
@@ -320,7 +337,7 @@ existing link**: a different issuer is a different set of people, even when
 it names the same provider moved to a new address. The operator guide says
 so, and how to carry the links across (decision 5's administrative link).
 
-At the callback, once the token is valid:
+At `complete`, once the token is valid:
 
 1. **A link exists** for (issuer, `sub`): that account. If it is disabled,
    the attempt is refused like a wrong password is.
@@ -378,8 +395,8 @@ Three ways, and none matches a name:
   <provider>* calls `POST /api/v2/web/auth/oidc/start` with
   `purpose=link`, authenticated by the session's bearer token besides the
   origin check. That must be an interactive session — a web or native
-  session, never an API token. **The flow cookie seals the session's id**,
-  not only the account's. At the callback, the link is made only if that
+  session, never an API token. **The sealed attempt carries the session's id**,
+  not only the account's. At `complete`, the link is made only if that
   session is still live: not revoked, its refresh not expired, and still the
   account's. Signing out, a password reset that revokes the account's
   sessions, or an administrator revoking the device between `start` and the
@@ -393,8 +410,8 @@ Three ways, and none matches a name:
   `POST /api/v2/admin/users/{username}/oidc/invitation`, the administration
   page, or `waveflow-server account oidc-invite <username>`, answers a
   one-time address, shown once, valid 24 hours. Whoever opens it signs in at
-  the provider (`purpose=link`, with the invitation sealed in the flow
-  cookie), and the identity that comes back is linked to that account. Only
+  the provider (`purpose=link`, with the invitation sealed in the
+  attempt), and the identity that comes back is linked to that account. Only
   the invitation's SHA-256 hash is stored, in a table of its own beside the
   link table, and it is spent by its first redemption, successful or not, as
   an authorization code is. Issuing a new one for the account revokes the
@@ -523,7 +540,7 @@ and both work for every account that has what they need.
 - **the first administrator is created through the provider**: the setup
   page, given the setup token (RFC-019), calls `start` with `purpose=setup`
   and the token. The token is checked there, in constant time, as it is
-  today. At the callback, the gate must still be open, and the account and
+  today. At `complete`, the gate must still be open, and the account and
   its link are created **in one transaction under the writer gate**: the
   account by the statement `bootstrap_admin` already uses, an insert
   `WHERE NOT EXISTS (SELECT 1 FROM account)`, then the link, then the
@@ -531,7 +548,7 @@ and both work for every account that has what they need.
   another setup won, and the transaction writes nothing — no account, no
   link — and fails with `oidc_setup_closed`. Then the gate closes, and the
   first library is made from `WAVEFLOW_MUSIC_DIR`, as the password setup
-  does. Two setup callbacks at once — two browsers, each with its own
+  does. Two setup completions at once — two browsers, each with its own
   token-checked attempt — therefore make exactly one administrator and one
   link. That is the test the implementation must have. The same setup
   through the provider is offered alongside too, where it races the
@@ -627,7 +644,7 @@ remains. That is stated, not hidden:
 own pages: it opens `/authorize` in the system browser, which sends a
 browser with no session to `/login`. With OIDC configured, that page offers
 the provider; its `start` call carries the `/authorize?…` address as
-`return_to`; the callback issues the web session and returns there; the
+`return_to`; `complete` issues the web session and the page returns there; the
 consent and the code exchange proceed exactly as today. The desktop never
 talks to the provider, never holds its tokens, and keeps the session the
 server issues it, rotated as today. Both modes work, since the desktop never
@@ -712,7 +729,7 @@ opened itself:
   present, it is the client id;
 - **`exp`** is in the future and **`iat`** is not, with 60 seconds of
   leeway either way for clocks that disagree;
-- **`nonce`** equals the one sealed in the flow cookie, in constant time;
+- **`nonce`** equals the one sealed in the attempt, in constant time;
 - **`sub`** is present, non-empty, at most 255 bytes.
 
 **Userinfo.** When the document names a `userinfo_endpoint`, it is called
@@ -744,11 +761,10 @@ fixed list, and nothing the provider wrote:
 |---|---|
 | `oidc_unavailable` | Discovery, the token request, the keys or userinfo failed, or timed out. |
 | `oidc_cancelled` | The provider answered `access_denied` — the person declined, or a policy refused them. |
-| `oidc_failed` | The flow cookie, the `state`, the ID token or userinfo did not check out, or the provider answered another error. |
+| `oidc_failed` | The sealed attempt, its binding, the `state`, the ID token or userinfo did not check out, or the provider answered another error. |
 | `oidc_not_allowed` | `WAVEFLOW_OIDC_ALLOWED_GROUPS` lists none of the person's groups. |
 | `oidc_account_unavailable` | No account is linked and none could be created: auto-creation is off, the username claim is missing or invalid, a username is taken, or the linked account is disabled. One code for all of them, so that it never confirms that a given account exists. |
 | `oidc_link_conflict` | A link was asked for, and the identity or the account is already linked. |
-| `oidc_superseded` | Another sign-in was started in this browser after this one; that newer attempt is left to complete (decision 3). |
 | `oidc_setup_closed` | A setup through the provider found an account already there; nothing was created (decision 7). |
 
 The provider's `error_description` is never shown: it is text from another
@@ -756,9 +772,10 @@ host, displayed on this server's page.
 
 **What is logged.** Never a code, a `state`, a `nonce`, a verifier, a token,
 the client secret or a claim's value — the `sub`, the username and the groups
-included. The callback's path is traced like every other, without its query
-string, as `CLAUDE.md` requires. A failure before the provider is reached —
-a missing or stale flow cookie, a `state` that differs — is `debug`, since a
+included. The `/login/oidc` page's path is traced like every other, without
+its query string, as `CLAUDE.md` requires, and the page strips the query
+from its own address once read. A failure before the provider is reached —
+an attempt that does not open, a binding or a `state` that differs — is `debug`, since a
 stranger can produce as many as they like. A failure after it — a provider
 that answered something wrong, or not at all — is a `warn` line naming the
 reason from the table and nothing more, which an operator needs and which
@@ -767,22 +784,22 @@ takes a real round trip to cause. Creations, links and role changes are in
 
 **RFC-017's limiter counts the round trips, not guesses.** Nothing here
 checks a password, so the dummy hash and the verification gate do not
-apply; the limiter's windows bound how many callbacks reach the provider
+apply; the limiter's windows bound how many completions reach the provider
 from one address (decision 3). The provider limits its own sign-in.
 
 **The 404 rule holds.** The administrative routes answer `404` for an
 unknown username like every other account route; the sign-in's refusals
 fold every reason that would name an account into `oidc_account_unavailable`.
 
-**The origin rule holds.** `start` goes through `validate_web_origin`; the
-callback is a navigation and carries no `Origin`, and is protected instead by
-the flow cookie and `state`. The session it issues is the same web session,
+**The origin rule holds.** `start` and `complete` both go through
+`validate_web_origin`, and `complete` is protected besides by the sealed
+attempt, its binding and `state`. The session it issues is the same web session,
 with the same cookies, scoped to the root of the main listener.
 
 ## Decision 12 — Home Assistant's ingress
 
-**The provider's button is not offered in the panel.** Its callback returns
-to `WAVEFLOW_PUBLIC_URL`, an address outside the panel, whose cookies the
+**The provider's button is not offered in the panel.** Its redirect returns
+to `WAVEFLOW_PUBLIC_URL`, an address outside the panel, whose cookies and storage the
 panel never has — the same reason the panel cannot link Last.fm (RFC-030
 decision 8). On the ingress listener, `start` answers
 `409 oidc_unavailable_here`, and the sign-in page there says that signing in
@@ -844,24 +861,24 @@ Every string in the nine locales, as the client's rule requires.
 
 1. **This RFC.**
 2. **The server**, in one pull request: the settings and their boot checks,
-   the migration, the round trip and its sealed cookie, the validation, the
+   the migration, the round trip and its sealed attempt, the validation, the
    account resolution and the links, the groups, the provider-only mode and
    its refusals, `WAVEFLOW_SUBSONIC_ENABLED`, the commands, the routes in
    the OpenAPI document. Its tests run against an in-process provider
    serving discovery, keys, a token endpoint and userinfo, and include, at
-   least: a forged callback without a cookie, with another attempt's cookie,
-   with a differing `state`, with a cookie already spent; the flow cookie
-   set as `__Host-wf_oidc` with `Path=/` and no `Domain` on an `https`
-   public URL; the twenty-first invented code from one address in a minute,
-   which must not reach the provider; a full set of spent states, which
-   refuses a new callback and evicts nothing still live; an ordinary sign-in
-   on an instance with no account, which creates none; an invitation
-   presented twice, and one revoked by a newer one; two callbacks presenting
-   the same cookie at once, of which exactly one reaches the provider; a
-   callback refused by the provider, whose `state` stays spent; an old tab's
-   callback after a newer `start`, which fails with `oidc_superseded` and
-   leaves the newer cookie in place; a link whose session was revoked
-   between `start` and the callback, which links nothing; an owner's unlink
+   least: `complete` without an attempt, with another attempt's, with a
+   binding that differs, with a `state` that differs, with an attempt
+   already spent; the attacker's code and `state` presented beside the
+   victim's own attempt, which fails; no cookie set by `start` at all; the
+   twenty-first invented code from one address in a minute, which must not
+   reach the provider; a full set of spent states, which refuses a new call
+   and evicts nothing still live; an ordinary sign-in on an instance with no
+   account, which creates none; an invitation presented twice, and one
+   revoked by a newer one; two calls presenting the same attempt at once,
+   of which exactly one reaches the provider; a call refused by the
+   provider, whose `state` stays spent; two attempts in two tabs, each
+   completing whatever the order of their answers; a link whose session was
+   revoked between `start` and `complete`, which links nothing; an owner's unlink
    without the right password, and one on an account the provider created;
    a discovery document naming an `http` token, userinfo, authorization or
    keys endpoint beside an `https` issuer, which is refused, and the
@@ -873,7 +890,7 @@ Every string in the nine locales, as the client's rule requires.
    session and through refresh; the boot in that mode revoking every
    password-born session and spending every password-born code, and
    leaving the API tokens; `POST /api/v2/setup` refused with the right
-   token; two setup callbacks at once, which make one administrator and one
+   token; two setup completions at once, which make one administrator and one
    link and leave no half; a `return_to` of `//evil.example`, `/\evil.example`,
    `/<tab>/evil.example` and `/a/..//evil.example`, none of which may send
    the browser off the public origin; an ID token with `alg: none`,
