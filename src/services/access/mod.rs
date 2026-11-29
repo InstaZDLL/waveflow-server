@@ -17,6 +17,25 @@ impl DomainServices {
         }
     }
 
+    /// [`Self::require_admin`] asked again on a write transaction's
+    /// connection, under the writer gate. The first check runs before the gate
+    /// is taken, and a sign-in through the provider may demote the actor in
+    /// between (RFC-031 decision 6): a change that could leave the instance
+    /// with no enabled administrator must be decided on the role as it is
+    /// when the change is written.
+    pub(super) async fn require_admin_in(
+        connection: &mut sqlx::SqliteConnection,
+        actor_id: Uuid,
+    ) -> Result<(), ServiceError> {
+        let admin: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM account WHERE id = ? AND role = 'admin' AND disabled = 0",
+        )
+        .bind(actor_id.to_string())
+        .fetch_optional(connection)
+        .await?;
+        admin.map(|_| ()).ok_or(ServiceError::Forbidden)
+    }
+
     pub(super) async fn resolve_library_ids(
         &self,
         requested: Option<&[Uuid]>,
@@ -77,3 +96,6 @@ impl DomainServices {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

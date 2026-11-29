@@ -40,9 +40,12 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
   verdict, never with its URL or its body.
 
 The server never turns a request it receives into a request of its own, with
-two exceptions: an administrator subscribing to a podcast, or asking for an
-episode, which an operator switches on; and an account setting a radio
-station's image, which an operator can switch off — both below. Radio
+three exceptions: an administrator subscribing to a podcast, or asking for an
+episode, which an operator switches on; an account setting a radio
+station's image, which an operator can switch off; and a sign-in through an
+identity provider, which an operator switches on, and which asks that
+provider to vouch for the person signing in — all three below (the last under
+[Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
 station stream URLs are stored and handed to clients, never fetched; remote entries in
 an imported playlist are dropped; FFmpeg and ffprobe are only ever given local
 files inside a library or the data directory, and are told so: every input is
@@ -309,6 +312,39 @@ coherent, and its page is shown to administrators only, as a link.
 **Kept.** In memory only; a restart asks again. **What it logs**: the version
 read, or a one-word verdict (`unreachable`, `status`, `unreadable`, `invalid`),
 never the address or the answer.
+
+## Signing in through an identity provider (OIDC)
+
+**Off until an operator sets `WAVEFLOW_OIDC_ISSUER`**
+([RFC-031](../rfcs/RFC-031-oidc-sign-in.md)), and then the server contacts
+the issuer and the addresses its discovery document names: the token, keys
+and userinfo endpoints. Those may be on another host than the issuer's, under
+`https`, as the provider chose; the server does not hold them to the issuer's
+host. Which of them receives what is below: the token endpoint the client
+secret, userinfo the access token, the keys endpoint nothing but the request.
+
+**What is sent, and when.** Nothing at boot. The first sign-in fetches
+`<issuer>/.well-known/openid-configuration`, refetched hourly while sign-ins
+happen, and the keys it names, refetched at most once a minute when a token
+names a key the server does not hold. Each sign-in then makes the token
+request, which sends the code the provider issued, the PKCE verifier, the
+redirect address and the client's id and secret (in `Authorization: Basic`,
+or in the body with `client_secret_post`). It makes a userinfo request too,
+with the access token the provider just gave, only when the discovery
+document names a userinfo endpoint and the token answer carries an access
+token. The browser,
+not the server, goes to the provider's sign-in page.
+
+**Under which rules.** The outbound client's, above, and `https` for every
+address the discovery document names, `http` only when the issuer and the
+address are both on a loopback host.
+
+**Kept.** The issuer and the subject (`sub`) of each linked identity, in
+`account_oidc_identity`. Not the ID token, the access token, or any other claim: the
+username claim becomes a new account's name, and the groups are read at
+sign-in and dropped. **What it logs**: a
+reason when a sign-in fails after the provider was reached, never a code, a
+token, a claim or the secret.
 
 ## What the browser contacts
 

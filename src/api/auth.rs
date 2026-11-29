@@ -130,7 +130,12 @@ pub async fn web_login(
         )
         .await
         .map_err(ApiError::from)?;
-    web_auth_response(&state, &CookieScope::of(&state, &ingress, &headers), tokens)
+    web_auth_response(
+        &state,
+        &CookieScope::of(&state, &ingress, &headers),
+        tokens,
+        None,
+    )
 }
 
 #[utoipa::path(
@@ -156,7 +161,12 @@ pub async fn web_refresh(
         .refresh(refresh_token)
         .await
         .map_err(ApiError::from)?;
-    web_auth_response(&state, &CookieScope::of(&state, &ingress, &headers), tokens)
+    web_auth_response(
+        &state,
+        &CookieScope::of(&state, &ingress, &headers),
+        tokens,
+        None,
+    )
 }
 
 #[utoipa::path(
@@ -201,7 +211,7 @@ pub async fn web_logout(
 pub struct SignInAddress(String);
 
 impl SignInAddress {
-    fn on(
+    pub(super) fn on(
         self,
         surface: crate::auth::sign_in::Surface,
     ) -> crate::auth::authentication::SignInClient {

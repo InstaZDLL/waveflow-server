@@ -596,8 +596,25 @@ impl DomainServices {
         let revoke_sessions = web_password_hash.is_some();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        Self::require_admin_in(&mut tx, actor_id).await?;
+        // The role as it is now, under the gate: a sign-in through the
+        // provider may have changed it since the lookup above. Only a request
+        // for another role writes one, so asking for the role the account
+        // already has changes nothing and never puts back one the provider
+        // has just replaced. A change is refused rather than silently undone
+        // by the next sign-in through the provider.
+        let current_role: String = sqlx::query_scalar("SELECT role FROM account WHERE id=?")
+            .bind(account.id.to_string())
+            .fetch_one(&mut *tx)
+            .await?;
+        let role_change = update
+            .admin
+            .filter(|admin| *admin != (current_role == AccountRole::Admin.as_str()));
+        if role_change.is_some() && self.role_is_providers(&mut tx, account.id).await? {
+            return Err(ServiceError::RoleManagedByProvider);
+        }
         sqlx::query("UPDATE account SET role=COALESCE(?, role), disabled=COALESCE(?, disabled), password_hash=COALESCE(?, password_hash), updated_at=? WHERE id=?")
-            .bind(update.admin.map(|value| if value { "admin" } else { "user" })).bind(update.disabled.map(i64::from)).bind(web_password_hash.as_deref()).bind(now_ms()).bind(account.id.to_string()).execute(&mut *tx).await?;
+            .bind(role_change.map(|value| if value { "admin" } else { "user" })).bind(update.disabled.map(i64::from)).bind(web_password_hash.as_deref()).bind(now_ms()).bind(account.id.to_string()).execute(&mut *tx).await?;
         if revoke_sessions {
             sqlx::query("UPDATE session SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL")
                 .bind(now_ms())
@@ -658,10 +675,13 @@ impl DomainServices {
             return Err(ServiceError::Forbidden);
         }
         let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        Self::require_admin_in(&mut tx, actor_id).await?;
         sqlx::query("DELETE FROM account WHERE id=?")
             .bind(account.id.to_string())
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 

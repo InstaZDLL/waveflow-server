@@ -4,10 +4,11 @@
 - **Implemented by**: four pull requests, in this order.
   [#476](https://github.com/InstaZDLL/waveflow-server/pull/476) is the first:
   the origin of sessions and codes and its `legacy` migration (decision 7),
-  and `WAVEFLOW_SUBSONIC_ENABLED` (decision 8). Still to come: signing in
-  through the provider alongside a password (decisions 1 to 4, 6, 10 to 12),
-  then the links (decision 5), then the provider-only mode (decision 7's
-  table, setup and switch). The *Status* field above never flips in this
+  and `WAVEFLOW_SUBSONIC_ENABLED` (decision 8).
+  [#477](https://github.com/InstaZDLL/waveflow-server/pull/477) is the second:
+  signing in through the provider alongside a password (decisions 1 to 4, 6,
+  10 to 12). Still to come: the links (decision 5), then the provider-only
+  mode (decision 7's table, setup and switch). The *Status* field above never flips in this
   project; this line is the one that says what is running.
 - **Date**: 2026-11-28
 - **Authors**: the WaveFlow project
@@ -194,6 +195,11 @@ page of the web client between them:
    `4xx` with one code of a fixed vocabulary (decision 11), which the page
    shows. A provider's `?error` is handed to the same route, which answers
    `oidc_cancelled` or `oidc_failed` and consumes the attempt.
+
+*Amended in the implementation:* the device name is taken by `start` and
+sealed in the attempt, so `complete` does not take it again. And
+`oidc_unavailable` answers `503`, like every other outage of this server,
+rather than a `4xx`: the others are `400` (`oidc_failed`) and `403`.
 
 **The sealed attempt.** `flow` is the AEAD-sealed tuple `(kind, purpose,
 state, nonce, PKCE verifier, SHA-256 of binding, device name, return_to,
@@ -476,8 +482,12 @@ Three ways, and none matches a name:
   the identifier the provider's own pages show. A provider may issue
   *pairwise* subjects, a different `sub` for each client (OpenID Connect
   Core §8), and some derive the `sub` from the user by a setting of the
-  client: Authentik's *subject mode* defaults to a hash of the user's id,
-  not the *UID* its pages show. Authelia does not show the `sub` at all.
+  client, such as Authentik's *subject mode*. Authelia does not show the
+  `sub` at all. *Amended after trying it:* Authentik's default mode,
+  *Based on the User's hashed ID*, gives the user's `uid` as the `sub`,
+  measured against Authentik 2025.8, so this draft's claim that it differs
+  from the identifier Authentik shows was wrong. Its other modes (the user's
+  id, UUID, username or email) do change it.
   The guide says, for each of the four providers, where the right value can
   be read, or which setting makes the displayed identifier the `sub`. Where
   that is not possible, the invitation is the way. Once an identity is
@@ -941,7 +951,7 @@ sign-in in that mode; it is not this RFC's.
 - **Sign-in**: *Sign in with <name>* above the password form alongside, or
   alone in the provider-only mode; the message for each refusal code. The
   page learns which to show from `GET /api/v2/web/auth/methods`
-  (`{ password: bool, oidc: { name } | null }`), unauthenticated, which says
+  (`{ password: bool, oidc: { name, available_here } | null }`, the second false on Home Assistant's ingress), unauthenticated, which says
   nothing a visitor of the page would not see on it.
 - **Settings › Account**: whether the account is linked, *Link* and *Unlink*.
 - **Administration › Users**: who is linked and under which `sub`, the

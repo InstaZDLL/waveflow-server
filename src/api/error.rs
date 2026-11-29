@@ -48,6 +48,15 @@ pub enum ApiError {
     /// off (`WAVEFLOW_SUBSONIC_ENABLED=false`, RFC-031 decision 8): it would
     /// open nothing.
     SubsonicDisabled,
+    /// A role change on an account whose role the OpenID Connect provider
+    /// sets, through `WAVEFLOW_OIDC_ADMIN_GROUP` (RFC-031 decision 6).
+    RoleManagedByProvider,
+    /// A sign-in through the OpenID Connect provider was refused (RFC-031
+    /// decision 11): one code of a fixed list, never what the provider wrote.
+    Oidc(crate::auth::oidc::Refusal),
+    /// The provider's sign-in asked for on Home Assistant's ingress, where its
+    /// redirect cannot come back (RFC-031 decision 12).
+    OidcUnavailableHere,
     Unavailable,
     NotFound,
 }
@@ -82,6 +91,39 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 "share_address_missing",
                 "A share link needs the server's external address, WAVEFLOW_PUBLIC_URL",
+            ),
+            Self::Oidc(refusal) => {
+                use crate::auth::oidc::Refusal;
+                let (status, message) = match refusal {
+                    Refusal::Unavailable => (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "The identity provider could not be reached",
+                    ),
+                    Refusal::Cancelled => (
+                        StatusCode::FORBIDDEN,
+                        "The sign-in was declined at the identity provider",
+                    ),
+                    Refusal::Failed => (StatusCode::BAD_REQUEST, "The sign-in did not succeed"),
+                    Refusal::NotAllowed => (
+                        StatusCode::FORBIDDEN,
+                        "This identity is not in a group allowed on this server",
+                    ),
+                    Refusal::AccountUnavailable => (
+                        StatusCode::FORBIDDEN,
+                        "No account is linked to this identity, and none could be created",
+                    ),
+                };
+                (status, refusal.code(), message)
+            }
+            Self::OidcUnavailableHere => (
+                StatusCode::CONFLICT,
+                "oidc_unavailable_here",
+                "Signing in through the identity provider is done from the server's own address",
+            ),
+            Self::RoleManagedByProvider => (
+                StatusCode::CONFLICT,
+                "role_managed_by_provider",
+                "This account's role follows a group at the identity provider",
             ),
             Self::SubsonicDisabled => (
                 StatusCode::CONFLICT,
@@ -162,6 +204,7 @@ pub(super) fn service_error(error: crate::services::ServiceError) -> ApiError {
         ServiceError::Invalid => ApiError::Validation,
         ServiceError::Conflict => ApiError::Conflict,
         ServiceError::Busy => ApiError::TooManyRequests,
+        ServiceError::RoleManagedByProvider => ApiError::RoleManagedByProvider,
         ServiceError::Unavailable => ApiError::Unavailable,
         ServiceError::Database(error) => db_error(error),
         ServiceError::Security(error) => {

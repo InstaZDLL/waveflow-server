@@ -4,6 +4,7 @@
 
 pub mod authentication;
 pub mod oauth;
+pub mod oidc;
 pub mod security;
 pub mod setup_token;
 pub mod sign_in;

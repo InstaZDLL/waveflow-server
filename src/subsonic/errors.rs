@@ -40,7 +40,7 @@ pub(super) fn internal(error: impl std::fmt::Display) -> ProtocolError {
 pub(super) fn service_protocol(error: ServiceError) -> ProtocolError {
     match error {
         ServiceError::NotFound => not_found(),
-        ServiceError::Forbidden => ProtocolError {
+        ServiceError::Forbidden | ServiceError::RoleManagedByProvider => ProtocolError {
             code: 50,
             message: "User is not authorized for the given operation",
         },

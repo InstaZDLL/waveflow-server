@@ -79,6 +79,7 @@ export type { SessionUser, WebSession } from "./client";
 export {
   ApiError,
   bootstrapAdmin,
+  completeOidcSignIn,
   currentUser,
   ensureSession,
   forgetOnSessionChange,
@@ -161,6 +162,8 @@ export {
 } from "./libraries";
 export type { AuthorizeRequest } from "./oauth";
 export { authorize, isAllowedRedirect, safeInternalPath } from "./oauth";
+export type { KeptAttempt, SignInMethods } from "./oidc";
+export { signInMethods, startOidcSignIn, takeOidcAttempt } from "./oidc";
 export type {
   Bookmark,
   NowPlaying,

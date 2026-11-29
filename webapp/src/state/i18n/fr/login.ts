@@ -32,4 +32,22 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   },
   "login.setupTokenDocker":
     "Avec Docker Compose, cette commande affiche le jeton généré par le serveur ; une valeur définie dans WAVEFLOW_SETUP_TOKEN n’est pas dans ce fichier :",
+  "login.oidcButton": "Se connecter avec {name}",
+  "login.oidcOr": "ou avec un mot de passe",
+  "login.oidcElsewhere":
+    "La connexion avec {name} se fait depuis l’adresse du serveur, pas dans Home Assistant.",
+  "login.oidcStartError":
+    "{name} est injoignable. Réessayez, ou connectez-vous avec un mot de passe.",
+  "oidc.working": "Connexion en cours…",
+  "oidc.failed":
+    "La connexion n’a pas abouti. Recommencez depuis la page de connexion.",
+  "oidc.cancelled":
+    "La connexion a été refusée chez le fournisseur d’identité.",
+  "oidc.unavailable":
+    "Le fournisseur d’identité est injoignable. Réessayez plus tard, ou connectez-vous avec un mot de passe.",
+  "oidc.notAllowed":
+    "Votre identité n’appartient à aucun groupe autorisé sur ce serveur. Demandez à son administrateur.",
+  "oidc.accountUnavailable":
+    "Aucun compte de ce serveur n’est lié à votre identité, et aucun n’a pu être créé. Demandez à son administrateur.",
+  "oidc.back": "Retour à la connexion",
 };

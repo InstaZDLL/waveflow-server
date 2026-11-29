@@ -6,6 +6,7 @@ import { AuthorizePage } from "../../pages/root/authorize-page";
 import { LoginPage } from "../../pages/root/login-page";
 import { NotFoundPage } from "../../pages/root/not-found-page";
 import { OfflinePage } from "../../pages/root/offline-page";
+import { OidcReturnPage } from "../../pages/root/oidc-page";
 import { SharePage } from "../../pages/root/share-page";
 import { RootFrame, Shell } from "../shell";
 
@@ -18,6 +19,16 @@ export const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
   component: LoginPage,
+});
+
+/**
+ * Where the identity provider sends the browser back (RFC-031 decision 3).
+ * Beside the sign-in page: there is no session yet, and this page makes one.
+ */
+export const oidcReturnRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/login/oidc",
+  component: OidcReturnPage,
 });
 
 /**

@@ -184,6 +184,21 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
             webp: quality::probe_webp(&config.ffmpeg_path).await,
         })
         .await?;
+    // Built without reaching the provider: one that is down must not keep the
+    // server from starting (RFC-031 decision 2).
+    let oidc = match (&config.oidc, &config.public_url) {
+        (Some(settings), Some(public_url)) => Some(Arc::new(
+            crate::auth::oidc::OidcService::new(
+                settings.clone(),
+                public_url.clone(),
+                Arc::clone(&secret_box),
+                Arc::clone(auth.sign_in_guard()),
+                std::time::Duration::from_secs(10),
+            )
+            .map_err(|error| anyhow::anyhow!("the OIDC client could not be built: {error}"))?,
+        )),
+        _ => None,
+    };
     Ok(AppState {
         db,
         auth,
@@ -203,6 +218,7 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
         trusted_proxies: config.trusted_proxies.clone().into(),
         subsonic_legacy_clients: config.subsonic_legacy_clients.clone().into(),
         subsonic_enabled: config.subsonic_enabled,
+        oidc,
         setup,
         music_dir: config.music_dir.clone(),
         request_timeout: config.request_timeout,

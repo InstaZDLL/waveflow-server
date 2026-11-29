@@ -32,4 +32,21 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   },
   "login.setupTokenDocker":
     "Con Docker Compose, questo comando mostra il token generato dal server; un valore impostato in WAVEFLOW_SETUP_TOKEN non è in quel file:",
+  "login.oidcButton": "Accedi con {name}",
+  "login.oidcOr": "oppure con una password",
+  "login.oidcElsewhere":
+    "L’accesso con {name} si fa dall’indirizzo del server, non dentro Home Assistant.",
+  "login.oidcStartError":
+    "{name} non è raggiungibile. Riprova, oppure accedi con una password.",
+  "oidc.working": "Accesso in corso…",
+  "oidc.failed":
+    "L’accesso non è andato a buon fine. Ricomincia dalla pagina di accesso.",
+  "oidc.cancelled": "L’accesso è stato rifiutato dal provider di identità.",
+  "oidc.unavailable":
+    "Il provider di identità non è raggiungibile. Riprova più tardi, oppure accedi con una password.",
+  "oidc.notAllowed":
+    "La tua identità non fa parte di un gruppo autorizzato su questo server. Chiedi al suo amministratore.",
+  "oidc.accountUnavailable":
+    "Nessun account di questo server è collegato alla tua identità e non è stato possibile crearne uno. Chiedi al suo amministratore.",
+  "oidc.back": "Torna all’accesso",
 };

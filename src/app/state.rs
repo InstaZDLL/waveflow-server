@@ -50,6 +50,9 @@ pub struct AppState {
     /// Subsonic password refuse with `409 subsonic_disabled` (RFC-031
     /// decision 8), since the password would open nothing.
     pub subsonic_enabled: bool,
+    /// Signing in through an OpenID Connect provider (RFC-031), when one is
+    /// configured.
+    pub oidc: Option<Arc<crate::auth::oidc::OidcService>>,
     /// The one-time token first-run setup asks for while no account exists
     /// (RFC-019 decision 1).
     pub setup: Arc<setup_token::SetupGate>,

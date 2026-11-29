@@ -33,4 +33,22 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   },
   "login.setupTokenDocker":
     "Con Docker Compose, este comando muestra el token que generó el servidor; un valor definido en WAVEFLOW_SETUP_TOKEN no está en ese archivo:",
+  "login.oidcButton": "Iniciar sesión con {name}",
+  "login.oidcOr": "o con una contraseña",
+  "login.oidcElsewhere":
+    "El inicio de sesión con {name} se hace desde la dirección del servidor, no dentro de Home Assistant.",
+  "login.oidcStartError":
+    "No se pudo contactar con {name}. Inténtalo de nuevo o inicia sesión con una contraseña.",
+  "oidc.working": "Iniciando sesión…",
+  "oidc.failed":
+    "El inicio de sesión no se completó. Vuelve a empezar desde la página de inicio de sesión.",
+  "oidc.cancelled":
+    "El inicio de sesión fue rechazado en el proveedor de identidad.",
+  "oidc.unavailable":
+    "No se pudo contactar con el proveedor de identidad. Inténtalo más tarde o inicia sesión con una contraseña.",
+  "oidc.notAllowed":
+    "Tu identidad no está en ningún grupo permitido en este servidor. Pregunta a su administrador.",
+  "oidc.accountUnavailable":
+    "Ninguna cuenta de este servidor está vinculada a tu identidad y no se pudo crear ninguna. Pregunta a su administrador.",
+  "oidc.back": "Volver al inicio de sesión",
 };

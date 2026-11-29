@@ -268,6 +268,7 @@ impl Config {
         };
 
         let ingress = super::ingress::parse_ingress_settings()?;
+        let oidc = super::oidc::parse_oidc_settings(public_url.as_deref())?;
 
         let setup_token = parse_setup_token(read_trimmed_env("WAVEFLOW_SETUP_TOKEN"))?;
         let music_dir = read_trimmed_env("WAVEFLOW_MUSIC_DIR").map(PathBuf::from);
@@ -369,6 +370,7 @@ impl Config {
             allowed_origins,
             trusted_proxies,
             ingress,
+            oidc,
             setup_token,
             music_dir,
             migration_backups,

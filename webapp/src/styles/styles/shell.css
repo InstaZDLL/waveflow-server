@@ -521,3 +521,15 @@ main {
   color: var(--fe-accent-ink);
   font-weight: 700;
 }
+
+/* The identity provider's button (RFC-031): above the password form, as wide
+   as it, outlined so the password's accent button stays the form's own. */
+.login-provider {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.login-divider {
+  text-align: center;
+  font-size: var(--text-xs);
+}
