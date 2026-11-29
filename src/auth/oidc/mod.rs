@@ -207,19 +207,31 @@ impl OidcService {
                 Refusal::Failed
             })?;
 
+        if completion.error.is_none() && completion.code.is_none() {
+            return Err(Refusal::Failed);
+        }
+        // The slot comes before the `state` is reserved on every path, the
+        // provider's errors included: `start` is free, so without it anyone
+        // could present attempt after attempt with an invented `error` and
+        // fill the set of spent states, which then refuses every sign-in.
+        let Ok(reservation) = self.guard.reserve(address, LIMITER_KEY) else {
+            self.guard.note(Surface::Web, Tally::Throttled);
+            return Err(Refusal::Failed);
+        };
+
         if let Some(error) = completion.error {
             self.reserve(&attempt, now_ms)?;
             tracing::debug!("the provider answered an error to an OIDC sign-in");
+            // The slot is kept: an error answered without the provider being
+            // asked costs the caller what an invented code does.
+            drop(reservation);
             return Err(if error == "access_denied" {
                 Refusal::Cancelled
             } else {
                 Refusal::Failed
             });
         }
-        let code = completion.code.ok_or(Refusal::Failed)?;
-
-        let Ok(reservation) = self.guard.reserve(address, LIMITER_KEY) else {
-            self.guard.note(Surface::Web, Tally::Throttled);
+        let Some(code) = completion.code else {
             return Err(Refusal::Failed);
         };
         self.reserve(&attempt, now_ms)?;

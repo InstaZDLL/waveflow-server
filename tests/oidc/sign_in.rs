@@ -443,3 +443,31 @@ async fn home_assistant_s_panel_is_told_to_use_the_server_s_address() {
         );
     }
 }
+
+/// The provider's errors take a limiter slot before the `state` is spent:
+/// otherwise `start` and a `complete` carrying an invented `error`, over and
+/// over, would fill the set of spent states, which then refuses every sign-in.
+#[tokio::test]
+async fn invented_provider_errors_are_counted_like_invented_codes() {
+    let harness = harness(|_| {}).await;
+    for _ in 0..20 {
+        let started = start(&harness).await;
+        let declined = json!({
+            "flow": started.body["flow"],
+            "binding": started.body["binding"],
+            "state": started.body["state"],
+            "error": "server_error"
+        });
+        let (status, _) = code_of(complete_raw(&harness, declined).await).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    // The window is spent: even a genuine code from this address is refused,
+    // and never reaches the provider.
+    let (status, code) =
+        code_of(sign_in(&harness, "subject-after", "after", json!({})).await).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_REQUEST, "oidc_failed")
+    );
+    assert_eq!(harness.provider.token_requests(), 0);
+}
