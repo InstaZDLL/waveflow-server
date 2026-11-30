@@ -1,6 +1,7 @@
 // Deleting an account from administration: one button, then a confirmation
 // that says what goes with it, since nothing brings it back.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ApiError, deleteUser, type User } from "../../../api";
@@ -21,6 +22,7 @@ export function AccountRemoval({
   isSelf: boolean;
 }) {
   const { t } = useI18n();
+  const client = useQueryClient();
   const reload = useReload(administrationQuery().queryKey);
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,8 +35,18 @@ export function AccountRemoval({
     setBusy(true);
     try {
       await deleteUser(user.username);
-      // The card goes once the list is read again. Should that read fail, the
-      // card is left as it was rather than waiting for ever.
+      // The account leaves the cached list at once, so its card goes even if
+      // reading the list again fails: a card left behind would offer a
+      // second deletion that can only answer 404.
+      client.setQueryData(administrationQuery().queryKey, (data) => {
+        if (!data) return data;
+        const [libraries, users] = data;
+        const kept: typeof data = [
+          libraries,
+          users.filter((entry) => entry.id !== user.id),
+        ];
+        return kept;
+      });
       setArming(false);
       reload();
     } catch (failure) {

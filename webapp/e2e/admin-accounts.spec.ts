@@ -46,7 +46,18 @@ test("an administrator deletes another account once they have confirmed", async 
 }) => {
   let gone = false;
   let deleted: string | null = null;
-  await accounts(page, () => (gone ? [] : [account("guest")]));
+  await accounts(page, () => [account("guest")]);
+  // Once the account is gone, reading the list again fails: the card must go
+  // all the same, from the cache, or it would offer a deletion that can only
+  // answer 404.
+  await page.route("**/api/v2/admin/users", (route) =>
+    gone && route.request().method() === "GET"
+      ? route.fulfill({
+          status: 503,
+          json: { code: "unavailable", message: "down" },
+        })
+      : route.fallback(),
+  );
   await page.route("**/api/v2/admin/users/*", (route) => {
     if (route.request().method() !== "DELETE") return route.fallback();
     deleted = new URL(route.request().url()).pathname;
