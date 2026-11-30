@@ -21,6 +21,9 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "{provider} にリンクされていないアカウント: {names}。パスワードを無効にすると、リンクされるまでこれらのアカウントはサインインできません。",
   "admin.unlinked":
     "{provider} にリンクされておらず、サインインできないアカウント: {names}。それぞれに招待を送ってください。",
+  "admin.methodsError":
+    "このサーバーがパスワードを受け付けるか確認できなかったため、まだアカウントを作成できません。",
+  "admin.methodsRetry": "再試行",
   "admin.create": "アカウントを作成",
   "admin.enable": "有効にする",
   "admin.disable": "無効にする",

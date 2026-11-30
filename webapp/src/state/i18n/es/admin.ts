@@ -21,6 +21,9 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Sin vincular a {provider}: {names}. Cuando se desactiven las contraseñas, estas cuentas no podrán iniciar sesión hasta que se vinculen.",
   "admin.unlinked":
     "Sin vincular a {provider} y, por tanto, sin forma de iniciar sesión: {names}. Envía una invitación a cada una.",
+  "admin.methodsError":
+    "No se pudo saber si este servidor acepta contraseñas, así que aún no se puede crear ninguna cuenta.",
+  "admin.methodsRetry": "Reintentar",
   "admin.create": "Crear cuenta",
   "admin.enable": "Activar",
   "admin.disable": "Desactivar",

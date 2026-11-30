@@ -52,7 +52,10 @@ test("the sign-in page offers the provider alone", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await expect(page.getByText("or with a password")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+  // Exactly "Sign in": the provider's button is named "Sign in with …".
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("setup goes through the provider with the setup token", async ({
@@ -80,6 +83,64 @@ test("setup goes through the provider with the setup token", async ({
   await expect(
     page.getByText(/^This server was set up meanwhile/),
   ).toBeVisible();
+});
+
+test("Enter in the setup token goes to the provider", async ({ page }) => {
+  await providerOnly(page, true);
+  const sent = await start(page);
+  let passwordSetups = 0;
+  await page.route("**/api/v2/setup", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    passwordSetups += 1;
+    return route.fulfill({
+      status: 403,
+      json: { code: "password_sign_in_disabled" },
+    });
+  });
+  await page.goto("/login");
+  await page.getByLabel("Setup token").fill("the-setup-token");
+  await page.getByLabel("Setup token").press("Enter");
+  await expect.poll(() => sent.start).not.toBeNull();
+  expect(sent.start).toMatchObject({
+    purpose: "setup",
+    setup_token: "the-setup-token",
+  });
+  expect(passwordSetups).toBe(0);
+});
+
+test("a setup closed meanwhile turns the page back to sign-in", async ({
+  page,
+}) => {
+  let required = true;
+  await page.route("**/api/v2/setup", (route) =>
+    route.fulfill({ json: { required } }),
+  );
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+  await page.route("**/api/v2/web/auth/oidc/start", (route) => {
+    // Another browser finished the setup first.
+    required = false;
+    return route.fulfill({
+      status: 409,
+      json: { code: "oidc_setup_closed", message: "closed" },
+    });
+  });
+  await page.goto("/login");
+  await page.getByLabel("Setup token").fill("the-setup-token");
+  await page.getByRole("button", { name: "Set up with Mock IdP" }).click();
+  await expect(
+    page.getByText(/^This server was set up meanwhile/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Setup token")).toHaveCount(0);
 });
 
 test("a wrong setup token is said before the browser leaves", async ({

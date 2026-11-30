@@ -21,6 +21,9 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Non liés à {provider} : {names}. Une fois les mots de passe désactivés, ces comptes ne pourront plus se connecter tant qu’ils ne sont pas liés.",
   "admin.unlinked":
     "Non liés à {provider}, donc sans moyen de se connecter : {names}. Envoyez une invitation à chacun.",
+  "admin.methodsError":
+    "Impossible de savoir si ce serveur accepte les mots de passe : aucun compte ne peut encore être créé.",
+  "admin.methodsRetry": "Réessayer",
   "admin.create": "Créer le compte",
   "admin.enable": "Activer",
   "admin.disable": "Désactiver",

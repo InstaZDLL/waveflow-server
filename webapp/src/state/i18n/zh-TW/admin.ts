@@ -21,6 +21,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "未連結到 {provider} 的帳號：{names}。關閉密碼後，這些帳號在連結之前將無法登入。",
   "admin.unlinked":
     "未連結到 {provider}、因此無法登入的帳號：{names}。請分別寄送邀請。",
+  "admin.methodsError": "無法確認此伺服器是否接受密碼，因此暫時無法建立帳號。",
+  "admin.methodsRetry": "重試",
   "admin.create": "建立帳號",
   "admin.enable": "啟用",
   "admin.disable": "停用",

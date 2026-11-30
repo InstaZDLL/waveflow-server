@@ -18,6 +18,9 @@ export const admin = {
     "Not linked to {provider}: {names}. Once passwords are turned off, these accounts cannot sign in until they are linked.",
   "admin.unlinked":
     "Not linked to {provider}, and so unable to sign in: {names}. Send each an invitation.",
+  "admin.methodsError":
+    "Whether this server takes passwords could not be read, so no account can be created yet.",
+  "admin.methodsRetry": "Try again",
   "admin.create": "Create account",
   "admin.enable": "Enable",
   "admin.disable": "Disable",

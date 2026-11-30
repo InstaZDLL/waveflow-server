@@ -21,6 +21,9 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "{provider}에 연결되지 않은 계정: {names}. 비밀번호를 끄면 이 계정들은 연결될 때까지 로그인할 수 없습니다.",
   "admin.unlinked":
     "{provider}에 연결되지 않아 로그인할 수 없는 계정: {names}. 각 계정에 초대를 보내세요.",
+  "admin.methodsError":
+    "이 서버가 비밀번호를 받는지 확인할 수 없어 아직 계정을 만들 수 없습니다.",
+  "admin.methodsRetry": "다시 시도",
   "admin.create": "계정 만들기",
   "admin.enable": "사용",
   "admin.disable": "사용 중지",

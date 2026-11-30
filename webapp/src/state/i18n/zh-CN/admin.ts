@@ -21,6 +21,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "未关联到 {provider} 的账户：{names}。关闭密码后，这些账户在关联之前将无法登录。",
   "admin.unlinked":
     "未关联到 {provider}、因而无法登录的账户：{names}。请分别发送邀请。",
+  "admin.methodsError": "无法确认此服务器是否接受密码，因此暂时无法创建账户。",
+  "admin.methodsRetry": "重试",
   "admin.create": "创建账户",
   "admin.enable": "启用",
   "admin.disable": "停用",

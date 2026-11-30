@@ -45,9 +45,11 @@ export function AdminPage() {
   // here. Starting another replaces it rather than stacking panels.
   const [watchedScan, setWatchedScan] = useState<string | null>(null);
   const { data: value, error } = useQuery(administrationQuery());
-  const { data: methods, isPending: methodsPending } = useQuery(
-    signInMethodsQuery(),
-  );
+  const {
+    data: methods,
+    isError: methodsFailed,
+    refetch: retryMethods,
+  } = useQuery(signInMethodsQuery());
   if (!value) return <Loading error={error} />;
   const [libraries, users] = value;
   // Passwords unless the server says they are off (RFC-031 decision 7): an
@@ -243,11 +245,20 @@ export function AdminPage() {
                 </p>
               </>
             )}
-            {/* Held until the server has said whether passwords are on: the
-                form shown before that could be the wrong one. */}
-            <button type="submit" disabled={userBusy || methodsPending}>
+            {/* Held until the server has said whether passwords are on, and
+                while it has not been able to: the form shown without that
+                answer could be the wrong one. */}
+            <button type="submit" disabled={userBusy || !methods}>
               {userBusy ? t("admin.creating") : t("admin.create")}
             </button>
+            {methodsFailed && !methods ? (
+              <p className="error" role="alert">
+                {t("admin.methodsError")}{" "}
+                <button type="button" onClick={() => void retryMethods()}>
+                  {t("admin.methodsRetry")}
+                </button>
+              </p>
+            ) : null}
           </form>
           {unlinked.length > 0 ? (
             <p className="muted">

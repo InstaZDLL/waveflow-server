@@ -22,6 +22,9 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Non collegati a {provider}: {names}. Una volta disattivate le password, questi account non potranno accedere finché non saranno collegati.",
   "admin.unlinked":
     "Non collegati a {provider}, quindi senza modo di accedere: {names}. Invia un invito a ciascuno.",
+  "admin.methodsError":
+    "Non è stato possibile sapere se questo server accetta le password, quindi non si può ancora creare alcun account.",
+  "admin.methodsRetry": "Riprova",
   "admin.create": "Crea account",
   "admin.enable": "Attiva",
   "admin.disable": "Disattiva",

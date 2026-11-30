@@ -21,6 +21,9 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Nicht mit {provider} verknüpft: {names}. Sobald Passwörter ausgeschaltet sind, können sich diese Konten erst nach einer Verknüpfung anmelden.",
   "admin.unlinked":
     "Nicht mit {provider} verknüpft und daher ohne Anmeldung: {names}. Schicke jedem eine Einladung.",
+  "admin.methodsError":
+    "Ob dieser Server Passwörter annimmt, ließ sich nicht lesen, daher kann noch kein Konto angelegt werden.",
+  "admin.methodsRetry": "Erneut versuchen",
   "admin.create": "Konto erstellen",
   "admin.enable": "Aktivieren",
   "admin.disable": "Deaktivieren",
