@@ -220,6 +220,31 @@ async fn still_entitled(state: &AppState, opened: &OpenedBy) -> bool {
         .unwrap_or(false)
 }
 
+/// The close frame that says why the socket ends.
+fn credential_ended() -> Message {
+    Message::Close(Some(axum::extract::ws::CloseFrame {
+        code: CREDENTIAL_ENDED,
+        reason: "the credential that opened this socket no longer authenticates".into(),
+    }))
+}
+
+/// Sends a notice, every one of them, the catch-up included, only once the
+/// credential has been asked again: nothing more is said to a credential that
+/// has ended, not even that the account it lost is still active. Answers
+/// whether the socket goes on.
+async fn send_entitled_notice(
+    sender: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    state: &AppState,
+    opened: &OpenedBy,
+    cursor: i64,
+) -> bool {
+    if !still_entitled(state, opened).await {
+        let _ = sender.send(credential_ended()).await;
+        return false;
+    }
+    send_sync_notice(sender, cursor).await.is_ok()
+}
+
 pub(super) async fn serve_sync_socket(
     socket: WebSocket,
     state: AppState,
@@ -230,17 +255,12 @@ pub(super) async fn serve_sync_socket(
     let (mut sender, mut receiver) = socket.split();
     let mut notices = state.sync.subscribe();
     if let Ok(cursor) = state.sync.latest_user_cursor(user_id).await {
-        if cursor > after && send_sync_notice(&mut sender, cursor).await.is_err() {
+        // The upgrade authenticated, but the credential may have ended while
+        // the cursor was read: the catch-up is a notice like the others.
+        if cursor > after && !send_entitled_notice(&mut sender, &state, &opened, cursor).await {
             return;
         }
     }
-    // Ends the socket with a close frame that says why.
-    let credential_ended = || {
-        Message::Close(Some(axum::extract::ws::CloseFrame {
-            code: CREDENTIAL_ENDED,
-            reason: "the credential that opened this socket no longer authenticates".into(),
-        }))
-    };
     let mut heartbeat = tokio::time::interval(state.sync_socket_heartbeat);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     heartbeat.tick().await;
@@ -259,13 +279,7 @@ pub(super) async fn serve_sync_socket(
             },
             notice = notices.recv() => match sync_notice_action(&state.sync, user_id, notice).await {
                 Ok(SyncNoticeAction::Send(cursor)) => {
-                    // Nothing more is said to a credential that has ended,
-                    // not even that the account it lost is still active.
-                    if !still_entitled(&state, &opened).await {
-                        let _ = sender.send(credential_ended()).await;
-                        break;
-                    }
-                    if send_sync_notice(&mut sender, cursor).await.is_err() {
+                    if !send_entitled_notice(&mut sender, &state, &opened, cursor).await {
                         break;
                     }
                 }

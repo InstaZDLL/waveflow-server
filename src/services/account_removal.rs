@@ -11,30 +11,34 @@ impl DomainServices {
     /// ([`ServiceError::Conflict`]), and recorded as `account.deleted`.
     pub async fn delete_user(&self, actor_id: Uuid, username: &str) -> Result<(), ServiceError> {
         self.require_admin(actor_id).await?;
-        let account = self
-            .db
-            .account_by_username(username)
-            .await?
-            .ok_or(ServiceError::NotFound)?;
-        if account.id == actor_id {
-            return Err(ServiceError::Forbidden);
-        }
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         Self::require_admin_in(&mut tx, actor_id).await?;
+        // Looked up under the writer gate, not before it: two administrators
+        // deleting the same account at once would otherwise both find it, and
+        // the second would record a deletion it never made.
+        let account: Option<(String, String)> =
+            sqlx::query_as("SELECT id, username FROM account WHERE username = ? COLLATE NOCASE")
+                .bind(username)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let (id, username) = account.ok_or(ServiceError::NotFound)?;
+        if id == actor_id.to_string() {
+            return Err(ServiceError::Forbidden);
+        }
         // A library is owned by one account and outlives none of its members,
         // so its owner is refused rather than taking everyone's catalogue with
         // it; the schema would refuse too (`ON DELETE RESTRICT`), as an error
         // nobody could read. Disabling stays open to such an account.
         let owned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library WHERE owner_user_id=?")
-            .bind(account.id.to_string())
+            .bind(&id)
             .fetch_one(&mut *tx)
             .await?;
         if owned > 0 {
             return Err(ServiceError::Conflict);
         }
         sqlx::query("DELETE FROM account WHERE id=?")
-            .bind(account.id.to_string())
+            .bind(&id)
             .execute(&mut *tx)
             .await?;
         // In the same transaction, so no deletion goes unrecorded. The row
@@ -45,9 +49,9 @@ impl DomainServices {
              VALUES (?, 'account.deleted', ?, ?, json_object('username', ?))",
         )
         .bind(actor_id.to_string())
-        .bind(account.id.to_string())
+        .bind(&id)
         .bind(now_ms())
-        .bind(&account.username)
+        .bind(&username)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
