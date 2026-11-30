@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { ApiError, startOidcLink, unlinkOwnOidc } from "../../api";
-import { ownOidcLinkQuery } from "../../api/queries";
+import { ownOidcLinkQuery, signInMethodsQuery } from "../../api/queries";
 import { Loading, useReload } from "../../components/layout/page-shell";
 import { type Locale, useI18n } from "../../state/i18n";
 
@@ -28,6 +28,9 @@ export function IdentityProviderPanel() {
   const { locale, t } = useI18n();
   const reload = useReload(ownOidcLinkQuery().queryKey);
   const { data: value, error } = useQuery(ownOidcLinkQuery());
+  // Inside Home Assistant's ingress `start` is refused, as at sign-in: the
+  // provider can only send the browser back to the server's own address.
+  const { data: methods } = useQuery(signInMethodsQuery());
   const [busy, setBusy] = useState(false);
   const [arming, setArming] = useState(false);
   const [password, setPassword] = useState("");
@@ -154,9 +157,13 @@ export function IdentityProviderPanel() {
       ) : (
         <>
           <p className="muted">{t("identity.none", { provider })}</p>
-          <button type="button" disabled={busy} onClick={() => void link()}>
-            {busy ? t("login.wait") : t("identity.link", { provider })}
-          </button>
+          {methods?.oidc?.available_here === false ? (
+            <p className="muted">{t("identity.linkElsewhere", { provider })}</p>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => void link()}>
+              {busy ? t("login.wait") : t("identity.link", { provider })}
+            </button>
+          )}
         </>
       )}
       {failed ? (

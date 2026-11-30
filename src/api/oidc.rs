@@ -59,6 +59,16 @@ pub struct OidcLinked {
     pub return_to: String,
 }
 
+/// What `complete` answers, as the document describes it: a session, or for
+/// an owner's link [`OidcLinked`]. The handler builds the response itself,
+/// cookies included, so this type only names the two shapes.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum OidcCompleted {
+    SignedIn(WebAuthResponse),
+    Linked(OidcLinked),
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OidcStartResponse {
     /// The provider's authorization address, for the page to navigate to.
@@ -197,7 +207,7 @@ pub async fn oidc_start(
     tag = "authentication",
     request_body = OidcCompleteRequest,
     responses(
-        (status = 200, body = WebAuthResponse, description = "Signed in: the same session a password sign-in gives, with `return_to`. A link by the owner answers `OidcLinked` instead, and the session it has stays"),
+        (status = 200, body = OidcCompleted, description = "Signed in: the same session a password sign-in gives, with `return_to`. A link by the owner answers `OidcLinked` instead, and the session it has stays"),
         (status = 400, body = ErrorResponse, description = "`oidc_failed`: the attempt, its binding, the state, the ID token or userinfo did not check out, or the provider refused the code"),
         (status = 403, body = ErrorResponse, description = "`oidc_cancelled`, `oidc_not_allowed` or `oidc_account_unavailable`; or the Origin was refused (`forbidden`, `origin_rejected`)"),
         (status = 404, body = ErrorResponse, description = "No identity provider is configured"),
@@ -218,7 +228,7 @@ pub async fn oidc_complete(
     }
     validate_web_origin(&state, &ingress, &headers)?;
     let address = client.on(crate::auth::sign_in::Surface::Web).address;
-    let completed = oidc
+    let answered = oidc
         .complete(
             Completion {
                 flow: &request.flow,
@@ -232,51 +242,41 @@ pub async fn oidc_complete(
         )
         .await
         .map_err(ApiError::Oidc)?;
+    // The provider has answered for an identity: an invitation is spent now,
+    // before that identity is admitted and whatever the link's outcome, so
+    // that no one it was not for can try it again.
+    let invited = match answered.purpose() {
+        Purpose::Link(LinkTarget::Invitation { token_hash }) => {
+            Some(spend_invitation(&state, token_hash).await?)
+        }
+        _ => None,
+    };
+    let completed = answered.admit().map_err(ApiError::Oidc)?;
     let settings = oidc.settings();
     let subject = completed.identity.subject.as_str();
-    match &completed.purpose {
-        Purpose::SignIn => {}
-        // The provider has answered for an identity: the invitation is spent
-        // now, whatever the link's outcome, and that identity then signs in
-        // to the account it was for.
-        Purpose::Link(LinkTarget::Invitation { token_hash }) => {
-            let token_hash = URL_SAFE_NO_PAD
-                .decode(token_hash)
-                .map_err(|_| ApiError::Oidc(Refusal::Failed))?;
-            let invited = state
-                .services
-                .spend_oidc_invitation(&token_hash)
-                .await
-                .map_err(service_error)?
-                .ok_or_else(|| {
-                    tracing::warn!(
-                        reason = "the invitation was spent or expired meanwhile",
-                        "an OIDC link was refused"
-                    );
-                    ApiError::Oidc(Refusal::Failed)
-                })?;
-            state
-                .services
-                .link_identity(invited, invited, subject)
-                .await
-                .map_err(link_refusal)?;
-        }
+    if let Some(invited) = invited {
+        // Linked, and that identity then signs in to the account it was for.
+        state
+            .services
+            .link_identity(invited, invited, subject)
+            .await
+            .map_err(link_refusal)?;
+    } else if let Purpose::Link(LinkTarget::Session {
+        session_id,
+        user_id,
+    }) = &completed.purpose
+    {
         // The owner, signed in: linked, and the session they have stays.
-        Purpose::Link(LinkTarget::Session {
-            session_id,
-            user_id,
-        }) => {
-            state
-                .services
-                .link_identity_for_session(*session_id, *user_id, subject)
-                .await
-                .map_err(link_refusal)?;
-            return Ok(Json(OidcLinked {
-                linked: true,
-                return_to: completed.return_to,
-            })
-            .into_response());
-        }
+        state
+            .services
+            .link_identity_for_session(*session_id, *user_id, subject)
+            .await
+            .map_err(link_refusal)?;
+        return Ok(Json(OidcLinked {
+            linked: true,
+            return_to: completed.return_to,
+        })
+        .into_response());
     }
     let account = state
         .services
@@ -313,6 +313,27 @@ pub async fn oidc_complete(
         tokens,
         Some(completed.return_to),
     )
+}
+
+/// Spends the invitation an attempt carried, by the SHA-256 it sealed, and
+/// gives the account it was for; one spent or expired meanwhile is
+/// `oidc_failed`.
+async fn spend_invitation(state: &AppState, token_hash: &str) -> Result<Uuid, ApiError> {
+    let token_hash = URL_SAFE_NO_PAD
+        .decode(token_hash)
+        .map_err(|_| ApiError::Oidc(Refusal::Failed))?;
+    state
+        .services
+        .spend_oidc_invitation(&token_hash)
+        .await
+        .map_err(service_error)?
+        .ok_or_else(|| {
+            tracing::warn!(
+                reason = "the invitation was spent or expired meanwhile",
+                "an OIDC link was refused"
+            );
+            ApiError::Oidc(Refusal::Failed)
+        })
 }
 
 /// A link refused: the identity or the account already linked is

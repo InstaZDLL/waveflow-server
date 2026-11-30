@@ -18,6 +18,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.password": "La tua password",
   "identity.confirmUnlink": "Scollega da {provider}",
   "identity.linkError": "{provider} non è raggiungibile. Riprova più tardi.",
+  "identity.linkElsewhere":
+    "Il collegamento con {provider} si fa dall’indirizzo del server, non dentro Home Assistant.",
   "identity.unlinkError":
     "Non è stato possibile rimuovere il collegamento. Riprova.",
   "identity.signInAgain":

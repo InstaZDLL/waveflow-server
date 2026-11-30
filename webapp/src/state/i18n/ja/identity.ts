@@ -19,6 +19,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.confirmUnlink": "{provider} との連携を解除",
   "identity.linkError":
     "{provider} に接続できませんでした。あとでもう一度お試しください。",
+  "identity.linkElsewhere":
+    "{provider} とのリンクは Home Assistant 内ではなく、サーバー自身のアドレスから行います。",
   "identity.unlinkError":
     "連携を解除できませんでした。もう一度お試しください。",
   "identity.signInAgain":

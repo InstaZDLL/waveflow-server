@@ -16,6 +16,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.password": "你的密码",
   "identity.confirmUnlink": "解除与 {provider} 的关联",
   "identity.linkError": "无法连接 {provider}。请稍后再试。",
+  "identity.linkElsewhere":
+    "与 {provider} 关联需在服务器自己的地址上进行，而不是在 Home Assistant 中。",
   "identity.unlinkError": "无法解除关联。请重试。",
   "identity.signInAgain":
     "请先重新登录：这需要一个由你本人打开的会话，而不是由令牌授权的会话。",

@@ -322,6 +322,7 @@ pub const SCALAR_PATH: &str = "/reference";
         api::OidcStartResponse,
         api::OidcCompleteRequest,
         api::OidcLinked,
+        api::OidcCompleted,
         api::OwnOidcLink,
         api::OidcUnlinkRequest,
         api::OidcInvitationResponse,

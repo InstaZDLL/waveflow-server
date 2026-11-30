@@ -89,6 +89,30 @@ test("an owner links their account from Settings and comes back to it", async ({
   await expect.poll(() => new URL(page.url()).pathname).toBe("/settings");
 });
 
+test("inside Home Assistant, Settings says where to link instead", async ({
+  page,
+}) => {
+  await ownLink(page, false);
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: true,
+        oidc: { name: "Mock IdP", available_here: false },
+      },
+    }),
+  );
+  await page.goto("/settings");
+  await expect(page.getByText(/^Not linked\./)).toBeVisible();
+  await expect(
+    page.getByText(
+      "Linking to Mock IdP is done from the server’s own address, not inside Home Assistant.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Link to Mock IdP" }),
+  ).toHaveCount(0);
+});
+
 test("a link refused says why and leads back to Settings", async ({ page }) => {
   await ownLink(page, false);
   await provider(page, "state-conflict", () => ({

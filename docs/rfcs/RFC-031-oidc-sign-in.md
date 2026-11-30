@@ -529,7 +529,9 @@ route.
 
 - **When an invitation is spent.** It is spent once the provider has
   answered for an identity, whatever the link then does — a link refused
-  because that identity is another account's spends it too. A sign-in
+  because that identity is another account's spends it too, and so does an
+  identity in none of the `allowed_groups`, which is spent before it is
+  refused, so that no one else can try the same address. A sign-in
   declined at the provider, or a provider that could not be reached, brought
   no identity back and leaves it usable, so the person tries the same address
   again rather than asking for a new one. `start` checks that the invitation

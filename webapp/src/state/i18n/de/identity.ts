@@ -19,6 +19,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.confirmUnlink": "Von {provider} lösen",
   "identity.linkError":
     "{provider} ist nicht erreichbar. Versuche es später erneut.",
+  "identity.linkElsewhere":
+    "Die Verknüpfung mit {provider} erfolgt über die Adresse des Servers, nicht in Home Assistant.",
   "identity.unlinkError":
     "Die Verknüpfung konnte nicht gelöst werden. Versuche es erneut.",
   "identity.signInAgain":

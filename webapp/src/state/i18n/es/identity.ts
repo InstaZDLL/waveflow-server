@@ -19,6 +19,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.confirmUnlink": "Desvincular de {provider}",
   "identity.linkError":
     "No se pudo contactar con {provider}. Inténtalo más tarde.",
+  "identity.linkElsewhere":
+    "La vinculación con {provider} se hace desde la dirección del servidor, no dentro de Home Assistant.",
   "identity.unlinkError": "No se pudo quitar el vínculo. Inténtalo de nuevo.",
   "identity.signInAgain":
     "Vuelve a iniciar sesión primero: hace falta una sesión que abriste tú, no una que autorizó un token.",

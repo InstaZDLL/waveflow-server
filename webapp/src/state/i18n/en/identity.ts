@@ -15,6 +15,8 @@ export const identity = {
   "identity.password": "Your password",
   "identity.confirmUnlink": "Unlink from {provider}",
   "identity.linkError": "{provider} could not be reached. Try again later.",
+  "identity.linkElsewhere":
+    "Linking to {provider} is done from the server’s own address, not inside Home Assistant.",
   "identity.unlinkError": "The link could not be removed. Try again.",
   "identity.signInAgain":
     "Sign in again first: this needs a session you opened yourself, not one a token authorized.",

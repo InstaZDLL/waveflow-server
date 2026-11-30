@@ -19,6 +19,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.confirmUnlink": "{provider} 연결 해제",
   "identity.linkError":
     "{provider}에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+  "identity.linkElsewhere":
+    "{provider} 연결은 Home Assistant 안이 아니라 서버 주소에서 해요.",
   "identity.unlinkError": "연결을 해제하지 못했습니다. 다시 시도하세요.",
   "identity.signInAgain":
     "먼저 다시 로그인하세요. 토큰이 승인한 세션이 아니라 직접 연 세션이 필요합니다.",

@@ -327,6 +327,38 @@ async fn an_invitation_is_spent_by_the_identity_that_comes_back() {
 }
 
 #[tokio::test]
+async fn an_invitation_is_spent_by_an_identity_the_groups_refuse() {
+    let harness = harness(|settings| settings.allowed_groups = vec!["music".into()]).await;
+    let (_, admin_token) = admin_with_api_token(&harness.state, "inviter").await;
+    let erin = plain_account(&harness.state, "erin").await;
+    let secret = invite(&harness, &admin_token, "erin").await;
+
+    // An identity in none of the allowed groups came back: refused, and the
+    // invitation is spent all the same, so no one else can try it.
+    let started = started(&harness, start_invited(&harness, &secret).await).await;
+    let refused = vouch(
+        &harness,
+        &started,
+        "subject-stranger",
+        "stranger",
+        json!({"groups": ["video"]}),
+    )
+    .await;
+    let (status, code) = code_of(refused).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::FORBIDDEN, "oidc_not_allowed")
+    );
+    assert_eq!(invitations(&harness.state).await, 0);
+    assert!(linked_subject(&harness.state, erin).await.is_none());
+    let (status, code) = code_of(start_invited(&harness, &secret).await).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_REQUEST, "oidc_failed")
+    );
+}
+
+#[tokio::test]
 async fn an_administrator_links_by_subject_and_unlinks() {
     let harness = harness(|_| {}).await;
     let (_, admin_token) = admin_with_api_token(&harness.state, "operator").await;
@@ -345,7 +377,12 @@ async fn an_administrator_links_by_subject_and_unlinks() {
     let response = sign_in(&harness, "subject-gina", "not-gina", json!({})).await;
     assert_eq!(json_body(response).await["user"]["username"], "gina");
 
-    assert_eq!(put("subject-other").await.status(), StatusCode::CONFLICT);
+    // The code a link through the provider answers, not a bare `conflict`.
+    let (status, code) = code_of(put("subject-other").await).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::CONFLICT, "oidc_link_conflict")
+    );
     for invalid in ["", "subject\nwith a line break"] {
         assert_eq!(
             put(invalid).await.status(),

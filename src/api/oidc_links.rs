@@ -126,7 +126,7 @@ pub(crate) fn invitation_address(public_url: &str, token: &str) -> String {
     )
 }
 
-#[utoipa::path(put, path = "/api/v2/admin/users/{username}/oidc", tag = "administration", params(("username" = String, Path)), request_body = OidcSubjectRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse, description = "No such account, or no identity provider is configured"), (status = 409, body = ErrorResponse, description = "The identity is another account's, or this account is already linked"), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(put, path = "/api/v2/admin/users/{username}/oidc", tag = "administration", params(("username" = String, Path)), request_body = OidcSubjectRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse, description = "No such account, or no identity provider is configured"), (status = 409, body = ErrorResponse, description = "`oidc_link_conflict`: the identity is another account's, or this account is already linked"), (status = 422, body = ErrorResponse)))]
 pub async fn link_oidc_subject(
     State(state): State<AppState>,
     Path(username): Path<String>,
@@ -138,7 +138,14 @@ pub async fn link_oidc_subject(
         .services
         .link_oidc_subject(actor.id, &username, &request.subject)
         .await
-        .map_err(service_error)?;
+        .map_err(|error| match error {
+            // The code a link through the provider answers, so a client
+            // reads one refusal whichever way the link was asked.
+            crate::services::ServiceError::Conflict => {
+                ApiError::Oidc(crate::auth::oidc::Refusal::LinkConflict)
+            }
+            other => service_error(other),
+        })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
