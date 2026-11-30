@@ -18,7 +18,9 @@ export {
   libraryMembersQuery,
   librarySettingsQuery,
   ownApiTokensQuery,
+  ownOidcLinkQuery,
   ownSubsonicCredentialQuery,
+  signInMethodsQuery,
 } from "./administration";
 export {
   albumQuery,

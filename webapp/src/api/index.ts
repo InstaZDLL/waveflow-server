@@ -162,8 +162,24 @@ export {
 } from "./libraries";
 export type { AuthorizeRequest } from "./oauth";
 export { authorize, isAllowedRedirect, safeInternalPath } from "./oauth";
-export type { KeptAttempt, SignInMethods } from "./oidc";
-export { signInMethods, startOidcSignIn, takeOidcAttempt } from "./oidc";
+export type {
+  KeptAttempt,
+  OidcLink,
+  OwnOidcLink,
+  SignInMethods,
+} from "./oidc";
+export {
+  issueOidcInvitation,
+  linkOidcSubject,
+  ownOidcLink,
+  signInMethods,
+  startOidcInvitation,
+  startOidcLink,
+  startOidcSignIn,
+  takeOidcAttempt,
+  unlinkOidc,
+  unlinkOwnOidc,
+} from "./oidc";
 export type {
   Bookmark,
   NowPlaying,

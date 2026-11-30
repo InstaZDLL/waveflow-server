@@ -340,7 +340,8 @@ address the discovery document names, `http` only when the issuer and the
 address are both on a loopback host.
 
 **Kept.** The issuer and the subject (`sub`) of each linked identity, in
-`account_oidc_identity`. Not the ID token, the access token, or any other claim: the
+`account_oidc_identity`, and for an invitation to link an account only the
+SHA-256 of its secret, deleted when it is spent or replaced. Not the ID token, the access token, or any other claim: the
 username claim becomes a new account's name, and the groups are read at
 sign-in and dropped. **What it logs**: a
 reason when a sign-in fails after the provider was reached, never a code, a

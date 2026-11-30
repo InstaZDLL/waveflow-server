@@ -42,6 +42,25 @@ pub struct UserItem {
     pub disabled: bool,
     pub has_subsonic_credential: bool,
     pub folder_ids: Vec<Uuid>,
+    /// The identity at the configured provider this account is linked to, if
+    /// any (RFC-031 decision 5). Always `None` without a provider.
+    pub oidc: Option<OidcLink>,
+    /// Whether the provider created this account at its first sign-in. Its web
+    /// password was then one nobody knows, so unlinking it may leave it no way
+    /// in, unless an administrator has given it one since.
+    pub created_by_provider: bool,
+    /// Whether the provider sets this account's role, through
+    /// `WAVEFLOW_OIDC_ADMIN_GROUP` (decision 6): a change by hand is refused.
+    pub role_managed_by_provider: bool,
+}
+
+/// A link between an account and an identity at the provider.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct OidcLink {
+    /// The identity's `sub`, as this client receives it.
+    pub subject: String,
+    pub linked_at: i64,
+    pub last_sign_in_at: Option<i64>,
 }
 
 pub struct UserUpdate<'a> {

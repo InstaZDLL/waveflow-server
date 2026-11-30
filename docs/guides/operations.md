@@ -118,6 +118,46 @@ refused (`409 role_managed_by_provider`). The last enabled administrator is
 never demoted by the group: the sign-in goes through and a `warn` line says
 so.
 
+**Linking an account that already exists.** Nothing links an account by its
+name, so an account made before OIDC, or with a password, is linked one of
+three ways:
+
+- **By its owner**, signed in: *Settings › Account › Link to …* goes to the
+  provider and back. The link is made only if the session that asked is still
+  live when the provider answers, and only from a session a person opened, with
+  a password or through the provider — an API token, or a session one
+  authorized, is refused with `403 interactive_session_required`.
+- **By an invitation**: *Administration*, on the account, *Invitation to link*,
+  or `waveflow-server account oidc-invite --actor <admin> --username <name>`.
+  It gives an address valid 24 hours, shown once, whose secret is in the
+  fragment so no log or `Referer` carries it. Whoever opens it signs in at the
+  provider, and that identity is linked to the account and signed in to it. A
+  new invitation replaces the previous one. It is spent once the provider has
+  answered for an identity, whatever the link then does; a sign-in declined or
+  a provider unreachable leaves it usable, so the person tries the same address
+  again. This is the way that needs no identifier from the provider, and the
+  one for carrying accounts to a new issuer.
+- **By the `sub`**: on the account, the *Subject (sub)* field, or
+  `waveflow-server account link-oidc --actor <admin> --username <name>
+  --subject <sub>`. It must be the `sub` this client receives, which is not
+  always the identifier a provider's pages show: see each provider below.
+  When unsure, send an invitation.
+
+An identity already linked to another account, or an account already linked,
+is refused (`oidc_link_conflict`). **Changing `WAVEFLOW_OIDC_ISSUER` matches no
+existing link**, even for the same provider at a new address: send each account
+an invitation after the change.
+
+**Unlinking.** An owner unlinks in *Settings*, typing their password — the one
+gesture that could leave them with no way in. So an account the provider created,
+whose password nobody knows, cannot be unlinked by its owner until an
+administrator gives it a password. An administrator unlinks on the account's
+panel, or with `waveflow-server account unlink-oidc --actor <admin>
+--username <name>`, with no password asked: for an account the provider created,
+the panel says that it may be left with no way in, and to send an invitation or
+set a password. Every link, unlink and invitation is in `audit_event`
+(`oidc.linked`, `oidc.unlinked`, `oidc.invitation_issued`).
+
 **What still uses a password.** The Subsonic apps sign in with their own
 Subsonic password, which OIDC cannot replace. The Android app signs in with a
 username and password, so it cannot sign in an account the provider created
@@ -149,17 +189,20 @@ documentation. Declare a client under `identity_providers.oidc.clients` with
 `scopes: [openid, profile, groups]` and `token_endpoint_auth_method` matching
 `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD`. Recent versions put the username and the
 groups in the userinfo answer rather than the ID token; WaveFlow reads both.
-Set `WAVEFLOW_OIDC_SCOPES=openid profile groups`.
+Set `WAVEFLOW_OIDC_SCOPES=openid profile groups`. Authelia shows no `sub`
+anywhere: link existing accounts by invitation.
 
 **Pocket ID** — not tried against a live instance; from Pocket ID's
 documentation. Create an OIDC client with the callback URL above, not public.
 Groups come with the `groups` scope: set
-`WAVEFLOW_OIDC_SCOPES=openid profile groups`.
+`WAVEFLOW_OIDC_SCOPES=openid profile groups`. Where its pages show the `sub`
+has not been checked: link existing accounts by invitation.
 
 **When it fails**, the sign-in page says which of a few things happened —
 the provider could not be reached, the sign-in was declined there, it did not
-go through, the person is in no allowed group, or no account is linked and
-none could be created. The server's log has a `warn` line with the reason,
+go through, the person is in no allowed group, no account is linked and
+none could be created, or — for a link — the identity or the account is
+already linked. The server's log has a `warn` line with the reason,
 and never a code, a token or a claim's value.
 
 ## Back up two files, together

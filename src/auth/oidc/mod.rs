@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-pub use attempt::{resolve_return_to, Attempt, Purpose, ATTEMPT_TTL_MS};
+pub use attempt::{resolve_return_to, Attempt, LinkTarget, Purpose, ATTEMPT_TTL_MS};
 pub use provider::{Discovery, Failure, Vouched};
 pub use spent::{Unreserved, MAX_SPENT_STATES};
 
@@ -48,6 +48,9 @@ pub enum Refusal {
     /// disabled. One code for all of them, so it never confirms that a given
     /// account exists.
     AccountUnavailable,
+    /// A link was asked for, and the identity or the account is already
+    /// linked.
+    LinkConflict,
 }
 
 impl Refusal {
@@ -58,6 +61,7 @@ impl Refusal {
             Self::Failed => "oidc_failed",
             Self::NotAllowed => "oidc_not_allowed",
             Self::AccountUnavailable => "oidc_account_unavailable",
+            Self::LinkConflict => "oidc_link_conflict",
         }
     }
 }
@@ -91,6 +95,35 @@ pub struct Completed {
     pub device_name: String,
     pub return_to: String,
     pub identity: Identity,
+}
+
+/// What the provider answered, before `allowed_groups` is applied. The
+/// attempt's purpose can be read, to spend what it carried; the identity is
+/// reached only through [`Answered::admit`].
+#[derive(Debug)]
+#[must_use]
+pub struct Answered {
+    completed: Completed,
+    admitted: bool,
+}
+
+impl Answered {
+    pub fn purpose(&self) -> &Purpose {
+        &self.completed.purpose
+    }
+
+    /// The completed attempt, or `NotAllowed` for an identity in none of the
+    /// allowed groups.
+    pub fn admit(self) -> Result<Completed, Refusal> {
+        if self.admitted {
+            return Ok(self.completed);
+        }
+        tracing::warn!(
+            reason = "not in an allowed group",
+            "an OIDC sign-in was refused"
+        );
+        Err(Refusal::NotAllowed)
+    }
 }
 
 /// An identity, as the account resolution reads it.
@@ -188,13 +221,16 @@ impl OidcService {
     ///    follows;
     /// 4. only then the token request.
     ///
-    /// A call refused at 1 or 2 consumes nothing.
+    /// A call refused at 1 or 2 consumes nothing. What the provider vouched
+    /// for is not yet admitted: `allowed_groups` is applied by
+    /// [`Answered::admit`], so that the caller can first spend what the
+    /// attempt carried, an invitation, whoever came back.
     pub async fn complete(
         &self,
         completion: Completion<'_>,
         address: &str,
         now_ms: i64,
-    ) -> Result<Completed, Refusal> {
+    ) -> Result<Answered, Refusal> {
         let attempt = Attempt::open(completion.flow, &self.secret_box, now_ms)
             .filter(|attempt| {
                 attempt.has_state(completion.state) && attempt.binds(completion.binding)
@@ -273,23 +309,19 @@ impl OidcService {
                 .map(str::to_owned),
             groups: groups_of(vouched.claims.get(&settings.groups_claim)),
         };
-        if !settings.allowed_groups.is_empty()
-            && !identity
+        let admitted = settings.allowed_groups.is_empty()
+            || identity
                 .groups
                 .iter()
-                .any(|group| settings.allowed_groups.contains(group))
-        {
-            tracing::warn!(
-                reason = "not in an allowed group",
-                "an OIDC sign-in was refused"
-            );
-            return Err(Refusal::NotAllowed);
-        }
-        Ok(Completed {
-            purpose: attempt.purpose,
-            device_name: attempt.device_name,
-            return_to: attempt.return_to,
-            identity,
+                .any(|group| settings.allowed_groups.contains(group));
+        Ok(Answered {
+            completed: Completed {
+                purpose: attempt.purpose,
+                device_name: attempt.device_name,
+                return_to: attempt.return_to,
+                identity,
+            },
+            admitted,
         })
     }
 

@@ -21,6 +21,7 @@ import { useI18n } from "../../../state/i18n";
 import { useLibraryScope } from "../../../state/library-scope";
 import { NowPlayingPanel, ScanProgress, TranscodingPanel } from "./activity";
 import { ApiTokensPanel, CredentialForm } from "./credentials";
+import { IdentityLinkPanel } from "./identity";
 import { LibraryMembersPanel, LibrarySettingsPanel } from "./libraries";
 import { UpdatesPanel } from "./updates";
 
@@ -240,6 +241,7 @@ export function AdminPage() {
               </button>
             </header>
             <CredentialForm user={user} />
+            <IdentityLinkPanel user={user} />
             <ApiTokensPanel username={user.username} />
           </article>
         ))}

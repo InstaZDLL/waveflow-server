@@ -20,6 +20,7 @@ import {
 import { ThemePicker } from "../../components/layout/theme-picker";
 import { LanguagePicker, type Locale, useI18n } from "../../state/i18n";
 import { ReplayGainPicker } from "../../state/preferences";
+import { IdentityProviderPanel } from "./identity-provider";
 import { TranscodingProfilesPanel } from "./transcoding-profiles";
 
 /**
@@ -384,6 +385,7 @@ export function SettingsPage() {
         <ThemePicker />
         <LanguagePicker />
       </article>
+      <IdentityProviderPanel />
       <RegisteredClients />
       <SubsonicPassword />
     </section>

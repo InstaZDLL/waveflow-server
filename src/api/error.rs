@@ -57,6 +57,13 @@ pub enum ApiError {
     /// The provider's sign-in asked for on Home Assistant's ingress, where its
     /// redirect cannot come back (RFC-031 decision 12).
     OidcUnavailableHere,
+    /// A gesture that binds or unbinds an identity, asked on an API token, a
+    /// delegated session or a `legacy` one: none proves a person signed in
+    /// (RFC-031 decision 5).
+    InteractiveSessionRequired,
+    /// A password asked again of a signed-in person was wrong. Not `401`: the
+    /// session is fine, and a `401` would send the client to refresh it.
+    PasswordIncorrect,
     Unavailable,
     NotFound,
 }
@@ -112,6 +119,10 @@ impl IntoResponse for ApiError {
                         StatusCode::FORBIDDEN,
                         "No account is linked to this identity, and none could be created",
                     ),
+                    Refusal::LinkConflict => (
+                        StatusCode::CONFLICT,
+                        "The identity or the account is already linked",
+                    ),
                 };
                 (status, refusal.code(), message)
             }
@@ -119,6 +130,16 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 "oidc_unavailable_here",
                 "Signing in through the identity provider is done from the server's own address",
+            ),
+            Self::PasswordIncorrect => (
+                StatusCode::FORBIDDEN,
+                "password_incorrect",
+                "The password is not this account's",
+            ),
+            Self::InteractiveSessionRequired => (
+                StatusCode::FORBIDDEN,
+                "interactive_session_required",
+                "Sign in again: this needs a session a person opened",
             ),
             Self::RoleManagedByProvider => (
                 StatusCode::CONFLICT,

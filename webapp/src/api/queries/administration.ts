@@ -8,7 +8,9 @@ import {
   listLibraryMembers,
   listOwnApiTokens,
   listUsers,
+  ownOidcLink,
   readOwnSubsonicCredential,
+  signInMethods,
 } from "../index";
 
 export const apiTokensQuery = (username: string, open: boolean) =>
@@ -44,6 +46,24 @@ export const ownSubsonicCredentialQuery = () =>
   queryOptions({
     queryKey: ["own-subsonic-credential"],
     queryFn: readOwnSubsonicCredential,
+  });
+
+/**
+ * This account's link to the identity provider (RFC-031 decision 5); `null`
+ * when the server has none.
+ */
+export const ownOidcLinkQuery = () =>
+  queryOptions({
+    queryKey: ["own-oidc-link"],
+    queryFn: ownOidcLink,
+  });
+
+/** How this server signs people in: whether a provider is configured. */
+export const signInMethodsQuery = () =>
+  queryOptions({
+    queryKey: ["sign-in-methods"],
+    queryFn: signInMethods,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
 export const libraryMembersQuery = (libraryId: string, open: boolean) =>

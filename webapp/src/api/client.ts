@@ -426,7 +426,11 @@ export async function completeOidcSignIn(attempt: {
       typeof code === "string" ? code : undefined,
     );
   }
-  const body = await parse<WebSession & { return_to?: string }>(response);
+  const body = await parse<
+    (WebSession & { return_to?: string }) | { linked: true; return_to: string }
+  >(response);
+  // A link asked from Settings: the session this browser has stays.
+  if ("linked" in body) return body.return_to;
   session = {
     access_token: body.access_token,
     user: body.user,

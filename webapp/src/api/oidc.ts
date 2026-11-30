@@ -1,4 +1,4 @@
-import { call } from "./client";
+import { ApiError, call } from "./client";
 
 /** How the sign-in page offers to sign in (RFC-031). */
 export type SignInMethods = {
@@ -27,6 +27,12 @@ export type KeptAttempt = {
    * on the server's, and the two are never compared here.
    */
   kept_at: number;
+  /**
+   * What it was started for, so the return page says the right thing and
+   * offers the right way back. Absent from an attempt kept before links
+   * existed, which was a sign-in.
+   */
+  purpose?: "sign_in" | "link" | "invitation";
 };
 
 /**
@@ -42,25 +48,47 @@ const KEY = "waveflow.oidc.";
  * navigate to. `returnTo` is a path inside the client — a desktop's
  * `/authorize?…` — which the server checks and seals.
  */
-export async function startOidcSignIn(
-  returnTo: string | null,
+export const startOidcSignIn = (returnTo: string | null) =>
+  startAttempt({ purpose: "sign_in", return_to: returnTo }, false);
+
+/**
+ * Starts linking the account signed in to the provider (RFC-031 decision 5),
+ * from Settings, and returns the address to navigate to. The session's bearer
+ * goes with it: the server seals the session, and links only if it is still
+ * live when the provider answers.
+ */
+export const startOidcLink = () =>
+  startAttempt({ purpose: "link", return_to: "/settings" }, true);
+
+/**
+ * Starts the link an administrator's invitation offers, for whoever opened
+ * it, and returns the address to navigate to.
+ */
+export const startOidcInvitation = (invitation: string) =>
+  startAttempt({ purpose: "link", invitation }, false);
+
+async function startAttempt(
+  request: Record<string, unknown>,
+  renew: boolean,
 ): Promise<string> {
   const started = await call<Started>(
     "/api/v2/web/auth/oidc/start",
     {
       method: "POST",
-      body: JSON.stringify({
-        purpose: "sign_in",
-        device_name: "WaveFlow Web",
-        return_to: returnTo,
-      }),
+      body: JSON.stringify({ device_name: "WaveFlow Web", ...request }),
     },
-    false,
+    renew,
   );
   const kept: KeptAttempt = {
     flow: started.flow,
     binding: started.binding,
     kept_at: Date.now(),
+    purpose:
+      request.purpose !== "link"
+        ? "sign_in"
+        : request.invitation
+          ? "invitation"
+          : "link",
   };
   sessionStorage.setItem(KEY + started.state, JSON.stringify(kept));
   return started.redirect_to;
@@ -106,3 +134,59 @@ export function takeOidcAttempt(
   }
   return taken;
 }
+
+/** An account's link to an identity at the provider. */
+export type OidcLink = {
+  subject: string;
+  linked_at: number;
+  last_sign_in_at: number | null;
+};
+
+/** The account signed in, and its link under the configured provider. */
+export type OwnOidcLink = {
+  provider: string;
+  link: OidcLink | null;
+  /** The provider created the account: no password to unlink with. */
+  created_by_provider: boolean;
+};
+
+/** `null` when the server has no provider: there is nothing to link to. */
+export async function ownOidcLink(): Promise<OwnOidcLink | null> {
+  try {
+    return await call<OwnOidcLink>("/api/v2/account/oidc");
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 404) return null;
+    throw failure;
+  }
+}
+
+/**
+ * Removes the account's own link. The password is asked because unlinking is
+ * the one gesture that could leave its owner with no way in; a wrong one
+ * answers `password_incorrect`.
+ */
+export const unlinkOwnOidc = (password: string) =>
+  call<void>("/api/v2/account/oidc", {
+    method: "DELETE",
+    body: JSON.stringify({ password }),
+  });
+
+/** An invitation's address, shown once: its secret is in the fragment. */
+export const issueOidcInvitation = (username: string) =>
+  call<{ address: string; expires_at: number }>(
+    `/api/v2/admin/users/${encodeURIComponent(username)}/oidc/invitation`,
+    { method: "POST" },
+  );
+
+/** Links an account to the `sub` an administrator typed. */
+export const linkOidcSubject = (username: string, subject: string) =>
+  call<void>(`/api/v2/admin/users/${encodeURIComponent(username)}/oidc`, {
+    method: "PUT",
+    body: JSON.stringify({ subject }),
+  });
+
+/** Removes an account's link, asking no password. */
+export const unlinkOidc = (username: string) =>
+  call<void>(`/api/v2/admin/users/${encodeURIComponent(username)}/oidc`, {
+    method: "DELETE",
+  });

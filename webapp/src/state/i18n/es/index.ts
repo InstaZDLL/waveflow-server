@@ -5,6 +5,7 @@ import { attention } from "./attention";
 import { clients } from "./clients";
 import { common } from "./common";
 import { folders } from "./folders";
+import { identity } from "./identity";
 import { library } from "./library";
 import { login } from "./login";
 import { nav } from "./nav";
@@ -32,6 +33,7 @@ export const es: Record<TranslationKey, TranslationValue> = {
   ...admin,
   ...attention,
   ...folders,
+  ...identity,
   ...scrobbling,
   ...stats,
   ...smart,

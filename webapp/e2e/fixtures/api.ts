@@ -166,6 +166,9 @@ async function mockAuthenticatedApi(page: Page) {
             disabled: false,
             has_subsonic_credential: false,
             folder_ids: ["library-1"],
+            oidc: null,
+            created_by_provider: false,
+            role_managed_by_provider: false,
           },
         ],
       });

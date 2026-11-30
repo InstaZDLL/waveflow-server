@@ -5,7 +5,7 @@ use anyhow::Context;
 
 use super::{
     read_secret_env, require_admin, validate_username, CreateAccountArgs, CreateTokenArgs,
-    RevokeCredentialArgs, SetCredentialArgs,
+    LinkOidcArgs, OidcAccountArgs, RevokeCredentialArgs, SetCredentialArgs,
 };
 use crate::{
     auth::authentication::now_ms,
@@ -106,5 +106,73 @@ pub(super) async fn create_token(state: &AppState, args: CreateTokenArgs) -> any
     eprintln!("Created API token {} for {}", record.id, args.username);
     eprintln!("Token (shown once, on standard output):");
     println!("{token}");
+    Ok(())
+}
+
+/// The administrator the command acts as, and the provider's issuer.
+async fn oidc_actor(state: &AppState, actor: &str) -> anyhow::Result<uuid::Uuid> {
+    if state.oidc.is_none() {
+        anyhow::bail!("no identity provider is configured: set WAVEFLOW_OIDC_ISSUER");
+    }
+    Ok(require_admin(&state.db, actor).await?.id)
+}
+
+/// What a refusal of the services means here. The account is the one the
+/// operator just named, so it is not repeated.
+fn oidc_refusal(error: crate::services::ServiceError) -> anyhow::Error {
+    use crate::services::ServiceError;
+    match error {
+        ServiceError::NotFound => anyhow::anyhow!("no such account, or it is not linked"),
+        ServiceError::Conflict => {
+            anyhow::anyhow!("the account is already linked, or that identity is another account's")
+        }
+        ServiceError::Invalid => {
+            anyhow::anyhow!("a subject is 1 to 255 bytes, with no control character")
+        }
+        other => anyhow::anyhow!("{other}"),
+    }
+}
+
+pub(super) async fn oidc_invite(state: &AppState, args: OidcAccountArgs) -> anyhow::Result<()> {
+    let actor = oidc_actor(state, &args.actor).await?;
+    let public_url = state
+        .public_url
+        .as_deref()
+        .context("WAVEFLOW_PUBLIC_URL is required to write the invitation's address")?;
+    let invitation = state
+        .services
+        .issue_oidc_invitation(actor, &args.username)
+        .await
+        .map_err(oidc_refusal)?;
+    // As for a Subsonic API key: the secret on standard output alone, the
+    // words a person reads on standard error.
+    eprintln!("Invitation issued; it replaces any earlier one and expires in 24 hours.");
+    eprintln!("Address (shown once, on standard output):");
+    println!(
+        "{}",
+        crate::api::invitation_address(public_url, &invitation.token)
+    );
+    Ok(())
+}
+
+pub(super) async fn link_oidc(state: &AppState, args: LinkOidcArgs) -> anyhow::Result<()> {
+    let actor = oidc_actor(state, &args.actor).await?;
+    state
+        .services
+        .link_oidc_subject(actor, &args.username, &args.subject)
+        .await
+        .map_err(oidc_refusal)?;
+    println!("Linked to the identity provider");
+    Ok(())
+}
+
+pub(super) async fn unlink_oidc(state: &AppState, args: OidcAccountArgs) -> anyhow::Result<()> {
+    let actor = oidc_actor(state, &args.actor).await?;
+    state
+        .services
+        .unlink_oidc(actor, &args.username)
+        .await
+        .map_err(oidc_refusal)?;
+    println!("Unlinked from the identity provider");
     Ok(())
 }

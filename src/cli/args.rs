@@ -72,6 +72,38 @@ pub enum AccountCommand {
     CreateAdmin(CreateAccountArgs),
     /// Create a regular account.
     CreateUser(CreateAccountArgs),
+    /// Issue an invitation to link an account to the identity provider
+    /// (RFC-031 decision 5): an address, valid 24 hours, whose opener signs
+    /// in at the provider and is linked to the account. Replaces any earlier
+    /// invitation for it. The address goes to standard output alone.
+    OidcInvite(OidcAccountArgs),
+    /// Link an account to an identity at the provider, by the `sub` this
+    /// client receives for it.
+    LinkOidc(LinkOidcArgs),
+    /// Remove an account's link to the provider. No password is asked, so the
+    /// account may be left with no way in.
+    UnlinkOidc(OidcAccountArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct OidcAccountArgs {
+    /// An active administrator, recorded as the one who acted.
+    #[arg(long)]
+    pub(super) actor: String,
+    #[arg(long)]
+    pub(super) username: String,
+}
+
+#[derive(Debug, Args)]
+pub struct LinkOidcArgs {
+    /// An active administrator, recorded as the one who acted.
+    #[arg(long)]
+    pub(super) actor: String,
+    #[arg(long)]
+    pub(super) username: String,
+    /// The `sub` this client receives from the provider for that person.
+    #[arg(long)]
+    pub(super) subject: String,
 }
 
 #[derive(Debug, Args)]

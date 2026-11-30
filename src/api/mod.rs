@@ -34,6 +34,7 @@ mod folders;
 mod libraries;
 mod oauth;
 mod oidc;
+mod oidc_links;
 mod playback;
 mod playlist_moves;
 mod playlists;
@@ -67,6 +68,7 @@ pub use folders::*;
 pub use libraries::*;
 pub use oauth::*;
 pub use oidc::*;
+pub use oidc_links::*;
 pub use playback::*;
 pub use playlist_moves::*;
 pub use playlists::*;
@@ -332,6 +334,10 @@ pub fn router(state: AppState) -> Router {
         // the instance. No POST — creating one where none exists opens the
         // facade to an account, which is the operator's decision.
         .route(
+            "/api/v2/account/oidc",
+            get(own_oidc_link).delete(unlink_own_oidc),
+        )
+        .route(
             "/api/v2/subsonic-credential",
             get(own_subsonic_credential)
                 .put(rotate_own_subsonic_credential)
@@ -489,6 +495,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v2/admin/users/{username}/subsonic-credential",
             put(set_subsonic_credential).delete(revoke_subsonic_credential),
+        )
+        .route(
+            "/api/v2/admin/users/{username}/oidc",
+            put(link_oidc_subject).delete(unlink_oidc),
+        )
+        .route(
+            "/api/v2/admin/users/{username}/oidc/invitation",
+            post(issue_oidc_invitation),
         )
         .route(
             "/api/v2/admin/users/{username}/tokens",
