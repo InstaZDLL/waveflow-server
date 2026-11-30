@@ -7,9 +7,11 @@
   and `WAVEFLOW_SUBSONIC_ENABLED` (decision 8).
   [#477](https://github.com/InstaZDLL/waveflow-server/pull/477) is the second:
   signing in through the provider alongside a password (decisions 1 to 4, 6,
-  10 to 12). The third, on the links (decision 5), is under review. Still to
-  come: the provider-only mode (decision 7's table, setup and switch). The *Status* field above never flips in this
-  project; this line is the one that says what is running.
+  10 to 12). [#479](https://github.com/InstaZDLL/waveflow-server/pull/479) is
+  the third: the links between accounts and identities (decision 5). Still to
+  come: the provider-only mode (decision 7's table, setup and switch). The
+  *Status* field above never flips in this project; this line is the one that
+  says what is running.
 - **Date**: 2026-11-28
 - **Authors**: the WaveFlow project
 - **Requested in**: [InstaZDLL/WaveFlow#1188](https://github.com/InstaZDLL/WaveFlow/issues/1188)
