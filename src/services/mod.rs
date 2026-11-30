@@ -82,6 +82,9 @@ pub struct DomainServices {
     /// linked account's role (RFC-031 decision 6), so the administration
     /// path refuses a change the next sign-in would undo.
     provider_roles: Option<ProviderRoles>,
+    /// `WAVEFLOW_OIDC_ISSUER`, when a provider is configured: the issuer every
+    /// link an administrator or an invitation makes is under (decision 5).
+    provider_issuer: Option<String>,
     /// Every instance of every destination the operator declared, by
     /// `(provider, name)`, with the fingerprint of its URL.
     ///
@@ -200,6 +203,7 @@ mod playlist_order;
 mod playlists;
 mod podcasts;
 mod provider_accounts;
+mod provider_links;
 mod quality;
 mod radio;
 mod remote_artwork;
@@ -238,7 +242,7 @@ use validate::{validate_name, validate_replay_type, validate_username};
 /// named from here, which is the path every caller has always used.
 pub(crate) use model::metadata::present;
 pub use model::{
-    accounts::{AuthorizationRequest, SubsonicCredentialRecord, UserItem, UserUpdate},
+    accounts::{AuthorizationRequest, OidcLink, SubsonicCredentialRecord, UserItem, UserUpdate},
     browse::{
         playlist_import_body_limit, queue_body_limit, AlbumListQuery, AlbumOrder, BrowsePage,
         SongListQuery, SongOrder, MAX_BROWSE_LIMIT, MAX_HISTORY_LIMIT, MAX_PLAYLIST_TRACKS,
@@ -266,6 +270,7 @@ pub use model::{
     },
 };
 pub use provider_accounts::{ProviderAccountPolicy, ProviderRoles};
+pub use provider_links::{OidcInvitation, INVITATION_TTL_MS};
 
 pub use artist_image_search::{ArtistImageCandidate, ARTIST_IMAGE_SEARCH_DEADLINE};
 pub use artist_images::ArtistImageKind;
@@ -365,6 +370,7 @@ impl DomainServices {
                 .map(|oidc| ProviderRoles {
                     issuer: oidc.issuer.clone(),
                 }),
+            provider_issuer: config.oidc.as_ref().map(|oidc| oidc.issuer.clone()),
             scrobble_destinations: Arc::new(
                 config
                     .destinations

@@ -5,7 +5,9 @@
 //! calls `complete`, which issues the same web session a password does.
 
 use super::*;
-use crate::auth::oidc::{Completion, Purpose, Refusal};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+
+use crate::auth::oidc::{Completion, LinkTarget, Purpose, Refusal};
 
 /// How the sign-in page offers to sign in.
 #[derive(Debug, Serialize, ToSchema)]
@@ -27,9 +29,13 @@ pub struct OidcMethod {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct OidcStartRequest {
-    /// `sign_in`. Linking and setup come with the parts of RFC-031 that add
-    /// them.
+    /// `sign_in`, or `link` (RFC-031 decision 5): with `invitation`, the
+    /// account an administrator invited; without, the account signed in,
+    /// which must be a session a person opened.
     pub purpose: OidcPurpose,
+    /// The secret of an administrator's invitation, for `link`.
+    #[serde(default)]
+    pub invitation: Option<String>,
     pub device_name: String,
     /// A path inside the client to return to, such as a desktop's
     /// `/authorize?…`. Checked on the server; anything that would leave the
@@ -41,6 +47,16 @@ pub struct OidcStartRequest {
 #[serde(rename_all = "snake_case")]
 pub enum OidcPurpose {
     SignIn,
+    Link,
+}
+
+/// What `complete` answers for a link asked by an account already signed in:
+/// no new session, the one it has stays.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OidcLinked {
+    pub linked: bool,
+    /// Where to go next: an absolute URL on the public origin.
+    pub return_to: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -89,9 +105,11 @@ pub async fn sign_in_methods(
     request_body = OidcStartRequest,
     responses(
         (status = 200, body = OidcStartResponse),
-        (status = 403, body = ErrorResponse, description = "Origin header missing or malformed (`forbidden`), or not the server's address (`origin_rejected`)"),
+        (status = 400, body = ErrorResponse, description = "`oidc_failed`: an invitation that is spent, replaced or expired"),
+        (status = 401, body = ErrorResponse, description = "A link by the owner, without a valid session"),
+        (status = 403, body = ErrorResponse, description = "Origin header missing or malformed (`forbidden`), or not the server's address (`origin_rejected`); or a link by the owner on an API token, a delegated or a `legacy` session (`interactive_session_required`)"),
         (status = 404, body = ErrorResponse, description = "No identity provider is configured"),
-        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress, where the provider's redirect cannot come back"),
+        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress, where the provider's redirect cannot come back; or `oidc_link_conflict`: the account asking is already linked"),
         (status = 422, body = ErrorResponse),
         (status = 503, body = ErrorResponse, description = "`oidc_unavailable`: the provider's discovery document could not be read")
     )
@@ -111,8 +129,49 @@ pub async fn oidc_start(
     if device_name.is_empty() || device_name.len() > 120 {
         return Err(ApiError::Validation);
     }
-    let purpose = match request.purpose {
-        OidcPurpose::SignIn => Purpose::SignIn,
+    let purpose = match (request.purpose, request.invitation.as_deref()) {
+        (OidcPurpose::SignIn, None) => Purpose::SignIn,
+        (OidcPurpose::SignIn, Some(_)) => return Err(ApiError::Validation),
+        // Whoever opens the invitation: no account is signed in, and the
+        // invitation is the proof. Checked here so a dead one sends nobody to
+        // the provider; spent only once the provider has answered.
+        (OidcPurpose::Link, Some(invitation)) => {
+            let token_hash = crate::auth::security::token_hash(invitation);
+            let live = state
+                .services
+                .oidc_invitation_account(&token_hash)
+                .await
+                .map_err(service_error)?;
+            if live.is_none() {
+                tracing::debug!("an OIDC invitation that is not live was presented");
+                return Err(ApiError::Oidc(Refusal::Failed));
+            }
+            Purpose::Link(LinkTarget::Invitation {
+                token_hash: URL_SAFE_NO_PAD.encode(token_hash),
+            })
+        }
+        // The owner, signed in. Binding an identity is a claim about a person,
+        // so an API token, a delegated session and a `legacy` one are refused.
+        (OidcPurpose::Link, None) => {
+            let user = authenticated(&state, &headers, Access::Write).await?;
+            let Some(session_id) = user.session_id.filter(|_| user.credential.is_interactive())
+            else {
+                return Err(ApiError::InteractiveSessionRequired);
+            };
+            if state
+                .services
+                .own_oidc_link(user.id)
+                .await
+                .map_err(service_error)?
+                .is_some()
+            {
+                return Err(ApiError::Oidc(Refusal::LinkConflict));
+            }
+            Purpose::Link(LinkTarget::Session {
+                session_id,
+                user_id: user.id,
+            })
+        }
     };
     let started = oidc
         .start(
@@ -138,11 +197,11 @@ pub async fn oidc_start(
     tag = "authentication",
     request_body = OidcCompleteRequest,
     responses(
-        (status = 200, body = WebAuthResponse, description = "Signed in: the same session a password sign-in gives, with `return_to`"),
+        (status = 200, body = WebAuthResponse, description = "Signed in: the same session a password sign-in gives, with `return_to`. A link by the owner answers `OidcLinked` instead, and the session it has stays"),
         (status = 400, body = ErrorResponse, description = "`oidc_failed`: the attempt, its binding, the state, the ID token or userinfo did not check out, or the provider refused the code"),
         (status = 403, body = ErrorResponse, description = "`oidc_cancelled`, `oidc_not_allowed` or `oidc_account_unavailable`; or the Origin was refused (`forbidden`, `origin_rejected`)"),
         (status = 404, body = ErrorResponse, description = "No identity provider is configured"),
-        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress"),
+        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress; or `oidc_link_conflict`: the identity or the account is already linked"),
         (status = 503, body = ErrorResponse, description = "`oidc_unavailable`: the provider could not be reached")
     )
 )]
@@ -174,24 +233,65 @@ pub async fn oidc_complete(
         .await
         .map_err(ApiError::Oidc)?;
     let settings = oidc.settings();
-    let account = match completed.purpose {
-        Purpose::SignIn => state
-            .services
-            .account_for_identity(
-                &completed.identity,
-                crate::services::ProviderAccountPolicy {
-                    auto_create: settings.auto_create,
-                    admin_group: settings.admin_group.as_deref(),
-                },
-            )
-            .await
-            .map_err(|error| match error {
-                crate::services::ServiceError::Forbidden => {
-                    ApiError::Oidc(Refusal::AccountUnavailable)
-                }
-                other => service_error(other),
-            })?,
-    };
+    let subject = completed.identity.subject.as_str();
+    match &completed.purpose {
+        Purpose::SignIn => {}
+        // The provider has answered for an identity: the invitation is spent
+        // now, whatever the link's outcome, and that identity then signs in
+        // to the account it was for.
+        Purpose::Link(LinkTarget::Invitation { token_hash }) => {
+            let token_hash = URL_SAFE_NO_PAD
+                .decode(token_hash)
+                .map_err(|_| ApiError::Oidc(Refusal::Failed))?;
+            let invited = state
+                .services
+                .spend_oidc_invitation(&token_hash)
+                .await
+                .map_err(service_error)?
+                .ok_or_else(|| {
+                    tracing::warn!(
+                        reason = "the invitation was spent or expired meanwhile",
+                        "an OIDC link was refused"
+                    );
+                    ApiError::Oidc(Refusal::Failed)
+                })?;
+            state
+                .services
+                .link_identity(invited, invited, subject)
+                .await
+                .map_err(link_refusal)?;
+        }
+        // The owner, signed in: linked, and the session they have stays.
+        Purpose::Link(LinkTarget::Session {
+            session_id,
+            user_id,
+        }) => {
+            state
+                .services
+                .link_identity_for_session(*session_id, *user_id, subject)
+                .await
+                .map_err(link_refusal)?;
+            return Ok(Json(OidcLinked {
+                linked: true,
+                return_to: completed.return_to,
+            })
+            .into_response());
+        }
+    }
+    let account = state
+        .services
+        .account_for_identity(
+            &completed.identity,
+            crate::services::ProviderAccountPolicy {
+                auto_create: settings.auto_create,
+                admin_group: settings.admin_group.as_deref(),
+            },
+        )
+        .await
+        .map_err(|error| match error {
+            crate::services::ServiceError::Forbidden => ApiError::Oidc(Refusal::AccountUnavailable),
+            other => service_error(other),
+        })?;
     let tokens = state
         .auth
         .issue_session_for_account(
@@ -213,4 +313,16 @@ pub async fn oidc_complete(
         tokens,
         Some(completed.return_to),
     )
+}
+
+/// A link refused: the identity or the account already linked is
+/// `oidc_link_conflict`; a session gone, an account gone, or anything else
+/// that would name an account is `oidc_failed`.
+fn link_refusal(error: crate::services::ServiceError) -> ApiError {
+    use crate::services::ServiceError;
+    match error {
+        ServiceError::Conflict => ApiError::Oidc(Refusal::LinkConflict),
+        ServiceError::Forbidden | ServiceError::NotFound => ApiError::Oidc(Refusal::Failed),
+        other => service_error(other),
+    }
 }

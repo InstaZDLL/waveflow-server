@@ -21,10 +21,11 @@ mod scrobble;
 pub use args::{
     AccountCommand, AddLibraryArgs, AuthorizeLastFmArgs, BackupArgs, Cli, Command,
     CreateAccountArgs, CreateTokenArgs, CredentialCommand, DatabaseCommand, DeleteLibraryArgs,
-    ExchangeLastFmArgs, KeyArgs, KeyCommand, LibraryCommand, LinkScrobbleArgs, PurgeArgs,
-    RemoveMemberArgs, RenameLibraryArgs, RestoreArgs, RevokeCredentialArgs, ScrobbleCommand,
-    ScrobbleStatusArgs, SetCanvasArgs, SetCredentialArgs, SetLinksArgs, SetMemberArgs, SetPathArgs,
-    SetUploadsArgs, SetWatchArgs, TokenCommand, UnavailableArgs, UnlinkScrobbleArgs,
+    ExchangeLastFmArgs, KeyArgs, KeyCommand, LibraryCommand, LinkOidcArgs, LinkScrobbleArgs,
+    OidcAccountArgs, PurgeArgs, RemoveMemberArgs, RenameLibraryArgs, RestoreArgs,
+    RevokeCredentialArgs, ScrobbleCommand, ScrobbleStatusArgs, SetCanvasArgs, SetCredentialArgs,
+    SetLinksArgs, SetMemberArgs, SetPathArgs, SetUploadsArgs, SetWatchArgs, TokenCommand,
+    UnavailableArgs, UnlinkScrobbleArgs,
 };
 pub use database::restore;
 pub use health::health;
@@ -32,7 +33,10 @@ pub use key::key;
 
 use anyhow::Context;
 
-use self::account::{create_account, create_token, revoke_credential, set_credential};
+use self::account::{
+    create_account, create_token, link_oidc, oidc_invite, revoke_credential, set_credential,
+    unlink_oidc,
+};
 use self::database::backup;
 use self::library::{
     add_library, delete_library, list_unavailable, purge_unavailable, remove_member,
@@ -54,6 +58,9 @@ pub async fn execute(command: Command, state: &AppState) -> anyhow::Result<()> {
         Command::Health => anyhow::bail!("health must run before server initialization"),
         Command::Account { command } => {
             match command {
+                AccountCommand::OidcInvite(args) => return oidc_invite(state, args).await,
+                AccountCommand::LinkOidc(args) => return link_oidc(state, args).await,
+                AccountCommand::UnlinkOidc(args) => return unlink_oidc(state, args).await,
                 AccountCommand::CreateAdmin(args) => {
                     create_account(db, args, AccountRole::Admin).await?
                 }

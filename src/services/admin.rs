@@ -55,8 +55,41 @@ impl DomainServices {
 
     pub async fn users(&self, actor_id: Uuid) -> Result<Vec<UserItem>, ServiceError> {
         self.require_admin(actor_id).await?;
-        let mut users = sqlx::query("SELECT a.id, a.username, a.role, a.disabled, c.user_id IS NOT NULL AS has_credential FROM account a LEFT JOIN subsonic_credential c ON c.user_id=a.id ORDER BY a.username COLLATE NOCASE")
-            .fetch_all(self.db.pool()).await?.into_iter().map(|row| Ok(UserItem { id: parse_uuid(row.try_get("id")?)?, username: row.try_get("username")?, role: AccountRole::from_str(row.try_get::<&str, _>("role")?).map_err(|error| sqlx::Error::Decode(error.into()))?, disabled: row.try_get::<i64, _>("disabled")? != 0, has_subsonic_credential: row.try_get::<i64, _>("has_credential")? != 0, folder_ids: Vec::new() })).collect::<Result<Vec<_>, sqlx::Error>>()?;
+        // The link is the one under the configured issuer: a link left from an
+        // earlier issuer opens nothing, and is not shown as if it did. Without
+        // a provider the issuer binds as NULL and matches no row.
+        let mut users = sqlx::query(
+            "SELECT a.id, a.username, a.role, a.disabled, \
+                    c.user_id IS NOT NULL AS has_credential, \
+                    i.subject, i.created_at AS linked_at, i.last_sign_in_at, \
+                    EXISTS (SELECT 1 FROM audit_event e \
+                            WHERE e.kind = 'oidc.account_created' AND e.subject_id = a.id) \
+                      AS created_by_provider \
+             FROM account a \
+             LEFT JOIN subsonic_credential c ON c.user_id = a.id \
+             LEFT JOIN account_oidc_identity i ON i.user_id = a.id AND i.issuer = ? \
+             ORDER BY a.username COLLATE NOCASE",
+        )
+        .bind(self.provider_issuer.as_deref())
+        .fetch_all(self.db.pool())
+        .await?
+        .into_iter()
+        .map(|row| {
+            let oidc = super::provider_links::oidc_link_from_row(&row)?;
+            Ok(UserItem {
+                id: parse_uuid(row.try_get("id")?)?,
+                username: row.try_get("username")?,
+                role: AccountRole::from_str(row.try_get::<&str, _>("role")?)
+                    .map_err(|error| sqlx::Error::Decode(error.into()))?,
+                disabled: row.try_get::<i64, _>("disabled")? != 0,
+                has_subsonic_credential: row.try_get::<i64, _>("has_credential")? != 0,
+                folder_ids: Vec::new(),
+                role_managed_by_provider: oidc.is_some() && self.provider_roles.is_some(),
+                oidc,
+                created_by_provider: row.try_get::<i64, _>("created_by_provider")? != 0,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
         let memberships = sqlx::query(
             "SELECT user_id, library_id FROM library_member ORDER BY user_id, library_id",
         )

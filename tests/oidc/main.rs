@@ -18,6 +18,7 @@ mod provider;
 use provider::{Grant, MockProvider, CLIENT_ID, CLIENT_SECRET};
 
 mod accounts;
+mod links;
 mod sign_in;
 mod tokens;
 
@@ -83,23 +84,47 @@ struct Started {
 }
 
 fn browser(uri: &str, body: Value) -> Request<Body> {
-    Request::post(uri)
+    browser_as(uri, body, None)
+}
+
+/// A request from the server's own page, with the bearer of a session when
+/// one is signed in.
+fn browser_as(uri: &str, body: Value, bearer: Option<&str>) -> Request<Body> {
+    let request = Request::post(uri)
         .header("content-type", "application/json")
-        .header("origin", PUBLIC)
-        .body(Body::from(body.to_string()))
-        .unwrap()
+        .header("origin", PUBLIC);
+    let request = match bearer {
+        Some(bearer) => request.header("authorization", format!("Bearer {bearer}")),
+        None => request,
+    };
+    request.body(Body::from(body.to_string())).unwrap()
 }
 
 async fn start_with(harness: &Harness, return_to: Option<&str>) -> Started {
-    let response = harness
+    let response = start_raw(
+        harness,
+        json!({ "purpose": "sign_in", "device_name": "Test browser", "return_to": return_to }),
+        None,
+    )
+    .await;
+    started(harness, response).await
+}
+
+async fn start_raw(
+    harness: &Harness,
+    body: Value,
+    bearer: Option<&str>,
+) -> axum::response::Response {
+    harness
         .router
         .clone()
-        .oneshot(browser(
-            "/api/v2/web/auth/oidc/start",
-            json!({ "purpose": "sign_in", "device_name": "Test browser", "return_to": return_to }),
-        ))
+        .oneshot(browser_as("/api/v2/web/auth/oidc/start", body, bearer))
         .await
-        .unwrap();
+        .unwrap()
+}
+
+/// What a successful `start` answered, and what the provider read from it.
+async fn started(harness: &Harness, response: axum::response::Response) -> Started {
     assert_eq!(response.status(), StatusCode::OK);
     let body = json_body(response).await;
     let address = url::Url::parse(body["redirect_to"].as_str().unwrap()).unwrap();
@@ -182,17 +207,28 @@ async fn sign_in(
     extra: Value,
 ) -> axum::response::Response {
     let started = start(harness).await;
-    let mut claims = claims(harness, &started, subject, username);
+    vouch(harness, &started, subject, username, extra).await
+}
+
+/// The provider answering `started` for `subject`, and the page completing.
+async fn vouch(
+    harness: &Harness,
+    started: &Started,
+    subject: &str,
+    username: &str,
+    extra: Value,
+) -> axum::response::Response {
+    let mut claims = claims(harness, started, subject, username);
     merge(&mut claims, &extra);
     let code = format!("code-{}", Uuid::new_v4());
     issue(
         harness,
-        &started,
+        started,
         &code,
         harness.provider.id_token(&claims),
         json!({ "sub": subject }),
     );
-    complete(harness, &started, &code).await
+    complete(harness, started, &code).await
 }
 
 fn merge(target: &mut Value, extra: &Value) {

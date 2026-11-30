@@ -70,6 +70,8 @@ pub struct AccessRecord {
     /// What the request arrived on: a session and how it began, or an API
     /// token.
     pub credential: CredentialKind,
+    /// The session's id, when the request arrived on one.
+    pub session_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -307,7 +309,8 @@ impl Database {
         now_ms: i64,
     ) -> Result<Option<AccessRecord>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT a.id, a.username, a.role, s.scopes_json, s.origin FROM session s \
+            "SELECT a.id, a.username, a.role, s.scopes_json, s.origin, s.id AS session_id \
+             FROM session s \
              JOIN account a ON a.id = s.user_id \
              JOIN device d ON d.id = s.device_id \
              WHERE s.access_token_hash = ? AND s.revoked_at IS NULL \
@@ -326,6 +329,7 @@ impl Database {
                 // A session, not an API token: see the field.
                 credential_expires_at: None,
                 credential: CredentialKind::Session(SessionOrigin::parse(row.try_get("origin")?)?),
+                session_id: Some(parse_uuid(row.try_get("session_id")?)?),
             })
         })
         .transpose()
@@ -358,6 +362,7 @@ impl Database {
             scopes: decode_scopes(row.try_get("scopes_json")?)?,
             credential_expires_at: row.try_get("expires_at")?,
             credential: CredentialKind::ApiToken,
+            session_id: None,
         };
         if last_used_at.is_none_or(|last_used| last_used <= now_ms.saturating_sub(60_000)) {
             let _writer = self.writer_guard().await;

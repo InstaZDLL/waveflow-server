@@ -84,6 +84,11 @@ pub struct AuthUser {
     /// Never serialised, for the same reason as the expiry above.
     #[serde(skip)]
     pub credential: CredentialKind,
+    /// The session this request arrived on, when it is one: what a link to
+    /// the provider is bound to, so that signing out cancels it (RFC-031
+    /// decision 5). `None` for an API token.
+    #[serde(skip)]
+    pub session_id: Option<Uuid>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -148,7 +153,51 @@ impl AuthService {
         if device_name.is_empty() || device_name.len() > 120 {
             return Err(AuthError::InvalidDeviceName);
         }
+        let account = self.checked_password(username, password, client).await?;
 
+        let now_ms = now_ms();
+        let device_id = self
+            .db
+            .create_device(account.id, device_name, now_ms)
+            .await
+            .map_err(db_unavailable)?;
+        self.issue_new_session(
+            account.id,
+            account.username,
+            account.role,
+            device_id,
+            now_ms,
+            SessionGrant {
+                // A password login is the account itself: nothing narrows it.
+                scopes: &[],
+                origin: SessionOrigin::Password,
+            },
+        )
+        .await
+    }
+
+    /// Whether `password` is the web password of the enabled account
+    /// `username`, checked exactly as a sign-in checks it: through RFC-017's
+    /// limiter, the verification gate and the dummy hash. For a gesture that
+    /// asks a signed-in person to prove it again, such as unlinking the
+    /// provider (RFC-031 decision 5), so it is no new oracle.
+    pub async fn confirm_password(
+        &self,
+        username: &str,
+        password: &str,
+        client: &SignInClient,
+    ) -> Result<(), AuthError> {
+        self.checked_password(username, password, client)
+            .await
+            .map(|_| ())
+    }
+
+    async fn checked_password(
+        &self,
+        username: &str,
+        password: &str,
+        client: &SignInClient,
+    ) -> Result<crate::storage::database::AccountRecord, AuthError> {
         let Ok(reservation) = self
             .guard
             // Trimmed as the lookup trims it, or each spelling with spaces
@@ -213,26 +262,7 @@ impl AuthService {
             return Err(AuthError::InvalidCredentials);
         };
         reservation.release();
-
-        let now_ms = now_ms();
-        let device_id = self
-            .db
-            .create_device(account.id, device_name, now_ms)
-            .await
-            .map_err(db_unavailable)?;
-        self.issue_new_session(
-            account.id,
-            account.username,
-            account.role,
-            device_id,
-            now_ms,
-            SessionGrant {
-                // A password login is the account itself: nothing narrows it.
-                scopes: &[],
-                origin: SessionOrigin::Password,
-            },
-        )
-        .await
+        Ok(account)
     }
 
     /// Issues a session for an account whose identity was already established
@@ -332,6 +362,7 @@ impl AuthService {
                 // The same row, so the same origin: a refresh never upgrades
                 // a delegated or `legacy` session into an interactive one.
                 credential: CredentialKind::Session(session.origin),
+                session_id: Some(session.id),
             },
             device_id: session.device_id,
         })
@@ -372,6 +403,7 @@ impl AuthService {
             scopes: account.scopes,
             credential_expires_at: account.credential_expires_at,
             credential: account.credential,
+            session_id: account.session_id,
         })
     }
 
@@ -391,9 +423,10 @@ impl AuthService {
         let refresh_hash = security::token_hash(&refresh_token);
         let access_expires_at = now_ms + self.access_ttl_ms;
         let refresh_expires_at = now_ms + self.refresh_ttl_ms;
+        let session_id = Uuid::new_v4();
         self.db
             .create_session(NewSession {
-                id: Uuid::new_v4(),
+                id: session_id,
                 user_id,
                 device_id,
                 access_token_hash: &access_hash,
@@ -422,6 +455,7 @@ impl AuthService {
                 // A session: see the field.
                 credential_expires_at: None,
                 credential: CredentialKind::Session(origin),
+                session_id: Some(session_id),
             },
             device_id,
         })

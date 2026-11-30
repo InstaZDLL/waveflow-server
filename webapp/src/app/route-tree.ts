@@ -38,6 +38,7 @@ import {
   authorizeRoute,
   loginRoute,
   offlineRoute,
+  oidcInvitationRoute,
   oidcReturnRoute,
   rootRoute,
   shareRoute,
@@ -58,6 +59,7 @@ import {
 export const routeTree = rootRoute.addChildren([
   loginRoute,
   oidcReturnRoute,
+  oidcInvitationRoute,
   shareRoute,
   offlineRoute,
   authedRoute.addChildren([

@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-pub use attempt::{resolve_return_to, Attempt, Purpose, ATTEMPT_TTL_MS};
+pub use attempt::{resolve_return_to, Attempt, LinkTarget, Purpose, ATTEMPT_TTL_MS};
 pub use provider::{Discovery, Failure, Vouched};
 pub use spent::{Unreserved, MAX_SPENT_STATES};
 
@@ -48,6 +48,9 @@ pub enum Refusal {
     /// disabled. One code for all of them, so it never confirms that a given
     /// account exists.
     AccountUnavailable,
+    /// A link was asked for, and the identity or the account is already
+    /// linked.
+    LinkConflict,
 }
 
 impl Refusal {
@@ -58,6 +61,7 @@ impl Refusal {
             Self::Failed => "oidc_failed",
             Self::NotAllowed => "oidc_not_allowed",
             Self::AccountUnavailable => "oidc_account_unavailable",
+            Self::LinkConflict => "oidc_link_conflict",
         }
     }
 }

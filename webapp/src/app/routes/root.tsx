@@ -6,6 +6,7 @@ import { AuthorizePage } from "../../pages/root/authorize-page";
 import { LoginPage } from "../../pages/root/login-page";
 import { NotFoundPage } from "../../pages/root/not-found-page";
 import { OfflinePage } from "../../pages/root/offline-page";
+import { OidcInvitationPage } from "../../pages/root/oidc-invitation-page";
 import { OidcReturnPage } from "../../pages/root/oidc-page";
 import { SharePage } from "../../pages/root/share-page";
 import { RootFrame, Shell } from "../shell";
@@ -29,6 +30,17 @@ export const oidcReturnRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login/oidc",
   component: OidcReturnPage,
+});
+
+/**
+ * Where an administrator's invitation to link an account opens (RFC-031
+ * decision 5). Beside the sign-in page: whoever opens it is not signed in,
+ * and the provider signs them in.
+ */
+export const oidcInvitationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/login/oidc/invitation",
+  component: OidcInvitationPage,
 });
 
 /**

@@ -22,12 +22,30 @@ pub const MAX_RETURN_TO_BYTES: usize = 2 * 1024;
 /// The largest `flow` [`Attempt::open`] reads.
 pub const MAX_FLOW_BYTES: usize = 8 * 1024;
 
-/// What an attempt is for. Linking and setup are added with the pull requests
-/// that implement them (RFC-031 decisions 5 and 7).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// What an attempt is for. Setup is added with the pull request that
+/// implements it (RFC-031 decision 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Purpose {
     SignIn,
+    /// Linking the identity that comes back to an account (decision 5).
+    Link(LinkTarget),
+}
+
+/// Which account a link is for, and what proves the right to make it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkTarget {
+    /// The owner, signed in: the link is made only if this session is still
+    /// live and still the account's when the provider answers.
+    Session {
+        session_id: uuid::Uuid,
+        user_id: uuid::Uuid,
+    },
+    /// An administrator's invitation, by the SHA-256 of its secret
+    /// (base64url): spent when the provider has answered for an identity,
+    /// whatever the link's outcome.
+    Invitation { token_hash: String },
 }
 
 /// One attempt, as sealed into `flow`. The browser holds it and can neither

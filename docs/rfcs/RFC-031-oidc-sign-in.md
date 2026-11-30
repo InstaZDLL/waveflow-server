@@ -7,8 +7,8 @@
   and `WAVEFLOW_SUBSONIC_ENABLED` (decision 8).
   [#477](https://github.com/InstaZDLL/waveflow-server/pull/477) is the second:
   signing in through the provider alongside a password (decisions 1 to 4, 6,
-  10 to 12). Still to come: the links (decision 5), then the provider-only
-  mode (decision 7's table, setup and switch). The *Status* field above never flips in this
+  10 to 12). The third, on the links (decision 5), is under review. Still to
+  come: the provider-only mode (decision 7's table, setup and switch). The *Status* field above never flips in this
   project; this line is the one that says what is running.
 - **Date**: 2026-11-28
 - **Authors**: the WaveFlow project
@@ -524,6 +524,29 @@ says so for every account, since no password signs in there anyway.
 Each is an `audit_event`: `oidc.linked`, `oidc.unlinked`. An unknown
 username on the administrative routes is `404`, like every other account
 route.
+
+*Amended in the implementation:*
+
+- **When an invitation is spent.** It is spent once the provider has
+  answered for an identity, whatever the link then does — a link refused
+  because that identity is another account's spends it too. A sign-in
+  declined at the provider, or a provider that could not be reached, brought
+  no identity back and leaves it usable, so the person tries the same address
+  again rather than asking for a new one. `start` checks that the invitation
+  is live before it sends anyone to the provider, and spends nothing. Its
+  address is `<public URL>/login/oidc/invitation#<secret>`: the secret is in
+  the fragment, which no request, log or `Referer` carries. Issuing one is an
+  `audit_event` too, `oidc.invitation_issued`.
+- **What `complete` answers for a link.** An owner's link answers
+  `{ linked, return_to }` and no session: the one the owner has stays. An
+  invitation's link then signs that identity in to the account, as a sign-in
+  through the provider does, disabled account and admin group included.
+- **A wrong password at the owner's unlink** answers
+  `403 password_incorrect`, not `401`: the session is fine, and a `401` would
+  send the client to refresh it.
+- **The commands** take the account as `--username`, and the administrator
+  acting as `--actor`, as every other account command does:
+  `account oidc-invite`, `account link-oidc --subject`, `account unlink-oidc`.
 
 ## Decision 6 — groups: who may enter, and who is an administrator
 

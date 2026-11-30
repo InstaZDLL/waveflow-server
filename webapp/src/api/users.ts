@@ -1,5 +1,6 @@
 import type { ApiToken } from "./account";
 import { call } from "./client";
+import type { OidcLink } from "./oidc";
 
 export type User = {
   id: string;
@@ -8,6 +9,12 @@ export type User = {
   disabled: boolean;
   has_subsonic_credential: boolean;
   folder_ids: string[];
+  /** The identity at the provider this account is linked to (RFC-031). */
+  oidc: OidcLink | null;
+  /** The provider created it: its web password may be one nobody knows. */
+  created_by_provider: boolean;
+  /** The provider's admin group sets its role: a change by hand is refused. */
+  role_managed_by_provider: boolean;
 };
 
 export const listApiTokens = (username: string) =>
