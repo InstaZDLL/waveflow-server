@@ -140,6 +140,21 @@ export function LoginPage() {
   /** Only the provider button: local passwords are refused everywhere. */
   const oidcOnly = methods?.mode === "oidc";
 
+  // In OIDC-only mode there is no password form, so start the provider's
+  // sign-in flow at once instead of making people click the button.
+  useEffect(() => {
+    if (!oidcOnly || !methods?.oidc?.available_here) return;
+    if (error || busy) return;
+    (async () => {
+      try {
+        const returnTo = sessionStorage.getItem("waveflow.after-login");
+        window.location.assign(await startOidcSignIn(returnTo));
+      } catch {
+        // startOidcSignIn already reports its own errors via onError.
+      }
+    })();
+  }, [oidcOnly, methods, error, busy]);
+
   // The token a laptop server hands over in the fragment on its first start.
   // Taken once, whether or not setup turns out to be open, so it never stays
   // in the address bar; a second run of the effect finds nothing and leaves
