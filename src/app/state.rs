@@ -53,6 +53,9 @@ pub struct AppState {
     /// Signing in through an OpenID Connect provider (RFC-031), when one is
     /// configured.
     pub oidc: Option<Arc<crate::auth::oidc::OidcService>>,
+    /// How people sign in: `local`, `hybrid` or `oidc`. `WAVEFLOW_AUTH_MODE`,
+    /// `local` by default.
+    pub auth_mode: crate::config::AuthMode,
     /// The one-time token first-run setup asks for while no account exists
     /// (RFC-019 decision 1).
     pub setup: Arc<setup_token::SetupGate>,

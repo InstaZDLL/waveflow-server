@@ -24,6 +24,7 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   "login.wait": "请稍候…",
   "login.create": "创建并登录",
   "login.signIn": "登录",
+  "login.signInWithProvider": "使用您的身份提供商登录",
   "login.offline": {
     one: "收听此浏览器中离线保存的 {count} 首曲目",
     other: "收听此浏览器中离线保存的 {count} 首曲目",

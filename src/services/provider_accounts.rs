@@ -19,6 +19,9 @@ pub struct ProviderAccountPolicy<'a> {
     pub auto_create: bool,
     /// `WAVEFLOW_OIDC_ADMIN_GROUP`.
     pub admin_group: Option<&'a str>,
+    /// `WAVEFLOW_AUTH_MODE=oidc`: allows creating the first account when none
+    /// exists yet, since setup is refused in OIDC-only mode.
+    pub allow_bootstrap: bool,
 }
 
 /// The rule that makes the provider the source of a linked account's role,
@@ -100,19 +103,36 @@ impl DomainServices {
         // `WHERE EXISTS`: while no account exists, the first one is the
         // setup's, made with the setup token (RFC-019). Checked in the insert
         // itself, so a setup running at the same moment cannot slip between a
-        // check and this row.
-        let inserted = sqlx::query(
-            "INSERT INTO account (id, username, password_hash, role, created_at, updated_at) \
-             SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM account)",
-        )
-        .bind(id.to_string())
-        .bind(username)
-        .bind(password_hash)
-        .bind(if admin { "admin" } else { "user" })
-        .bind(now)
-        .bind(now)
-        .execute(&mut *tx)
-        .await;
+        // check and this row. In OIDC-only mode (`allow_bootstrap`), the first
+        // account is made by the first OIDC sign-in instead, so the check is
+        // skipped.
+        let inserted = if policy.allow_bootstrap {
+            sqlx::query(
+                "INSERT INTO account (id, username, password_hash, role, created_at, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(id.to_string())
+            .bind(username)
+            .bind(password_hash)
+            .bind(if admin { "admin" } else { "user" })
+            .bind(now)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+        } else {
+            sqlx::query(
+                "INSERT INTO account (id, username, password_hash, role, created_at, updated_at) \
+                 SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM account)",
+            )
+            .bind(id.to_string())
+            .bind(username)
+            .bind(password_hash)
+            .bind(if admin { "admin" } else { "user" })
+            .bind(now)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+        };
         match inserted {
             Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
                 tracing::warn!(
@@ -123,7 +143,7 @@ impl DomainServices {
                 return Err(ServiceError::Forbidden);
             }
             Err(error) => return Err(error.into()),
-            Ok(result) if result.rows_affected() == 0 => {
+            Ok(result) if result.rows_affected() == 0 && !policy.allow_bootstrap => {
                 tracing::warn!(
                     reason = "no account exists yet, and the first one is made by setup",
                     "an OIDC sign-in was refused"

@@ -15,8 +15,8 @@ use super::podcasts::parse_podcast_settings;
 use super::scrobbling::parse_destinations;
 use super::tools::{executable_dir, resolve_tool};
 use super::{
-    CanvasLimits, Config, LastFmApplication, LibraryEventRetention, RemoteArtworkSettings,
-    ScrobbleLimits, UploadLimits, DEFAULT_SCROBBLE_MAX_ATTEMPTS,
+    AuthMode, CanvasLimits, Config, LastFmApplication, LibraryEventRetention,
+    RemoteArtworkSettings, ScrobbleLimits, UploadLimits, DEFAULT_SCROBBLE_MAX_ATTEMPTS,
 };
 
 impl Config {
@@ -269,7 +269,31 @@ impl Config {
 
         let ingress = super::ingress::parse_ingress_settings()?;
         let oidc = super::oidc::parse_oidc_settings(public_url.as_deref())?;
-
+        // How people sign in: local passwords only, local passwords plus the
+        // provider's sign-in button, or the provider only. `local` by default;
+        // `oidc` requires the provider's settings to be present, too.
+        let auth_mode = match read_trimmed_env("WAVEFLOW_AUTH_MODE")
+            .as_deref()
+            .unwrap_or("local")
+        {
+            "local" => AuthMode::Local,
+            "hybrid" => AuthMode::Hybrid,
+            "oidc" => AuthMode::Oidc,
+            other => anyhow::bail!(
+                "invalid WAVEFLOW_AUTH_MODE {other:?}: expected local, hybrid or oidc"
+            ),
+        };
+        match auth_mode {
+            AuthMode::Oidc => {
+                if oidc.is_none() {
+                    anyhow::bail!(
+                        "WAVEFLOW_AUTH_MODE=oidc requires WAVEFLOW_OIDC_ISSUER, \
+                         WAVEFLOW_OIDC_CLIENT_ID and WAVEFLOW_OIDC_CLIENT_SECRET"
+                    );
+                }
+            }
+            _ => {}
+        }
         let setup_token = parse_setup_token(read_trimmed_env("WAVEFLOW_SETUP_TOKEN"))?;
         let music_dir = read_trimmed_env("WAVEFLOW_MUSIC_DIR").map(PathBuf::from);
         // Zero is a setting, not a mistake: an operator with backups of their
@@ -371,6 +395,7 @@ impl Config {
             trusted_proxies,
             ingress,
             oidc,
+            auth_mode,
             setup_token,
             music_dir,
             migration_backups,

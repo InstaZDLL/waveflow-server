@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::auth::setup_token::Admission;
+use crate::config::AuthMode;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SetupStatusResponse {
@@ -69,6 +70,9 @@ pub async fn setup(
     headers: HeaderMap,
     Json(request): Json<SetupRequest>,
 ) -> Result<(StatusCode, Json<SetupResponse>), ApiError> {
+    if state.auth_mode == AuthMode::Oidc {
+        return Err(ApiError::Forbidden);
+    }
     let started = std::time::Instant::now();
     validate_web_origin(&state, &ingress, &headers)?;
     // Before the username and the password are looked at: a caller without the

@@ -137,6 +137,9 @@ export function LoginPage() {
     void signInMethods().then(setMethods, () => setMethods(null));
   }, []);
 
+  /** Only the provider button: local passwords are refused everywhere. */
+  const oidcOnly = methods?.mode === "oidc";
+
   // The token a laptop server hands over in the fragment on its first start.
   // Taken once, whether or not setup turns out to be open, so it never stays
   // in the address bar; a second run of the effect finds nothing and leaves
@@ -201,62 +204,71 @@ export function LoginPage() {
         </section>
         <form className="card login-card" onSubmit={submit}>
           <span className="eyebrow">{t("login.server")}</span>
-          <h1>{setup ? t("login.createAdmin") : t("login.welcome")}</h1>
-          {setup ? <p className="muted">{t("login.setupDetail")}</p> : null}
-          {!setup && methods?.oidc ? (
-            <ProviderSignIn provider={methods.oidc} onError={setError} />
-          ) : null}
-          {setup ? (
-            <label>
-              {t("login.setupToken")}
-              <input
-                value={setupToken}
-                onChange={(event) => setSetupToken(event.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                aria-describedby="setup-token-hint"
-                required
-              />
-              <span id="setup-token-hint" className="muted">
-                {t("login.setupTokenHint")}{" "}
-                {/* The command itself, untranslated: most first runs are a
-                    compose file, and its log names a path inside a volume
-                    the host cannot open. */}
-                {t("login.setupTokenDocker")}{" "}
-                <code className="setup-token-command">
-                  {SETUP_TOKEN_COMMAND}
-                </code>
-              </span>
-            </label>
-          ) : null}
-          <label>
-            {t("login.username")}
-            <input
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-              required
-            />
-          </label>
-          <label>
-            {t("login.password")}
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={setup ? "new-password" : "current-password"}
-              minLength={setup ? 12 : undefined}
-              required
-            />
-          </label>
-          {error && <p className="error">{error}</p>}
-          <button type="submit" disabled={busy}>
-            {busy
-              ? t("login.wait")
-              : setup
-                ? t("login.create")
-                : t("login.signIn")}
-          </button>
+          {oidcOnly ? (
+            <>
+              <h1>{t("login.signInWithProvider")}</h1>
+              <ProviderSignIn provider={methods!.oidc!} onError={setError} />
+            </>
+          ) : (
+            <>
+              <h1>{setup ? t("login.createAdmin") : t("login.welcome")}</h1>
+              {setup ? <p className="muted">{t("login.setupDetail")}</p> : null}
+              {!setup && methods?.oidc ? (
+                <ProviderSignIn provider={methods.oidc} onError={setError} />
+              ) : null}
+              {setup ? (
+                <label>
+                  {t("login.setupToken")}
+                  <input
+                    value={setupToken}
+                    onChange={(event) => setSetupToken(event.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby="setup-token-hint"
+                    required
+                  />
+                  <span id="setup-token-hint" className="muted">
+                    {t("login.setupTokenHint")}{" "}
+                    {/* The command itself, untranslated: most first runs are a
+                        compose file, and its log names a path inside a volume
+                        the host cannot open. */}
+                    {t("login.setupTokenDocker")}{" "}
+                    <code className="setup-token-command">
+                      {SETUP_TOKEN_COMMAND}
+                    </code>
+                  </span>
+                </label>
+              ) : null}
+              <label>
+                {t("login.username")}
+                <input
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </label>
+              <label>
+                {t("login.password")}
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={setup ? "new-password" : "current-password"}
+                  minLength={setup ? 12 : undefined}
+                  required
+                />
+              </label>
+              {error && <p className="error">{error}</p>}
+              <button type="submit" disabled={busy}>
+                {busy
+                  ? t("login.wait")
+                  : setup
+                    ? t("login.create")
+                    : t("login.signIn")}
+              </button>
+            </>
+          )}
         </form>
       </div>
       <OfflineLink />

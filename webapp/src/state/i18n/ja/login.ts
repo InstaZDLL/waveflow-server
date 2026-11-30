@@ -27,6 +27,7 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   "login.wait": "お待ちください…",
   "login.create": "作成してサインイン",
   "login.signIn": "サインイン",
+  "login.signInWithProvider": "アイデンティティプロバイダでサインイン",
   "login.offline": {
     one: "このブラウザに保存した{count}曲を聴く",
     other: "このブラウザに保存した{count}曲を聴く",

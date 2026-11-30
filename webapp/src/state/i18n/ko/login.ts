@@ -25,6 +25,7 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   "login.wait": "잠시만 기다려 주세요…",
   "login.create": "만들고 로그인",
   "login.signIn": "로그인",
+  "login.signInWithProvider": "ID 공급자로 로그인",
   "login.offline": {
     one: "이 브라우저에 저장된 {count}곡 듣기",
     other: "이 브라우저에 저장된 {count}곡 듣기",

@@ -33,7 +33,21 @@ pub use update_check::{UpdateCheckPolicy, UpdateCheckSettings, DEFAULT_UPDATE_UR
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
-#[derive(Clone)]
+/// How people sign in: local passwords only, local passwords plus an
+/// external provider button, or the external provider only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    /// Username and password only, as shipped.
+    #[default]
+    Local,
+    /// Username and password plus the provider's sign-in button.
+    Hybrid,
+    /// The provider is the only way in. Local login, setup and local account
+    /// creation are refused everywhere.
+    Oidc,
+}
+
 pub struct Config {
     /// Whether this is a server someone double-clicked rather than one an
     /// operator installed. `WAVEFLOW_LAPTOP`, off by default, and set by the
@@ -336,6 +350,10 @@ pub struct Config {
     ///
     /// `WAVEFLOW_PID_ALBUM`, `WAVEFLOW_PID_TRACK`, `WAVEFLOW_PID_ARTIST`.
     ///
+    /// How people sign in: local passwords only, local passwords plus the
+    /// provider's sign-in button, or the provider only. `WAVEFLOW_AUTH_MODE`,
+    /// `local` by default.
+    pub auth_mode: AuthMode,
     /// Changing one of these re-identifies every album, artist or track it
     /// governs, so the active values are persisted and compared at boot: an
     /// instance configured differently from the run that built its catalogue
@@ -397,6 +415,7 @@ impl std::fmt::Debug for Config {
             .field("trusted_proxies", &self.trusted_proxies)
             .field("ingress", &self.ingress)
             .field("oidc", &self.oidc)
+            .field("auth_mode", &self.auth_mode)
             // Whether it is set, never what it is.
             .field(
                 "setup_token",

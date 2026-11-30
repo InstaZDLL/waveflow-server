@@ -47,6 +47,7 @@ use self::scrobble::{
     authorize_lastfm, exchange_lastfm, link_scrobble, scrobble_status, unlink_scrobble,
 };
 use crate::{
+    config::AuthMode,
     storage::database::{AccountRole, Database},
     AppState,
 };
@@ -62,9 +63,15 @@ pub async fn execute(command: Command, state: &AppState) -> anyhow::Result<()> {
                 AccountCommand::LinkOidc(args) => return link_oidc(state, args).await,
                 AccountCommand::UnlinkOidc(args) => return unlink_oidc(state, args).await,
                 AccountCommand::CreateAdmin(args) => {
+                    if state.auth_mode == AuthMode::Oidc {
+                        anyhow::bail!("local account creation is disabled in OIDC-only mode")
+                    }
                     create_account(db, args, AccountRole::Admin).await?
                 }
                 AccountCommand::CreateUser(args) => {
+                    if state.auth_mode == AuthMode::Oidc {
+                        anyhow::bail!("local account creation is disabled in OIDC-only mode")
+                    }
                     create_account(db, args, AccountRole::User).await?
                 }
             }

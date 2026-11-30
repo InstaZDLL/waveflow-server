@@ -446,6 +446,16 @@ export const setupRequired = () =>
     (status) => status.required,
   );
 
+/** How the server signs people in: `local`, `hybrid` or `oidc`. */
+export interface AuthConfig {
+  mode: "local" | "hybrid" | "oidc";
+  provider_name: string;
+  oidc_login_url: string;
+}
+
+export const authConfig = (): Promise<AuthConfig> =>
+  call<AuthConfig>("/api/v2/auth/config", {}, false);
+
 /** The message a setup refused for its token is thrown with (RFC-019). */
 export const SETUP_TOKEN_REJECTED = "setup_token_rejected";
 

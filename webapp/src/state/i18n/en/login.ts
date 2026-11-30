@@ -23,6 +23,7 @@ export const login = {
   "login.wait": "Please wait…",
   "login.create": "Create and sign in",
   "login.signIn": "Sign in",
+  "login.signInWithProvider": "Sign in with your identity provider",
   "login.offline": {
     one: "Listen to the {count} track kept in this browser",
     other: "Listen to the {count} tracks kept in this browser",

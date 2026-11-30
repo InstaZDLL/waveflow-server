@@ -12,6 +12,8 @@ use crate::auth::oidc::{Completion, LinkTarget, Purpose, Refusal};
 /// How the sign-in page offers to sign in.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SignInMethods {
+    /// How people sign in: `local`, `hybrid` or `oidc`.
+    pub mode: crate::config::AuthMode,
     /// Whether the password form is offered.
     pub password: bool,
     /// The provider, when one is configured.
@@ -100,6 +102,7 @@ pub async fn sign_in_methods(
     ingress: crate::http::ingress::Ingress,
 ) -> Json<SignInMethods> {
     Json(SignInMethods {
+        mode: state.auth_mode,
         password: true,
         oidc: state.oidc.as_ref().map(|oidc| OidcMethod {
             name: oidc.settings().name.clone(),
@@ -251,8 +254,8 @@ pub async fn oidc_complete(
         }
         _ => None,
     };
-    let completed = answered.admit().map_err(ApiError::Oidc)?;
     let settings = oidc.settings();
+    let completed = answered.admit().map_err(ApiError::Oidc)?;
     let subject = completed.identity.subject.as_str();
     if let Some(invited) = invited {
         // Linked, and that identity then signs in to the account it was for.
@@ -285,11 +288,14 @@ pub async fn oidc_complete(
             crate::services::ProviderAccountPolicy {
                 auto_create: settings.auto_create,
                 admin_group: settings.admin_group.as_deref(),
+                allow_bootstrap: state.auth_mode == crate::config::AuthMode::Oidc,
             },
         )
         .await
         .map_err(|error| match error {
-            crate::services::ServiceError::Forbidden => ApiError::Oidc(Refusal::AccountUnavailable),
+            crate::services::ServiceError::Forbidden => {
+                ApiError::Oidc(Refusal::AccountUnavailable)
+            }
             other => service_error(other),
         })?;
     let tokens = state

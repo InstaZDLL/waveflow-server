@@ -5,8 +5,8 @@ use std::{path::PathBuf, time::Duration};
 use super::pid::default_pid_specs;
 use super::scrobbling::test_destinations;
 use super::{
-    CanvasLimits, Config, LibraryEventRetention, LyricsSettings, MetadataSettings, PodcastSettings,
-    RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
+    AuthMode, CanvasLimits, Config, LibraryEventRetention, LyricsSettings, MetadataSettings,
+    PodcastSettings, RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
 };
 
 impl Config {
@@ -173,6 +173,8 @@ impl Config {
             ingress: super::IngressSettings::off(),
             // No provider: a test that wants one sets it, with its own mock.
             oidc: None,
+            // Local passwords only: tests that need OIDC set it themselves.
+            auth_mode: AuthMode::Local,
             // Drawn at boot and written to the data directory, as production
             // does by default: the setup tests read it back from there.
             setup_token: None,

@@ -3,6 +3,7 @@
 //! Split out of `http.rs`; `mod.rs` re-exports it, so `crate::api::*` paths are unchanged.
 
 use super::*;
+use crate::config::AuthMode;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateUserRequest {
@@ -51,6 +52,9 @@ pub async fn create_user(
     headers: HeaderMap,
     Json(request): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<crate::services::UserItem>), ApiError> {
+    if state.auth_mode == AuthMode::Oidc {
+        return Err(ApiError::Forbidden);
+    }
     let actor = authenticated(&state, &headers, Access::Admin).await?;
     let user = state
         .services
@@ -73,6 +77,9 @@ pub async fn update_user(
     Json(request): Json<UpdateUserRequest>,
 ) -> Result<Json<crate::services::UserItem>, ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
+    if state.auth_mode == AuthMode::Oidc && request.web_password.is_some() {
+        return Err(ApiError::Forbidden);
+    }
     if request.subsonic_password.is_some() {
         require_subsonic(&state)?;
     }

@@ -2,6 +2,7 @@ import { ApiError, call } from "./client";
 
 /** How the sign-in page offers to sign in (RFC-031). */
 export type SignInMethods = {
+  mode: "local" | "hybrid" | "oidc";
   password: boolean;
   /** The identity provider, when the server has one. */
   oidc: { name: string; available_here: boolean } | null;

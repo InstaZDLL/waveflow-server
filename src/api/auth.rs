@@ -3,6 +3,7 @@
 //! Split out of `http.rs`; `mod.rs` re-exports it, so `crate::api::*` paths are unchanged.
 
 use super::*;
+use crate::config::AuthMode;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct LoginRequest {
@@ -35,6 +36,9 @@ pub async fn login(
     client: SignInAddress,
     Json(request): Json<LoginRequest>,
 ) -> Result<Json<crate::auth::authentication::AuthTokens>, ApiError> {
+    if state.auth_mode == AuthMode::Oidc {
+        return Err(ApiError::Forbidden);
+    }
     state
         .auth
         .login(
@@ -119,6 +123,9 @@ pub async fn web_login(
     client: SignInAddress,
     Json(request): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
+    if state.auth_mode == AuthMode::Oidc {
+        return Err(ApiError::Forbidden);
+    }
     validate_web_origin(&state, &ingress, &headers)?;
     let tokens = state
         .auth

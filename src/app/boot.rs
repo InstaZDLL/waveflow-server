@@ -219,6 +219,7 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
         subsonic_legacy_clients: config.subsonic_legacy_clients.clone().into(),
         subsonic_enabled: config.subsonic_enabled,
         oidc,
+        auth_mode: config.auth_mode,
         setup,
         music_dir: config.music_dir.clone(),
         request_timeout: config.request_timeout,
