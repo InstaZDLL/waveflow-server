@@ -1114,7 +1114,12 @@ WebSocket. A text frame is only a wake-up notice:
 
 Always fetch `/sync/changes` after a notice. The server sends Ping frames every
 30 seconds and closes a connection that does not answer before the next
-heartbeat. If changes returns `409` with `code=cursor_expired`, discard the
+heartbeat. At each heartbeat, and before each notice, it also checks that the
+credential the socket was opened with still authenticates. Once the session
+is signed out or revoked, the API token revoked or expired, or the account
+disabled or deleted, the socket ends with close code `1008`: sign in again
+rather than reconnecting with the same token. A refresh does not end it, since
+the session goes on. If changes returns `409` with `code=cursor_expired`, discard the
 local projection, obtain a new snapshot and resume from that snapshot's cursor.
 Do not confuse it with `code=conflict`.
 
