@@ -24,8 +24,10 @@ async fn an_administrator_deletes_an_account_and_the_deletion_is_recorded() {
     let router = waveflow_server::app(&config, state.clone());
     let doomed_token = login_token(&router, "doomed", &password).await;
 
+    // Named with spaces around it, as the other account routes accept, and
+    // in another case: the lookup trims and ignores case as they do.
     assert_eq!(
-        delete_as(&router, &admin_token, "doomed").await,
+        delete_as(&router, &admin_token, "%20Doomed%20").await,
         StatusCode::NO_CONTENT
     );
 

@@ -19,7 +19,7 @@ impl DomainServices {
         // the second would record a deletion it never made.
         let account: Option<(String, String)> =
             sqlx::query_as("SELECT id, username FROM account WHERE username = ? COLLATE NOCASE")
-                .bind(username)
+                .bind(username.trim())
                 .fetch_optional(&mut *tx)
                 .await?;
         let (id, username) = account.ok_or(ServiceError::NotFound)?;
