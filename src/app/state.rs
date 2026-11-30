@@ -22,6 +22,8 @@ pub struct AppState {
     pub public_url: Option<String>,
     pub stream_ticket_ttl: std::time::Duration,
     pub refresh_token_ttl: std::time::Duration,
+    /// How often a sync socket pings and re-checks its credential (#478).
+    pub sync_socket_heartbeat: std::time::Duration,
     /// The body ceiling the upload negotiation route carries, derived from how
     /// many offers a batch may hold.
     ///

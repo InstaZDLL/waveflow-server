@@ -90,6 +90,11 @@ pub struct Config {
     /// long a leaked URL stays useful, not how long access itself lasts.
     pub stream_ticket_ttl: Duration,
     pub refresh_token_ttl: Duration,
+    /// How often a sync socket pings its client and checks that the
+    /// credential it was opened with still authenticates (#478). Thirty
+    /// seconds; not read from the environment, since nothing but the suite
+    /// has a reason to change it.
+    pub sync_socket_heartbeat: Duration,
     /// How long a client credential an **account** mints for itself may live.
     /// `WAVEFLOW_API_TOKEN_TTL_SECS`, a year by default; `0` for no expiry.
     ///
@@ -362,6 +367,7 @@ impl std::fmt::Debug for Config {
             .field("access_token_ttl", &self.access_token_ttl)
             .field("stream_ticket_ttl", &self.stream_ticket_ttl)
             .field("refresh_token_ttl", &self.refresh_token_ttl)
+            .field("sync_socket_heartbeat", &self.sync_socket_heartbeat)
             .field("api_token_ttl", &self.api_token_ttl)
             .field("scan_interval", &self.scan_interval)
             .field("scan_parallelism", &self.scan_parallelism)

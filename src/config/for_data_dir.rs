@@ -38,6 +38,7 @@ impl Config {
             access_token_ttl: Duration::from_secs(15 * 60),
             stream_ticket_ttl: Duration::from_secs(60 * 60),
             refresh_token_ttl: Duration::from_secs(30 * 24 * 60 * 60),
+            sync_socket_heartbeat: Duration::from_secs(30),
             // A year, as production has it: a suite that minted tokens with no
             // expiry could not tell a bounded one from an unbounded one.
             api_token_ttl: Some(Duration::from_secs(365 * 24 * 60 * 60)),

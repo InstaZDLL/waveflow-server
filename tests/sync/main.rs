@@ -33,3 +33,4 @@ use support::*;
 mod claims;
 mod journal;
 mod library_feed;
+mod socket_revocation;

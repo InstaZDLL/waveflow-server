@@ -8,6 +8,16 @@ use super::{
     insert_audit, parse_role, parse_uuid, AccountRole, CredentialKind, Database, SessionOrigin,
 };
 
+/// What a long-lived connection keeps of the credential that opened it, so it
+/// can ask later whether that credential still authenticates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveCredential {
+    /// A session, by its id: the access token it presented rotates.
+    Session(Uuid),
+    /// An API token, by its hash: it never rotates.
+    ApiToken([u8; 32]),
+}
+
 /// One issued API token, without its secret.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct ApiTokenRecord {
@@ -385,6 +395,56 @@ impl Database {
             })
         })
         .transpose()
+    }
+
+    /// Whether the credential a long-lived connection was opened with still
+    /// authenticates `user_id` (#478): the session not revoked, its refresh
+    /// still ahead and its device not revoked; or the API token neither
+    /// revoked nor expired; and the account enabled either way. A deleted
+    /// account takes its sessions and tokens with it, so it answers no.
+    ///
+    /// A session is asked by its id, not by the access token the connection
+    /// presented: every refresh rotates that token while the session itself
+    /// goes on, and a socket must not close because its client refreshed.
+    /// Nothing is written — not even a token's `last_used_at`, which records
+    /// requests, and a heartbeat is not one.
+    pub async fn connection_credential_live(
+        &self,
+        credential: &LiveCredential,
+        user_id: Uuid,
+        now_ms: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let row = match credential {
+            LiveCredential::Session(session_id) => {
+                sqlx::query(
+                    "SELECT 1 FROM session s \
+                     JOIN account a ON a.id = s.user_id \
+                     JOIN device d ON d.id = s.device_id \
+                     WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL \
+                       AND s.refresh_expires_at > ? AND a.disabled = 0 \
+                       AND d.revoked_at IS NULL",
+                )
+                .bind(session_id.to_string())
+                .bind(user_id.to_string())
+                .bind(now_ms)
+                .fetch_optional(&self.pool)
+                .await?
+            }
+            LiveCredential::ApiToken(token_hash) => {
+                sqlx::query(
+                    "SELECT 1 FROM api_token t \
+                     JOIN account a ON a.id = t.user_id \
+                     WHERE t.token_hash = ? AND t.user_id = ? AND t.revoked_at IS NULL \
+                       AND (t.expires_at IS NULL OR t.expires_at > ?) AND a.disabled = 0",
+                )
+                .bind(token_hash.as_slice())
+                .bind(user_id.to_string())
+                .bind(now_ms)
+                .fetch_optional(&self.pool)
+                .await?
+            }
+        };
+        Ok(row.is_some())
     }
 
     pub async fn account_by_api_token_hash(
