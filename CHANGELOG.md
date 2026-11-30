@@ -10,6 +10,30 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-11-30
+
+The schema gains two tables, `account_oidc_identity` and
+`account_oidc_invitation`, an `origin` column on `session` and on
+`oauth_authorization`, and an index on `audit_event(kind, subject_id)`, so
+going back to 2.3.0 takes a restore. Every session open before the upgrade is
+recorded as `legacy`.
+
+**New routes and codes, for signing in through an identity provider.**
+`GET /api/v2/web/auth/methods`, `POST /api/v2/web/auth/oidc/start` and
+`/complete`, `GET` and `DELETE /api/v2/account/oidc`, and for administrators
+`PUT` and `DELETE /api/v2/admin/users/{username}/oidc` and
+`POST …/oidc/invitation`. An account in the administration listing carries
+`oidc`, `created_by_provider` and `role_managed_by_provider`. The new refusals
+are `origin_rejected`, `password_sign_in_disabled`,
+`provider_sign_in_required`, `interactive_session_required`,
+`oidc_link_conflict`, `role_managed_by_provider`, `subsonic_disabled`,
+`oidc_unavailable_here`, and those of a provider sign-in that did not go
+through (`oidc_cancelled`, `oidc_failed`, `oidc_not_allowed`,
+`oidc_account_unavailable`, `oidc_setup_closed`, `oidc_unavailable`). The sync
+socket now closes with `1008` once its credential ends, or `1011` when it could
+not be checked. `DELETE /api/v2/admin/users/{username}` answers `409` for the
+owner of a library.
+
 **Two responses grow one field.** `POST /api/v2/setup` answers `library`, the
 first library it made (`{ "library_id", "scan_id" }`) or `null`, and
 `GET /api/v2/libraries/{id}/settings` answers `accepts_uploads`, which
@@ -60,9 +84,47 @@ refusal that only a request through Home Assistant's ingress can meet,
   clip** in a track's menu, offered only for a track that has one, opens it
   in a dialog of its own without changing the queue: the track playing
   pauses, and resumes where it was once the clip closes.
+- **Signing in through an OpenID Connect provider** (RFC-031). With
+  `WAVEFLOW_OIDC_ISSUER`, `WAVEFLOW_OIDC_CLIENT_ID` and
+  `WAVEFLOW_OIDC_CLIENT_SECRET`, the sign-in page offers the provider beside
+  the password, and the desktop app gets it through the server's pages. An
+  account is linked to its issuer and `sub`, never to a name; the first sign-in
+  creates it unless `WAVEFLOW_OIDC_AUTO_CREATE=false`.
+  `WAVEFLOW_OIDC_ALLOWED_GROUPS` and `WAVEFLOW_OIDC_ADMIN_GROUP` act at each
+  sign-in. An existing account is linked by its owner from Settings, by an
+  administrator's invitation, or by its `sub`, in the web client or with
+  `account oidc-invite`, `link-oidc` and `unlink-oidc`. Each session records
+  how it began (`password`, `oidc`, `delegated`, or `legacy` before this
+  release).
+- **The provider as the only way in.** `WAVEFLOW_OIDC_ONLY=true` refuses every
+  password, makes the first administrator through the provider with the setup
+  token, and asks a session the provider opened of everything that opens a new
+  way in: pairing a device, issuing an API token, setting a Subsonic password,
+  creating an account, linking. Each boot revokes the sessions and unredeemed
+  consent codes the provider did not open. API tokens and Subsonic passwords
+  survive.
+- **The Subsonic API can be turned off**: `WAVEFLOW_SUBSONIC_ENABLED=false`
+  unmounts `/rest`, and no Subsonic password is read or set
+  (`409 subsonic_disabled`).
+- **An administrator deletes an account from the web.** Each account in
+  Administration ends with *Delete account* and a confirmation that says what
+  goes with it; not offered for the account signed in. The route existed with
+  no caller: it now refuses the owner of a library with `409`, where the
+  schema's `ON DELETE RESTRICT` surfaced as an error nobody could read, and
+  records `account.deleted` with the username.
 
 ### Fixed
 
+- **A sync socket ends with the credential that opened it** (#478). It was
+  authenticated once, at the upgrade, and stayed open after its session was
+  signed out, its API token revoked or its account disabled or deleted. It
+  asks again at every heartbeat and before every notice, and closes with
+  `1008`; a refresh does not close it.
+- **An encrypted ID token is named in the log.** With an encryption key set on
+  the provider, every sign-in failed with "the ID token cannot be read"; a JWE
+  is now logged as such, with the fix.
+- **The web client refuses a return address that holds a control
+  character**, which the URL parser could have read as another host.
 - **A clip no longer plays on behind the immersive view.** The detail view
   stays mounted under it, and a clip opened there went on sounding, out of
   sight, once the immersive view opened.
@@ -864,7 +926,8 @@ FFmpeg for transcoding, an OpenSubsonic façade, and a React client compiled int
 the binary. The accepted design is
 [RFC-002](docs/rfcs/RFC-002-waveflow-server-v2.md).
 
-[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.3.0...main
+[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.4.0...main
+[2.4.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.4.0
 [2.3.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.3.0
 [2.2.2]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.2.2
 [2.2.1]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.2.1
