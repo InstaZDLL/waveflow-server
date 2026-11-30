@@ -366,10 +366,11 @@ async fn no_web_password_is_set_and_an_account_is_made_without_one() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::CREATED);
-    assert_eq!(
-        json_body(response).await["oidc"]["subject"],
-        "subject-newcomer"
-    );
+    let created = json_body(response).await;
+    assert_eq!(created["oidc"]["subject"], "subject-newcomer");
+    // No password its owner knows: said as such, so no view offers an unlink
+    // by password, or calls one safe.
+    assert_eq!(created["created_by_provider"], true);
     let response = sign_in(&harness, "subject-newcomer", "whatever", json!({})).await;
     assert_eq!(json_body(response).await["user"]["username"], "newcomer");
 

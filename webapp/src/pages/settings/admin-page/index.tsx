@@ -38,13 +38,16 @@ export function AdminPage() {
   const [libraryPath, setLibraryPath] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [subject, setSubject] = useState("");
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [userBusy, setUserBusy] = useState(false);
   // The scan whose progress is on screen — whichever was started last from
   // here. Starting another replaces it rather than stacking panels.
   const [watchedScan, setWatchedScan] = useState<string | null>(null);
   const { data: value, error } = useQuery(administrationQuery());
-  const { data: methods } = useQuery(signInMethodsQuery());
+  const { data: methods, isPending: methodsPending } = useQuery(
+    signInMethodsQuery(),
+  );
   if (!value) return <Loading error={error} />;
   const [libraries, users] = value;
   // Passwords unless the server says they are off (RFC-031 decision 7): an
@@ -86,11 +89,12 @@ export function AdminPage() {
         username,
         passwords
           ? { web_password: password }
-          : { oidc_subject: password.trim() || undefined },
+          : { oidc_subject: subject.trim() || undefined },
         "user",
       );
       setUsername("");
       setPassword("");
+      setSubject("");
       reload();
     } catch {
       setAdminError(t("admin.accountError"));
@@ -221,11 +225,11 @@ export function AdminPage() {
               />
             ) : (
               <>
-                {/* The same field, holding the `sub` instead: there is no
-                    password to give in this mode. */}
+                {/* The `sub` in a value of its own, so a password typed
+                    before the server's answer can never be sent as one. */}
                 <input
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  value={subject}
+                  onChange={(event) => setSubject(event.target.value)}
                   placeholder={t("admin.oidcSubjectOptional", {
                     provider: provider ?? "",
                   })}
@@ -239,7 +243,9 @@ export function AdminPage() {
                 </p>
               </>
             )}
-            <button type="submit" disabled={userBusy}>
+            {/* Held until the server has said whether passwords are on: the
+                form shown before that could be the wrong one. */}
+            <button type="submit" disabled={userBusy || methodsPending}>
               {userBusy ? t("admin.creating") : t("admin.create")}
             </button>
           </form>

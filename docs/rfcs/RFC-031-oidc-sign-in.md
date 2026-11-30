@@ -793,7 +793,9 @@ the accounts without a link so that the switch locks out nobody by surprise.
   `oidc_subject` is new. In this mode `web_password` is refused
   (`password_sign_in_disabled`) and the account is made with a password nobody
   knows, linked to `oidc_subject` when one is given, in the same transaction,
-  so a `sub` another account holds creates no account either (`409`).
+  so a `sub` another account holds creates no account either (`409`). Such an
+  account gets `oidc.account_created` too, as the setup's does: it is what
+  every view reads as "no password its owner knows".
   Alongside, an account may be made the same way with an `oidc_subject` and no
   password; with both, or neither, it is `422`.
 - **`subsonic_password` on `PATCH /api/v2/admin/users/{username}`** changes a

@@ -299,6 +299,10 @@ impl DomainServices {
             }
         }
         audit(&mut tx, Some(actor_id), "account.created", id, now).await?;
+        // The marker every view reads as "no password its owner knows": the
+        // owner is offered no unlink by password, and an administrator's
+        // unlink warns that the account may be left with no way in.
+        audit(&mut tx, Some(actor_id), "oidc.account_created", id, now).await?;
         if let Some(subject) = subject {
             insert_link(&mut tx, actor_id, id, &issuer, subject).await?;
         }
