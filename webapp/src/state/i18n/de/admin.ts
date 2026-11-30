@@ -14,6 +14,16 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.accounts": "Konten",
   "admin.webPassword": "Web-Passwort, mindestens 12 Zeichen",
   "admin.creating": "Wird erstellt…",
+  "admin.oidcSubjectOptional": "Seine Kennung bei {provider} (optional)",
+  "admin.passwordsOff":
+    "Passwörter sind ausgeschaltet: Dieses Konto meldet sich über {provider} an. Gib seine Kennung an, um es jetzt zu verknüpfen, oder schicke ihm nach dem Anlegen eine Einladung.",
+  "admin.unlinkedBeforeSwitch":
+    "Nicht mit {provider} verknüpft: {names}. Sobald Passwörter ausgeschaltet sind, können sich diese Konten erst nach einer Verknüpfung anmelden.",
+  "admin.unlinked":
+    "Nicht mit {provider} verknüpft und daher ohne Anmeldung: {names}. Schicke jedem eine Einladung.",
+  "admin.methodsError":
+    "Ob dieser Server Passwörter annimmt, ließ sich nicht lesen, daher kann noch kein Konto angelegt werden.",
+  "admin.methodsRetry": "Erneut versuchen",
   "admin.create": "Konto erstellen",
   "admin.enable": "Aktivieren",
   "admin.disable": "Deaktivieren",

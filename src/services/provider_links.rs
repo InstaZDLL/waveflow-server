@@ -250,6 +250,71 @@ impl DomainServices {
         Ok(())
     }
 
+    /// Creates `username` with no password anyone knows, linked to `subject`
+    /// when one is given: how an administrator adds an account in the
+    /// provider-only mode (RFC-031 decision 7), or alongside one who will
+    /// only ever sign in through the provider. One transaction, so a `sub`
+    /// another account holds creates no account either.
+    pub async fn create_provider_user(
+        &self,
+        actor_id: Uuid,
+        username: &str,
+        role: AccountRole,
+        subject: Option<&str>,
+    ) -> Result<UserItem, ServiceError> {
+        self.require_admin(actor_id).await?;
+        let issuer = self.link_issuer()?.to_owned();
+        validate_username(username)?;
+        if subject.is_some_and(|subject| !valid_subject(subject)) {
+            return Err(ServiceError::Invalid);
+        }
+        let placeholder = security::random_token();
+        let password_hash =
+            tokio::task::spawn_blocking(move || security::hash_password(&placeholder))
+                .await
+                .map_err(|_| ServiceError::Unavailable)??;
+        let now = now_ms();
+        let id = Uuid::new_v4();
+        let writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&writer).await?;
+        Self::require_admin_in(&mut tx, actor_id).await?;
+        let inserted = sqlx::query(
+            "INSERT INTO account (id, username, password_hash, role, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id.to_string())
+        .bind(username.trim())
+        .bind(password_hash)
+        .bind(role.as_str())
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await;
+        match inserted {
+            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+                return Err(ServiceError::Conflict);
+            }
+            other => {
+                other?;
+            }
+        }
+        audit(&mut tx, Some(actor_id), "account.created", id, now).await?;
+        // The marker every view reads as "no password its owner knows": the
+        // owner is offered no unlink by password, and an administrator's
+        // unlink warns that the account may be left with no way in.
+        audit(&mut tx, Some(actor_id), "oidc.account_created", id, now).await?;
+        if let Some(subject) = subject {
+            insert_link(&mut tx, actor_id, id, &issuer, subject).await?;
+        }
+        tx.commit().await?;
+        drop(writer);
+        self.users(actor_id)
+            .await?
+            .into_iter()
+            .find(|user| user.id == id)
+            .ok_or(ServiceError::NotFound)
+    }
+
     /// An administrator removes `username`'s link. No password is asked, so
     /// this can leave the account with no way in; the administration page
     /// says so first.

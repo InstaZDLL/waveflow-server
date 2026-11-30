@@ -44,7 +44,7 @@ pub async fn list_api_tokens(
 /// has no administrator session yet; from here on the two share
 /// `DomainServices::create_api_token`, so a token minted either way carries the
 /// same scopes and the same audit trail.
-#[utoipa::path(post, path = "/api/v2/admin/users/{username}/tokens", tag = "administration", params(("username" = String, Path)), request_body = CreateApiTokenRequest, responses((status = 201, body = CreateApiTokenResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/admin/users/{username}/tokens", tag = "administration", params(("username" = String, Path)), request_body = CreateApiTokenRequest, responses((status = 201, body = CreateApiTokenResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator, a credential handing on more than it holds; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_api_token(
     State(state): State<AppState>,
     Path(username): Path<String>,
@@ -52,6 +52,7 @@ pub async fn create_api_token(
     Json(request): Json<CreateApiTokenRequest>,
 ) -> Result<(StatusCode, Json<CreateApiTokenResponse>), ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
+    require_provider_session(&state, &actor)?;
     let (token, secret) = state
         .services
         .create_api_token(
@@ -123,13 +124,15 @@ pub async fn list_own_api_tokens(
 /// A credential cannot mint one wider than itself: an empty scope list means
 /// "everything this account has", so a narrowed caller asking for one is
 /// refused. See `DomainServices::create_own_api_token`.
-#[utoipa::path(post, path = "/api/v2/api-tokens", tag = "account", request_body = CreateApiTokenRequest, responses((status = 201, body = CreateApiTokenResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/api-tokens", tag = "account", request_body = CreateApiTokenRequest, responses((status = 201, body = CreateApiTokenResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "A credential handing on more than it holds; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened, an API token kept from before the switch included"), (status = 422, body = ErrorResponse)))]
 pub async fn create_own_api_token(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<CreateApiTokenRequest>,
 ) -> Result<(StatusCode, Json<CreateApiTokenResponse>), ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
+    // A token kept from before the switch could otherwise mint another.
+    require_provider_session(&state, &user)?;
     let (token, secret) = state
         .services
         .create_own_api_token(

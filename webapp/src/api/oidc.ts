@@ -67,6 +67,17 @@ export const startOidcLink = () =>
 export const startOidcInvitation = (invitation: string) =>
   startAttempt({ purpose: "link", invitation }, false);
 
+/**
+ * Sets the server up through the provider (RFC-031 decision 7): the identity
+ * that comes back becomes the first administrator, signed in. The setup token
+ * is checked before the browser leaves for the provider.
+ */
+export const startOidcSetup = (setupToken: string) =>
+  startAttempt(
+    { purpose: "setup", setup_token: setupToken, return_to: "/" },
+    false,
+  );
+
 async function startAttempt(
   request: Record<string, unknown>,
   renew: boolean,

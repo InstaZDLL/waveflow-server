@@ -128,6 +128,13 @@ impl SetupGate {
         }
     }
 
+    /// Whether setup is still open, asked where no token is presented again:
+    /// a setup through the provider checked its token at `start`, and asks
+    /// this at `complete`.
+    pub fn is_open(&self) -> bool {
+        self.lock().is_some()
+    }
+
     /// Closes the gate for good and deletes the token file.
     pub fn close(&self) {
         let Some(open) = self.lock().take() else {

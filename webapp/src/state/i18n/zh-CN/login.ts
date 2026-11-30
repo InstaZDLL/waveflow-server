@@ -42,5 +42,8 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   "oidc.notAllowed": "你的身份不属于此服务器允许的任何群组。请联系管理员。",
   "oidc.accountUnavailable":
     "此服务器上没有与你的身份关联的账户，也无法创建。请联系管理员。",
+  "login.oidcSetupButton": "使用 {name} 进行设置",
+  "oidc.setupClosed":
+    "此服务器在此期间已完成设置，未创建任何内容。请直接登录。",
   "oidc.back": "返回登录",
 };

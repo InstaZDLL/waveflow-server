@@ -123,7 +123,59 @@ pub struct AuthorizationRecord {
     pub origin: SessionOrigin,
 }
 
+/// What switching the provider-only mode on ended, at one boot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderOnlyEnforced {
+    pub sessions_revoked: u64,
+    pub codes_spent: u64,
+}
+
 impl Database {
+    /// Ends what the provider did not open (RFC-031 decision 7), at each boot
+    /// in the provider-only mode and before the listener opens, in one
+    /// transaction: every live session whose origin is not `oidc` is revoked,
+    /// delegated and `legacy` ones included, and every authorization code not
+    /// yet redeemed whose origin is not `oidc` is marked spent, so a consent
+    /// given a minute before the switch cannot be cashed in after it. One
+    /// `oidc.only_enforced` event records how many of each. API tokens are
+    /// left as they are.
+    pub async fn enforce_provider_only(
+        &self,
+        now_ms: i64,
+    ) -> Result<ProviderOnlyEnforced, sqlx::Error> {
+        let writer = self.writer_guard().await;
+        let mut tx = self.begin_write(&writer).await?;
+        let sessions_revoked = sqlx::query(
+            "UPDATE session SET revoked_at = ? WHERE revoked_at IS NULL AND origin <> 'oidc'",
+        )
+        .bind(now_ms)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let codes_spent = sqlx::query(
+            "UPDATE oauth_authorization SET redeemed_at = ? \
+             WHERE redeemed_at IS NULL AND origin <> 'oidc'",
+        )
+        .bind(now_ms)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        sqlx::query(
+            "INSERT INTO audit_event (kind, occurred_at, details_json) \
+             VALUES ('oidc.only_enforced', ?, json_object('sessions_revoked', ?, 'codes_spent', ?))",
+        )
+        .bind(now_ms)
+        .bind(i64::try_from(sessions_revoked).unwrap_or(i64::MAX))
+        .bind(i64::try_from(codes_spent).unwrap_or(i64::MAX))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(ProviderOnlyEnforced {
+            sessions_revoked,
+            codes_spent,
+        })
+    }
+
     pub async fn create_authorization(
         &self,
         grant: NewAuthorization<'_>,

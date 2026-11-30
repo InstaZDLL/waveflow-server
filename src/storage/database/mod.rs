@@ -28,7 +28,7 @@ pub use libraries::{LibraryRole, LibraryVisibility};
 pub use session_origin::{CredentialKind, SessionOrigin};
 pub use sessions::{
     AccessRecord, ApiTokenRecord, AuthorizationRecord, NewApiToken, NewAuthorization, NewSession,
-    SessionRecord,
+    ProviderOnlyEnforced, SessionRecord,
 };
 pub use subsonic_credentials::SubsonicCredentialStatus;
 pub(crate) use sync_operations::SyncOperationReservation;

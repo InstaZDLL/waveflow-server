@@ -14,6 +14,15 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.accounts": "账户",
   "admin.webPassword": "网页登录密码，至少 12 个字符",
   "admin.creating": "创建中…",
+  "admin.oidcSubjectOptional": "在 {provider} 的标识符(可选)",
+  "admin.passwordsOff":
+    "密码已关闭：此账户通过 {provider} 登录。填写其标识符可立即关联，或在创建后向其发送邀请。",
+  "admin.unlinkedBeforeSwitch":
+    "未关联到 {provider} 的账户：{names}。关闭密码后，这些账户在关联之前将无法登录。",
+  "admin.unlinked":
+    "未关联到 {provider}、因而无法登录的账户：{names}。请分别发送邀请。",
+  "admin.methodsError": "无法确认此服务器是否接受密码，因此暂时无法创建账户。",
+  "admin.methodsRetry": "重试",
   "admin.create": "创建账户",
   "admin.enable": "启用",
   "admin.disable": "停用",

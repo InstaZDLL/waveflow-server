@@ -17,6 +17,7 @@ const MESSAGES = {
   oidc_not_allowed: "oidc.notAllowed",
   oidc_account_unavailable: "oidc.accountUnavailable",
   oidc_link_conflict: "identity.linkConflict",
+  oidc_setup_closed: "oidc.setupClosed",
 } as const;
 
 type Refusal = keyof typeof MESSAGES;

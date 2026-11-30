@@ -57,6 +57,10 @@ pub struct OidcSettings {
     /// `WAVEFLOW_OIDC_TOKEN_AUTH_METHOD`, `client_secret_basic` by default:
     /// the method registered for this client at the provider.
     pub token_auth_method: TokenAuthMethod,
+    /// `WAVEFLOW_OIDC_ONLY`, off by default: the provider-only mode (RFC-031
+    /// decision 7). No password signs anyone in or is set, and every way in
+    /// that opens a new credential needs a session the provider opened.
+    pub only: bool,
     /// The redirect address the operator registers at the provider:
     /// `<WAVEFLOW_PUBLIC_URL>/login/oidc`, a page of the web client. Built,
     /// never configured, so it cannot disagree with the public URL.
@@ -78,6 +82,7 @@ impl std::fmt::Debug for OidcSettings {
             .field("admin_group", &self.admin_group)
             .field("auto_create", &self.auto_create)
             .field("token_auth_method", &self.token_auth_method)
+            .field("only", &self.only)
             .field("redirect_uri", &self.redirect_uri)
             .finish()
     }
@@ -98,11 +103,21 @@ pub(super) fn settings_from(
     let issuer = lookup("WAVEFLOW_OIDC_ISSUER");
     let client_id = lookup("WAVEFLOW_OIDC_CLIENT_ID");
     let client_secret = lookup("WAVEFLOW_OIDC_CLIENT_SECRET");
+    let only = super::env::parse_bool_value(
+        "WAVEFLOW_OIDC_ONLY",
+        lookup("WAVEFLOW_OIDC_ONLY").as_deref(),
+        false,
+    )?;
     let Some(issuer) = issuer else {
         if client_id.is_some() || client_secret.is_some() {
             anyhow::bail!(
                 "WAVEFLOW_OIDC_CLIENT_ID or WAVEFLOW_OIDC_CLIENT_SECRET is set without WAVEFLOW_OIDC_ISSUER"
             );
+        }
+        // Read as "no password, and no provider either": nobody could sign
+        // in. Refused rather than taken as off.
+        if only {
+            anyhow::bail!("WAVEFLOW_OIDC_ONLY needs WAVEFLOW_OIDC_ISSUER");
         }
         return Ok(None);
     };
@@ -181,6 +196,7 @@ pub(super) fn settings_from(
         admin_group,
         auto_create,
         token_auth_method,
+        only,
         redirect_uri: format!("{}/login/oidc", public_url.trim_end_matches('/')),
     }))
 }

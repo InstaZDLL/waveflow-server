@@ -24,6 +24,7 @@ pub struct RefreshRequest {
     responses(
         (status = 200, body = crate::auth::authentication::AuthTokens),
         (status = 401, body = ErrorResponse),
+        (status = 403, body = ErrorResponse, description = "`password_sign_in_disabled`: the provider-only mode (RFC-031 decision 7)"),
         (status = 422, body = ErrorResponse),
         (status = 429, body = ErrorResponse, description = "Too many failed sign-ins from this address for this account (RFC-017)",
             headers(("Retry-After" = u32, description = "Seconds until the attempt may be made again"))),
@@ -35,6 +36,11 @@ pub async fn login(
     client: SignInAddress,
     Json(request): Json<LoginRequest>,
 ) -> Result<Json<crate::auth::authentication::AuthTokens>, ApiError> {
+    // Before the limiter, the lookup and the hashing: in this mode there is
+    // nothing to guess, so nothing to count.
+    if provider_only(&state) {
+        return Err(ApiError::PasswordSignInDisabled);
+    }
     state
         .auth
         .login(
@@ -105,7 +111,7 @@ pub async fn logout(
     responses(
         (status = 200, body = WebAuthResponse),
         (status = 401, body = ErrorResponse),
-        (status = 403, body = ErrorResponse, description = "Origin header missing or malformed (`forbidden`), or not the server's address (`origin_rejected`)"),
+        (status = 403, body = ErrorResponse, description = "Origin header missing or malformed (`forbidden`), or not the server's address (`origin_rejected`); or `password_sign_in_disabled` in the provider-only mode (RFC-031 decision 7)"),
         (status = 422, body = ErrorResponse),
         (status = 429, body = ErrorResponse, description = "Too many failed sign-ins from this address for this account (RFC-017)",
             headers(("Retry-After" = u32, description = "Seconds until the attempt may be made again"))),
@@ -120,6 +126,9 @@ pub async fn web_login(
     Json(request): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
     validate_web_origin(&state, &ingress, &headers)?;
+    if provider_only(&state) {
+        return Err(ApiError::PasswordSignInDisabled);
+    }
     let tokens = state
         .auth
         .login(

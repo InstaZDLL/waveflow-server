@@ -8,10 +8,11 @@
   [#477](https://github.com/InstaZDLL/waveflow-server/pull/477) is the second:
   signing in through the provider alongside a password (decisions 1 to 4, 6,
   10 to 12). [#479](https://github.com/InstaZDLL/waveflow-server/pull/479) is
-  the third: the links between accounts and identities (decision 5). Still to
-  come: the provider-only mode (decision 7's table, setup and switch). The
-  *Status* field above never flips in this project; this line is the one that
-  says what is running.
+  the third: the links between accounts and identities (decision 5).
+  [#483](https://github.com/InstaZDLL/waveflow-server/pull/483) is the fourth:
+  the provider-only mode (decision 7's table, setup and switch). The *Status*
+  field above never flips in this project; this line is the one that says
+  what is running.
 - **Date**: 2026-11-28
 - **Authors**: the WaveFlow project
 - **Requested in**: [InstaZDLL/WaveFlow#1188](https://github.com/InstaZDLL/WaveFlow/issues/1188)
@@ -774,6 +775,38 @@ introduces the mode, not at the end of it.
 links their account from their settings, the administration page shows who
 has not, and only then does the operator set the variable. The page lists
 the accounts without a link so that the switch locks out nobody by surprise.
+
+*Amended in the implementation:*
+
+- **`WAVEFLOW_OIDC_ONLY=true` without an issuer refuses to boot.** Read
+  otherwise it would be no password and no provider either: nobody could sign
+  in.
+- **The setup through the provider** is `start` with `purpose: "setup"` and
+  `setup_token`. A wrong token answers `403 setup_token_rejected` and sends
+  nobody to the provider; an instance already set up answers
+  `409 oidc_setup_closed`, at `start` and at `complete`. The account it makes
+  gets both `instance.bootstrapped` and `oidc.account_created`, the second
+  because, like an account the provider created at sign-in, it has no password
+  its owner knows. A username claim missing or invalid answers
+  `oidc_account_unavailable` and leaves setup open. `complete` answers the
+  session a sign-in does: the new administrator is signed in.
+- **Creating an account through the API**: `web_password` is optional and
+  `oidc_subject` is new. In this mode `web_password` is refused
+  (`password_sign_in_disabled`) and the account is made with a password nobody
+  knows, linked to `oidc_subject` when one is given, in the same transaction,
+  so a `sub` another account holds creates no account either (`409`). Such an
+  account gets `oidc.account_created` too, as the setup's does: it is what
+  every view reads as "no password its owner knows".
+  Alongside, an account may be made the same way with an `oidc_subject` and no
+  password; with both, or neither, it is `422`.
+- **`subsonic_password` on `PATCH /api/v2/admin/users/{username}`** changes a
+  Subsonic password that exists, as before; it creates none.
+- **`oidc.only_enforced`** is written at every boot in this mode, with
+  `sessions_revoked` and `codes_spent` in `details_json`, zero included, so the
+  log of boots in the mode is complete.
+- **Inside Home Assistant's ingress, nobody signs in in this mode**: the
+  password is refused and the provider's redirect cannot come back there
+  (decision 12). The page says to open the server's own address.
 
 ## Decision 8 — Subsonic stays, and can be turned off
 

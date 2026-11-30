@@ -14,6 +14,16 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.accounts": "アカウント",
   "admin.webPassword": "Web パスワード（12文字以上）",
   "admin.creating": "作成しています…",
+  "admin.oidcSubjectOptional": "{provider} での識別子(任意)",
+  "admin.passwordsOff":
+    "パスワードは無効です。このアカウントは {provider} でサインインします。今すぐリンクするには識別子を入力するか、作成後に招待を送ってください。",
+  "admin.unlinkedBeforeSwitch":
+    "{provider} にリンクされていないアカウント: {names}。パスワードを無効にすると、リンクされるまでこれらのアカウントはサインインできません。",
+  "admin.unlinked":
+    "{provider} にリンクされておらず、サインインできないアカウント: {names}。それぞれに招待を送ってください。",
+  "admin.methodsError":
+    "このサーバーがパスワードを受け付けるか確認できなかったため、まだアカウントを作成できません。",
+  "admin.methodsRetry": "再試行",
   "admin.create": "アカウントを作成",
   "admin.enable": "有効にする",
   "admin.disable": "無効にする",

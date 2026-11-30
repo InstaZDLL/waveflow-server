@@ -14,6 +14,17 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.accounts": "Account",
   "admin.webPassword": "Password web, almeno 12 caratteri",
   "admin.creating": "Creazione in corso…",
+  "admin.oidcSubjectOptional":
+    "Il suo identificativo su {provider} (facoltativo)",
+  "admin.passwordsOff":
+    "Le password sono disattivate: questo account accede con {provider}. Indica il suo identificativo per collegarlo subito, oppure inviagli un invito una volta creato.",
+  "admin.unlinkedBeforeSwitch":
+    "Non collegati a {provider}: {names}. Una volta disattivate le password, questi account non potranno accedere finché non saranno collegati.",
+  "admin.unlinked":
+    "Non collegati a {provider}, quindi senza modo di accedere: {names}. Invia un invito a ciascuno.",
+  "admin.methodsError":
+    "Non è stato possibile sapere se questo server accetta le password, quindi non si può ancora creare alcun account.",
+  "admin.methodsRetry": "Riprova",
   "admin.create": "Crea account",
   "admin.enable": "Attiva",
   "admin.disable": "Disattiva",

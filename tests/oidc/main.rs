@@ -8,6 +8,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use waveflow_server::auth::authentication::now_ms;
 use waveflow_server::config::{OidcSettings, TokenAuthMethod};
+use waveflow_server::storage::database::SessionOrigin;
 
 #[allow(dead_code)]
 #[path = "../support/mod.rs"]
@@ -19,6 +20,7 @@ use provider::{Grant, MockProvider, CLIENT_ID, CLIENT_SECRET};
 
 mod accounts;
 mod links;
+mod only;
 mod sign_in;
 mod tokens;
 
@@ -36,7 +38,14 @@ struct Harness {
 /// so setup is done and auto-creation may create accounts.
 async fn harness(configure: impl FnOnce(&mut OidcSettings)) -> Harness {
     let provider = MockProvider::start().await;
-    let mut settings = OidcSettings {
+    let mut settings = settings_for(&provider);
+    configure(&mut settings);
+    harness_with(Some(settings), provider, true).await
+}
+
+/// The settings that point at `provider`, alongside a password.
+fn settings_for(provider: &MockProvider) -> OidcSettings {
+    OidcSettings {
         issuer: provider.issuer.clone(),
         client_id: CLIENT_ID.into(),
         client_secret: CLIENT_SECRET.into(),
@@ -48,10 +57,9 @@ async fn harness(configure: impl FnOnce(&mut OidcSettings)) -> Harness {
         admin_group: None,
         auto_create: true,
         token_auth_method: TokenAuthMethod::ClientSecretBasic,
+        only: false,
         redirect_uri: format!("{PUBLIC}/login/oidc"),
-    };
-    configure(&mut settings);
-    harness_with(Some(settings), provider, true).await
+    }
 }
 
 async fn harness_with(
@@ -74,6 +82,31 @@ async fn harness_with(
         router,
         provider,
     }
+}
+
+/// An ordinary account, inserted as a row with a hash nothing verifies.
+async fn plain_account(state: &waveflow_server::AppState, username: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO account (id, username, password_hash, role, disabled, created_at, updated_at) \
+         VALUES (?, ?, 'this-account-never-authenticates', 'user', 0, 0, 0)",
+    )
+    .bind(id.to_string())
+    .bind(username)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    id
+}
+
+/// A session for `user`, begun the way `origin` says.
+async fn session(state: &waveflow_server::AppState, user: Uuid, origin: SessionOrigin) -> String {
+    state
+        .auth
+        .issue_session_for_account(user, "Test device", &[], origin)
+        .await
+        .unwrap()
+        .access_token
 }
 
 /// What `start` answered, and what the provider read from its address.

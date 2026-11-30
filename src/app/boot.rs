@@ -52,6 +52,16 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
     // scheduling a rescan on a database this instance is about to refuse would
     // be writing to a catalogue that is not ours.
     db.reconcile_catalog_identity(&config.pid).await?;
+    // Before the listener opens: in the provider-only mode, what the provider
+    // did not open ends here, at every boot (RFC-031 decision 7).
+    if config.oidc.as_ref().is_some_and(|settings| settings.only) {
+        let enforced = db.enforce_provider_only(authentication::now_ms()).await?;
+        tracing::info!(
+            sessions_revoked = enforced.sessions_revoked,
+            codes_spent = enforced.codes_spent,
+            "provider-only mode: every session and code the provider did not open has ended"
+        );
+    }
     // After the key check too: a boot that is about to be refused has no
     // business writing a token into a data directory that is not its own.
     let setup = Arc::new(setup_token::SetupGate::prepare(

@@ -62,7 +62,7 @@ pub async fn setup_status(
     Ok(Json(SetupStatusResponse { required }))
 }
 
-#[utoipa::path(post, path = "/api/v2/setup", tag = "authentication", params(("Origin" = String, Header, description = "Required browser origin")), request_body = SetupRequest, responses((status = 201, body = SetupResponse), (status = 403, description = "Origin header missing or malformed (`forbidden`), not the server's address (`origin_rejected`), or the setup token missing or wrong (`setup_token_rejected`)", body = ErrorResponse), (status = 409, description = "An account already exists", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/setup", tag = "authentication", params(("Origin" = String, Header, description = "Required browser origin")), request_body = SetupRequest, responses((status = 201, body = SetupResponse), (status = 403, description = "Origin header missing or malformed (`forbidden`), not the server's address (`origin_rejected`), the setup token missing or wrong (`setup_token_rejected`), or `password_sign_in_disabled` in the provider-only mode, even with the right token", body = ErrorResponse), (status = 409, description = "An account already exists", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn setup(
     State(state): State<AppState>,
     ingress: crate::http::ingress::Ingress,
@@ -71,6 +71,12 @@ pub async fn setup(
 ) -> Result<(StatusCode, Json<SetupResponse>), ApiError> {
     let started = std::time::Instant::now();
     validate_web_origin(&state, &ingress, &headers)?;
+    // Before the token, and even with the right one: this setup makes an
+    // administrator who signs in with a password, the account the
+    // provider-only mode forbids. The setup through the provider remains.
+    if provider_only(&state) {
+        return Err(ApiError::PasswordSignInDisabled);
+    }
     // Before the username and the password are looked at: a caller without the
     // token learns nothing from this route, not even the password rules.
     match state.setup.admit(request.setup_token.as_deref()) {
@@ -129,7 +135,7 @@ pub async fn setup(
 /// account that exists, and the token that could retry it is spent. A missing
 /// folder or a refused registration is logged, and the library is added by
 /// hand as before.
-async fn first_library(state: AppState, owner: Uuid) -> Option<CreateLibraryResponse> {
+pub(super) async fn first_library(state: AppState, owner: Uuid) -> Option<CreateLibraryResponse> {
     let path = state.music_dir.as_deref()?;
     match state.db.all_libraries().await {
         Ok(libraries) if libraries.is_empty() => {}

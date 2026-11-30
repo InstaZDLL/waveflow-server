@@ -70,7 +70,7 @@ pub async fn own_subsonic_credential(
 /// neither, so unlike an API token it cannot be narrowed to match its caller.
 /// A scoped or expiring credential is therefore refused rather than widened —
 /// see [`crate::services::DomainServices::rotate_own_subsonic_credential`].
-#[utoipa::path(put, path = "/api/v2/subsonic-credential", tag = "account", request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Forbidden. `code` is `forbidden`: the credential is scoped or expires, and the key this returns carries neither restriction, so handing one over would widen it. Retry from a signed-in session."), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
+#[utoipa::path(put, path = "/api/v2/subsonic-credential", tag = "account", request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Forbidden. `code` is `forbidden`: the credential is scoped or expires, and the key this returns carries neither restriction, so handing one over would widen it. Retry from a signed-in session. Or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened."), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn rotate_own_subsonic_credential(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -78,6 +78,7 @@ pub async fn rotate_own_subsonic_credential(
 ) -> Result<Json<SubsonicCredentialResponse>, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
     require_subsonic(&state)?;
+    require_provider_session(&state, &user)?;
     let api_key = state
         .services
         .rotate_own_subsonic_credential(

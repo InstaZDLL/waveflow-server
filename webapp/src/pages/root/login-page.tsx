@@ -11,6 +11,7 @@ import {
   safeInternalPath,
   setupRequired,
   signInMethods,
+  startOidcSetup,
   startOidcSignIn,
 } from "../../api";
 import { SourceOffer } from "../../components/layout/source-offer";
@@ -49,30 +50,30 @@ function OfflineLink() {
 }
 
 /**
- * The identity provider's button (RFC-031), above the password form. Inside
- * Home Assistant's panel it says where to sign in instead: the provider sends
- * the browser back to the server's own address, whose cookies the panel never
- * has.
+ * The identity provider's button (RFC-031), above the password form, or alone
+ * when the server turned passwords off. Inside Home Assistant's panel it says
+ * where to sign in instead: the provider sends the browser back to the
+ * server's own address, whose cookies the panel never has.
+ *
+ * During setup it sets the server up instead, with the setup token: the
+ * identity that comes back becomes the first administrator (decision 7).
  */
 function ProviderSignIn({
   provider,
-  onError,
+  busy,
+  onStart,
+  divider,
+  setupMode,
 }: {
   provider: NonNullable<SignInMethods["oidc"]>;
-  onError: (message: string) => void;
+  busy: boolean;
+  onStart: () => void;
+  /** Whether a password form follows, which "or" introduces. */
+  divider: boolean;
+  /** Setup rather than sign-in: the label says so. */
+  setupMode: boolean;
 }) {
   const { t } = useI18n();
-  const [busy, setBusy] = useState(false);
-  // Back from the provider's page, the browser may restore this one from its
-  // back/forward cache, as it was when it left: busy. Only such a restore
-  // frees the button; while `start` is pending it stays held.
-  useEffect(() => {
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) setBusy(false);
-    };
-    window.addEventListener("pageshow", restored);
-    return () => window.removeEventListener("pageshow", restored);
-  }, []);
   if (!provider.available_here) {
     return (
       <p className="muted">
@@ -80,37 +81,23 @@ function ProviderSignIn({
       </p>
     );
   }
-  async function go() {
-    setBusy(true);
-    try {
-      // The address a desktop's `/authorize?…` left before the detour
-      // through sign-in: the server checks it and seals it into the attempt.
-      // Kept until the sign-in succeeds, so a retry after a refusal still
-      // goes back to the desktop's consent.
-      const returnTo = sessionStorage.getItem("waveflow.after-login");
-      window.location.assign(await startOidcSignIn(returnTo));
-    } catch (failure) {
-      onError(
-        failure instanceof ApiError && failure.code === ORIGIN_REJECTED
-          ? t("login.originError", { origin: window.location.origin })
-          : t("login.oidcStartError", { name: provider.name }),
-      );
-      setBusy(false);
-    }
-  }
   return (
     <>
       <button
         type="button"
         className="login-provider"
         disabled={busy}
-        onClick={() => void go()}
+        onClick={onStart}
       >
         {busy
           ? t("login.wait")
-          : t("login.oidcButton", { name: provider.name })}
+          : t(setupMode ? "login.oidcSetupButton" : "login.oidcButton", {
+              name: provider.name,
+            })}
       </button>
-      <p className="login-divider muted">{t("login.oidcOr")}</p>
+      {divider ? (
+        <p className="login-divider muted">{t("login.oidcOr")}</p>
+      ) : null}
     </>
   );
 }
@@ -130,6 +117,18 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState(false);
   const [methods, setMethods] = useState<SignInMethods | null>(null);
+  const [providerBusy, setProviderBusy] = useState(false);
+
+  // Back from the provider's page, the browser may restore this one from its
+  // back/forward cache, as it was when it left: busy. Only such a restore
+  // frees the button; while `start` is pending it stays held.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setProviderBusy(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
 
   useEffect(() => {
     void setupRequired().then(setSetup, () => setSetup(false));
@@ -146,6 +145,52 @@ export function LoginPage() {
     if (handed) setSetupToken(handed);
   }, []);
 
+  // Unless the server says otherwise, as before RFC-031: a server that has
+  // turned passwords off says so (decision 7), and offers its provider alone.
+  const passwords = methods?.password !== false;
+
+  /**
+   * To the provider: to sign in, or during setup to set the server up with
+   * the token, the identity that comes back becoming the first administrator
+   * (RFC-031 decision 7). The button and, with passwords off, the form's own
+   * submission both come here.
+   */
+  async function startProvider() {
+    const provider = methods?.oidc;
+    if (!provider?.available_here) return;
+    setProviderBusy(true);
+    setError(null);
+    try {
+      // The address a desktop's `/authorize?…` left before the detour
+      // through sign-in: the server checks it and seals it into the attempt.
+      // Kept until the sign-in succeeds, so a retry after a refusal still
+      // goes back to the desktop's consent.
+      const returnTo = sessionStorage.getItem("waveflow.after-login");
+      window.location.assign(
+        setup
+          ? await startOidcSetup(setupToken)
+          : await startOidcSignIn(returnTo),
+      );
+    } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : undefined;
+      setError(
+        code === ORIGIN_REJECTED
+          ? t("login.originError", { origin: window.location.origin })
+          : code === SETUP_TOKEN_REJECTED
+            ? t("login.setupTokenError")
+            : code === "oidc_setup_closed"
+              ? t("oidc.setupClosed")
+              : t("login.oidcStartError", { name: provider.name }),
+      );
+      // Set up by someone else meanwhile: ask again, so the page offers the
+      // sign-in rather than a setup that can only fail again.
+      if (code === "oidc_setup_closed") {
+        void setupRequired().then(setSetup, () => undefined);
+      }
+      setProviderBusy(false);
+    }
+  }
+
   /** A refused address, said as such, whichever request it refused. */
   const refusedAddress = (failure: unknown) =>
     failure instanceof ApiError && failure.message === ORIGIN_REJECTED
@@ -154,6 +199,12 @@ export function LoginPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // With passwords off there is no password to send: Enter in the token
+    // field goes where the button goes.
+    if (!passwords) {
+      await startProvider();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -204,7 +255,13 @@ export function LoginPage() {
           <h1>{setup ? t("login.createAdmin") : t("login.welcome")}</h1>
           {setup ? <p className="muted">{t("login.setupDetail")}</p> : null}
           {!setup && methods?.oidc ? (
-            <ProviderSignIn provider={methods.oidc} onError={setError} />
+            <ProviderSignIn
+              provider={methods.oidc}
+              busy={providerBusy}
+              onStart={() => void startProvider()}
+              divider={passwords}
+              setupMode={false}
+            />
           ) : null}
           {setup ? (
             <label>
@@ -229,34 +286,49 @@ export function LoginPage() {
               </span>
             </label>
           ) : null}
-          <label>
-            {t("login.username")}
-            <input
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-              required
+          {setup && methods?.oidc ? (
+            <ProviderSignIn
+              provider={methods.oidc}
+              busy={providerBusy}
+              onStart={() => void startProvider()}
+              divider={passwords}
+              setupMode={true}
             />
-          </label>
-          <label>
-            {t("login.password")}
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={setup ? "new-password" : "current-password"}
-              minLength={setup ? 12 : undefined}
-              required
-            />
-          </label>
+          ) : null}
+          {passwords ? (
+            <>
+              <label>
+                {t("login.username")}
+                <input
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </label>
+              <label>
+                {t("login.password")}
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={setup ? "new-password" : "current-password"}
+                  minLength={setup ? 12 : undefined}
+                  required
+                />
+              </label>
+            </>
+          ) : null}
           {error && <p className="error">{error}</p>}
-          <button type="submit" disabled={busy}>
-            {busy
-              ? t("login.wait")
-              : setup
-                ? t("login.create")
-                : t("login.signIn")}
-          </button>
+          {passwords ? (
+            <button type="submit" disabled={busy}>
+              {busy
+                ? t("login.wait")
+                : setup
+                  ? t("login.create")
+                  : t("login.signIn")}
+            </button>
+          ) : null}
         </form>
       </div>
       <OfflineLink />

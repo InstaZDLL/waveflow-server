@@ -175,6 +175,7 @@ export {
   signInMethods,
   startOidcInvitation,
   startOidcLink,
+  startOidcSetup,
   startOidcSignIn,
   takeOidcAttempt,
   unlinkOidc,

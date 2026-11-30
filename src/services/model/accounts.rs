@@ -45,9 +45,11 @@ pub struct UserItem {
     /// The identity at the configured provider this account is linked to, if
     /// any (RFC-031 decision 5). Always `None` without a provider.
     pub oidc: Option<OidcLink>,
-    /// Whether the provider created this account at its first sign-in. Its web
-    /// password was then one nobody knows, so unlinking it may leave it no way
-    /// in, unless an administrator has given it one since.
+    /// Whether this account was made for the provider: at its first sign-in,
+    /// by a setup through the provider, or by an administrator without a
+    /// password (RFC-031 decision 7). Its web password was then one nobody
+    /// knows, so unlinking it may leave it no way in, unless an administrator
+    /// has given it one since.
     pub created_by_provider: bool,
     /// Whether the provider sets this account's role, through
     /// `WAVEFLOW_OIDC_ADMIN_GROUP` (decision 6): a change by hand is refused.

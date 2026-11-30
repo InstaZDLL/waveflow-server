@@ -45,5 +45,8 @@ export const login = {
     "Your identity is not in a group allowed on this server. Ask its administrator.",
   "oidc.accountUnavailable":
     "No account on this server is linked to your identity, and none could be created. Ask its administrator.",
+  "login.oidcSetupButton": "Set up with {name}",
+  "oidc.setupClosed":
+    "This server was set up meanwhile, and nothing was created. Sign in instead.",
   "oidc.back": "Back to sign-in",
 } as const;

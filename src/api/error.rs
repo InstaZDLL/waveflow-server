@@ -64,6 +64,12 @@ pub enum ApiError {
     /// A password asked again of a signed-in person was wrong. Not `401`: the
     /// session is fine, and a `401` would send the client to refresh it.
     PasswordIncorrect,
+    /// The provider-only mode (RFC-031 decision 7): no password signs anyone
+    /// in, is set, or sets up the instance.
+    PasswordSignInDisabled,
+    /// The provider-only mode: what opens a new way in needs a session the
+    /// provider opened, whatever else the caller holds.
+    ProviderSignInRequired,
     Unavailable,
     NotFound,
 }
@@ -123,6 +129,10 @@ impl IntoResponse for ApiError {
                         StatusCode::CONFLICT,
                         "The identity or the account is already linked",
                     ),
+                    Refusal::SetupClosed => (
+                        StatusCode::CONFLICT,
+                        "This server was set up meanwhile; nothing was created",
+                    ),
                 };
                 (status, refusal.code(), message)
             }
@@ -135,6 +145,16 @@ impl IntoResponse for ApiError {
                 StatusCode::FORBIDDEN,
                 "password_incorrect",
                 "The password is not this account's",
+            ),
+            Self::PasswordSignInDisabled => (
+                StatusCode::FORBIDDEN,
+                "password_sign_in_disabled",
+                "Passwords are turned off on this server: sign in through the identity provider",
+            ),
+            Self::ProviderSignInRequired => (
+                StatusCode::FORBIDDEN,
+                "provider_sign_in_required",
+                "Sign in through the identity provider first: this needs a session it opened",
             ),
             Self::InteractiveSessionRequired => (
                 StatusCode::FORBIDDEN,

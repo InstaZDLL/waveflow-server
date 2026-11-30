@@ -107,6 +107,12 @@ async function mockAuthenticatedApi(page: Page) {
       await route.fulfill({ json: session });
       return;
     }
+    // A server without a provider, as before RFC-031; a spec about one
+    // routes this itself.
+    if (url.pathname === "/api/v2/web/auth/methods") {
+      await route.fulfill({ json: { password: true, oidc: null } });
+      return;
+    }
     if (url.pathname === "/api/v2/albums/album-1") {
       // Held open by the concurrency test; instant for everyone else.
       await mock.slowAlbum;

@@ -11,6 +11,16 @@ export const admin = {
   "admin.accounts": "Accounts",
   "admin.webPassword": "Web password, 12 characters minimum",
   "admin.creating": "Creating…",
+  "admin.oidcSubjectOptional": "Its subject at {provider} (optional)",
+  "admin.passwordsOff":
+    "Passwords are turned off: this account signs in through {provider}. Give its subject to link it now, or send it an invitation once it is made.",
+  "admin.unlinkedBeforeSwitch":
+    "Not linked to {provider}: {names}. Once passwords are turned off, these accounts cannot sign in until they are linked.",
+  "admin.unlinked":
+    "Not linked to {provider}, and so unable to sign in: {names}. Send each an invitation.",
+  "admin.methodsError":
+    "Whether this server takes passwords could not be read, so no account can be created yet.",
+  "admin.methodsRetry": "Try again",
   "admin.create": "Create account",
   "admin.enable": "Enable",
   "admin.disable": "Disable",
