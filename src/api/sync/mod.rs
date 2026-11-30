@@ -205,11 +205,19 @@ pub(super) struct OpenedBy {
 /// as "sign in again", not as a network failure worth retrying as it is.
 const CREDENTIAL_ENDED: u16 = 1008;
 
-/// Whether the socket may go on. An error reading the database closes it too:
-/// what cannot be confirmed is not assumed, and a client that is still entitled
-/// reconnects at the price of one request.
-async fn still_entitled(state: &AppState, opened: &OpenedBy) -> bool {
-    state
+/// The close code a socket ends with when its credential could not be asked
+/// about at all, the database failing to answer: 1011, an unexpected condition
+/// on the server. Nothing is known about the credential, so it is not called
+/// ended; a client reconnects, and the upgrade answers 401 if it has.
+const CREDENTIAL_UNCHECKED: u16 = 1011;
+
+/// Why the socket must end now, as the close frame that says so; `None` while
+/// the credential still authenticates. What cannot be confirmed is not
+/// assumed: an error reading the database ends the socket too, under its own
+/// code, and a client that is still entitled reconnects at the price of one
+/// request.
+async fn ending(state: &AppState, opened: &OpenedBy) -> Option<Message> {
+    let (code, reason) = match state
         .db
         .connection_credential_live(
             &opened.credential,
@@ -217,15 +225,21 @@ async fn still_entitled(state: &AppState, opened: &OpenedBy) -> bool {
             crate::auth::authentication::now_ms(),
         )
         .await
-        .unwrap_or(false)
-}
-
-/// The close frame that says why the socket ends.
-fn credential_ended() -> Message {
-    Message::Close(Some(axum::extract::ws::CloseFrame {
-        code: CREDENTIAL_ENDED,
-        reason: "the credential that opened this socket no longer authenticates".into(),
-    }))
+    {
+        Ok(true) => return None,
+        Ok(false) => (
+            CREDENTIAL_ENDED,
+            "the credential that opened this socket no longer authenticates",
+        ),
+        Err(_) => (
+            CREDENTIAL_UNCHECKED,
+            "the credential that opened this socket could not be checked; reconnect",
+        ),
+    };
+    Some(Message::Close(Some(axum::extract::ws::CloseFrame {
+        code,
+        reason: reason.into(),
+    })))
 }
 
 /// Sends a notice, every one of them, the catch-up included, only once the
@@ -238,8 +252,8 @@ async fn send_entitled_notice(
     opened: &OpenedBy,
     cursor: i64,
 ) -> bool {
-    if !still_entitled(state, opened).await {
-        let _ = sender.send(credential_ended()).await;
+    if let Some(close) = ending(state, opened).await {
+        let _ = sender.send(close).await;
         return false;
     }
     send_sync_notice(sender, cursor).await.is_ok()
@@ -288,8 +302,8 @@ pub(super) async fn serve_sync_socket(
             },
             _ = heartbeat.tick() => {
                 // The bound on how long a revoked socket lives: one heartbeat.
-                if !still_entitled(&state, &opened).await {
-                    let _ = sender.send(credential_ended()).await;
+                if let Some(close) = ending(&state, &opened).await {
+                    let _ = sender.send(close).await;
                     break;
                 }
                 if awaiting_pong || sender.send(Message::Ping(Vec::new().into())).await.is_err() {

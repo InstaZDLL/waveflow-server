@@ -33,6 +33,9 @@ export function AccountRemoval({
     setBusy(true);
     try {
       await deleteUser(user.username);
+      // The card goes once the list is read again. Should that read fail, the
+      // card is left as it was rather than waiting for ever.
+      setArming(false);
       reload();
     } catch (failure) {
       const status = failure instanceof ApiError ? failure.status : 0;
@@ -41,6 +44,7 @@ export function AccountRemoval({
           ? t("admin.accountDeleteOwnsLibrary")
           : t("admin.accountDeleteError"),
       );
+    } finally {
       setBusy(false);
     }
   }

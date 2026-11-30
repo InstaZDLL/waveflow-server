@@ -490,14 +490,24 @@ pub(super) fn allowed_algorithms(listed: &[String]) -> Vec<CoreJwsSigningAlgorit
 
 /// Why an ID token could not even be parsed, said so the operator can act.
 ///
-/// Five segments are a JWE: the provider encrypts its ID tokens, which a
-/// provider does only when an encryption key is set on its side (Authentik's
-/// *Encryption Key*). This server reads signed tokens only, so the fix is in
-/// the provider's settings, and the log says where — "cannot be read" sent an
-/// operator looking at this server instead.
+/// A JWE has five segments and a header naming its content encryption,
+/// `enc` (RFC 7516 §4.1.2); both are asked, so five segments of anything else
+/// are not called encrypted. A provider encrypts its ID tokens when an
+/// encryption key is set on its side (Authentik's *Encryption Key*). This
+/// server reads signed tokens only, so the fix is in the provider's settings,
+/// and the log says where — "cannot be read" sent an operator looking at this
+/// server instead.
 pub(super) fn unreadable_id_token(raw: &str) -> &'static str {
-    if raw.split('.').count() == 5 {
-        "the ID token is encrypted: this server reads signed ID tokens only, so clear the encryption key set on the provider"
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    let segments: Vec<&str> = raw.split('.').collect();
+    let encrypted = segments.len() == 5
+        && URL_SAFE_NO_PAD
+            .decode(segments[0].trim_end_matches('='))
+            .ok()
+            .and_then(|header| serde_json::from_slice::<Map<String, Value>>(&header).ok())
+            .is_some_and(|header| header.get("enc").is_some_and(Value::is_string));
+    if encrypted {
+        "the ID token is encrypted (a JWE): this server reads signed ID tokens only, so turn off the provider's encryption of ID tokens"
     } else {
         "the ID token cannot be read"
     }

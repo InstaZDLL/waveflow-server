@@ -193,14 +193,22 @@ fn only_asymmetric_algorithms_are_ever_allowed() {
     assert_eq!(provider::allowed_algorithms(&[]).len(), 4);
 }
 
-/// An encrypted ID token — five segments, as Authentik sends one once an
-/// encryption key is set on the provider — is named as such in the log, so the
-/// operator looks at the provider's settings rather than at this server.
+/// An encrypted ID token — a JWE, as Authentik sends one once an encryption
+/// key is set on the provider — is named as such in the log, so the operator
+/// looks at the provider's settings rather than at this server. Five segments
+/// whose header names no `enc` are not called encrypted.
 #[test]
 fn an_encrypted_id_token_is_named_in_the_log() {
-    let encrypted = "eyJhbGciOiJSU0EtT0FFUC0yNTYifQ.key.iv.ciphertext.tag";
+    // {"alg":"RSA-OAEP-256","enc":"A256CBC-HS512"}
+    let encrypted =
+        "eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0.key.iv.ciphertext.tag";
     assert!(provider::unreadable_id_token(encrypted).contains("encrypted"));
-    assert!(provider::unreadable_id_token(encrypted).contains("encryption key"));
+    assert!(provider::unreadable_id_token(encrypted).contains("encryption of ID tokens"));
+    // {"alg":"RS256"}, in five segments: not a JWE.
+    assert_eq!(
+        provider::unreadable_id_token("eyJhbGciOiJSUzI1NiJ9.a.b.c.d"),
+        "the ID token cannot be read"
+    );
     assert_eq!(
         provider::unreadable_id_token("not-a-token"),
         "the ID token cannot be read"
