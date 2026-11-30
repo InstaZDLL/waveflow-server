@@ -34,7 +34,7 @@ pub struct TokenRequest {
     pub redirect_uri: String,
 }
 
-#[utoipa::path(post, path = "/api/v2/oauth/authorize", tag = "authentication", request_body = AuthorizeRequest, responses((status = 200, body = AuthorizeResponse), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/oauth/authorize", tag = "authentication", request_body = AuthorizeRequest, responses((status = 200, body = AuthorizeResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 422, body = ErrorResponse)))]
 pub async fn oauth_authorize(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -49,6 +49,9 @@ pub async fn oauth_authorize(
     // gone: the caller's scopes are recorded on the grant just below and the
     // redeemed session is issued under them, so this cannot widen a credential.
     let user = authenticated(&state, &headers, Access::Write).await?;
+    // Pairing a device opens a new way in: in the provider-only mode, only a
+    // session the provider opened consents to one.
+    require_provider_session(&state, &user)?;
     let redirect_to = state
         .services
         .authorize_native_client(

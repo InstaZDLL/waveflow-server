@@ -715,6 +715,18 @@ is deliberate. The variable is for an instance that wants no Subsonic client,
 and an envelope would tell a client that a server is there and only its
 password is wrong. The default, `true`, changes nothing on the wire.
 
+## Opt-in: three methods refused in the provider-only mode
+
+From [RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 7. With
+`WAVEFLOW_OIDC_ONLY=true`, `createUser`, `updateUser` given a `password` and
+`changePassword` answer error 50, *User is not authorized for the given
+operation*, whoever calls them, administrators included. The first would make
+an account the provider has never seen, and the other two set a Subsonic
+password from a request no provider sign-in stands behind: a Subsonic request
+is authenticated by a Subsonic credential and never carries a session. Every
+other method, `updateUser` without a `password` among them, answers as before,
+and the default, `false`, changes nothing on the wire.
+
 ## The replay this alignment required
 
 These rows had all been re-run on 2026-08-19, against a catalogue whose artist

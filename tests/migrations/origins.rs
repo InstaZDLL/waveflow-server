@@ -53,8 +53,10 @@ async fn post(router: &axum::Router, uri: &str, body: serde_json::Value) -> serd
 /// working and refreshing, the code redeemed afterwards gives a `legacy`
 /// session, and none of them counts as a person signing in. A sign-in made
 /// after the upgrade is interactive.
-#[tokio::test]
-async fn what_predates_origins_keeps_working_as_legacy() {
+/// What the database holds at the newest released schema before origins:
+/// a session already open and a code issued but not yet redeemed. Returns
+/// the schema's tag, the session's access and refresh tokens, and the code.
+async fn seed_before_origins(config: &Config) -> (&'static str, String, String, String) {
     assert!(
         MIGRATOR.iter().any(|migration| migration.version == ORIGIN),
         "no migration has version {ORIGIN}"
@@ -65,9 +67,7 @@ async fn what_predates_origins_keeps_working_as_legacy() {
         .max_by_key(|(_, baseline)| *baseline)
         .expect("a released schema predates origins");
 
-    let temp = tempfile::tempdir().expect("temporary directory");
-    let config = Config::for_data_dir(temp.path().join("data"));
-    let database = Database::open(&config).await.expect("open the database");
+    let database = Database::open(config).await.expect("open the database");
     let mut connection = database.pool().acquire().await.expect("connection");
     connection
         .ensure_migrations_table(&MIGRATOR.table_name)
@@ -136,6 +136,15 @@ async fn what_predates_origins_keeps_working_as_legacy() {
     drop(connection);
     database.pool().close().await;
     drop(database);
+
+    (tag, access, refresh, code)
+}
+
+#[tokio::test]
+async fn what_predates_origins_keeps_working_as_legacy() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let config = Config::for_data_dir(temp.path().join("data"));
+    let (tag, access, refresh, code) = seed_before_origins(&config).await;
 
     let state = waveflow_server::initialize(&config)
         .await
@@ -229,4 +238,97 @@ async fn what_predates_origins_keeps_working_as_legacy() {
         .await
         .unwrap();
     assert!(signed_in.credential.is_interactive(), "{tag}");
+}
+
+/// The same database, booted straight into the provider-only mode: the
+/// session open before the upgrade is revoked and the code is spent, since
+/// neither was opened by the provider; later boots find nothing to revoke.
+#[tokio::test]
+async fn a_first_boot_in_the_provider_only_mode_ends_what_predates_it() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let mut config = Config::for_data_dir(temp.path().join("data"));
+    let (tag, access, refresh, code) = seed_before_origins(&config).await;
+    config.public_url = Some("http://localhost:4533".into());
+    // Never reached: the boot builds the client without asking the provider.
+    config.oidc = Some(waveflow_server::config::OidcSettings {
+        issuer: "http://127.0.0.1:9/".into(),
+        client_id: "waveflow".into(),
+        client_secret: uuid::Uuid::new_v4().to_string(),
+        scopes: vec!["openid".into()],
+        name: "IdP".into(),
+        username_claim: "preferred_username".into(),
+        groups_claim: "groups".into(),
+        allowed_groups: Vec::new(),
+        admin_group: None,
+        auto_create: false,
+        token_auth_method: waveflow_server::config::TokenAuthMethod::ClientSecretBasic,
+        only: true,
+        redirect_uri: "http://localhost:4533/login/oidc".into(),
+    });
+    let state = waveflow_server::initialize(&config)
+        .await
+        .unwrap_or_else(|error| panic!("{tag}: a populated database refused to boot: {error}"));
+    let router = waveflow_server::app(&config, state.clone());
+
+    assert!(
+        state.auth.authenticate(&access).await.is_err(),
+        "{tag}: the session open before the upgrade survived the switch"
+    );
+    let refreshed = router
+        .clone()
+        .oneshot(json_post(
+            "/api/v2/auth/refresh",
+            serde_json::json!({ "refresh_token": refresh }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        refreshed.status(),
+        axum::http::StatusCode::UNAUTHORIZED,
+        "{tag}: its refresh token still works"
+    );
+    let redeemed = router
+        .clone()
+        .oneshot(json_post(
+            "/api/v2/oauth/token",
+            serde_json::json!({
+                "code": code,
+                "code_verifier": VERIFIER,
+                "client_id": "com.waveflow.desktop",
+                "redirect_uri": REDIRECT
+            }),
+        ))
+        .await
+        .unwrap();
+    assert!(
+        !redeemed.status().is_success(),
+        "{tag}: the code consented to before the switch was cashed in after it"
+    );
+    state.db.pool().close().await;
+    drop(state);
+
+    // The next boot finds nothing left to end.
+    let state = waveflow_server::initialize(&config).await.unwrap();
+    let counts: Vec<String> = sqlx::query_scalar(
+        "SELECT details_json FROM audit_event WHERE kind = 'oidc.only_enforced' ORDER BY id",
+    )
+    .fetch_all(state.db.pool())
+    .await
+    .unwrap();
+    let counts: Vec<serde_json::Value> = counts
+        .iter()
+        .map(|details| serde_json::from_str(details).unwrap())
+        .collect();
+    assert_eq!(counts.len(), 2, "{tag}");
+    assert_eq!(counts[0]["sessions_revoked"], 1, "{tag}");
+    assert_eq!(counts[0]["codes_spent"], 1, "{tag}");
+    assert_eq!(counts[1]["sessions_revoked"], 0, "{tag}");
+    assert_eq!(counts[1]["codes_spent"], 0, "{tag}");
+}
+
+fn json_post(uri: &str, body: serde_json::Value) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::post(uri)
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap()
 }

@@ -14,6 +14,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.accounts": "Cuentas",
   "admin.webPassword": "Contraseña web, 12 caracteres como mínimo",
   "admin.creating": "Creando…",
+  "admin.oidcSubjectOptional": "Su identificador en {provider} (opcional)",
+  "admin.passwordsOff":
+    "Las contraseñas están desactivadas: esta cuenta inicia sesión con {provider}. Indica su identificador para vincularla ahora, o envíale una invitación una vez creada.",
+  "admin.unlinkedBeforeSwitch":
+    "Sin vincular a {provider}: {names}. Cuando se desactiven las contraseñas, estas cuentas no podrán iniciar sesión hasta que se vinculen.",
+  "admin.unlinked":
+    "Sin vincular a {provider} y, por tanto, sin forma de iniciar sesión: {names}. Envía una invitación a cada una.",
   "admin.create": "Crear cuenta",
   "admin.enable": "Activar",
   "admin.disable": "Desactivar",

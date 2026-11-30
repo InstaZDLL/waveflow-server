@@ -156,6 +156,84 @@ impl DomainServices {
         Ok(id)
     }
 
+    /// Makes the first administrator of `identity`, linked to it, the setup
+    /// through the provider (RFC-031 decision 7). One transaction under the
+    /// writer gate: the account by the statement the password setup uses, an
+    /// insert while no account exists, then the link, then the audit events.
+    /// An insert that adds no row means another setup won: nothing is written
+    /// and the answer is `Conflict`. A username claim missing or invalid is
+    /// `Forbidden`, and leaves setup open.
+    pub async fn bootstrap_admin_from_identity(
+        &self,
+        identity: &Identity,
+    ) -> Result<Uuid, ServiceError> {
+        let Some(username) = identity
+            .username
+            .as_deref()
+            .map(str::trim)
+            .filter(|username| validate_username(username).is_ok())
+        else {
+            tracing::warn!(
+                reason = "the username claim is missing or is not a valid username",
+                "a setup through the identity provider was refused"
+            );
+            return Err(ServiceError::Forbidden);
+        };
+        // A password nobody knows: the provider is this account's way in.
+        let placeholder = security::random_token();
+        let password_hash =
+            tokio::task::spawn_blocking(move || security::hash_password(&placeholder))
+                .await
+                .map_err(|_| ServiceError::Unavailable)??;
+        let now = now_ms();
+        let id = Uuid::new_v4();
+        let writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&writer).await?;
+        let inserted = sqlx::query(
+            "INSERT INTO account (id, username, password_hash, role, created_at, updated_at) \
+             SELECT ?, ?, ?, 'admin', ?, ? WHERE NOT EXISTS (SELECT 1 FROM account)",
+        )
+        .bind(id.to_string())
+        .bind(username)
+        .bind(password_hash)
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if inserted == 0 {
+            // Dropped, not committed: no account, no link, no event.
+            return Err(ServiceError::Conflict);
+        }
+        sqlx::query(
+            "INSERT INTO account_oidc_identity (issuer, subject, user_id, created_at, last_sign_in_at) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&identity.issuer)
+        .bind(&identity.subject)
+        .bind(id.to_string())
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        // Both: the instance was set up, and by the provider, which is what
+        // says this account has no password its owner knows.
+        for kind in ["instance.bootstrapped", "oidc.account_created"] {
+            sqlx::query(
+                "INSERT INTO audit_event (actor_user_id, kind, subject_id, occurred_at) \
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(id.to_string())
+            .bind(kind)
+            .bind(id.to_string())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(id)
+    }
+
     /// A linked account: refused when disabled, otherwise signed in to.
     async fn sign_in_linked(
         &self,

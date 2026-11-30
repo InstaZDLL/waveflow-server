@@ -11,7 +11,7 @@ import {
   startScan,
   type User,
 } from "../../../api";
-import { administrationQuery } from "../../../api/queries";
+import { administrationQuery, signInMethodsQuery } from "../../../api/queries";
 import {
   Loading,
   PageHeader,
@@ -44,8 +44,17 @@ export function AdminPage() {
   // here. Starting another replaces it rather than stacking panels.
   const [watchedScan, setWatchedScan] = useState<string | null>(null);
   const { data: value, error } = useQuery(administrationQuery());
+  const { data: methods } = useQuery(signInMethodsQuery());
   if (!value) return <Loading error={error} />;
   const [libraries, users] = value;
+  // Passwords unless the server says they are off (RFC-031 decision 7): an
+  // account is then made without one, and signs in through the provider.
+  const passwords = methods?.password !== false;
+  const provider = methods?.oidc?.name ?? null;
+  // Before a switch to the provider alone, who would be locked out by it.
+  const unlinked = provider
+    ? users.filter((user) => !user.oidc && !user.disabled)
+    : [];
 
   async function registerLibrary(event: FormEvent) {
     event.preventDefault();
@@ -73,7 +82,13 @@ export function AdminPage() {
     setAdminError(null);
     setNotice(null);
     try {
-      await createUser(username, password, "user");
+      await createUser(
+        username,
+        passwords
+          ? { web_password: password }
+          : { oidc_subject: password.trim() || undefined },
+        "user",
+      );
       setUsername("");
       setPassword("");
       reload();
@@ -194,19 +209,53 @@ export function AdminPage() {
               autoComplete="off"
               required
             />
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder={t("admin.webPassword")}
-              minLength={12}
-              autoComplete="new-password"
-              required
-            />
+            {passwords ? (
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={t("admin.webPassword")}
+                minLength={12}
+                autoComplete="new-password"
+                required
+              />
+            ) : (
+              <>
+                {/* The same field, holding the `sub` instead: there is no
+                    password to give in this mode. */}
+                <input
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder={t("admin.oidcSubjectOptional", {
+                    provider: provider ?? "",
+                  })}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <p className="muted">
+                  <small>
+                    {t("admin.passwordsOff", { provider: provider ?? "" })}
+                  </small>
+                </p>
+              </>
+            )}
             <button type="submit" disabled={userBusy}>
               {userBusy ? t("admin.creating") : t("admin.create")}
             </button>
           </form>
+          {unlinked.length > 0 ? (
+            <p className="muted">
+              <small>
+                {t(
+                  passwords ? "admin.unlinkedBeforeSwitch" : "admin.unlinked",
+                  {
+                    provider: provider ?? "",
+                    names: unlinked.map((user) => user.username).join(", "),
+                  },
+                )}
+              </small>
+            </p>
+          ) : null}
         </article>
       </div>
       <div className="stack">

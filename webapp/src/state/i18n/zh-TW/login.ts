@@ -43,5 +43,8 @@ export const login: Record<keyof typeof en, TranslationValue> = {
   "oidc.notAllowed": "你的身分不屬於此伺服器允許的任何群組。請聯絡管理員。",
   "oidc.accountUnavailable":
     "此伺服器上沒有與你的身分連結的帳戶，也無法建立。請聯絡管理員。",
+  "login.oidcSetupButton": "使用 {name} 進行設定",
+  "oidc.setupClosed":
+    "此伺服器在此期間已完成設定，未建立任何內容。請直接登入。",
   "oidc.back": "返回登入",
 };

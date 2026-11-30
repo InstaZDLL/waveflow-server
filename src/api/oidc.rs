@@ -8,6 +8,7 @@ use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 use crate::auth::oidc::{Completion, LinkTarget, Purpose, Refusal};
+use crate::auth::setup_token::Admission;
 
 /// How the sign-in page offers to sign in.
 #[derive(Debug, Serialize, ToSchema)]
@@ -29,13 +30,18 @@ pub struct OidcMethod {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct OidcStartRequest {
-    /// `sign_in`, or `link` (RFC-031 decision 5): with `invitation`, the
+    /// `sign_in`; `link` (RFC-031 decision 5): with `invitation`, the
     /// account an administrator invited; without, the account signed in,
-    /// which must be a session a person opened.
+    /// which must be a session a person opened; or `setup` (decision 7),
+    /// with `setup_token`: the identity that comes back becomes the first
+    /// administrator.
     pub purpose: OidcPurpose,
     /// The secret of an administrator's invitation, for `link`.
     #[serde(default)]
     pub invitation: Option<String>,
+    /// The setup token (RFC-019), for `setup`.
+    #[serde(default)]
+    pub setup_token: Option<String>,
     pub device_name: String,
     /// A path inside the client to return to, such as a desktop's
     /// `/authorize?…`. Checked on the server; anything that would leave the
@@ -48,6 +54,7 @@ pub struct OidcStartRequest {
 pub enum OidcPurpose {
     SignIn,
     Link,
+    Setup,
 }
 
 /// What `complete` answers for a link asked by an account already signed in:
@@ -100,7 +107,7 @@ pub async fn sign_in_methods(
     ingress: crate::http::ingress::Ingress,
 ) -> Json<SignInMethods> {
     Json(SignInMethods {
-        password: true,
+        password: !provider_only(&state),
         oidc: state.oidc.as_ref().map(|oidc| OidcMethod {
             name: oidc.settings().name.clone(),
             available_here: ingress.0.is_none(),
@@ -117,9 +124,9 @@ pub async fn sign_in_methods(
         (status = 200, body = OidcStartResponse),
         (status = 400, body = ErrorResponse, description = "`oidc_failed`: an invitation that is spent, replaced or expired"),
         (status = 401, body = ErrorResponse, description = "A link by the owner, without a valid session"),
-        (status = 403, body = ErrorResponse, description = "Origin header missing or malformed (`forbidden`), or not the server's address (`origin_rejected`); or a link by the owner on an API token, a delegated or a `legacy` session (`interactive_session_required`)"),
+        (status = 403, body = ErrorResponse, description = "Origin header missing or malformed (`forbidden`), or not the server's address (`origin_rejected`); a link by the owner on an API token, a delegated or a `legacy` session (`interactive_session_required`); or a setup whose token is missing or wrong (`setup_token_rejected`)"),
         (status = 404, body = ErrorResponse, description = "No identity provider is configured"),
-        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress, where the provider's redirect cannot come back; or `oidc_link_conflict`: the account asking is already linked"),
+        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress, where the provider's redirect cannot come back; `oidc_link_conflict`: the account asking is already linked; or `oidc_setup_closed`: a setup on an instance already set up"),
         (status = 422, body = ErrorResponse),
         (status = 503, body = ErrorResponse, description = "`oidc_unavailable`: the provider's discovery document could not be read")
     )
@@ -139,9 +146,20 @@ pub async fn oidc_start(
     if device_name.is_empty() || device_name.len() > 120 {
         return Err(ApiError::Validation);
     }
+    if request.setup_token.is_some() && !matches!(request.purpose, OidcPurpose::Setup) {
+        return Err(ApiError::Validation);
+    }
     let purpose = match (request.purpose, request.invitation.as_deref()) {
         (OidcPurpose::SignIn, None) => Purpose::SignIn,
-        (OidcPurpose::SignIn, Some(_)) => return Err(ApiError::Validation),
+        (OidcPurpose::SignIn | OidcPurpose::Setup, Some(_)) => return Err(ApiError::Validation),
+        // The setup token, checked here as the password setup checks it, so
+        // a wrong one sends nobody to the provider. The gate is asked again
+        // at `complete`.
+        (OidcPurpose::Setup, None) => match state.setup.admit(request.setup_token.as_deref()) {
+            Admission::Admitted => Purpose::Setup,
+            Admission::Rejected => return Err(ApiError::SetupTokenRejected),
+            Admission::Closed => return Err(ApiError::Oidc(Refusal::SetupClosed)),
+        },
         // Whoever opens the invitation: no account is signed in, and the
         // invitation is the proof. Checked here so a dead one sends nobody to
         // the provider; spent only once the provider has answered.
@@ -211,7 +229,7 @@ pub async fn oidc_start(
         (status = 400, body = ErrorResponse, description = "`oidc_failed`: the attempt, its binding, the state, the ID token or userinfo did not check out, or the provider refused the code"),
         (status = 403, body = ErrorResponse, description = "`oidc_cancelled`, `oidc_not_allowed` or `oidc_account_unavailable`; or the Origin was refused (`forbidden`, `origin_rejected`)"),
         (status = 404, body = ErrorResponse, description = "No identity provider is configured"),
-        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress; or `oidc_link_conflict`: the identity or the account is already linked"),
+        (status = 409, body = ErrorResponse, description = "`oidc_unavailable_here`: on Home Assistant's ingress; `oidc_link_conflict`: the identity or the account is already linked; or `oidc_setup_closed`: another setup won, and this one created nothing"),
         (status = 503, body = ErrorResponse, description = "`oidc_unavailable`: the provider could not be reached")
     )
 )]
@@ -278,20 +296,26 @@ pub async fn oidc_complete(
         })
         .into_response());
     }
-    let account = state
-        .services
-        .account_for_identity(
-            &completed.identity,
-            crate::services::ProviderAccountPolicy {
-                auto_create: settings.auto_create,
-                admin_group: settings.admin_group.as_deref(),
-            },
-        )
-        .await
-        .map_err(|error| match error {
-            crate::services::ServiceError::Forbidden => ApiError::Oidc(Refusal::AccountUnavailable),
-            other => service_error(other),
-        })?;
+    let account = if completed.purpose == Purpose::Setup {
+        setup_account(&state, &completed.identity).await?
+    } else {
+        state
+            .services
+            .account_for_identity(
+                &completed.identity,
+                crate::services::ProviderAccountPolicy {
+                    auto_create: settings.auto_create,
+                    admin_group: settings.admin_group.as_deref(),
+                },
+            )
+            .await
+            .map_err(|error| match error {
+                crate::services::ServiceError::Forbidden => {
+                    ApiError::Oidc(Refusal::AccountUnavailable)
+                }
+                other => service_error(other),
+            })?
+    };
     let tokens = state
         .auth
         .issue_session_for_account(
@@ -313,6 +337,35 @@ pub async fn oidc_complete(
         tokens,
         Some(completed.return_to),
     )
+}
+
+/// The first administrator, made of the identity that came back (RFC-031
+/// decision 7), and the first library after it, as the password setup makes
+/// them. The gate is asked again: the token was checked at `start`, and the
+/// instance may have been set up since. Another setup that won meanwhile is
+/// `oidc_setup_closed`, and this one created nothing.
+async fn setup_account(
+    state: &AppState,
+    identity: &crate::auth::oidc::Identity,
+) -> Result<Uuid, ApiError> {
+    use crate::services::ServiceError;
+    if !state.setup.is_open() {
+        return Err(ApiError::Oidc(Refusal::SetupClosed));
+    }
+    let outcome = state.services.bootstrap_admin_from_identity(identity).await;
+    // Closed on success, and on the conflict that says an account was made
+    // meanwhile; a username claim the provider did not send leaves it open.
+    if matches!(outcome, Ok(_) | Err(ServiceError::Conflict)) {
+        state.setup.close();
+    }
+    let user_id = outcome.map_err(|error| match error {
+        ServiceError::Conflict => ApiError::Oidc(Refusal::SetupClosed),
+        ServiceError::Forbidden => ApiError::Oidc(Refusal::AccountUnavailable),
+        other => service_error(other),
+    })?;
+    // A task of its own, as the password setup's: nothing waits for it.
+    tokio::spawn(super::setup::first_library(state.clone(), user_id));
+    Ok(user_id)
 }
 
 /// Spends the invitation an attempt carried, by the SHA-256 it sealed, and

@@ -16,6 +16,21 @@ pub(super) async fn admin(
             message: "User is not authorized for the given operation",
         });
     }
+    // The provider-only mode (RFC-031 decision 7): these create an account
+    // the provider has never seen, or set a password from a request no
+    // provider sign-in stands behind. Refused whoever asks, since a Subsonic
+    // request never carries a session.
+    let opens_a_way_in = match method {
+        "createUser" | "changePassword" => true,
+        "updateUser" => params.first("password").is_some(),
+        _ => false,
+    };
+    if opens_a_way_in && state.provider_only() {
+        return Err(ProtocolError {
+            code: 50,
+            message: "User is not authorized for the given operation",
+        });
+    }
     match method {
         "getUser" => {
             let username = params.first("username").unwrap_or(&principal.username);

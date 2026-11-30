@@ -11,6 +11,7 @@ import {
   safeInternalPath,
   setupRequired,
   signInMethods,
+  startOidcSetup,
   startOidcSignIn,
 } from "../../api";
 import { SourceOffer } from "../../components/layout/source-offer";
@@ -49,17 +50,26 @@ function OfflineLink() {
 }
 
 /**
- * The identity provider's button (RFC-031), above the password form. Inside
- * Home Assistant's panel it says where to sign in instead: the provider sends
- * the browser back to the server's own address, whose cookies the panel never
- * has.
+ * The identity provider's button (RFC-031), above the password form, or alone
+ * when the server turned passwords off. Inside Home Assistant's panel it says
+ * where to sign in instead: the provider sends the browser back to the
+ * server's own address, whose cookies the panel never has.
+ *
+ * During setup it sets the server up instead, with the setup token: the
+ * identity that comes back becomes the first administrator (decision 7).
  */
 function ProviderSignIn({
   provider,
   onError,
+  divider,
+  setupToken,
 }: {
   provider: NonNullable<SignInMethods["oidc"]>;
   onError: (message: string) => void;
+  /** Whether a password form follows, which "or" introduces. */
+  divider: boolean;
+  /** Set during setup: the token the server checks before the detour. */
+  setupToken: string | null;
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -88,12 +98,21 @@ function ProviderSignIn({
       // Kept until the sign-in succeeds, so a retry after a refusal still
       // goes back to the desktop's consent.
       const returnTo = sessionStorage.getItem("waveflow.after-login");
-      window.location.assign(await startOidcSignIn(returnTo));
+      window.location.assign(
+        setupToken === null
+          ? await startOidcSignIn(returnTo)
+          : await startOidcSetup(setupToken),
+      );
     } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : undefined;
       onError(
-        failure instanceof ApiError && failure.code === ORIGIN_REJECTED
+        code === ORIGIN_REJECTED
           ? t("login.originError", { origin: window.location.origin })
-          : t("login.oidcStartError", { name: provider.name }),
+          : code === SETUP_TOKEN_REJECTED
+            ? t("login.setupTokenError")
+            : code === "oidc_setup_closed"
+              ? t("oidc.setupClosed")
+              : t("login.oidcStartError", { name: provider.name }),
       );
       setBusy(false);
     }
@@ -108,9 +127,16 @@ function ProviderSignIn({
       >
         {busy
           ? t("login.wait")
-          : t("login.oidcButton", { name: provider.name })}
+          : t(
+              setupToken === null
+                ? "login.oidcButton"
+                : "login.oidcSetupButton",
+              { name: provider.name },
+            )}
       </button>
-      <p className="login-divider muted">{t("login.oidcOr")}</p>
+      {divider ? (
+        <p className="login-divider muted">{t("login.oidcOr")}</p>
+      ) : null}
     </>
   );
 }
@@ -145,6 +171,10 @@ export function LoginPage() {
     const handed = takeSetupTokenFromFragment();
     if (handed) setSetupToken(handed);
   }, []);
+
+  // Unless the server says otherwise, as before RFC-031: a server that has
+  // turned passwords off says so (decision 7), and offers its provider alone.
+  const passwords = methods?.password !== false;
 
   /** A refused address, said as such, whichever request it refused. */
   const refusedAddress = (failure: unknown) =>
@@ -204,7 +234,12 @@ export function LoginPage() {
           <h1>{setup ? t("login.createAdmin") : t("login.welcome")}</h1>
           {setup ? <p className="muted">{t("login.setupDetail")}</p> : null}
           {!setup && methods?.oidc ? (
-            <ProviderSignIn provider={methods.oidc} onError={setError} />
+            <ProviderSignIn
+              provider={methods.oidc}
+              onError={setError}
+              divider={passwords}
+              setupToken={null}
+            />
           ) : null}
           {setup ? (
             <label>
@@ -229,34 +264,48 @@ export function LoginPage() {
               </span>
             </label>
           ) : null}
-          <label>
-            {t("login.username")}
-            <input
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-              required
+          {setup && methods?.oidc ? (
+            <ProviderSignIn
+              provider={methods.oidc}
+              onError={setError}
+              divider={passwords}
+              setupToken={setupToken}
             />
-          </label>
-          <label>
-            {t("login.password")}
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={setup ? "new-password" : "current-password"}
-              minLength={setup ? 12 : undefined}
-              required
-            />
-          </label>
+          ) : null}
+          {passwords ? (
+            <>
+              <label>
+                {t("login.username")}
+                <input
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </label>
+              <label>
+                {t("login.password")}
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={setup ? "new-password" : "current-password"}
+                  minLength={setup ? 12 : undefined}
+                  required
+                />
+              </label>
+            </>
+          ) : null}
           {error && <p className="error">{error}</p>}
-          <button type="submit" disabled={busy}>
-            {busy
-              ? t("login.wait")
-              : setup
-                ? t("login.create")
-                : t("login.signIn")}
-          </button>
+          {passwords ? (
+            <button type="submit" disabled={busy}>
+              {busy
+                ? t("login.wait")
+                : setup
+                  ? t("login.create")
+                  : t("login.signIn")}
+            </button>
+          ) : null}
         </form>
       </div>
       <OfflineLink />

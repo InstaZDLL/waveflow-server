@@ -14,6 +14,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.accounts": "帳號",
   "admin.webPassword": "網頁登入密碼，至少 12 個字元",
   "admin.creating": "建立中…",
+  "admin.oidcSubjectOptional": "在 {provider} 的識別碼(選填)",
+  "admin.passwordsOff":
+    "密碼已關閉：此帳號透過 {provider} 登入。填寫其識別碼即可立即連結，或在建立後寄送邀請。",
+  "admin.unlinkedBeforeSwitch":
+    "未連結到 {provider} 的帳號：{names}。關閉密碼後，這些帳號在連結之前將無法登入。",
+  "admin.unlinked":
+    "未連結到 {provider}、因此無法登入的帳號：{names}。請分別寄送邀請。",
   "admin.create": "建立帳號",
   "admin.enable": "啟用",
   "admin.disable": "停用",

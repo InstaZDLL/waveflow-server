@@ -49,5 +49,8 @@ export const login: Record<keyof typeof en, TranslationValue> = {
     "あなたの ID はこのサーバーで許可されたグループに属していません。管理者に問い合わせてください。",
   "oidc.accountUnavailable":
     "このサーバーにはあなたの ID に紐づくアカウントがなく、作成もできませんでした。管理者に問い合わせてください。",
+  "login.oidcSetupButton": "{name} でセットアップ",
+  "oidc.setupClosed":
+    "このサーバーはその間にセットアップされ、何も作成されませんでした。代わりにサインインしてください。",
   "oidc.back": "サインインに戻る",
 };

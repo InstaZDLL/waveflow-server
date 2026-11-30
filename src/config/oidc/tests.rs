@@ -34,6 +34,29 @@ fn no_issuer_is_no_oidc() {
 }
 
 #[test]
+fn the_provider_only_mode_needs_a_provider() {
+    let pairs = with(&[("WAVEFLOW_OIDC_ONLY", "true")]);
+    let settings = settings_from(&lookup(&pairs), Some("https://music.example.org"))
+        .unwrap()
+        .unwrap();
+    assert!(settings.only);
+    // Without an issuer nobody could sign in at all: refused, not ignored.
+    assert!(settings_from(
+        &lookup(&[("WAVEFLOW_OIDC_ONLY", "true")]),
+        Some("https://music.example.org")
+    )
+    .is_err());
+    assert!(settings_from(
+        &lookup(&[("WAVEFLOW_OIDC_ONLY", "false")]),
+        Some("https://music.example.org")
+    )
+    .unwrap()
+    .is_none());
+    let pairs = with(&[("WAVEFLOW_OIDC_ONLY", "maybe")]);
+    assert!(settings_from(&lookup(&pairs), Some("https://music.example.org")).is_err());
+}
+
+#[test]
 fn a_full_set_reads_with_its_defaults() {
     let pairs = with(&[]);
     let settings = settings_from(&lookup(&pairs), Some("https://music.example.org"))
@@ -49,6 +72,7 @@ fn a_full_set_reads_with_its_defaults() {
     assert_eq!(settings.username_claim, "preferred_username");
     assert_eq!(settings.groups_claim, "groups");
     assert!(settings.auto_create);
+    assert!(!settings.only, "alongside a password unless asked");
     assert!(settings.allowed_groups.is_empty());
     assert_eq!(settings.admin_group, None);
     assert_eq!(

@@ -1,0 +1,143 @@
+// A server that signs in through its identity provider alone (RFC-031
+// decision 7): the sign-in page, the setup through the provider, and an
+// account made without a password.
+
+import { expect, type Page, test } from "@playwright/test";
+
+import { resetAndMockApi } from "./fixtures/api";
+
+test.beforeEach(resetAndMockApi);
+
+/** `/methods` and `/setup` as such a server answers them. */
+async function providerOnly(page: Page, setupRequired: boolean) {
+  await page.route("**/api/v2/setup", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { required: setupRequired } })
+      : route.fallback(),
+  );
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+}
+
+/** `start`, answering an address that comes straight back. Returns what it was sent. */
+async function start(page: Page) {
+  const sent: { start: unknown } = { start: null };
+  await page.route("**/api/v2/web/auth/oidc/start", async (route) => {
+    sent.start = route.request().postDataJSON();
+    const origin = new URL(route.request().url()).origin;
+    await route.fulfill({
+      json: {
+        redirect_to: `${origin}/login/oidc?code=the-code&state=state-only`,
+        state: "state-only",
+        flow: "the-sealed-attempt",
+        binding: "the-binding",
+        expires_at: Date.now() + 600_000,
+      },
+    });
+  });
+  return sent;
+}
+
+test("the sign-in page offers the provider alone", async ({ page }) => {
+  await providerOnly(page, false);
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Password")).toHaveCount(0);
+  await expect(page.getByText("or with a password")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+});
+
+test("setup goes through the provider with the setup token", async ({
+  page,
+}) => {
+  await providerOnly(page, true);
+  const sent = await start(page);
+  await page.route("**/api/v2/web/auth/oidc/complete", (route) =>
+    route.fulfill({
+      status: 409,
+      json: { code: "oidc_setup_closed", message: "closed" },
+    }),
+  );
+  await page.goto("/login");
+  await page.getByLabel("Setup token").fill("the-setup-token");
+  await expect(page.getByLabel("Password")).toHaveCount(0);
+  await page.getByRole("button", { name: "Set up with Mock IdP" }).click();
+
+  await expect.poll(() => sent.start).not.toBeNull();
+  expect(sent.start).toMatchObject({
+    purpose: "setup",
+    setup_token: "the-setup-token",
+  });
+  // Another setup won meanwhile: said, and nothing else.
+  await expect(
+    page.getByText(/^This server was set up meanwhile/),
+  ).toBeVisible();
+});
+
+test("a wrong setup token is said before the browser leaves", async ({
+  page,
+}) => {
+  await providerOnly(page, true);
+  await page.route("**/api/v2/web/auth/oidc/start", (route) =>
+    route.fulfill({
+      status: 403,
+      json: { code: "setup_token_rejected", message: "wrong" },
+    }),
+  );
+  await page.goto("/login");
+  await page.getByLabel("Setup token").fill("not-the-token");
+  await page.getByRole("button", { name: "Set up with Mock IdP" }).click();
+  await expect(
+    page.getByText(/^This setup token is not the right one/),
+  ).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/login");
+});
+
+test("an account is made without a password, its subject optional", async ({
+  page,
+}) => {
+  await providerOnly(page, false);
+  let created: unknown = null;
+  await page.route("**/api/v2/admin/users", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    created = route.request().postDataJSON();
+    return route.fulfill({
+      status: 201,
+      json: {
+        id: "user-new",
+        username: "newcomer",
+        role: "user",
+        disabled: false,
+        has_subsonic_credential: false,
+        folder_ids: [],
+        oidc: null,
+        created_by_provider: false,
+        role_managed_by_provider: false,
+      },
+    });
+  });
+  await page.goto("/admin");
+  await expect(page.getByText(/^Passwords are turned off/)).toBeVisible();
+  await expect(
+    page.getByPlaceholder("Web password, 12 characters minimum"),
+  ).toHaveCount(0);
+  await page.getByPlaceholder("Username").fill("newcomer");
+  await page
+    .getByPlaceholder("Its subject at Mock IdP (optional)")
+    .fill("subject-newcomer");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect.poll(() => created).not.toBeNull();
+  expect(created).toEqual({
+    username: "newcomer",
+    oidc_subject: "subject-newcomer",
+    role: "user",
+  });
+});

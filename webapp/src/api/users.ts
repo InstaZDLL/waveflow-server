@@ -38,14 +38,19 @@ export const revokeApiToken = (username: string, tokenId: string) =>
 
 export const listUsers = () => call<User[]>("/api/v2/admin/users");
 
+/**
+ * Creates an account with a web password, or, when the server signs in
+ * through its provider alone (RFC-031 decision 7), without one: linked at once
+ * to the `sub` given, or later by an invitation.
+ */
 export const createUser = (
   username: string,
-  webPassword: string,
+  way: { web_password: string } | { oidc_subject?: string },
   role: "admin" | "user",
 ) =>
   call<User>("/api/v2/admin/users", {
     method: "POST",
-    body: JSON.stringify({ username, web_password: webPassword, role }),
+    body: JSON.stringify({ username, ...way, role }),
   });
 
 export const setUserDisabled = (username: string, disabled: boolean) =>

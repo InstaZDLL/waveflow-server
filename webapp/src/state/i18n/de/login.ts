@@ -48,5 +48,8 @@ export const login: Record<keyof typeof en, TranslationValue> = {
     "Deine Identität gehört zu keiner Gruppe, die auf diesem Server zugelassen ist. Wende dich an den Administrator.",
   "oidc.accountUnavailable":
     "Kein Konto auf diesem Server ist mit deiner Identität verknüpft, und es konnte keines angelegt werden. Wende dich an den Administrator.",
+  "login.oidcSetupButton": "Mit {name} einrichten",
+  "oidc.setupClosed":
+    "Dieser Server wurde inzwischen eingerichtet, und es wurde nichts angelegt. Melde dich stattdessen an.",
   "oidc.back": "Zurück zur Anmeldung",
 };

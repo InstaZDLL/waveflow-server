@@ -63,6 +63,14 @@ pub struct AppState {
     pub request_timeout: std::time::Duration,
 }
 
+impl AppState {
+    /// Whether the provider-only mode is on (RFC-031 decision 7): read by
+    /// the native API and the Subsonic façade alike.
+    pub fn provider_only(&self) -> bool {
+        self.oidc.as_ref().is_some_and(|oidc| oidc.settings().only)
+    }
+}
+
 /// Roughly one offer's worth of JSON — a sixty-four character hash, a size, a
 /// short extension and their punctuation — times the batch, with a fixed
 /// allowance for the envelope. Derived rather than configured, so a raised

@@ -51,6 +51,9 @@ pub enum Refusal {
     /// A link was asked for, and the identity or the account is already
     /// linked.
     LinkConflict,
+    /// A setup through the provider came back after the instance was set up,
+    /// by this attempt's race or another way: it created nothing.
+    SetupClosed,
 }
 
 impl Refusal {
@@ -62,6 +65,7 @@ impl Refusal {
             Self::NotAllowed => "oidc_not_allowed",
             Self::AccountUnavailable => "oidc_account_unavailable",
             Self::LinkConflict => "oidc_link_conflict",
+            Self::SetupClosed => "oidc_setup_closed",
         }
     }
 }

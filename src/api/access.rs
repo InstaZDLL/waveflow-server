@@ -180,3 +180,23 @@ pub(super) fn optional_uuid_header(
         })
         .transpose()
 }
+
+/// Whether the provider-only mode is on (RFC-031 decision 7).
+pub(crate) fn provider_only(state: &AppState) -> bool {
+    state.provider_only()
+}
+
+/// In the provider-only mode, what opens a new way in needs a session the
+/// provider opened (decision 7's table): never a password session, a
+/// delegated or `legacy` one, nor an API token whatever its scopes.
+/// Alongside, it asks nothing more than the route already did.
+pub(crate) fn require_provider_session(
+    state: &AppState,
+    user: &crate::auth::authentication::AuthUser,
+) -> Result<(), ApiError> {
+    use crate::storage::database::{CredentialKind, SessionOrigin};
+    if provider_only(state) && user.credential != CredentialKind::Session(SessionOrigin::Oidc) {
+        return Err(ApiError::ProviderSignInRequired);
+    }
+    Ok(())
+}

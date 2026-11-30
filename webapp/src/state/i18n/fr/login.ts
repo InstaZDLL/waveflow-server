@@ -49,5 +49,8 @@ export const login: Record<keyof typeof en, TranslationValue> = {
     "Votre identité n’appartient à aucun groupe autorisé sur ce serveur. Demandez à son administrateur.",
   "oidc.accountUnavailable":
     "Aucun compte de ce serveur n’est lié à votre identité, et aucun n’a pu être créé. Demandez à son administrateur.",
+  "login.oidcSetupButton": "Configurer avec {name}",
+  "oidc.setupClosed":
+    "Ce serveur a été configuré entre-temps, et rien n’a été créé. Connectez-vous plutôt.",
   "oidc.back": "Retour à la connexion",
 };

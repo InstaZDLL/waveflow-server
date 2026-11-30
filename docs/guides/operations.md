@@ -85,6 +85,7 @@ button too.
 | `WAVEFLOW_OIDC_ALLOWED_GROUPS` | empty | Comma-separated. When set, someone in none of these groups is refused, at every sign-in. |
 | `WAVEFLOW_OIDC_ADMIN_GROUP` | empty | When set, an account's role follows this group at each sign-in through the provider. |
 | `WAVEFLOW_OIDC_AUTO_CREATE` | `true` | `false` to sign in only people whose account is already linked. |
+| `WAVEFLOW_OIDC_ONLY` | `false` | `true` turns passwords off: the provider is the only way in. Read [Signing in through the provider alone](#signing-in-through-the-provider-alone) before setting it. |
 
 **What to register at the provider.** One redirect address,
 `<WAVEFLOW_PUBLIC_URL>/login/oidc`, and a confidential client (one with a
@@ -108,6 +109,14 @@ all: the first one is made by setup, with its token. An identity whose
 username claim names an account that already exists is refused — that account
 is never taken over — with the same message as every other refusal that would
 name an account. The log, at `warn`, says which case it was, without the name.
+
+**Setting up through the provider.** On a server with no account yet, the
+setup page offers *Set up with …* beside the token: given the setup token, the
+first person to come back from the provider becomes the administrator, linked
+to that identity, and the first library is made from `WAVEFLOW_MUSIC_DIR` as
+the password setup makes it. Two setups at once, through the provider or one of
+each, make one administrator: the other is told the server was set up meanwhile
+(`oidc_setup_closed`) and created nothing.
 
 **Groups act on sign-in only.** Removing someone from an allowed group refuses
 their next sign-in through the provider and revokes nothing: their open
@@ -162,6 +171,54 @@ set a password. Every link, unlink and invitation is in `audit_event`
 Subsonic password, which OIDC cannot replace. The Android app signs in with a
 username and password, so it cannot sign in an account the provider created
 until it learns the browser sign-in the desktop uses.
+
+### Signing in through the provider alone
+
+**If the provider is gone, this is how you get back in.** Set
+`WAVEFLOW_OIDC_ONLY=false` and restart: passwords work again for every account
+that has one. If none has a password anyone knows, create an administrator
+with `waveflow-server account create-admin`, sign in with it, and link the
+accounts to the right identity again with `account oidc-invite` or
+`account link-oidc`. The command line is never refused: whoever runs it already
+holds the database and the instance key. Nothing else reopens a password.
+
+`WAVEFLOW_OIDC_ONLY=true` makes the provider the only way in
+([RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 7). The server refuses to
+start with it and no `WAVEFLOW_OIDC_ISSUER`. Then:
+
+- **No password signs anyone in.** Both sign-in routes answer
+  `403 password_sign_in_disabled`, before the limiter counts anything,
+  administrators included. The sign-in page shows the provider's button alone.
+- **No web password is set.** The administration page creates an account
+  without one, linked at once to the `sub` given, or later by an invitation;
+  the API refuses `web_password`. The password setup is closed, even with the
+  right token: the first administrator is made through the provider.
+- **What opens a new way in needs a session the provider opened**: pairing a
+  device (the native consent), issuing an API token to oneself or to someone
+  else, setting a Subsonic password or key, creating an account, issuing a link
+  invitation and typing a `sub`. A password session, a delegated one or an API
+  token is refused with `403 provider_sign_in_required`, whatever its scopes.
+  Subsonic's `createUser`, `updateUser` with a `password` and `changePassword`
+  answer error 50.
+- **What is not a new way in stays as it was.** Revoking anything, and
+  administering accounts that exist — their role, libraries, disabling,
+  deleting — are governed by the caller's role and scopes, from any credential.
+- **Each boot ends what the provider did not open**, before the listener opens:
+  every session not born of the provider is revoked — web and native, delegated
+  ones and those made before origins were recorded included — and every
+  unredeemed consent code likewise. One `oidc.only_enforced` audit event counts
+  them. Turning the mode off later restores none of them.
+- **API tokens and Subsonic passwords survive**, with their scopes and
+  expiry: a script keeps the rights it was given. It cannot use them to open a
+  new way in, by the list above.
+- **Inside Home Assistant's panel nobody can sign in**, since the provider's
+  redirect cannot come back there: open the server's own address.
+
+**Moving an instance into the mode.** Alongside first: everyone links their
+account from *Settings*, and the administration page lists the accounts not
+linked yet — the ones the switch would lock out. Review the API tokens on the
+same page: they survive the switch, an administrator's included. Then set the
+variable and restart.
 
 ### Per provider
 

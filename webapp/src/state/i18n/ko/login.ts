@@ -47,5 +47,8 @@ export const login: Record<keyof typeof en, TranslationValue> = {
     "내 ID가 이 서버에서 허용된 그룹에 속해 있지 않아요. 관리자에게 문의하세요.",
   "oidc.accountUnavailable":
     "이 서버에는 내 ID와 연결된 계정이 없고 새로 만들 수도 없었어요. 관리자에게 문의하세요.",
+  "login.oidcSetupButton": "{name}(으)로 설정",
+  "oidc.setupClosed":
+    "그 사이에 이 서버가 설정되어 아무것도 만들어지지 않았습니다. 대신 로그인하세요.",
   "oidc.back": "로그인으로 돌아가기",
 };

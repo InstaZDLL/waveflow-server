@@ -775,6 +775,36 @@ links their account from their settings, the administration page shows who
 has not, and only then does the operator set the variable. The page lists
 the accounts without a link so that the switch locks out nobody by surprise.
 
+*Amended in the implementation:*
+
+- **`WAVEFLOW_OIDC_ONLY=true` without an issuer refuses to boot.** Read
+  otherwise it would be no password and no provider either: nobody could sign
+  in.
+- **The setup through the provider** is `start` with `purpose: "setup"` and
+  `setup_token`. A wrong token answers `403 setup_token_rejected` and sends
+  nobody to the provider; an instance already set up answers
+  `409 oidc_setup_closed`, at `start` and at `complete`. The account it makes
+  gets both `instance.bootstrapped` and `oidc.account_created`, the second
+  because, like an account the provider created at sign-in, it has no password
+  its owner knows. A username claim missing or invalid answers
+  `oidc_account_unavailable` and leaves setup open. `complete` answers the
+  session a sign-in does: the new administrator is signed in.
+- **Creating an account through the API**: `web_password` is optional and
+  `oidc_subject` is new. In this mode `web_password` is refused
+  (`password_sign_in_disabled`) and the account is made with a password nobody
+  knows, linked to `oidc_subject` when one is given, in the same transaction,
+  so a `sub` another account holds creates no account either (`409`).
+  Alongside, an account may be made the same way with an `oidc_subject` and no
+  password; with both, or neither, it is `422`.
+- **`subsonic_password` on `PATCH /api/v2/admin/users/{username}`** changes a
+  Subsonic password that exists, as before; it creates none.
+- **`oidc.only_enforced`** is written at every boot in this mode, with
+  `sessions_revoked` and `codes_spent` in `details_json`, zero included, so the
+  log of boots in the mode is complete.
+- **Inside Home Assistant's ingress, nobody signs in in this mode**: the
+  password is refused and the provider's redirect cannot come back there
+  (decision 12). The page says to open the server's own address.
+
 ## Decision 8 — Subsonic stays, and can be turned off
 
 **OpenID Connect cannot serve the Subsonic API.** Its clients — Symfonium,

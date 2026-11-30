@@ -1,35 +1,8 @@
 //! Linking an account to an identity, and unlinking it (RFC-031 decision 5):
 //! by its owner, by an administrator's invitation, by a typed `sub`.
 
-use clap::Parser;
-use waveflow_server::storage::database::SessionOrigin;
-
 use super::*;
-
-/// An ordinary account, inserted as a row with a hash nothing verifies.
-async fn plain_account(state: &waveflow_server::AppState, username: &str) -> Uuid {
-    let id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO account (id, username, password_hash, role, disabled, created_at, updated_at) \
-         VALUES (?, ?, 'this-account-never-authenticates', 'user', 0, 0, 0)",
-    )
-    .bind(id.to_string())
-    .bind(username)
-    .execute(state.db.pool())
-    .await
-    .unwrap();
-    id
-}
-
-/// A session for `user`, begun the way `origin` says.
-async fn session(state: &waveflow_server::AppState, user: Uuid, origin: SessionOrigin) -> String {
-    state
-        .auth
-        .issue_session_for_account(user, "Test device", &[], origin)
-        .await
-        .unwrap()
-        .access_token
-}
+use clap::Parser;
 
 /// The owner's `start` for a link, from the settings page.
 async fn start_link(harness: &Harness, bearer: Option<&str>) -> axum::response::Response {
