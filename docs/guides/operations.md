@@ -94,6 +94,14 @@ when it, or the issuer, is not `https` — except on a loopback host, for a
 trial on one machine. Signing in through the provider is done from that public
 address: a page opened at another one says so.
 
+**The ID token must be signed, and not encrypted.** Give the client an
+asymmetric signing key (RS256, ES256 or similar): a token signed with the
+client secret (HS256) is refused. Leave any encryption of the ID token off —
+in Authentik, the provider's *Encryption Key* stays empty — since this server
+reads signed tokens only; with one set, every sign-in fails and the log says
+`the ID token is encrypted`. In Authentik, also check that the provider's
+scopes include `profile` (the username and the groups) and `email`.
+
 **Give WaveFlow a host name of its own** (`music.example.org`) when other
 services on the same host are not trusted as much. A browser sends a site's
 cookies to every port of that host, and the session's cookies are no

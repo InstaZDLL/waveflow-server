@@ -193,6 +193,24 @@ fn only_asymmetric_algorithms_are_ever_allowed() {
     assert_eq!(provider::allowed_algorithms(&[]).len(), 4);
 }
 
+/// An encrypted ID token — five segments, as Authentik sends one once an
+/// encryption key is set on the provider — is named as such in the log, so the
+/// operator looks at the provider's settings rather than at this server.
+#[test]
+fn an_encrypted_id_token_is_named_in_the_log() {
+    let encrypted = "eyJhbGciOiJSU0EtT0FFUC0yNTYifQ.key.iv.ciphertext.tag";
+    assert!(provider::unreadable_id_token(encrypted).contains("encrypted"));
+    assert!(provider::unreadable_id_token(encrypted).contains("encryption key"));
+    assert_eq!(
+        provider::unreadable_id_token("not-a-token"),
+        "the ID token cannot be read"
+    );
+    assert_eq!(
+        provider::unreadable_id_token("a.b.c"),
+        "the ID token cannot be read"
+    );
+}
+
 #[test]
 fn an_endpoint_is_https_unless_issuer_and_endpoint_are_both_on_loopback() {
     let url = |value: &str| url::Url::parse(value).unwrap();

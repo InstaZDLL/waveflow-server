@@ -382,7 +382,7 @@ impl Provider {
     ) -> Result<(String, Map<String, Value>), Failure> {
         let token: CoreIdToken = raw
             .parse()
-            .map_err(|_| Failure::Invalid("the ID token cannot be read"))?;
+            .map_err(|_| Failure::Invalid(unreadable_id_token(raw)))?;
         let issuer = IssuerUrl::new(self.settings.issuer.clone())
             .map_err(|_| Failure::Unavailable("the issuer is not a URL"))?;
         let nonce = Nonce::new(nonce.to_owned());
@@ -486,6 +486,21 @@ pub(super) fn allowed_algorithms(listed: &[String]) -> Vec<CoreJwsSigningAlgorit
         .map(|(_, algorithm)| algorithm.clone())
         .collect();
     allowed
+}
+
+/// Why an ID token could not even be parsed, said so the operator can act.
+///
+/// Five segments are a JWE: the provider encrypts its ID tokens, which a
+/// provider does only when an encryption key is set on its side (Authentik's
+/// *Encryption Key*). This server reads signed tokens only, so the fix is in
+/// the provider's settings, and the log says where — "cannot be read" sent an
+/// operator looking at this server instead.
+pub(super) fn unreadable_id_token(raw: &str) -> &'static str {
+    if raw.split('.').count() == 5 {
+        "the ID token is encrypted: this server reads signed ID tokens only, so clear the encryption key set on the provider"
+    } else {
+        "the ID token cannot be read"
+    }
 }
 
 /// The claims of a token whose signature has been verified, read whole, so a
