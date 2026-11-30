@@ -697,27 +697,6 @@ impl DomainServices {
             .ok_or(ServiceError::NotFound)
     }
 
-    pub async fn delete_user(&self, actor_id: Uuid, username: &str) -> Result<(), ServiceError> {
-        self.require_admin(actor_id).await?;
-        let account = self
-            .db
-            .account_by_username(username)
-            .await?
-            .ok_or(ServiceError::NotFound)?;
-        if account.id == actor_id {
-            return Err(ServiceError::Forbidden);
-        }
-        let _writer = self.db.writer_guard().await;
-        let mut tx = self.db.begin_write(&_writer).await?;
-        Self::require_admin_in(&mut tx, actor_id).await?;
-        sqlx::query("DELETE FROM account WHERE id=?")
-            .bind(account.id.to_string())
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
     pub async fn change_subsonic_password(
         &self,
         actor_id: Uuid,

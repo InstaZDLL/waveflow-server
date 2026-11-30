@@ -127,7 +127,7 @@ pub async fn update_user(
         .map_err(service_error)
 }
 
-#[utoipa::path(delete, path = "/api/v2/admin/users/{username}", tag = "administration", params(("username" = String, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(delete, path = "/api/v2/admin/users/{username}", tag = "administration", params(("username" = String, Path)), responses((status = 204, description = "Deleted, with everything the account owned, and recorded as `account.deleted`"), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse, description = "No such account, or the caller's own"), (status = 409, body = ErrorResponse, description = "`conflict`: the account owns a library, which would go with it; disable it instead")))]
 pub async fn delete_user(
     State(state): State<AppState>,
     Path(username): Path<String>,

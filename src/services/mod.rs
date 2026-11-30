@@ -176,6 +176,7 @@ impl From<crate::storage::sync::SyncError> for ServiceError {
     }
 }
 
+mod account_removal;
 mod admin;
 mod albums;
 mod artist_enrichment;
