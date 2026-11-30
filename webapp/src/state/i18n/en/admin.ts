@@ -28,6 +28,13 @@ export const admin = {
   "admin.libraryError": "The library path could not be registered.",
   "admin.accountError": "The account could not be created.",
   "admin.statusError": "The account status could not be changed.",
+  "admin.accountDelete": "Delete account",
+  "admin.accountDeleteWarning":
+    "Deleting {username} removes the account and everything it owns: playlists, favourites, ratings, history, shares, devices and tokens. Nothing brings it back; disabling keeps all of it.",
+  "admin.accountDeleteConfirm": "Delete {username}",
+  "admin.accountDeleteOwnsLibrary":
+    "This account owns a library, which would go with it. Disable it instead.",
+  "admin.accountDeleteError": "The account could not be deleted.",
   "admin.scanError": "The scan could not be started.",
   "admin.scanQueued": "Scan {id} queued.",
   "admin.initialScan": "Initial scan {id} queued.",

@@ -19,6 +19,7 @@ import {
 } from "../../../components/layout/page-shell";
 import { useI18n } from "../../../state/i18n";
 import { useLibraryScope } from "../../../state/library-scope";
+import { AccountRemoval } from "./account-removal";
 import { NowPlayingPanel, ScanProgress, TranscodingPanel } from "./activity";
 import { ApiTokensPanel, CredentialForm } from "./credentials";
 import { IdentityLinkPanel } from "./identity";
@@ -309,6 +310,7 @@ export function AdminPage() {
             <CredentialForm user={user} />
             <IdentityLinkPanel user={user} />
             <ApiTokensPanel username={user.username} />
+            <AccountRemoval user={user} isSelf={user.id === signedInUser?.id} />
           </article>
         ))}
       </div>

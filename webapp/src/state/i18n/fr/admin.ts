@@ -31,6 +31,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "Le dossier n’a pas pu être enregistré.",
   "admin.accountError": "Le compte n’a pas pu être créé.",
   "admin.statusError": "Le statut du compte n’a pas pu être modifié.",
+  "admin.accountDelete": "Supprimer le compte",
+  "admin.accountDeleteWarning":
+    "Supprimer {username} efface le compte et tout ce qui lui appartient : listes de lecture, favoris, notes, historique, partages, appareils et jetons. Rien ne le restaure ; la désactivation, elle, garde tout.",
+  "admin.accountDeleteConfirm": "Supprimer {username}",
+  "admin.accountDeleteOwnsLibrary":
+    "Ce compte possède une bibliothèque, qui partirait avec lui. Désactivez-le plutôt.",
+  "admin.accountDeleteError": "Le compte n’a pas pu être supprimé.",
   "admin.scanError": "Le scan n’a pas pu démarrer.",
   "admin.scanQueued": "Scan {id} ajouté à la file.",
   "admin.initialScan": "Scan initial {id} ajouté à la file.",

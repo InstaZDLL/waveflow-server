@@ -31,6 +31,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "ライブラリのパスを登録できませんでした。",
   "admin.accountError": "アカウントを作成できませんでした。",
   "admin.statusError": "アカウントの状態を変更できませんでした。",
+  "admin.accountDelete": "アカウントを削除",
+  "admin.accountDeleteWarning":
+    "{username} を削除すると、アカウントとその持ち物（プレイリスト、お気に入り、評価、履歴、共有、デバイス、トークン）がすべて消えます。元には戻せません。無効化ならすべて残ります。",
+  "admin.accountDeleteConfirm": "{username} を削除",
+  "admin.accountDeleteOwnsLibrary":
+    "このアカウントはライブラリを所有しており、一緒に消えてしまいます。代わりに無効化してください。",
+  "admin.accountDeleteError": "アカウントを削除できませんでした。",
   "admin.scanError": "スキャンを開始できませんでした。",
   "admin.scanQueued": "スキャン {id} を待機列に追加しました。",
   "admin.initialScan": "初回スキャン {id} を待機列に追加しました。",

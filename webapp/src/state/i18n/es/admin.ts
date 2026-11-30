@@ -31,6 +31,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "No se pudo registrar la ruta de la biblioteca.",
   "admin.accountError": "No se pudo crear la cuenta.",
   "admin.statusError": "No se pudo cambiar el estado de la cuenta.",
+  "admin.accountDelete": "Eliminar la cuenta",
+  "admin.accountDeleteWarning":
+    "Eliminar {username} borra la cuenta y todo lo que le pertenece: listas, favoritos, valoraciones, historial, enlaces compartidos, dispositivos y tokens. Nada lo recupera; desactivarla lo conserva todo.",
+  "admin.accountDeleteConfirm": "Eliminar {username}",
+  "admin.accountDeleteOwnsLibrary":
+    "Esta cuenta es propietaria de una biblioteca, que se iría con ella. Desactívala en su lugar.",
+  "admin.accountDeleteError": "No se pudo eliminar la cuenta.",
   "admin.scanError": "No se pudo iniciar el escaneo.",
   "admin.scanQueued": "Escaneo {id} en cola.",
   "admin.initialScan": "Escaneo inicial {id} en cola.",

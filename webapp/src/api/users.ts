@@ -59,6 +59,15 @@ export const setUserDisabled = (username: string, disabled: boolean) =>
     body: JSON.stringify({ disabled }),
   });
 
+/**
+ * Deletes an account and everything it owns. Refused with 409 for the owner of
+ * a library, and as a 404 for the caller's own account.
+ */
+export const deleteUser = (username: string) =>
+  call<void>(`/api/v2/admin/users/${encodeURIComponent(username)}`, {
+    method: "DELETE",
+  });
+
 export const setSubsonicCredential = (username: string, password: string) =>
   call<{ api_key: string }>(
     `/api/v2/admin/users/${encodeURIComponent(username)}/subsonic-credential`,

@@ -77,11 +77,14 @@ export function IdentityLinkPanel({ user }: { user: User }) {
       reload();
     });
 
+  // One line per thing said, each on its own: the heading and the state, then
+  // the note on the role, then the actions. Laid out as a row of everything,
+  // the long `sub`, the hint and the buttons ran into one another.
   return (
-    <div className="credential-form identity-link">
-      <strong>{t("identity.adminTitle")}</strong>
-      {user.oidc ? (
-        <>
+    <div className="identity-link">
+      <p className="identity-link-state">
+        <strong>{t("identity.adminTitle")}</strong>
+        {user.oidc ? (
           <span className="muted">
             {t("identity.adminLinked", { subject: user.oidc.subject })}
             {user.oidc.last_sign_in_at ? (
@@ -93,8 +96,16 @@ export function IdentityLinkPanel({ user }: { user: User }) {
               </>
             ) : null}
           </span>
+        ) : (
+          <span className="muted">{t("identity.adminNone")}</span>
+        )}
+      </p>
+      {user.oidc ? (
+        <>
           {user.role_managed_by_provider ? (
-            <span className="muted">{t("identity.roleManaged")}</span>
+            <p className="muted">
+              <small>{t("identity.roleManaged")}</small>
+            </p>
           ) : null}
           {arming ? (
             <>
@@ -103,32 +114,37 @@ export function IdentityLinkPanel({ user }: { user: User }) {
                   ? t("identity.createdByProvider")
                   : t("identity.adminUnlinkWarning")}
               </p>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={busy}
+                  onClick={() => void unlink()}
+                >
+                  {t("identity.adminUnlinkConfirm", {
+                    username: user.username,
+                  })}
+                </button>
+                <button type="button" onClick={() => setArming(false)}>
+                  {t("common.cancel")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="actions">
               <button
                 type="button"
                 className="danger"
-                disabled={busy}
-                onClick={() => void unlink()}
+                onClick={() => setArming(true)}
               >
-                {t("identity.adminUnlinkConfirm", { username: user.username })}
+                {t("identity.adminUnlink")}
               </button>
-              <button type="button" onClick={() => setArming(false)}>
-                {t("common.cancel")}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="danger"
-              onClick={() => setArming(true)}
-            >
-              {t("identity.adminUnlink")}
-            </button>
+            </div>
           )}
         </>
       ) : (
         <>
-          <span className="muted">{t("identity.adminNone")}</span>
-          <form className="inline-form" onSubmit={link}>
+          <form className="identity-link-subject" onSubmit={link}>
             <input
               value={subject}
               onChange={(event) => setSubject(event.target.value)}
@@ -141,15 +157,15 @@ export function IdentityLinkPanel({ user }: { user: User }) {
             <button type="submit" disabled={busy}>
               {t("identity.linkSubject")}
             </button>
+            {/* Offered only while unlinked: an account already linked would
+                refuse the identity that comes back. */}
+            <button type="button" disabled={busy} onClick={() => void invite()}>
+              {t("identity.invite")}
+            </button>
           </form>
-          <span className="muted">
+          <p className="muted">
             <small>{t("identity.subjectHint")}</small>
-          </span>
-          {/* Offered only while unlinked: an account already linked would
-              refuse the identity that comes back. */}
-          <button type="button" disabled={busy} onClick={() => void invite()}>
-            {t("identity.invite")}
-          </button>
+          </p>
         </>
       )}
       {invitation ? (
