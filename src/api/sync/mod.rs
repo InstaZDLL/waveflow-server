@@ -164,6 +164,21 @@ pub async fn sync_socket(
     if after < 0 {
         return Err(ApiError::Validation);
     }
+    // Kept so the socket can ask again later (#478): the session by its id,
+    // since a refresh rotates the access token it presented, and an API token
+    // by its hash. Nothing else here authenticates a request.
+    let credential = match user.session_id {
+        Some(session_id) => crate::storage::database::LiveCredential::Session(session_id),
+        None => {
+            crate::storage::database::LiveCredential::ApiToken(crate::auth::security::token_hash(
+                bearer_token(&headers).ok_or(ApiError::Unauthorized)?,
+            ))
+        }
+    };
+    let opened = OpenedBy {
+        user_id: user.id,
+        credential,
+    };
     // The socket carries notices one way. What a client may send is a ping,
     // a pong or a close, each at most 125 bytes by RFC 6455, and anything else
     // is read and dropped. The library default buffers 64 MiB per message
@@ -172,27 +187,95 @@ pub async fn sync_socket(
     Ok(upgrade
         .max_message_size(MAX_SOCKET_MESSAGE_BYTES)
         .max_frame_size(MAX_SOCKET_MESSAGE_BYTES)
-        .on_upgrade(move |socket| serve_sync_socket(socket, state, user.id, after))
+        .on_upgrade(move |socket| serve_sync_socket(socket, state, opened, after))
         .into_response())
 }
 
 /// The largest message or frame the sync socket accepts from a client.
 const MAX_SOCKET_MESSAGE_BYTES: usize = 4 * 1024;
 
+/// Who opened a sync socket, and with what.
+pub(super) struct OpenedBy {
+    pub user_id: Uuid,
+    pub credential: crate::storage::database::LiveCredential,
+}
+
+/// The close code a socket ends with once its credential no longer
+/// authenticates: 1008, policy violation (RFC 6455 §7.4.1). A client reads it
+/// as "sign in again", not as a network failure worth retrying as it is.
+const CREDENTIAL_ENDED: u16 = 1008;
+
+/// The close code a socket ends with when its credential could not be asked
+/// about at all, the database failing to answer: 1011, an unexpected condition
+/// on the server. Nothing is known about the credential, so it is not called
+/// ended; a client reconnects, and the upgrade answers 401 if it has.
+const CREDENTIAL_UNCHECKED: u16 = 1011;
+
+/// Why the socket must end now, as the close frame that says so; `None` while
+/// the credential still authenticates. What cannot be confirmed is not
+/// assumed: an error reading the database ends the socket too, under its own
+/// code, and a client that is still entitled reconnects at the price of one
+/// request.
+async fn ending(state: &AppState, opened: &OpenedBy) -> Option<Message> {
+    let (code, reason) = match state
+        .db
+        .connection_credential_live(
+            &opened.credential,
+            opened.user_id,
+            crate::auth::authentication::now_ms(),
+        )
+        .await
+    {
+        Ok(true) => return None,
+        Ok(false) => (
+            CREDENTIAL_ENDED,
+            "the credential that opened this socket no longer authenticates",
+        ),
+        Err(_) => (
+            CREDENTIAL_UNCHECKED,
+            "the credential that opened this socket could not be checked; reconnect",
+        ),
+    };
+    Some(Message::Close(Some(axum::extract::ws::CloseFrame {
+        code,
+        reason: reason.into(),
+    })))
+}
+
+/// Sends a notice, every one of them, the catch-up included, only once the
+/// credential has been asked again: nothing more is said to a credential that
+/// has ended, not even that the account it lost is still active. Answers
+/// whether the socket goes on.
+async fn send_entitled_notice(
+    sender: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    state: &AppState,
+    opened: &OpenedBy,
+    cursor: i64,
+) -> bool {
+    if let Some(close) = ending(state, opened).await {
+        let _ = sender.send(close).await;
+        return false;
+    }
+    send_sync_notice(sender, cursor).await.is_ok()
+}
+
 pub(super) async fn serve_sync_socket(
     socket: WebSocket,
     state: AppState,
-    user_id: Uuid,
+    opened: OpenedBy,
     after: i64,
 ) {
+    let user_id = opened.user_id;
     let (mut sender, mut receiver) = socket.split();
     let mut notices = state.sync.subscribe();
     if let Ok(cursor) = state.sync.latest_user_cursor(user_id).await {
-        if cursor > after && send_sync_notice(&mut sender, cursor).await.is_err() {
+        // The upgrade authenticated, but the credential may have ended while
+        // the cursor was read: the catch-up is a notice like the others.
+        if cursor > after && !send_entitled_notice(&mut sender, &state, &opened, cursor).await {
             return;
         }
     }
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
+    let mut heartbeat = tokio::time::interval(state.sync_socket_heartbeat);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     heartbeat.tick().await;
     let mut awaiting_pong = false;
@@ -210,7 +293,7 @@ pub(super) async fn serve_sync_socket(
             },
             notice = notices.recv() => match sync_notice_action(&state.sync, user_id, notice).await {
                 Ok(SyncNoticeAction::Send(cursor)) => {
-                    if send_sync_notice(&mut sender, cursor).await.is_err() {
+                    if !send_entitled_notice(&mut sender, &state, &opened, cursor).await {
                         break;
                     }
                 }
@@ -218,6 +301,11 @@ pub(super) async fn serve_sync_socket(
                 Ok(SyncNoticeAction::Close) | Err(_) => break,
             },
             _ = heartbeat.tick() => {
+                // The bound on how long a revoked socket lives: one heartbeat.
+                if let Some(close) = ending(&state, &opened).await {
+                    let _ = sender.send(close).await;
+                    break;
+                }
                 if awaiting_pong || sender.send(Message::Ping(Vec::new().into())).await.is_err() {
                     break;
                 }

@@ -30,6 +30,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "無法新增這個音樂庫路徑。",
   "admin.accountError": "無法建立帳號。",
   "admin.statusError": "無法變更帳號狀態。",
+  "admin.accountDelete": "刪除帳號",
+  "admin.accountDeleteWarning":
+    "刪除 {username} 會移除該帳號及其擁有的一切：播放清單、收藏、評分、紀錄、分享、裝置和權杖。無法復原；停用則會保留全部內容。",
+  "admin.accountDeleteConfirm": "刪除 {username}",
+  "admin.accountDeleteOwnsLibrary":
+    "此帳號擁有一個音樂庫，刪除會一併移除它。請改為停用。",
+  "admin.accountDeleteError": "無法刪除帳號。",
   "admin.scanError": "無法開始掃描。",
   "admin.scanQueued": "掃描 {id} 已排入佇列。",
   "admin.initialScan": "首次掃描 {id} 已排入佇列。",

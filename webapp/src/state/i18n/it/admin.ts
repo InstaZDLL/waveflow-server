@@ -33,6 +33,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Non è stato possibile aggiungere il percorso della libreria.",
   "admin.accountError": "Non è stato possibile creare l’account.",
   "admin.statusError": "Non è stato possibile cambiare lo stato dell’account.",
+  "admin.accountDelete": "Elimina account",
+  "admin.accountDeleteWarning":
+    "Eliminare {username} cancella l’account e tutto ciò che possiede: playlist, preferiti, valutazioni, cronologia, condivisioni, dispositivi e token. Niente lo ripristina; disattivarlo invece conserva tutto.",
+  "admin.accountDeleteConfirm": "Elimina {username}",
+  "admin.accountDeleteOwnsLibrary":
+    "Questo account possiede una libreria, che sparirebbe con lui. Disattivalo invece.",
+  "admin.accountDeleteError": "Non è stato possibile eliminare l’account.",
   "admin.scanError": "Non è stato possibile avviare la scansione.",
   "admin.scanQueued": "Scansione {id} in coda.",
   "admin.initialScan": "Scansione iniziale {id} in coda.",

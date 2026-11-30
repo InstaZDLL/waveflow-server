@@ -31,6 +31,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "보관함 경로를 등록할 수 없어요.",
   "admin.accountError": "계정을 만들 수 없어요.",
   "admin.statusError": "계정 상태를 바꿀 수 없어요.",
+  "admin.accountDelete": "계정 삭제",
+  "admin.accountDeleteWarning":
+    "{username}을(를) 삭제하면 계정과 그 계정의 모든 것(재생목록, 즐겨찾기, 평점, 기록, 공유, 기기, 토큰)이 지워져요. 되돌릴 수 없어요. 비활성화하면 모두 남아요.",
+  "admin.accountDeleteConfirm": "{username} 삭제",
+  "admin.accountDeleteOwnsLibrary":
+    "이 계정은 라이브러리를 소유하고 있어 함께 사라져요. 대신 비활성화하세요.",
+  "admin.accountDeleteError": "계정을 삭제할 수 없어요.",
   "admin.scanError": "스캔을 시작할 수 없어요.",
   "admin.scanQueued": "스캔 {id}이(가) 대기열에 추가됐어요.",
   "admin.initialScan": "첫 스캔 {id}이(가) 대기열에 추가됐어요.",

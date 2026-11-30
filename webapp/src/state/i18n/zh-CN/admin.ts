@@ -30,6 +30,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "无法添加该音乐库路径。",
   "admin.accountError": "无法创建账户。",
   "admin.statusError": "无法更改账户状态。",
+  "admin.accountDelete": "删除账户",
+  "admin.accountDeleteWarning":
+    "删除 {username} 会移除该账户及其拥有的一切：播放列表、收藏、评分、历史、分享、设备和令牌。无法恢复；停用则会保留全部内容。",
+  "admin.accountDeleteConfirm": "删除 {username}",
+  "admin.accountDeleteOwnsLibrary":
+    "此账户拥有一个音乐库，删除会一并移除它。请改为停用。",
+  "admin.accountDeleteError": "无法删除账户。",
   "admin.scanError": "无法开始扫描。",
   "admin.scanQueued": "扫描 {id} 已加入队列。",
   "admin.initialScan": "首次扫描 {id} 已加入队列。",

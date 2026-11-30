@@ -349,6 +349,7 @@ export type { User } from "./users";
 export {
   createApiToken,
   createUser,
+  deleteUser,
   listApiTokens,
   listUsers,
   revokeApiToken,

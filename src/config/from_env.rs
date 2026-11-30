@@ -333,6 +333,7 @@ impl Config {
             access_token_ttl: Duration::from_secs(access_token_ttl_secs),
             stream_ticket_ttl: Duration::from_secs(stream_ticket_ttl_secs),
             refresh_token_ttl: Duration::from_secs(refresh_token_ttl_secs),
+            sync_socket_heartbeat: Duration::from_secs(30),
             api_token_ttl: (api_token_ttl_secs > 0)
                 .then(|| Duration::from_secs(api_token_ttl_secs)),
             scan_interval: (scan_interval_secs > 0)

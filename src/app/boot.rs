@@ -222,6 +222,7 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
         public_url: config.public_url.clone(),
         stream_ticket_ttl: config.stream_ticket_ttl,
         refresh_token_ttl: config.refresh_token_ttl,
+        sync_socket_heartbeat: config.sync_socket_heartbeat,
         upload_batch_body_limit: negotiation_body_limit(&config.uploads),
         upload_chunk_body_limit: chunk_body_limit(&config.uploads),
         canvas_body_limit: canvas_body_limit(&config.canvas),

@@ -31,6 +31,13 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.libraryError": "Der Bibliothekspfad konnte nicht angelegt werden.",
   "admin.accountError": "Das Konto konnte nicht erstellt werden.",
   "admin.statusError": "Der Kontostatus konnte nicht geändert werden.",
+  "admin.accountDelete": "Konto löschen",
+  "admin.accountDeleteWarning":
+    "Das Löschen von {username} entfernt das Konto und alles, was ihm gehört: Playlists, Favoriten, Bewertungen, Verlauf, Freigaben, Geräte und Tokens. Nichts stellt es wieder her; Deaktivieren behält alles.",
+  "admin.accountDeleteConfirm": "{username} löschen",
+  "admin.accountDeleteOwnsLibrary":
+    "Dieses Konto besitzt eine Bibliothek, die mit ihm verschwinden würde. Deaktiviere es stattdessen.",
+  "admin.accountDeleteError": "Das Konto konnte nicht gelöscht werden.",
   "admin.scanError": "Der Scan konnte nicht gestartet werden.",
   "admin.scanQueued": "Scan {id} ist eingereiht.",
   "admin.initialScan": "Erster Scan {id} ist eingereiht.",

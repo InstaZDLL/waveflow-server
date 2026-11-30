@@ -26,6 +26,7 @@ use waveflow_server::storage::database::LibraryVisibility;
 mod support;
 use support::*;
 
+mod accounts;
 mod artists;
 mod browse;
 mod correction_patches;
