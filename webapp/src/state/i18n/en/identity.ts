@@ -12,6 +12,8 @@ export const identity = {
   "identity.unlink": "Unlink",
   "identity.unlinkDetail":
     "Type your password to unlink. Without the link, you sign in with your password only.",
+  "identity.unlinkAskAdmin":
+    "The provider created this account, so it has no password to confirm an unlink with. Ask an administrator to unlink it.",
   "identity.password": "Your password",
   "identity.confirmUnlink": "Unlink from {provider}",
   "identity.linkError": "{provider} could not be reached. Try again later.",
@@ -28,6 +30,8 @@ export const identity = {
     "This identity is already linked to an account on this server, or your account already has a link.",
   "identity.backToSettings": "Back to Settings",
   "identity.invitationOpening": "Opening the invitation…",
+  "identity.invitationLeft":
+    "Back from the provider’s page. To open the invitation again, open its address once more.",
   "identity.invitationInvalid":
     "This invitation no longer opens anything: it was used, replaced by a newer one, or has expired. Ask the administrator for a new one.",
   "identity.adminTitle": "Identity provider",

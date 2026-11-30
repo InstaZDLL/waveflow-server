@@ -11,6 +11,9 @@ pub struct OwnOidcLink {
     /// The provider's name, for *Link to …*.
     pub provider: String,
     pub link: Option<crate::services::OidcLink>,
+    /// Whether the provider created this account: it has no password its
+    /// owner knows, so only an administrator can unlink it.
+    pub created_by_provider: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -46,9 +49,15 @@ pub async fn own_oidc_link(
         .own_oidc_link(user.id)
         .await
         .map_err(service_error)?;
+    let created_by_provider = state
+        .services
+        .created_by_provider(user.id)
+        .await
+        .map_err(service_error)?;
     Ok(Json(OwnOidcLink {
         provider: oidc.settings().name.clone(),
         link,
+        created_by_provider,
     }))
 }
 

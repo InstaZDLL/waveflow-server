@@ -15,6 +15,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.unlink": "Desvincular",
   "identity.unlinkDetail":
     "Escribe tu contraseña para desvincular. Sin el vínculo, solo inicias sesión con tu contraseña.",
+  "identity.unlinkAskAdmin":
+    "El proveedor creó esta cuenta, así que no tiene contraseña con la que confirmar la desvinculación. Pide a un administrador que la desvincule.",
   "identity.password": "Tu contraseña",
   "identity.confirmUnlink": "Desvincular de {provider}",
   "identity.linkError":
@@ -32,6 +34,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "Esta identidad ya está vinculada a una cuenta de este servidor, o tu cuenta ya tiene un vínculo.",
   "identity.backToSettings": "Volver a Ajustes",
   "identity.invitationOpening": "Abriendo la invitación…",
+  "identity.invitationLeft":
+    "De vuelta de la página del proveedor. Para abrir de nuevo la invitación, vuelve a abrir su dirección.",
   "identity.invitationInvalid":
     "Esta invitación ya no abre nada: se usó, la sustituyó otra más reciente o caducó. Pide una nueva al administrador.",
   "identity.adminTitle": "Proveedor de identidad",

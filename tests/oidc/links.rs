@@ -488,6 +488,7 @@ async fn an_owner_unlinks_with_their_password_and_nothing_else() {
             .await;
     assert_eq!(status["provider"], "Mock IdP");
     assert_eq!(status["link"]["subject"], "subject-ivy");
+    assert_eq!(status["created_by_provider"], false);
 
     // Not 401: the session is fine, and a 401 would send the client to
     // refresh it.
@@ -540,6 +541,11 @@ async fn an_account_the_provider_created_cannot_be_unlinked_by_its_owner() {
         .unwrap()
         .to_owned();
     let (jack, _) = account_named(&harness.state, "jack").await.unwrap();
+    // The client is told, so it offers no form the server would refuse.
+    let own =
+        json_body(send_json(&harness.router, "GET", "/api/v2/account/oidc", &token, None).await)
+            .await;
+    assert_eq!(own["created_by_provider"], true);
     let (status, code) = code_of(
         send_json(
             &harness.router,
@@ -643,16 +649,24 @@ async fn the_command_line_invites_links_and_unlinks() {
     .unwrap_err();
     assert!(refused.to_string().contains("already linked"), "{refused}");
 
+    // An actor that is not an administrator is refused while the link is
+    // there, so the refusal is not that there was nothing to unlink.
+    let refused = run(&["unlink-oidc", "--actor", "gina", "--username", "gina"])
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("not an active administrator"),
+        "{refused}"
+    );
+    assert_eq!(
+        linked_subject(&harness.state, gina).await.as_deref(),
+        Some("subject-gina")
+    );
+
     run(&["unlink-oidc", "--actor", "operator", "--username", "gina"])
         .await
         .unwrap();
     assert!(linked_subject(&harness.state, gina).await.is_none());
-    // An actor that is not an administrator is refused.
-    assert!(
-        run(&["unlink-oidc", "--actor", "gina", "--username", "gina"])
-            .await
-            .is_err()
-    );
 }
 
 /// Live at `start`, expired by the time the provider answers: nothing links.

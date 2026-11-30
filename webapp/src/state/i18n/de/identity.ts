@@ -15,6 +15,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.unlink": "Verknüpfung lösen",
   "identity.unlinkDetail":
     "Gib dein Passwort ein, um die Verknüpfung zu lösen. Ohne sie meldest du dich nur noch mit deinem Passwort an.",
+  "identity.unlinkAskAdmin":
+    "Der Anbieter hat dieses Konto angelegt, daher gibt es kein Passwort, um das Aufheben der Verknüpfung zu bestätigen. Bitte eine Administratorin oder einen Administrator, sie aufzuheben.",
   "identity.password": "Dein Passwort",
   "identity.confirmUnlink": "Von {provider} lösen",
   "identity.linkError":
@@ -33,6 +35,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "Diese Identität ist bereits mit einem Konto auf diesem Server verknüpft, oder dein Konto hat schon eine Verknüpfung.",
   "identity.backToSettings": "Zurück zu den Einstellungen",
   "identity.invitationOpening": "Einladung wird geöffnet …",
+  "identity.invitationLeft":
+    "Zurück von der Seite des Anbieters. Um die Einladung erneut zu öffnen, öffne ihre Adresse noch einmal.",
   "identity.invitationInvalid":
     "Diese Einladung öffnet nichts mehr: Sie wurde benutzt, durch eine neuere ersetzt oder ist abgelaufen. Bitte den Administrator um eine neue.",
   "identity.adminTitle": "Identitätsanbieter",

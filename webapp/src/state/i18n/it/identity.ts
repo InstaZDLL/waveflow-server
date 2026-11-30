@@ -15,6 +15,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.unlink": "Scollega",
   "identity.unlinkDetail":
     "Inserisci la tua password per scollegare. Senza il collegamento accedi solo con la password.",
+  "identity.unlinkAskAdmin":
+    "Il provider ha creato questo account, quindi non ha una password con cui confermare lo scollegamento. Chiedi a un amministratore di scollegarlo.",
   "identity.password": "La tua password",
   "identity.confirmUnlink": "Scollega da {provider}",
   "identity.linkError": "{provider} non è raggiungibile. Riprova più tardi.",
@@ -32,6 +34,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "Questa identità è già collegata a un account di questo server, oppure il tuo account ha già un collegamento.",
   "identity.backToSettings": "Torna alle impostazioni",
   "identity.invitationOpening": "Apertura dell’invito…",
+  "identity.invitationLeft":
+    "Di ritorno dalla pagina del provider. Per riaprire l’invito, apri di nuovo il suo indirizzo.",
   "identity.invitationInvalid":
     "Questo invito non apre più nulla: è stato usato, sostituito da uno più recente o è scaduto. Chiedine uno nuovo all’amministratore.",
   "identity.adminTitle": "Provider di identità",

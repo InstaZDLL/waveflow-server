@@ -15,6 +15,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.unlink": "Délier",
   "identity.unlinkDetail":
     "Saisissez votre mot de passe pour délier. Sans le lien, vous vous connectez avec votre mot de passe seulement.",
+  "identity.unlinkAskAdmin":
+    "Le fournisseur a créé ce compte : il n’a pas de mot de passe pour confirmer un retrait du lien. Demandez à un administrateur de le retirer.",
   "identity.password": "Votre mot de passe",
   "identity.confirmUnlink": "Délier de {provider}",
   "identity.linkError": "{provider} est injoignable. Réessayez plus tard.",
@@ -31,6 +33,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "Cette identité est déjà liée à un compte de ce serveur, ou votre compte a déjà un lien.",
   "identity.backToSettings": "Retour aux réglages",
   "identity.invitationOpening": "Ouverture de l’invitation…",
+  "identity.invitationLeft":
+    "De retour de la page du fournisseur. Pour rouvrir l’invitation, ouvrez de nouveau son adresse.",
   "identity.invitationInvalid":
     "Cette invitation n’ouvre plus rien : elle a servi, une plus récente l’a remplacée, ou elle a expiré. Demandez-en une nouvelle à l’administrateur.",
   "identity.adminTitle": "Fournisseur d’identité",

@@ -15,6 +15,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.unlink": "연결 해제",
   "identity.unlinkDetail":
     "연결을 해제하려면 비밀번호를 입력하세요. 해제하면 비밀번호로만 로그인합니다.",
+  "identity.unlinkAskAdmin":
+    "이 계정은 공급자가 만들었기 때문에 연결 해제를 확인할 비밀번호가 없습니다. 관리자에게 해제를 요청하세요.",
   "identity.password": "비밀번호",
   "identity.confirmUnlink": "{provider} 연결 해제",
   "identity.linkError":
@@ -32,6 +34,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "이 신원은 이미 이 서버의 계정에 연결되어 있거나, 계정에 이미 연결이 있습니다.",
   "identity.backToSettings": "설정으로 돌아가기",
   "identity.invitationOpening": "초대를 여는 중…",
+  "identity.invitationLeft":
+    "공급자 페이지에서 돌아왔습니다. 초대를 다시 열려면 그 주소를 한 번 더 여세요.",
   "identity.invitationInvalid":
     "이 초대는 더 이상 쓸 수 없습니다. 이미 사용되었거나, 새 초대로 대체되었거나, 만료되었습니다. 관리자에게 새 초대를 요청하세요.",
   "identity.adminTitle": "ID 공급자",

@@ -143,7 +143,12 @@ export type OidcLink = {
 };
 
 /** The account signed in, and its link under the configured provider. */
-export type OwnOidcLink = { provider: string; link: OidcLink | null };
+export type OwnOidcLink = {
+  provider: string;
+  link: OidcLink | null;
+  /** The provider created the account: no password to unlink with. */
+  created_by_provider: boolean;
+};
 
 /** `null` when the server has no provider: there is nothing to link to. */
 export async function ownOidcLink(): Promise<OwnOidcLink | null> {

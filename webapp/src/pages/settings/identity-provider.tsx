@@ -118,7 +118,10 @@ export function IdentityProviderPanel() {
               ) : null}
             </small>
           </p>
-          {arming ? (
+          {value.created_by_provider ? (
+            // No password its owner knows: the server would refuse the form.
+            <p className="muted">{t("identity.unlinkAskAdmin")}</p>
+          ) : arming ? (
             <form
               className="inline-form"
               onSubmit={(event) => void unlink(event)}

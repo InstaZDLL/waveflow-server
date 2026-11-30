@@ -13,6 +13,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.lastSignIn": "最近一次经由它登录于 {when}",
   "identity.unlink": "解除关联",
   "identity.unlinkDetail": "输入密码以解除关联。解除后，你只能用密码登录。",
+  "identity.unlinkAskAdmin":
+    "此账户由身份提供方创建，没有可用于确认解除关联的密码。请联系管理员解除关联。",
   "identity.password": "你的密码",
   "identity.confirmUnlink": "解除与 {provider} 的关联",
   "identity.linkError": "无法连接 {provider}。请稍后再试。",
@@ -29,6 +31,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "此身份已关联到此服务器上的某个账户，或你的账户已有关联。",
   "identity.backToSettings": "返回设置",
   "identity.invitationOpening": "正在打开邀请…",
+  "identity.invitationLeft":
+    "已从身份提供方的页面返回。要再次打开邀请，请重新打开其地址。",
   "identity.invitationInvalid":
     "此邀请已失效：它已被使用、被更新的邀请取代，或已过期。请向管理员索取新的邀请。",
   "identity.adminTitle": "身份提供方",

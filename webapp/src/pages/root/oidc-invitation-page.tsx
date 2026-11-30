@@ -13,8 +13,22 @@ import { useI18n } from "../../state/i18n";
  */
 export function OidcInvitationPage() {
   const { t } = useI18n();
-  const [failed, setFailed] = useState<"invalid" | "unavailable" | null>(null);
+  const [failed, setFailed] = useState<
+    "invalid" | "unavailable" | "left" | null
+  >(null);
   const ran = useRef(false);
+
+  // Back from the provider's page, the browser may restore this one from its
+  // back/forward cache, waiting as it left it. The secret is gone from the
+  // address by then, so the attempt is not started again: the page says how
+  // to open the invitation once more.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setFailed("left");
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
 
   useEffect(() => {
     if (ran.current) return;
@@ -42,11 +56,13 @@ export function OidcInvitationPage() {
         <span className="eyebrow">{t("login.server")}</span>
         {failed ? (
           <>
-            <p className="error">
+            <p className={failed === "left" ? "muted" : "error"}>
               {t(
                 failed === "invalid"
                   ? "identity.invitationInvalid"
-                  : "oidc.unavailable",
+                  : failed === "left"
+                    ? "identity.invitationLeft"
+                    : "oidc.unavailable",
               )}
             </p>
             <Link to="/login">{t("oidc.back")}</Link>

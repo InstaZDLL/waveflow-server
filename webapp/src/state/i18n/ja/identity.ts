@@ -15,6 +15,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
   "identity.unlink": "連携を解除",
   "identity.unlinkDetail":
     "連携を解除するにはパスワードを入力してください。解除後はパスワードでのみサインインします。",
+  "identity.unlinkAskAdmin":
+    "このアカウントはプロバイダーが作成したため、リンク解除を確認するパスワードがありません。管理者に解除を依頼してください。",
   "identity.password": "パスワード",
   "identity.confirmUnlink": "{provider} との連携を解除",
   "identity.linkError":
@@ -33,6 +35,8 @@ export const identity: Record<keyof typeof en, TranslationValue> = {
     "この ID はすでにこのサーバーのアカウントと連携しているか、あなたのアカウントがすでに連携済みです。",
   "identity.backToSettings": "設定に戻る",
   "identity.invitationOpening": "招待を開いています…",
+  "identity.invitationLeft":
+    "プロバイダーのページから戻りました。招待をもう一度開くには、そのアドレスを再度開いてください。",
   "identity.invitationInvalid":
     "この招待はもう使えません。使用済みか、新しい招待に置き換えられたか、期限切れです。管理者に新しい招待を依頼してください。",
   "identity.adminTitle": "ID プロバイダー",

@@ -9,7 +9,7 @@ import { session } from "./fixtures/catalogue";
 test.beforeEach(resetAndMockApi);
 
 /** The account's link, as `/api/v2/account/oidc` answers it. */
-async function ownLink(page: Page, linked: boolean) {
+async function ownLink(page: Page, linked: boolean, createdByProvider = false) {
   await page.route("**/api/v2/account/oidc", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({
@@ -22,6 +22,7 @@ async function ownLink(page: Page, linked: boolean) {
                   last_sign_in_at: null,
                 }
               : null,
+            created_by_provider: createdByProvider,
           },
         })
       : route.fallback(),
@@ -155,6 +156,18 @@ test("unlinking asks for the password, and says when it is wrong", async ({
   expect(sent).toEqual({ password: "not the password" });
 });
 
+test("an account the provider created is sent to an administrator to unlink", async ({
+  page,
+}) => {
+  await ownLink(page, true, true);
+  await page.goto("/settings");
+  await expect(page.getByText(/^Linked /)).toBeVisible();
+  await expect(
+    page.getByText(/^The provider created this account/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unlink" })).toHaveCount(0);
+});
+
 test("an invitation sends whoever opens it to the provider, and signs them in", async ({
   page,
 }) => {
@@ -186,4 +199,30 @@ test("an invitation that no longer opens anything says so", async ({
   ).toBeVisible();
   // The secret is gone from the address bar.
   expect(new URL(page.url()).hash).toBe("");
+});
+
+test("an invitation restored from the back/forward cache stops waiting", async ({
+  page,
+}) => {
+  let starts = 0;
+  // `start` never answers: the page waits, as it does while the browser is
+  // on its way to the provider.
+  await page.route("**/api/v2/web/auth/oidc/start", () => {
+    starts += 1;
+  });
+  await page.goto("/login/oidc/invitation#the-invitation-secret");
+  await expect(page.getByText("Opening the invitation…")).toBeVisible();
+  // What the browser fires when it brings the page back from that cache.
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  await expect(
+    page.getByText(/^Back from the provider’s page\./),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Back to sign-in" }),
+  ).toBeVisible();
+  expect(starts).toBe(1);
 });

@@ -65,6 +65,20 @@ impl DomainServices {
         Ok(row.as_ref().map(oidc_link_from_row).transpose()?.flatten())
     }
 
+    /// Whether the provider created this account (an `oidc.account_created`
+    /// event names it): such an account has no password its owner knows, so
+    /// only an administrator unlinks it.
+    pub async fn created_by_provider(&self, user_id: Uuid) -> Result<bool, ServiceError> {
+        let created: i64 = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM audit_event \
+                            WHERE kind = 'oidc.account_created' AND subject_id = ?)",
+        )
+        .bind(user_id.to_string())
+        .fetch_one(self.db.pool())
+        .await?;
+        Ok(created != 0)
+    }
+
     /// Issues an invitation to link `username`, replacing any earlier one,
     /// which then opens nothing.
     pub async fn issue_oidc_invitation(
