@@ -86,6 +86,7 @@ button too.
 | `WAVEFLOW_OIDC_ADMIN_GROUP` | empty | When set, an account's role follows this group at each sign-in through the provider. |
 | `WAVEFLOW_OIDC_AUTO_CREATE` | `true` | `false` to sign in only people whose account is already linked. |
 | `WAVEFLOW_OIDC_ONLY` | `false` | `true` turns passwords off: the provider is the only way in. Read [Signing in through the provider alone](#signing-in-through-the-provider-alone) before setting it. |
+| `WAVEFLOW_OIDC_AUTOSTART` | `false` | With `WAVEFLOW_OIDC_ONLY=true`, send the browser to the provider at once instead of showing its button. A sign-out or a refusal returns to the page and stays there. |
 
 **What to register at the provider.** One redirect address,
 `<WAVEFLOW_PUBLIC_URL>/login/oidc`, and a confidential client (one with a
@@ -192,7 +193,12 @@ holds the database and the instance key. Nothing else reopens a password.
 
 `WAVEFLOW_OIDC_ONLY=true` makes the provider the only way in
 ([RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 7). The server refuses to
-start with it and no `WAVEFLOW_OIDC_ISSUER`. Then:
+start with it and no `WAVEFLOW_OIDC_ISSUER`.
+
+`WAVEFLOW_OIDC_AUTOSTART=true` also sends the browser straight to the provider
+instead of showing its button. A sign-out, or a refusal from the provider,
+returns to the sign-in page and stays there; clicking Sign in starts the
+redirect again. It has no effect while passwords are still on. Then:
 
 - **No password signs anyone in.** Both sign-in routes answer
   `403 password_sign_in_disabled`, before the limiter counts anything,
