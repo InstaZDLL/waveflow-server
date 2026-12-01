@@ -104,6 +104,7 @@ reads signed tokens only; with one set, every sign-in fails and the log says
 `the ID token is encrypted`. In Authentik, also check that the provider's
 scopes include `profile` (the username and the groups) and `email`.
 
+<a id="signing-out-of-the-provider-too"></a>
 **Signing out of the provider too.** Signing out of WaveFlow ends WaveFlow's
 session, not the provider's. Whoever opens WaveFlow next in that browser and
 chooses *Sign in with …* is then signed straight back into the previous
@@ -121,7 +122,8 @@ the click. On a machine people share, set `WAVEFLOW_OIDC_END_SESSION=true`
   session**, not WaveFlow alone. That is why it is off by default.
 - To name the session to the provider, the server keeps each such session's
   ID token, **encrypted under the instance key** like the Subsonic password,
-  and deletes it when the session ends, whichever way it ends. Without it,
+  and deletes it when the session is signed out of or revoked, and within
+  the hour after it expires. Without it,
   Keycloak asks the person to confirm, and a stricter provider may refuse.
 - A provider whose discovery document names no `end_session_endpoint` is left
   as it is: the sign-out here happens, and the log says why it went no

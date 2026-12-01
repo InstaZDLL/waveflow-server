@@ -69,3 +69,30 @@ pub async fn sign_out(
     });
     Ok(oidc.end_session_address(hint.as_deref()).await)
 }
+
+/// How often the kept ID tokens of expired sessions are swept away.
+const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Sweeps, every hour, the ID tokens of sessions that expired without a
+/// sign-out: a server that runs for months does not keep them until its next
+/// boot (which sweeps too). Revoked sessions lose theirs by trigger at once.
+pub fn spawn_id_token_sweep(db: Database) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(SWEEP_INTERVAL);
+        // The first tick is immediate, and the boot has just swept.
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            match db
+                .sweep_session_id_tokens(crate::auth::authentication::now_ms())
+                .await
+            {
+                Ok(0) => {}
+                Ok(swept) => tracing::info!(swept, "deleted the ID tokens of expired sessions"),
+                Err(error) => {
+                    tracing::warn!(%error, "could not sweep the ID tokens of expired sessions")
+                }
+            }
+        }
+    });
+}

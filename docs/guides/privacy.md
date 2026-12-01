@@ -345,7 +345,8 @@ SHA-256 of its secret, deleted when it is spent or replaced. Not the access toke
 and not the ID token, with one exception an operator turns on:
 `WAVEFLOW_OIDC_END_SESSION=true` keeps the ID token of each web session the
 provider opened, encrypted under the instance key, to name that session when
-signing out of the provider too, and deletes it when the session ends. The
+signing out of the provider too. It is deleted when the session is signed out
+of or revoked, and within the hour after it expires. The
 username claim becomes a new account's name, and the groups are read at
 sign-in and dropped. **What it logs**: a
 reason when a sign-in fails after the provider was reached, never a code, a

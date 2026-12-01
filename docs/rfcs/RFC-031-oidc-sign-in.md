@@ -1047,7 +1047,8 @@ encrypted under the instance key as the Subsonic password is, in
 It goes with its session in every way a session ends: handed over once by the
 sign-out that revokes it, deleted by a trigger when the session is revoked any
 other way (an administrator, the provider-only boot, a disabled account), by
-cascade when it is deleted, by a sweep at boot when it merely expired, and all
+cascade when it is deleted, by a sweep at boot and every hour when it merely
+expired, and all
 of them when the instance key changes, since none is worth moving.
 
 **What goes no further.** A discovery document without

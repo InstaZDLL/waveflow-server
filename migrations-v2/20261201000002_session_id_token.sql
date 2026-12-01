@@ -8,7 +8,8 @@
 -- would not do. It goes with its session in every way a session ends: the
 -- cascade when the session row is deleted, the trigger below when it is
 -- revoked (a sign-out, an administrator, the provider-only boot, an account
--- disabled), and a sweep at boot for the ones that merely expired.
+-- disabled), and a sweep at boot and every hour for the ones that merely
+-- expired.
 CREATE TABLE session_id_token (
     session_id TEXT PRIMARY KEY NOT NULL REFERENCES session(id) ON DELETE CASCADE,
     nonce BLOB NOT NULL CHECK (length(nonce) = 12),

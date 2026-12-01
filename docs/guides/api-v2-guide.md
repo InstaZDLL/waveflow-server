@@ -189,11 +189,14 @@ Refresh and logout require all of the following:
 - the readable `waveflow-csrf` cookie copied into the
   `X-WaveFlow-CSRF` request header.
 
-Logout answers `204`, or `200` with `{ "end_session_url": "…" }` when
-`WAVEFLOW_OIDC_END_SESSION` is on and the session was opened by the identity
-provider (RFC-031 decision 13). The session has ended either way; with the
-`200`, the browser goes to that address next so the provider ends its own
-session too, and comes back to `/login`.
+Logout answers `200` with `{ "end_session_url": "…" }` when all three hold:
+`WAVEFLOW_OIDC_END_SESSION` is on, the session was opened by the identity
+provider, and the provider publishes an `end_session_endpoint` it could be
+asked for (RFC-031 decision 13). The browser goes to that address next, so the
+provider ends its own session too, and comes back to `/login`. Otherwise —
+the setting off, a session signed in with a password, no such endpoint, or a
+provider that cannot be reached — logout answers `204`. The session here has
+ended either way.
 
 Set `WAVEFLOW_PUBLIC_URL=https://music.example.com` behind a reverse proxy so
 origin validation and `Secure` cookies use the public HTTPS origin. Once it is

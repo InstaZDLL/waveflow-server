@@ -126,6 +126,9 @@ async fn serve(
     state.services.spawn_canvas_sweeper();
     state.services.spawn_artwork_sweeper();
     state.services.spawn_library_event_purge();
+    // The ID tokens kept for signing out of the provider, once their session
+    // has expired: hourly, beside the boot's own sweep (RFC-031 decision 13).
+    waveflow_server::auth::oidc::end_session::spawn_id_token_sweep(state.db.clone());
     // Nothing to drain until an account links a destination, and no adapter is
     // registered yet — a server that was merely upgraded makes no outbound
     // request. RFC-010.
