@@ -20,10 +20,7 @@ import {
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
 import { localDayKey } from "../lib/local-day";
-import {
-  markLeavingForProviderSignOut,
-  markSignedOut,
-} from "../lib/signed-out";
+import { markSignedOut, markSignOutCrossing } from "../lib/signed-out";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
@@ -307,6 +304,9 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
               // that. It is in memory, so it covers this landing and no later
               // visit: coming back from the dashboard is a fresh sign-in.
               markSignedOut();
+              // And for the next document, should the sign-in page come in
+              // one: the provider's return, or a reload in between.
+              markSignOutCrossing();
               let away: string | null = null;
               try {
                 away = await logout();
@@ -318,9 +318,6 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
               // (RFC-031 decision 13): the provider ends its own session and
               // sends the browser back to the sign-in page.
               if (away) {
-                // The page it comes back to is a new document, which the
-                // in-memory flag does not reach.
-                markLeavingForProviderSignOut();
                 window.location.assign(away);
                 return;
               }

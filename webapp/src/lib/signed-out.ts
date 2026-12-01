@@ -7,11 +7,12 @@
  * Keeping it in `sessionStorage` made the whole tab remember the sign-out, and
  * a later arrival was refused the automatic sign-in it should have had.
  *
- * One landing does come in a new document: the return from the provider's own
- * sign-out (decision 13), which sends the browser back to `/login`. For that
- * one the marker crosses the round trip in `sessionStorage`, and the first
- * sign-in page that reads it takes it away, so it covers that landing and no
- * later visit, as the in-memory one does.
+ * One landing can come in a new document: the return from the provider's own
+ * sign-out (decision 13), which sends the browser back to `/login`, or a
+ * reload while the sign-out is under way. For those the marker also crosses
+ * in `sessionStorage`, written before the sign-out is sent, and the first
+ * sign-in page that reads it takes it away, whichever document it is in, so
+ * it covers that landing and no later visit, as the in-memory one does.
  */
 let signedOut = false;
 
@@ -24,10 +25,11 @@ export function markSignedOut(): void {
 }
 
 /**
- * Called just before the browser leaves for the provider's sign-out, so the
- * sign-in page it comes back to does not start another sign-in on its own.
+ * Called before the sign-out is sent, so that the sign-in page the browser
+ * lands on next — after the provider's sign-out, or after a reload in between —
+ * does not start another sign-in on its own.
  */
-export function markLeavingForProviderSignOut(): void {
+export function markSignOutCrossing(): void {
   try {
     sessionStorage.setItem(LEAVING_FOR_PROVIDER, "1");
   } catch {
@@ -38,11 +40,11 @@ export function markLeavingForProviderSignOut(): void {
 
 /** Whether the sign-in page was opened by a sign-out, here or at the provider. */
 export function signedOutJustNow(): boolean {
-  if (signedOut) return true;
   try {
     if (sessionStorage.getItem(LEAVING_FOR_PROVIDER) !== null) {
-      // Taken once: in memory from here on, so a second read in this
-      // document agrees, and gone for any later one.
+      // Taken once, even by the page the in-memory flag already covers:
+      // kept in memory from here on, so a second read in this document
+      // agrees, and gone for any later one.
       sessionStorage.removeItem(LEAVING_FOR_PROVIDER);
       signedOut = true;
     }

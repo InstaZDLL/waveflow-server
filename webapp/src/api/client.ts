@@ -303,7 +303,11 @@ export function endSession(hadSession: boolean): void {
   clearSessionState();
   // Under Home Assistant's prefix (RFC-030) the sign-in screen is there too.
   const signIn = serverUrl("/login");
-  if (hadSession && window.location.pathname !== signIn) {
+  // A sign-out under way decides where the browser goes: the server revokes
+  // the session before it answers, so a background request can meet a 401 in
+  // between, and reloading `/login` then would abandon the provider's
+  // sign-out (RFC-031 decision 13).
+  if (hadSession && !signingOut && window.location.pathname !== signIn) {
     window.location.assign(signIn);
   }
 }
@@ -498,12 +502,21 @@ export async function bootstrapAdmin(
 }
 
 /**
+ * Whether a sign-out is under way: {@link endSession} then leaves the
+ * redirect to it. Stays set once the server has named the provider's sign-out,
+ * since the caller is about to leave for it.
+ */
+let signingOut = false;
+
+/**
  * Signs this browser out. Resolves to the identity provider's sign-out
  * address when the server answers one (RFC-031 decision 13): the session here
  * is over, and the caller sends the browser there so the provider ends its
  * own. `null` otherwise, the sign-out complete.
  */
 export async function logout(): Promise<string | null> {
+  signingOut = true;
+  let away: string | null = null;
   try {
     const csrf = cookieValue("waveflow-csrf");
     const answer = await call<{ end_session_url?: unknown } | undefined>(
@@ -513,17 +526,21 @@ export async function logout(): Promise<string | null> {
         headers: csrf ? { "x-waveflow-csrf": csrf } : undefined,
       },
     );
-    const away = answer?.end_session_url;
+    const named = answer?.end_session_url;
     // An address the browser may open, and nothing else: the server builds it
     // from the provider's discovery document, whose addresses are https.
-    return typeof away === "string" &&
-      (away.startsWith("https://") || away.startsWith("http://"))
-      ? away
-      : null;
+    if (
+      typeof named === "string" &&
+      (named.startsWith("https://") || named.startsWith("http://"))
+    ) {
+      away = named;
+    }
+    return away;
   } finally {
     session = null;
     clearSessionState();
     await announceOwner(null);
+    if (away === null) signingOut = false;
   }
 }
 

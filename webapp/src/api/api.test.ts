@@ -462,6 +462,55 @@ describe("logout", () => {
     expect(hasSession()).toBe(false);
   });
 
+  it("keeps a background 401 from reloading the page while it signs out", async () => {
+    // RFC-031 decision 13: the server revokes the session before it answers,
+    // so a request in flight can meet a 401 in between. Reloading `/login`
+    // then would abandon the provider's sign-out.
+    window.history.replaceState(null, "", "/");
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    const address = "https://idp.example.org/end-session?client_id=waveflow";
+    let answerLogout = () => {};
+    const heldLogout = new Promise<Response>((resolve) => {
+      answerLogout = () =>
+        resolve(
+          new Response(JSON.stringify({ end_session_url: address }), {
+            status: 200,
+          }),
+        );
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/web/auth/login")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                access_token: "test-access",
+                user: { id: "user-id", username: "listener", role: "user" },
+                device_id: "device-id",
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.endsWith("/web/auth/logout")) return heldLogout;
+        // The revoked session: every other request, the renewal included.
+        return Promise.resolve(new Response(null, { status: 401 }));
+      }),
+    );
+    await login("listener", "password");
+
+    const signingOut = logout();
+    await expect(listLibraries()).rejects.toMatchObject({ status: 401 });
+    expect(navigate).not.toHaveBeenCalled();
+
+    answerLogout();
+    await expect(signingOut).resolves.toBe(address);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("answers null for a plain sign-out", async () => {
     answering(new Response(null, { status: 204 }));
     await expect(logout()).resolves.toBeNull();
