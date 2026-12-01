@@ -15,6 +15,8 @@ on:
       - "scripts/check-rust-layout.sh"
       - "scripts/check-toolchain-pin.sh"
       - "rust-toolchain.toml"
+      # The pin check reads the README's badge and build requirement.
+      - "README.md"
       - "Dockerfile"
       - ".gitlab-ci.yml"
       - ".github/workflows/**"
@@ -32,6 +34,8 @@ on:
       - "scripts/check-rust-layout.sh"
       - "scripts/check-toolchain-pin.sh"
       - "rust-toolchain.toml"
+      # The pin check reads the README's badge and build requirement.
+      - "README.md"
       - "Dockerfile"
       - ".gitlab-ci.yml"
       - ".github/workflows/**"

@@ -293,7 +293,7 @@ The log says more than the screen: `docker compose logs waveflow`.
 <details>
 <summary>From source</summary>
 
-Requires **Rust 1.100+** and [bun](https://bun.sh) 1.4.4.
+Requires **Rust 1.100+** and [bun](https://bun.sh) 1.4.4. `rust-toolchain.toml` names the exact compiler, which rustup installs on first use with its minimal profile: add `rustup component add rustfmt clippy` for the formatting and lint checks.
 
 ```bash
 bun --cwd=webapp install

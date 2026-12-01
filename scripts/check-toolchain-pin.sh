@@ -52,8 +52,10 @@ if [ -s "${TMPDIR:-/tmp}/toolchain-pin.$$" ]; then
 fi
 rm -f "${TMPDIR:-/tmp}/toolchain-pin.$$"
 
-# Every Rust image: `rust:<tag>`, digest or not.
-images="$(grep -n -o 'rust:[0-9][0-9A-Za-z._-]*' Dockerfile .gitlab-ci.yml .github/workflows/*.yml || true)"
+# Every Rust image: `rust:<tag>`, digest or not, and a floating tag such as
+# `rust:stable` or `rust:latest` along with the rest. A tag is at least one
+# character, so `rust:` in prose or in a sed pattern is no image.
+images="$(grep -n -o -E 'rust:[A-Za-z0-9._-]+' Dockerfile .gitlab-ci.yml .github/workflows/*.yml || true)"
 if [ -z "$images" ]; then
   fail "no rust: image found; the Dockerfile's builder at least should name one"
 fi

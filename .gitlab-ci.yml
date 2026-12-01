@@ -134,6 +134,7 @@ variables:
         - scripts/check-rust-layout.sh
         - scripts/check-toolchain-pin.sh
         - rust-toolchain.toml
+        - README.md
         - Dockerfile
         - "src/**/*"
         - "migrations-v2/**/*"
