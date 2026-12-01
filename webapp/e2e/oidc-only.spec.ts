@@ -9,7 +9,11 @@ import { resetAndMockApi } from "./fixtures/api";
 test.beforeEach(resetAndMockApi);
 
 /** `/methods` and `/setup` as such a server answers them. */
-async function providerOnly(page: Page, setupRequired: boolean) {
+async function providerOnly(
+  page: Page,
+  setupRequired: boolean,
+  autostart = false,
+) {
   await page.route("**/api/v2/setup", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({ json: { required: setupRequired } })
@@ -19,6 +23,7 @@ async function providerOnly(page: Page, setupRequired: boolean) {
     route.fulfill({
       json: {
         password: false,
+        autostart,
         oidc: { name: "Mock IdP", available_here: true },
       },
     }),
@@ -204,22 +209,12 @@ test("an account is made without a password, its subject optional", async ({
 });
 
 test("autostart off: shows the provider button", async ({ page }) => {
-  await page.route("**/api/v2/web/auth/methods", (route) =>
-    route.fulfill({
-      json: {
-        password: false,
-        autostart: false,
-        oidc: { name: "Mock IdP", available_here: true },
-      },
-    }),
-  );
+  await providerOnly(page, false, false);
   await page.goto("/login");
   await expect(
     page.getByRole("button", { name: "Sign in with Mock IdP" }),
   ).toBeVisible();
-  await expect(
-    page.getByLabel("Password"),
-  ).toHaveCount(0);
+  await expect(page.getByLabel("Password")).toHaveCount(0);
   // Nothing navigated away: still on the login page.
   await expect(page).toHaveURL("/login");
 });
@@ -237,56 +232,60 @@ test("autostart on: redirects to the provider at once", async ({ page }) => {
       },
     });
   });
-  await page.route("**/api/v2/web/auth/methods", (route) =>
-    route.fulfill({
-      json: {
-        password: false,
-        autostart: true,
-        oidc: { name: "Mock IdP", available_here: true },
-      },
-    }),
-  );
+  await providerOnly(page, false, true);
   await page.goto("/login");
   await expect(page).toHaveURL(
     /\/api\/v2\/auth\/oidc\/login\?code=abc&state=xyz/,
   );
 });
 
-test("autostart on but just signed out: shows the button, no redirect", async ({
+test("signing out stays on the page; coming back signs in again", async ({
   page,
-}) => {
-  await page.route("**/api/v2/web/auth/methods", (route) =>
-    route.fulfill({
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  await providerOnly(page, false, true);
+  const starts: string[] = [];
+  await page.route("**/api/v2/web/auth/oidc/start", (route) => {
+    starts.push(route.request().url());
+    const origin = new URL(route.request().url()).origin;
+    return route.fulfill({
       json: {
-        password: false,
-        autostart: true,
-        oidc: { name: "Mock IdP", available_here: true },
+        redirect_to: `${origin}/api/v2/auth/oidc/login?code=abc&state=xyz`,
+        state: "state-only",
+        flow: "flow-only",
+        binding: "binding-only",
+        expires_at: Date.now() + 600_000,
       },
-    }),
-  );
-  // The sign-out flag is one-shot in sessionStorage, set before the app runs.
-  await page.addInitScript(() =>
-    sessionStorage.setItem("waveflow.signed-out", "1"),
-  );
-  await page.goto("/login");
+    });
+  });
+
+  // The fixture answers the session probe, so this lands in the app.
+  await page.goto("/");
+  // Dispatched rather than clicked: the sidebar's footer sits under the fixed
+  // player bar at some viewports.
+  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+
+  // The landing that follows the sign-out: no automatic sign-in, even though
+  // the provider still holds a session.
+  await expect(page).toHaveURL(/\/login$/);
   await expect(
     page.getByRole("button", { name: "Sign in with Mock IdP" }),
   ).toBeVisible();
-  await expect(page).toHaveURL("/login");
+  expect(starts).toHaveLength(0);
+
+  // Coming back later is a new document — the dashboard's link, a reload —
+  // and a fresh visit signs in again.
+  await page.goto("/login");
+  await expect(page).toHaveURL(
+    /\/api\/v2\/auth\/oidc\/login\?code=abc&state=xyz/,
+  );
+  expect(starts).toHaveLength(1);
 });
 
 test("autostart on but oidc_error: shows the error, no redirect", async ({
   page,
 }) => {
-  await page.route("**/api/v2/web/auth/methods", (route) =>
-    route.fulfill({
-      json: {
-        password: false,
-        autostart: true,
-        oidc: { name: "Mock IdP", available_here: true },
-      },
-    }),
-  );
+  await providerOnly(page, false, true);
   await page.goto("/login?oidc_error=account_unavailable");
   await expect(
     page.getByRole("button", { name: "Sign in with Mock IdP" }),
@@ -297,15 +296,7 @@ test("autostart on but oidc_error: shows the error, no redirect", async ({
 test("autostart start failure: shows the error, stays on the page", async ({
   page,
 }) => {
-  await page.route("**/api/v2/web/auth/methods", (route) =>
-    route.fulfill({
-      json: {
-        password: false,
-        autostart: true,
-        oidc: { name: "Mock IdP", available_here: true },
-      },
-    }),
-  );
+  await providerOnly(page, false, true);
   await page.route("**/api/v2/web/auth/oidc/start", (route) =>
     route.fulfill({
       status: 503,

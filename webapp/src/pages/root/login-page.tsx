@@ -17,6 +17,7 @@ import {
 import { SourceOffer } from "../../components/layout/source-offer";
 import { keptSongs, offlineSupported } from "../../lib/offline";
 import { takeSetupTokenFromFragment } from "../../lib/setup-token-fragment";
+import { clearSignedOut, signedOutJustNow } from "../../lib/signed-out";
 import { useI18n } from "../../state/i18n";
 
 /** What prints the drawn setup token beside the repository's compose file. */
@@ -120,20 +121,15 @@ export function LoginPage() {
   const [methods, setMethods] = useState<SignInMethods | null>(null);
   const [providerBusy, setProviderBusy] = useState(false);
 
-  // Whether the browser was sent back here after signing out: the provider may
-  // still have a session, so we must not redirect the person straight back in.
-  // Kept until an explicit sign-in: a guard redirect and our own navigation can
-  // both mount this page, and clearing it on mount would let the second mount
-  // sign the person back in automatically.
-  const [justSignedOut, setJustSignedOut] = useState(
-    () => sessionStorage.getItem("waveflow.signed-out") === "1",
-  );
-  const signedOut =
-    justSignedOut ||
-    new URLSearchParams(window.location.search).get("signed_out") === "1";
+  // Whether this document was sent back here after signing out: the provider
+  // may still have a session, so we must not redirect the person straight back
+  // in. The flag is in memory (see `signed-out.ts`), so it covers this landing
+  // and no later visit: coming back from the dashboard signs in again.
+  const [justSignedOut, setJustSignedOut] = useState(signedOutJustNow);
   // Whether the provider refused this identity: show the error instead of
   // redirecting again into the same refusal.
-  const oidcError = new URLSearchParams(window.location.search).get("oidc_error") ?? null;
+  const oidcError =
+    new URLSearchParams(window.location.search).get("oidc_error") ?? null;
 
   // Back from the provider's page, the browser may restore this one from its
   // back/forward cache, as it was when it left: busy. Only such a restore
@@ -165,7 +161,14 @@ export function LoginPage() {
   // automatically — that needs a token the user has to paste in.
   useEffect(() => {
     if (passwords || !methods?.oidc?.available_here || !autostart) return;
-    if (!setupKnown || setup || error || providerBusy || signedOut || oidcError)
+    if (
+      !setupKnown ||
+      setup ||
+      error ||
+      providerBusy ||
+      justSignedOut ||
+      oidcError
+    )
       return;
     (async () => {
       const returnTo = sessionStorage.getItem("waveflow.after-login");
@@ -184,7 +187,18 @@ export function LoginPage() {
         );
       }
     })();
-  }, [passwords, methods, error, providerBusy, setup, setupKnown, signedOut, oidcError]);
+  }, [
+    passwords,
+    methods,
+    autostart,
+    error,
+    providerBusy,
+    setup,
+    setupKnown,
+    justSignedOut,
+    oidcError,
+    t,
+  ]);
 
   // The token a laptop server hands over in the fragment on its first start.
   // Taken once, whether or not setup turns out to be open, so it never stays
@@ -205,7 +219,7 @@ export function LoginPage() {
     const provider = methods?.oidc;
     if (!provider?.available_here) return;
     // An explicit sign-in: the post-sign-out suppression is over.
-    sessionStorage.removeItem("waveflow.signed-out");
+    clearSignedOut();
     setJustSignedOut(false);
     setProviderBusy(true);
     setError(null);
@@ -255,7 +269,7 @@ export function LoginPage() {
       return;
     }
     // A password sign-in is an explicit sign-in too.
-    sessionStorage.removeItem("waveflow.signed-out");
+    clearSignedOut();
     setJustSignedOut(false);
     setBusy(true);
     setError(null);

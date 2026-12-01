@@ -20,6 +20,7 @@ import {
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
 import { localDayKey } from "../lib/local-day";
+import { markSignedOut } from "../lib/signed-out";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
@@ -300,10 +301,9 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
             onClick={async () => {
               // Set before signing out: clearing the session can make the
               // route guard redirect to /login, and the flag has to survive
-              // that. It is one-shot: the sign-in page reads and clears it,
-              // so a still-active provider session cannot sign the person
-              // straight back in automatically.
-              sessionStorage.setItem("waveflow.signed-out", "1");
+              // that. It is in memory, so it covers this landing and no later
+              // visit: coming back from the dashboard is a fresh sign-in.
+              markSignedOut();
               try {
                 await logout();
               } catch {
