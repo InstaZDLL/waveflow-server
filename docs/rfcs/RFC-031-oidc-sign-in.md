@@ -10,7 +10,9 @@
   10 to 12). [#479](https://github.com/InstaZDLL/waveflow-server/pull/479) is
   the third: the links between accounts and identities (decision 5).
   [#483](https://github.com/InstaZDLL/waveflow-server/pull/483) is the fourth:
-  the provider-only mode (decision 7's table, setup and switch). The *Status*
+  the provider-only mode (decision 7's table, setup and switch). Signing out
+  of the provider too, decision 13, was added after them for
+  [#489](https://github.com/InstaZDLL/waveflow-server/issues/489). The *Status*
   field above never flips in this project; this line is the one that says
   what is running.
 - **Date**: 2026-11-28
@@ -933,6 +935,9 @@ put the username and the groups only there.
 
 **Nothing of the provider's is kept.** Not the ID token, not the access
 token, not a refresh token: once the account is resolved, they are dropped.
+Decision 13 makes one exception an operator turns on: the ID token of a web
+session, sealed, kept only to name that session when signing out of the
+provider.
 The link table holds the issuer and the `sub`, and the session is WaveFlow's
 own, issued and rotated as every other is. Holding a provider's refresh
 token would have let the server ask the provider, later, whether a person is
@@ -1006,6 +1011,59 @@ Assistant user in from the `X-Remote-User-*` headers, which RFC-030
 decision 7 left to a design of its own, would be the way to give the panel a
 sign-in in that mode; it is not this RFC's.
 
+## Decision 13 — signing out of the provider too
+
+Signing out of WaveFlow ends WaveFlow's session and nothing else. The
+provider's own session stays, so whoever opens WaveFlow next in that browser
+and chooses *Sign in with …* is signed straight back into the previous
+account, without typing anything; `WAVEFLOW_OIDC_AUTOSTART` removes even the
+click. On a machine people share, that is someone else's account. Only
+ending the provider's session closes it, for the button and for the
+automatic start alike.
+
+**`WAVEFLOW_OIDC_END_SESSION`, off by default.** When it is `true`, *Sign
+out* in a web session whose origin is `oidc` sends the browser on to the
+provider's sign-out (OpenID Connect RP-Initiated Logout 1.0). It is off by
+default because a provider's session is shared: ending it signs the person
+out of every application that relies on it, which an operator chooses, not a
+release.
+
+**The round trip.** `POST /api/v2/web/auth/logout` revokes the session as
+before and, for such a session, answers `200` with `end_session_url` instead
+of `204`: the provider's `end_session_endpoint` with `client_id`,
+`post_logout_redirect_uri` and, when one was kept, `id_token_hint`. The web
+client opens it. The provider ends its session and sends the browser to
+`post_logout_redirect_uri`, `<WAVEFLOW_PUBLIC_URL>/login`, built like the
+redirect address and registered beside it. No `state` is sent: nothing comes
+back that the server has to check, since the session here is already over.
+
+**The ID token, kept sealed.** Without `id_token_hint`, Keycloak asks the
+person to confirm the sign-out, and the specification lets a provider refuse
+one it cannot tie to a session. So the server keeps, for each web session the
+provider opened while the setting is on, the ID token that opened it,
+encrypted under the instance key as the Subsonic password is, in
+`session_id_token`. A hash would not do: the provider needs the token itself.
+It goes with its session in every way a session ends: handed over once by the
+sign-out that revokes it, deleted by a trigger when the session is revoked any
+other way (an administrator, the provider-only boot, a disabled account), by
+cascade when it is deleted, by a sweep at boot when it merely expired, and all
+of them when the instance key changes, since none is worth moving.
+
+**What goes no further.** A discovery document without
+`end_session_endpoint`, or a provider that cannot be reached at that moment,
+leaves the provider's session as it is: the sign-out here has happened, the
+answer is `204`, and a `warn` line says why. A token that does not open is
+dropped, and the sign-out goes to the provider without a hint. The
+`end_session_endpoint` is held to decision 10's rule for every address the
+document names.
+
+**Who it applies to.** The web player only. A session signed in with a
+password, or a `delegated` or `legacy` one, signs out as before. The desktop
+and Android apps sign out through their own route and keep their local
+sign-out for now; Home Assistant's panel never has a session the provider
+opened (decision 12). Back-channel logout, the provider telling WaveFlow that
+a session ended there, is the other direction, and stays open below.
+
 ## What the web client shows
 
 - **Sign-in**: *Sign in with <name>* above the password form alongside, or
@@ -1044,9 +1102,10 @@ Every string in the nine locales, as the client's rule requires.
   revokes nothing either (decision 6). An administrator disables the account in
   WaveFlow too, which ends its sessions, its API tokens and its Subsonic
   password at once.
-- **It does not sign out of the provider.** Signing out of WaveFlow ends
-  WaveFlow's session; the provider's own session stays, so the next *Sign in
-  with …* goes straight through.
+- **It does not sign out of the provider by default.** Signing out of
+  WaveFlow ends WaveFlow's session; the provider's own session stays, so the
+  next *Sign in with …* goes straight through, unless an operator turns
+  decision 13 on.
 - **It does not configure several providers.**
 - **It does not sign anyone in from Home Assistant** (decision 12).
 
@@ -1132,8 +1191,9 @@ Every string in the nine locales, as the client's rule requires.
   refresh whether the person is still allowed, and end the session when not.
   Back-channel logout (OpenID Connect Back-Channel Logout 1.0) would do the
   same without a stored token, for the providers that send it.
-- **RP-initiated logout**, through the provider's `end_session_endpoint`,
-  for whoever wants *Sign out* to sign out of the provider too.
+- **RP-initiated logout for the native apps.** Decision 13 covers the web
+  player; the desktop and Android apps would open the same address in the
+  browser they signed in with.
 - **An HMAC-signed ID token**, for an Authentik provider left without a
   signing key: accepted with the client secret as key, or refused as now
   with a message that says to choose a key.
