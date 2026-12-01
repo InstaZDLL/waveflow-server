@@ -15,6 +15,9 @@ use crate::auth::setup_token::Admission;
 pub struct SignInMethods {
     /// Whether the password form is offered.
     pub password: bool,
+    /// Whether people sign in through the provider at once, without being
+    /// offered a button. `WAVEFLOW_OIDC_AUTOSTART`, off by default.
+    pub autostart: bool,
     /// The provider, when one is configured.
     pub oidc: Option<OidcMethod>,
 }
@@ -108,6 +111,11 @@ pub async fn sign_in_methods(
 ) -> Json<SignInMethods> {
     Json(SignInMethods {
         password: !provider_only(&state),
+        autostart: state
+            .oidc
+            .as_ref()
+            .map(|oidc| oidc.settings().autostart)
+            .unwrap_or(false),
         oidc: state.oidc.as_ref().map(|oidc| OidcMethod {
             name: oidc.settings().name.clone(),
             available_here: ingress.0.is_none(),

@@ -61,6 +61,10 @@ pub struct OidcSettings {
     /// decision 7). No password signs anyone in or is set, and every way in
     /// that opens a new credential needs a session the provider opened.
     pub only: bool,
+    /// `WAVEFLOW_OIDC_AUTOSTART`, off by default: when `WAVEFLOW_OIDC_ONLY` is
+    /// true, the sign-in page redirects to the provider immediately instead of
+    /// showing its button. Has no effect when passwords are still on.
+    pub autostart: bool,
     /// The redirect address the operator registers at the provider:
     /// `<WAVEFLOW_PUBLIC_URL>/login/oidc`, a page of the web client. Built,
     /// never configured, so it cannot disagree with the public URL.
@@ -83,6 +87,7 @@ impl std::fmt::Debug for OidcSettings {
             .field("auto_create", &self.auto_create)
             .field("token_auth_method", &self.token_auth_method)
             .field("only", &self.only)
+            .field("autostart", &self.autostart)
             .field("redirect_uri", &self.redirect_uri)
             .finish()
     }
@@ -175,6 +180,11 @@ pub(super) fn settings_from(
         lookup("WAVEFLOW_OIDC_AUTO_CREATE").as_deref(),
         true,
     )?;
+    let autostart = super::env::parse_bool_value(
+        "WAVEFLOW_OIDC_AUTOSTART",
+        lookup("WAVEFLOW_OIDC_AUTOSTART").as_deref(),
+        false,
+    )?;
     let token_auth_method = match lookup("WAVEFLOW_OIDC_TOKEN_AUTH_METHOD").as_deref() {
         None | Some("client_secret_basic") => TokenAuthMethod::ClientSecretBasic,
         Some("client_secret_post") => TokenAuthMethod::ClientSecretPost,
@@ -197,6 +207,7 @@ pub(super) fn settings_from(
         auto_create,
         token_auth_method,
         only,
+        autostart,
         redirect_uri: format!("{}/login/oidc", public_url.trim_end_matches('/')),
     }))
 }

@@ -3,6 +3,9 @@ import { ApiError, call } from "./client";
 /** How the sign-in page offers to sign in (RFC-031). */
 export type SignInMethods = {
   password: boolean;
+  /** Whether people sign in through the provider at once, without being
+   * offered a button. `WAVEFLOW_OIDC_AUTOSTART`, off by default. */
+  autostart: boolean;
   /** The identity provider, when the server has one. */
   oidc: { name: string; available_here: boolean } | null;
 };

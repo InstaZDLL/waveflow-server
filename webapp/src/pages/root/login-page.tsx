@@ -120,6 +120,13 @@ export function LoginPage() {
   const [methods, setMethods] = useState<SignInMethods | null>(null);
   const [providerBusy, setProviderBusy] = useState(false);
 
+  // Whether the browser was sent back here after signing out: the provider may
+  // still have a session, so we must not redirect the person straight back in.
+  const signedOut = new URLSearchParams(window.location.search).get("signed_out") === "1";
+  // Whether the provider refused this identity: show the error instead of
+  // redirecting again into the same refusal.
+  const oidcError = new URLSearchParams(window.location.search).get("oidc_error") ?? null;
+
   // Back from the provider's page, the browser may restore this one from its
   // back/forward cache, as it was when it left: busy. Only such a restore
   // frees the button; while `start` is pending it stays held.
@@ -143,21 +150,18 @@ export function LoginPage() {
   // Unless the server says otherwise, as before RFC-031: a server that has
   // turned passwords off says so (decision 7), and offers its provider alone.
   const passwords = methods?.password !== false;
+  const autostart = methods?.oidc?.autostart ?? false;
 
   // With passwords off, sign in through the provider at once: no button to
-  // click, the browser goes straight there.
+  // click, the browser goes straight there. We never start setup
+  // automatically — that needs a token the user has to paste in.
   useEffect(() => {
-    if (passwords || !methods?.oidc?.available_here) return;
-    if (!setupKnown || setup || error || providerBusy) return;
-    (async () => {
-      try {
-        const returnTo = sessionStorage.getItem("waveflow.after-login");
-        window.location.assign(await startOidcSignIn(returnTo));
-      } catch {
-        // startProvider already reports its own errors.
-      }
-    })();
-  }, [passwords, methods, error, providerBusy, setup, setupKnown]);
+    if (passwords || !methods?.oidc?.available_here || !autostart) return;
+    if (!setupKnown || setup || error || providerBusy || signedOut || oidcError)
+      return;
+    const returnTo = sessionStorage.getItem("waveflow.after-login");
+    window.location.assign(await startOidcSignIn(returnTo));
+  }, [passwords, methods, error, providerBusy, setup, setupKnown, signedOut, oidcError]);
 
   // The token a laptop server hands over in the fragment on its first start.
   // Taken once, whether or not setup turns out to be open, so it never stays
