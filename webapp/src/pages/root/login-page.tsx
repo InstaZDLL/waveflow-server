@@ -136,6 +136,29 @@ export function LoginPage() {
     void signInMethods().then(setMethods, () => setMethods(null));
   }, []);
 
+  // Unless the server says otherwise, as before RFC-031: a server that has
+  // turned passwords off says so (decision 7), and offers its provider alone.
+  const passwords = methods?.password !== false;
+
+  // With passwords off, sign in through the provider at once: no button to
+  // click, the browser goes straight there.
+  useEffect(() => {
+    if (passwords || !methods?.oidc?.available_here) return;
+    if (error || providerBusy) return;
+    (async () => {
+      try {
+        const returnTo = sessionStorage.getItem("waveflow.after-login");
+        window.location.assign(
+          setup
+            ? await startOidcSetup(setupToken)
+            : await startOidcSignIn(returnTo),
+        );
+      } catch {
+        // startProvider already reports its own errors.
+      }
+    })();
+  }, [passwords, methods, error, providerBusy, setup, setupToken]);
+
   // The token a laptop server hands over in the fragment on its first start.
   // Taken once, whether or not setup turns out to be open, so it never stays
   // in the address bar; a second run of the effect finds nothing and leaves
@@ -144,10 +167,6 @@ export function LoginPage() {
     const handed = takeSetupTokenFromFragment();
     if (handed) setSetupToken(handed);
   }, []);
-
-  // Unless the server says otherwise, as before RFC-031: a server that has
-  // turned passwords off says so (decision 7), and offers its provider alone.
-  const passwords = methods?.password !== false;
 
   /**
    * To the provider: to sign in, or during setup to set the server up with
