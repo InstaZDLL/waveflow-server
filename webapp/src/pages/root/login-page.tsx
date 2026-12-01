@@ -165,12 +165,14 @@ export function LoginPage() {
         window.location.assign(await startOidcSignIn(returnTo));
       } catch (failure) {
         const code = failure instanceof ApiError ? failure.code : undefined;
-        const serverMsg = failure instanceof ApiError ? failure.message : "";
         setError(
           code === ORIGIN_REJECTED
             ? t("login.originError", { origin: window.location.origin })
-            : serverMsg ||
-              t("login.oidcStartError", { name: methods?.oidc?.name ?? "OpenID Connect" }),
+            : code === "oidc_unavailable"
+              ? t("oidc.unavailable")
+              : t("login.oidcStartError", {
+                  name: methods?.oidc?.name ?? "OpenID Connect",
+                }),
         );
       }
     })();

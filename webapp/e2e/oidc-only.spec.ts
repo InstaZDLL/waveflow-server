@@ -225,7 +225,7 @@ test("autostart off: shows the provider button", async ({ page }) => {
 });
 
 test("autostart on: redirects to the provider at once", async ({ page }) => {
-  const started = await page.route("**/api/v2/web/auth/oidc/start", (route) => {
+  await page.route("**/api/v2/web/auth/oidc/start", (route) => {
     const origin = new URL(route.request().url()).origin;
     return route.fulfill({
       json: {
@@ -247,7 +247,6 @@ test("autostart on: redirects to the provider at once", async ({ page }) => {
     }),
   );
   await page.goto("/login");
-  await expect.poll(() => started.start).not.toBeNull();
   await expect(page).toHaveURL(
     /\/api\/v2\/auth\/oidc\/login\?code=abc&state=xyz/,
   );
@@ -313,6 +312,6 @@ test("autostart start failure: shows the error, stays on the page", async ({
   await expect(
     page.getByRole("button", { name: "Sign in with Mock IdP" }),
   ).toBeVisible();
-  await expect(page.getByText(/provider down/)).toBeVisible();
+  await expect(page.getByText(/could not be reached/)).toBeVisible();
   await expect(page).toHaveURL("/login");
 });

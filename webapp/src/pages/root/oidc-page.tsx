@@ -92,7 +92,7 @@ export function OidcReturnPage() {
             {link ? (
               <Link to="/settings">{t("identity.backToSettings")}</Link>
             ) : (
-              <Link to="/login" search={`?oidc_error=${refusal}`}>
+              <Link to="/login" search={{ oidc_error: refusal }}>
                 {t("oidc.back")}
               </Link>
             )}
