@@ -216,8 +216,10 @@ export function LoginPage() {
     // link, say) must not pull the person away from where they went.
     let left = false;
     (async () => {
-      const returnTo = sessionStorage.getItem("waveflow.after-login");
       try {
+        // Inside the `try`, as in `startProvider`: a browser that refuses
+        // storage is told so like any other failed start.
+        const returnTo = sessionStorage.getItem("waveflow.after-login");
         const address = await startOidcSignIn(returnTo);
         if (!left) window.location.assign(address);
       } catch (failure) {
