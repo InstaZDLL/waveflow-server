@@ -16,7 +16,8 @@ pub struct SignInMethods {
     /// Whether the password form is offered.
     pub password: bool,
     /// Whether people sign in through the provider at once, without being
-    /// offered a button. `WAVEFLOW_OIDC_AUTOSTART`, off by default.
+    /// offered a button. `WAVEFLOW_OIDC_AUTOSTART`, off by default, and
+    /// `false` whenever `password` is `true`.
     pub autostart: bool,
     /// The provider, when one is configured.
     pub oidc: Option<OidcMethod>,
@@ -109,13 +110,17 @@ pub async fn sign_in_methods(
     State(state): State<AppState>,
     ingress: crate::http::ingress::Ingress,
 ) -> Json<SignInMethods> {
+    let only = provider_only(&state);
     Json(SignInMethods {
-        password: !provider_only(&state),
-        autostart: state
-            .oidc
-            .as_ref()
-            .map(|oidc| oidc.settings().autostart)
-            .unwrap_or(false),
+        password: !only,
+        // Only with passwords off: beside a password form there is nothing to
+        // start on its own, and the answer says so rather than leave it to
+        // the client to combine the two.
+        autostart: only
+            && state
+                .oidc
+                .as_ref()
+                .is_some_and(|oidc| oidc.settings().autostart),
         oidc: state.oidc.as_ref().map(|oidc| OidcMethod {
             name: oidc.settings().name.clone(),
             available_here: ingress.0.is_none(),

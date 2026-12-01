@@ -345,7 +345,7 @@ async fn the_page_learns_how_to_sign_in_and_the_origin_rule_holds() {
         .unwrap();
     assert_eq!(
         json_body(methods).await,
-        json!({"password": true, "oidc": {"name": "Mock IdP", "available_here": true}})
+        json!({"password": true, "autostart": false, "oidc": {"name": "Mock IdP", "available_here": true}})
     );
 
     // `start` from another origin, or with none, is refused.
@@ -384,7 +384,7 @@ async fn the_page_learns_how_to_sign_in_and_the_origin_rule_holds() {
         .unwrap();
     assert_eq!(
         json_body(methods).await,
-        json!({"password": true, "oidc": null})
+        json!({"password": true, "autostart": false, "oidc": null})
     );
     let response = bare
         .router

@@ -58,6 +58,7 @@ fn settings_for(provider: &MockProvider) -> OidcSettings {
         auto_create: true,
         token_auth_method: TokenAuthMethod::ClientSecretBasic,
         only: false,
+        autostart: false,
         redirect_uri: format!("{PUBLIC}/login/oidc"),
     }
 }
