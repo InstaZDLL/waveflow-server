@@ -185,7 +185,8 @@ until it learns the browser sign-in the desktop uses.
 **If the provider is gone, this is how you get back in.** Set
 `WAVEFLOW_OIDC_ONLY=false` and restart: passwords work again for every account
 that has one. If none has a password anyone knows, create an administrator
-with `waveflow-server account create-admin`, sign in with it, and link the
+with `waveflow-server account create-admin --username <name>`, its password
+taken from `WAVEFLOW_ACCOUNT_PASSWORD`, sign in with it, and link the
 accounts to the right identity again with `account oidc-invite` or
 `account link-oidc`. The command line is never refused: whoever runs it already
 holds the database and the instance key. Nothing else reopens a password.
