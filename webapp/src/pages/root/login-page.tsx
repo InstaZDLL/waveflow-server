@@ -16,13 +16,41 @@ import {
 } from "../../api";
 import { SourceOffer } from "../../components/layout/source-offer";
 import { keptSongs, offlineSupported } from "../../lib/offline";
+import { isOidcRefusal, OIDC_REFUSAL_MESSAGES } from "../../lib/oidc-refusals";
 import { takeSetupTokenFromFragment } from "../../lib/setup-token-fragment";
 import { clearSignedOut, signedOutJustNow } from "../../lib/signed-out";
-import { useI18n } from "../../state/i18n";
+import { type TranslationKey, useI18n } from "../../state/i18n";
 
 /** What prints the drawn setup token beside the repository's compose file. */
 const SETUP_TOKEN_COMMAND =
   "docker compose exec waveflow cat /data/setup-token";
+
+type Translate = (
+  key: TranslationKey,
+  values?: Record<string, string | number>,
+) => string;
+
+/**
+ * What to say when starting a sign-in fails. Shared by the button and the
+ * automatic redirect, so a refusal is named the same way in both and neither
+ * leaves the person with a silent failure.
+ */
+function startFailure(
+  t: Translate,
+  failure: unknown,
+  providerName: string,
+): string {
+  const code = failure instanceof ApiError ? failure.code : undefined;
+  return code === ORIGIN_REJECTED
+    ? t("login.originError", { origin: window.location.origin })
+    : code === SETUP_TOKEN_REJECTED
+      ? t("login.setupTokenError")
+      : code === "oidc_setup_closed"
+        ? t("oidc.setupClosed")
+        : code === "oidc_unavailable"
+          ? t("oidc.unavailable")
+          : t("login.oidcStartError", { name: providerName });
+}
 
 /**
  * A way to what this browser kept for offline listening (RFC-022), shown only
@@ -127,9 +155,18 @@ export function LoginPage() {
   // and no later visit: coming back from the dashboard signs in again.
   const [justSignedOut, setJustSignedOut] = useState(signedOutJustNow);
   // Whether the provider refused this identity: show the error instead of
-  // redirecting again into the same refusal.
+  // redirecting again into the same refusal. A known refusal is said in the
+  // reader's language; an unknown one (from a newer server) still stops the
+  // redirect and falls back to the generic failure message.
   const oidcError =
     new URLSearchParams(window.location.search).get("oidc_error") ?? null;
+  const oidcErrorMessage = oidcError
+    ? t(
+        isOidcRefusal(oidcError)
+          ? OIDC_REFUSAL_MESSAGES[oidcError]
+          : "oidc.failed",
+      )
+    : null;
 
   // Back from the provider's page, the browser may restore this one from its
   // back/forward cache, as it was when it left: busy. Only such a restore
@@ -143,10 +180,15 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
-    void setupRequired().then((isSetup) => {
-      setSetup(isSetup);
-      setSetupKnown(true);
-    });
+    void setupRequired().then(
+      (isSetup) => {
+        setSetup(isSetup);
+        setSetupKnown(true);
+      },
+      // Without an answer, leave the automatic redirect off: starting a
+      // sign-in for a server that may still need setting up cannot help.
+      () => undefined,
+    );
     // Without an answer, the password form alone, as before RFC-031.
     void signInMethods().then(setMethods, () => setMethods(null));
   }, []);
@@ -175,15 +217,8 @@ export function LoginPage() {
       try {
         window.location.assign(await startOidcSignIn(returnTo));
       } catch (failure) {
-        const code = failure instanceof ApiError ? failure.code : undefined;
         setError(
-          code === ORIGIN_REJECTED
-            ? t("login.originError", { origin: window.location.origin })
-            : code === "oidc_unavailable"
-              ? t("oidc.unavailable")
-              : t("login.oidcStartError", {
-                  name: methods?.oidc?.name ?? "OpenID Connect",
-                }),
+          startFailure(t, failure, methods?.oidc?.name ?? "OpenID Connect"),
         );
       }
     })();
@@ -236,15 +271,7 @@ export function LoginPage() {
       );
     } catch (failure) {
       const code = failure instanceof ApiError ? failure.code : undefined;
-      setError(
-        code === ORIGIN_REJECTED
-          ? t("login.originError", { origin: window.location.origin })
-          : code === SETUP_TOKEN_REJECTED
-            ? t("login.setupTokenError")
-            : code === "oidc_setup_closed"
-              ? t("oidc.setupClosed")
-              : t("login.oidcStartError", { name: provider.name }),
-      );
+      setError(startFailure(t, failure, provider.name));
       // Set up by someone else meanwhile: ask again, so the page offers the
       // sign-in rather than a setup that can only fail again.
       if (code === "oidc_setup_closed") {
@@ -386,7 +413,7 @@ export function LoginPage() {
             </>
           ) : null}
           {error && <p className="error">{error}</p>}
-          {oidcError && <p className="error">{oidcError}</p>}
+          {oidcErrorMessage && <p className="error">{oidcErrorMessage}</p>}
           {passwords ? (
             <button type="submit" disabled={busy}>
               {busy

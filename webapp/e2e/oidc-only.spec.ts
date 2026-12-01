@@ -286,11 +286,16 @@ test("autostart on but oidc_error: shows the error, no redirect", async ({
   page,
 }) => {
   await providerOnly(page, false, true);
-  await page.goto("/login?oidc_error=account_unavailable");
+  // The code the return page puts in the address (RFC-031 decision 11).
+  await page.goto("/login?oidc_error=oidc_account_unavailable");
   await expect(
     page.getByRole("button", { name: "Sign in with Mock IdP" }),
   ).toBeVisible();
-  await expect(page.getByText(/account_unavailable/)).toBeVisible();
+  await expect(
+    page.getByText(/No account on this server is linked/),
+  ).toBeVisible();
+  // The bare code is not shown to the reader.
+  await expect(page.getByText("oidc_account_unavailable")).toHaveCount(0);
 });
 
 test("autostart start failure: shows the error, stays on the page", async ({
