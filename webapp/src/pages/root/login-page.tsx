@@ -122,13 +122,12 @@ export function LoginPage() {
 
   // Whether the browser was sent back here after signing out: the provider may
   // still have a session, so we must not redirect the person straight back in.
-  // Read once, synchronously, and clear it: a one-shot flag that survives the
-  // route guard's own redirect to /login.
-  const [justSignedOut] = useState(() => {
-    const flagged = sessionStorage.getItem("waveflow.signed-out") === "1";
-    if (flagged) sessionStorage.removeItem("waveflow.signed-out");
-    return flagged;
-  });
+  // Kept until an explicit sign-in: a guard redirect and our own navigation can
+  // both mount this page, and clearing it on mount would let the second mount
+  // sign the person back in automatically.
+  const [justSignedOut, setJustSignedOut] = useState(
+    () => sessionStorage.getItem("waveflow.signed-out") === "1",
+  );
   const signedOut =
     justSignedOut ||
     new URLSearchParams(window.location.search).get("signed_out") === "1";
@@ -205,6 +204,9 @@ export function LoginPage() {
   async function startProvider() {
     const provider = methods?.oidc;
     if (!provider?.available_here) return;
+    // An explicit sign-in: the post-sign-out suppression is over.
+    sessionStorage.removeItem("waveflow.signed-out");
+    setJustSignedOut(false);
     setProviderBusy(true);
     setError(null);
     try {
@@ -252,6 +254,9 @@ export function LoginPage() {
       await startProvider();
       return;
     }
+    // A password sign-in is an explicit sign-in too.
+    sessionStorage.removeItem("waveflow.signed-out");
+    setJustSignedOut(false);
     setBusy(true);
     setError(null);
     try {
