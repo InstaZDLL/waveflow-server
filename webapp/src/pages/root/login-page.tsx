@@ -161,7 +161,16 @@ export function LoginPage() {
       return;
     (async () => {
       const returnTo = sessionStorage.getItem("waveflow.after-login");
-      window.location.assign(await startOidcSignIn(returnTo));
+      try {
+        window.location.assign(await startOidcSignIn(returnTo));
+      } catch (failure) {
+        const code = failure instanceof ApiError ? failure.code : undefined;
+        setError(
+          code === ORIGIN_REJECTED
+            ? t("login.originError", { origin: window.location.origin })
+            : t("login.oidcStartError", { name: methods?.oidc?.name ?? "OpenID Connect" }),
+        );
+      }
     })();
   }, [passwords, methods, error, providerBusy, setup, setupKnown, signedOut, oidcError]);
 

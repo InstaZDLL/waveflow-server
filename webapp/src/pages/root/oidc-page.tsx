@@ -71,7 +71,14 @@ export function OidcReturnPage() {
         }
         window.location.assign(returnTo);
       },
-      (failure: unknown) => setRefusal(refusalOf(failure)),
+      (failure: unknown) => {
+        const code = refusalOf(failure);
+        setRefusal(code);
+        // Redirect back to the login page with the error so the user can
+        // see it and retry manually instead of being stuck in a redirect
+        // loop if automatic sign-in were on.
+        window.location.assign(`/login?oidc_error=${code}`);
+      },
     );
   }, []);
 

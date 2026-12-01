@@ -304,7 +304,7 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
                 // logout always clears local session state in its finally
                 // block; an unavailable server must not trap the user here.
               }
-              await navigate({ to: "/login" });
+              await navigate({ to: "/login?signed_out=1" as string });
             }}
           >
             <Icon name="logout" />
