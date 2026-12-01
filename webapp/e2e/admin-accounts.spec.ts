@@ -46,7 +46,18 @@ test("an administrator deletes another account once they have confirmed", async 
 }) => {
   let gone = false;
   let deleted: string | null = null;
-  await accounts(page, () => (gone ? [] : [account("guest")]));
+  await accounts(page, () => [account("guest")]);
+  // Once the account is gone, reading the list again fails: the card must go
+  // all the same, from the cache, or it would offer a deletion that can only
+  // answer 404.
+  await page.route("**/api/v2/admin/users", (route) =>
+    gone && route.request().method() === "GET"
+      ? route.fulfill({
+          status: 503,
+          json: { code: "unavailable", message: "down" },
+        })
+      : route.fallback(),
+  );
   await page.route("**/api/v2/admin/users/*", (route) => {
     if (route.request().method() !== "DELETE") return route.fallback();
     deleted = new URL(route.request().url()).pathname;
@@ -68,10 +79,22 @@ test("an administrator deletes another account once they have confirmed", async 
     guest.getByText(/^Deleting guest removes the account/),
   ).toBeVisible();
   expect(deleted).toBeNull();
+  // Waited for from before the click, so the reload that follows the
+  // deletion is seen to happen, and to fail.
+  const failedReload = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v2/admin/users" &&
+      response.request().method() === "GET" &&
+      response.status() === 503,
+  );
   await guest.getByRole("button", { name: "Delete guest" }).click();
 
   await expect.poll(() => deleted).toBe("/api/v2/admin/users/guest");
+  await failedReload;
+  // After the failed reload: the deleted card is gone, from the cache, and
+  // the rest of the list is still there.
   await expect(page.locator(".user-row", { hasText: "guest" })).toHaveCount(0);
+  await expect(own).toBeVisible();
 });
 
 test("the owner of a library is told why it cannot be deleted", async ({

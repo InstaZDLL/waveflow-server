@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.3.0-10b981?style=flat-square" alt="Version 2.3.0" />
+  <img src="https://img.shields.io/badge/version-2.4.0-10b981?style=flat-square" alt="Version 2.4.0" />
   <img src="https://img.shields.io/badge/API-OpenSubsonic-6a4bd6?style=flat-square" alt="OpenSubsonic" />
   <img src="https://img.shields.io/badge/database-SQLite%20only-003b57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite only" />
-  <img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker image for amd64 and arm64" />
+  <a href="https://hub.docker.com/r/instazdll/waveflow-server"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker image for amd64 and arm64" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-orange?style=flat-square&logo=rust" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/license-AGPL--3.0-green?style=flat-square" alt="License AGPL-3.0" />
 </p>
@@ -195,7 +195,7 @@ docker run -d --name waveflow \
   -p 4533:4533 \
   -v waveflow-data:/data \
   -v /path/to/music:/music:ro \
-  ghcr.io/instazdll/waveflow-server:2.3.0
+  ghcr.io/instazdll/waveflow-server:2.4.0
 docker exec waveflow cat /data/setup-token
 ```
 
@@ -225,10 +225,10 @@ The app runs the image above, unchanged, on amd64 and aarch64: Home Assistant Gr
 Its first start differs from the steps above, and [its documentation](https://github.com/InstaZDLL/waveflow-home-assistant/blob/main/waveflow/DOCS.md) walks through it:
 
 - you choose the setup token yourself, in the app's **Configuration** tab;
-- you add a library from the web player rather than from a terminal;
-- scrobbling works with ListenBrainz alone, which needs no setting: the **Configuration** tab offers none of the lines Maloja and Last.fm need.
+- you name your music folder there too, such as `/media/Music`, and setup makes it your first library rather than a terminal command;
+- the other settings, Maloja, Last.fm scrobbling and an OpenID Connect provider among them, are options of that same tab, in nine languages.
 
-The web player opens on port 4533, in a tab of its own. It cannot show inside Home Assistant's sidebar yet.
+From 2.4.0, the web player opens as **WaveFlow** in Home Assistant's sidebar, and still on port 4533 in a tab of its own. Offline listening, linking Last.fm and signing in through a provider are offered only in that tab.
 
 ### On one computer, without Docker
 
