@@ -1,9 +1,9 @@
 name: CI (Rust)
 
-# Server-side Rust CI. Triggered on changes to Cargo / migrations /
-# src / tests / its own workflow file — never on web/-only edits.
-# A diff that touches BOTH halves of the monorepo runs both this
-# workflow and ci-web.yml.
+# Server-side Rust CI. Triggered on changes to Cargo, the toolchain pin,
+# migrations, src, tests, the web client the binary embeds, and the CI
+# files that name the compiler. A diff that touches both halves of the
+# monorepo runs both this workflow and ci-web.yml.
 
 on:
   push:
@@ -13,26 +13,34 @@ on:
       - "Cargo.lock"
       - "build.rs"
       - "scripts/check-rust-layout.sh"
+      - "scripts/check-toolchain-pin.sh"
+      - "rust-toolchain.toml"
+      - "Dockerfile"
+      - ".gitlab-ci.yml"
+      - ".github/workflows/**"
       - "src/**"
       - "migrations-v2/**"
       - "tests/**"
       # rust_embed compiles the client into the binary, so a webapp change
       # changes the Rust build.
       - "webapp/**"
-      - ".github/workflows/ci-rust.yml"
   pull_request:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
       - "build.rs"
       - "scripts/check-rust-layout.sh"
+      - "scripts/check-toolchain-pin.sh"
+      - "rust-toolchain.toml"
+      - "Dockerfile"
+      - ".gitlab-ci.yml"
+      - ".github/workflows/**"
       - "src/**"
       - "migrations-v2/**"
       - "tests/**"
       # rust_embed compiles the client into the binary, so a webapp change
       # changes the Rust build.
       - "webapp/**"
-      - ".github/workflows/ci-rust.yml"
 
 permissions:
   contents: read
@@ -71,7 +79,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
         with:
-          toolchain: stable
+          toolchain: "1.100.1"
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -86,6 +94,11 @@ jobs:
       # limits and the one allowed exception live in the script, with why.
       - name: Rust layout
         run: sh scripts/check-rust-layout.sh
+
+      # One compiler everywhere: every workflow, image and declaration names
+      # the channel of rust-toolchain.toml, which this job also builds with.
+      - name: Toolchain pin
+        run: sh scripts/check-toolchain-pin.sh
 
       - name: cargo fmt
         run: cargo fmt --all --check
@@ -122,7 +135,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
         with:
-          toolchain: stable
+          toolchain: "1.100.1"
           components: clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -154,42 +167,3 @@ jobs:
 
       - name: cargo test
         run: cargo test --all-features
-
-  # `Cargo.toml` declares a minimum Rust version and the release image builds
-  # on exactly that compiler. Both jobs above run on `stable`, so nothing was
-  # checking the claim — a dependency bump or a newer language feature would
-  # have broken the container build and nothing else, discovered on a tag.
-  msrv:
-    name: Minimum supported Rust version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # This workflow compiles code from the pull request, build scripts
-          # included. Leave no token behind in `.git/config` for one to read.
-          persist-credentials: false
-
-      - id: msrv
-        run: |
-          # Tolerant of the whitespace TOML allows around `=`, and bounded
-          # by the closing quote: the greedy form swallowed a trailing
-          # comment and handed the toolchain action a version with a `#`.
-          version="$(sed -n '/^\[package\]/,/^\[/ s/^rust-version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1)"
-          if [ -z "$version" ]; then
-            echo "::error::Cargo.toml declares no rust-version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
-        with:
-          toolchain: ${{ steps.msrv.outputs.version }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      # `check`, not `test`: this job answers whether the declared compiler can
-      # build the crate, which is what the container needs. Behaviour is the
-      # business of the two jobs above.
-      - name: cargo check
-        run: cargo check --all-targets --all-features
