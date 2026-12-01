@@ -136,6 +136,8 @@ variables:
         - rust-toolchain.toml
         - README.md
         - Dockerfile
+        # The pin check reads every workflow, as ci-rust.yml watches them.
+        - ".github/workflows/**/*"
         - "src/**/*"
         - "migrations-v2/**/*"
         - "tests/**/*"

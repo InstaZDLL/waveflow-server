@@ -37,20 +37,28 @@ fail() {
   failures=$((failures + 1))
 }
 
+# The two scans below run their loops in a pipeline, a subshell whose counter
+# the script never sees. Each prints one line per place left behind instead,
+# collected here and counted: no temporary file, so nothing a co-user of the
+# machine could have planted in its place.
+report() {
+  if [ -n "$1" ]; then
+    printf '%s\n' "$1" >&2
+    failures=$((failures + $(printf '%s\n' "$1" | wc -l)))
+  fi
+}
+
 # Every `toolchain:` input, whatever it is quoted with.
-for file in .github/workflows/*.yml; do
-  grep -n '^[[:space:]]*toolchain:' "$file" | while IFS= read -r line; do
-    value="$(printf '%s\n' "$line" | sed 's/^[0-9]*:[[:space:]]*toolchain:[[:space:]]*//; s/[[:space:]]*#.*$//; s/^"\(.*\)"$/\1/; s/^'"'"'\(.*\)'"'"'$/\1/')"
-    if [ "$value" != "$channel" ]; then
-      echo "$file:${line%%:*}: toolchain '$value', not $channel" >&2
-      echo x
-    fi
+report "$(
+  for file in .github/workflows/*.yml; do
+    grep -n '^[[:space:]]*toolchain:' "$file" | while IFS= read -r line; do
+      value="$(printf '%s\n' "$line" | sed 's/^[0-9]*:[[:space:]]*toolchain:[[:space:]]*//; s/[[:space:]]*#.*$//; s/^"\(.*\)"$/\1/; s/^'"'"'\(.*\)'"'"'$/\1/')"
+      if [ "$value" != "$channel" ]; then
+        echo "$file:${line%%:*}: toolchain '$value', not $channel"
+      fi
+    done
   done
-done >"${TMPDIR:-/tmp}/toolchain-pin.$$"
-if [ -s "${TMPDIR:-/tmp}/toolchain-pin.$$" ]; then
-  failures=$((failures + $(wc -l <"${TMPDIR:-/tmp}/toolchain-pin.$$")))
-fi
-rm -f "${TMPDIR:-/tmp}/toolchain-pin.$$"
+)"
 
 # Every Rust image: `rust:<tag>`, digest or not, and a floating tag such as
 # `rust:stable` or `rust:latest` along with the rest. A tag is at least one
@@ -59,18 +67,16 @@ images="$(grep -n -o -E 'rust:[A-Za-z0-9._-]+' Dockerfile .gitlab-ci.yml .github
 if [ -z "$images" ]; then
   fail "no rust: image found; the Dockerfile's builder at least should name one"
 fi
-printf '%s\n' "$images" | while IFS= read -r found; do
-  [ -n "$found" ] || continue
-  tag="${found##*rust:}"
-  case "$tag" in
-    "$channel"-*) ;;
-    *) echo "$found: image tag '$tag' does not start with $channel-" >&2; echo x ;;
-  esac
-done >"${TMPDIR:-/tmp}/toolchain-img.$$"
-if [ -s "${TMPDIR:-/tmp}/toolchain-img.$$" ]; then
-  failures=$((failures + $(wc -l <"${TMPDIR:-/tmp}/toolchain-img.$$")))
-fi
-rm -f "${TMPDIR:-/tmp}/toolchain-img.$$"
+report "$(
+  printf '%s\n' "$images" | while IFS= read -r found; do
+    [ -n "$found" ] || continue
+    tag="${found##*rust:}"
+    case "$tag" in
+      "$channel"-*) ;;
+      *) echo "$found: image tag '$tag' does not start with $channel-" ;;
+    esac
+  done
+)"
 
 release_rust="$(sed -n 's/^[[:space:]]*RELEASE_RUST:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}.*/\1/p' .gitlab-ci.yml | head -1)"
 [ "$release_rust" = "$channel" ] ||
