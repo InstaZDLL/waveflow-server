@@ -212,16 +212,24 @@ export function LoginPage() {
       oidcError
     )
       return;
+    // A start that answers after this page is gone (the offline listening
+    // link, say) must not pull the person away from where they went.
+    let left = false;
     (async () => {
       const returnTo = sessionStorage.getItem("waveflow.after-login");
       try {
-        window.location.assign(await startOidcSignIn(returnTo));
+        const address = await startOidcSignIn(returnTo);
+        if (!left) window.location.assign(address);
       } catch (failure) {
+        if (left) return;
         setError(
           startFailure(t, failure, methods?.oidc?.name ?? "OpenID Connect"),
         );
       }
     })();
+    return () => {
+      left = true;
+    };
   }, [
     passwords,
     methods,

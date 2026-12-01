@@ -286,6 +286,7 @@ test("autostart on but oidc_error: shows the error, no redirect", async ({
   page,
 }) => {
   await providerOnly(page, false, true);
+  const sent = await start(page);
   // The code the return page puts in the address (RFC-031 decision 11).
   await page.goto("/login?oidc_error=oidc_account_unavailable");
   await expect(
@@ -296,6 +297,60 @@ test("autostart on but oidc_error: shows the error, no redirect", async ({
   ).toBeVisible();
   // The bare code is not shown to the reader.
   await expect(page.getByText("oidc_account_unavailable")).toHaveCount(0);
+  expect(sent.start, "no automatic start").toBeNull();
+});
+
+test("a name every object inherits is not a refusal", async ({ page }) => {
+  await providerOnly(page, false, true);
+  const sent = await start(page);
+  // `constructor` is a key of every object, not of the refusals: the page
+  // says the generic failure, and still does not start on its own.
+  await page.goto("/login?oidc_error=constructor");
+  await expect(page.getByText(/^The sign-in did not go through/)).toBeVisible();
+  expect(sent.start, "no automatic start").toBeNull();
+});
+
+test("a refusal sends the reader back without a second round trip", async ({
+  page,
+}) => {
+  await providerOnly(page, false, true);
+  let starts = 0;
+  await page.route("**/api/v2/web/auth/oidc/start", async (route) => {
+    starts += 1;
+    const origin = new URL(route.request().url()).origin;
+    await route.fulfill({
+      json: {
+        redirect_to: `${origin}/login/oidc?code=the-code&state=state-only`,
+        state: "state-only",
+        flow: "the-sealed-attempt",
+        binding: "the-binding",
+        expires_at: Date.now() + 600_000,
+      },
+    });
+  });
+  await page.route("**/api/v2/web/auth/oidc/complete", (route) =>
+    route.fulfill({
+      status: 403,
+      json: { code: "oidc_not_allowed", message: "not allowed" },
+    }),
+  );
+  // The first visit starts on its own, and the provider refuses.
+  await page.goto("/login");
+  await expect(
+    page.getByText(/^Your identity is not in a group/),
+  ).toBeVisible();
+  expect(starts).toBe(1);
+
+  // The return page's own link, which carries the refusal back.
+  await page.getByRole("link", { name: "Back to sign-in" }).click();
+  await expect(page).toHaveURL(/\/login\?oidc_error=oidc_not_allowed$/);
+  await expect(
+    page.getByText(/^Your identity is not in a group/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  expect(starts, "no second automatic start").toBe(1);
 });
 
 test("autostart start failure: shows the error, stays on the page", async ({

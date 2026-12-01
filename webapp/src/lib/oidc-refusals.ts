@@ -18,5 +18,7 @@ export type OidcRefusal = keyof typeof OIDC_REFUSAL_MESSAGES;
 
 /** Whether a value from the URL or an `ApiError` names a known refusal. */
 export function isOidcRefusal(value: string | null): value is OidcRefusal {
-  return value !== null && value in OIDC_REFUSAL_MESSAGES;
+  // Its own keys only: `in` would also admit `constructor` and the other
+  // names every object inherits, all of which a URL can carry.
+  return value !== null && Object.hasOwn(OIDC_REFUSAL_MESSAGES, value);
 }
