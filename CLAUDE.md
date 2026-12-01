@@ -56,10 +56,13 @@ cargo test --all-features              # hermetic; temporary SQLite databases
 cargo test --all-features --test subsonic_contract <name>   # one test, in one target
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features   # CI gate; a link that resolves nowhere fails
 sh scripts/check-rust-layout.sh        # CI gate; file sizes and no inline unit tests
+sh scripts/check-toolchain-pin.sh      # CI gate; every place names rust-toolchain.toml's compiler
 
 bun --cwd=webapp install
 bun run build                          # webapp first, then cargo — the order matters
 ```
+
+The compiler is `rust-toolchain.toml`'s, an exact version, and rustup picks it up on its own. Its profile is `minimal`, so that a Rust image of that version needs nothing more; on a machine that installs it for the first time, run `rustup component add rustfmt clippy` once before the checks above. Every workflow, Rust image and `.gitlab-ci.yml` names the same version, and `rust-version` in `Cargo.toml` its `major.minor`; a bump changes them together, and the check above fails on any left behind.
 
 Tests need no service container: `test_app()` builds a `Config` over a `TempDir` and the suite drives the same router `main` serves. FFmpeg and ffprobe must be on `PATH`.
 

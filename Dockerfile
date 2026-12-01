@@ -8,7 +8,7 @@ RUN bun run build
 
 # The builder and the runtime are one Debian release: the binary links against
 # the builder's glibc and needs at least that version where it runs.
-FROM rust:1.98-trixie AS builder
+FROM rust:1.100.1-trixie AS builder
 WORKDIR /build
 # No cmake: waveflow-core's libopus decoder sits behind its `opus` feature,
 # which `default-features = false` leaves off. The server decodes through
