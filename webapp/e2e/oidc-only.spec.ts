@@ -252,7 +252,7 @@ test("autostart on: redirects to the provider at once", async ({ page }) => {
   );
 });
 
-test("autostart on but signed_out=1: shows the button, no redirect", async ({
+test("autostart on but just signed out: shows the button, no redirect", async ({
   page,
 }) => {
   await page.route("**/api/v2/web/auth/methods", (route) =>
@@ -264,11 +264,15 @@ test("autostart on but signed_out=1: shows the button, no redirect", async ({
       },
     }),
   );
-  await page.goto("/login?signed_out=1");
+  // The sign-out flag is one-shot in sessionStorage, set before the app runs.
+  await page.addInitScript(() =>
+    sessionStorage.setItem("waveflow.signed-out", "1"),
+  );
+  await page.goto("/login");
   await expect(
     page.getByRole("button", { name: "Sign in with Mock IdP" }),
   ).toBeVisible();
-  await expect(page).toHaveURL("/login?signed_out=1");
+  await expect(page).toHaveURL("/login");
 });
 
 test("autostart on but oidc_error: shows the error, no redirect", async ({

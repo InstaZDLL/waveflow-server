@@ -298,13 +298,19 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
             type="button"
             className="nav-action"
             onClick={async () => {
+              // Set before signing out: clearing the session can make the
+              // route guard redirect to /login, and the flag has to survive
+              // that. It is one-shot: the sign-in page reads and clears it,
+              // so a still-active provider session cannot sign the person
+              // straight back in automatically.
+              sessionStorage.setItem("waveflow.signed-out", "1");
               try {
                 await logout();
               } catch {
                 // logout always clears local session state in its finally
                 // block; an unavailable server must not trap the user here.
               }
-              await navigate({ to: "/login", search: { signed_out: "1" } });
+              await navigate({ to: "/login" });
             }}
           >
             <Icon name="logout" />

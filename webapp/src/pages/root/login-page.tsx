@@ -122,7 +122,16 @@ export function LoginPage() {
 
   // Whether the browser was sent back here after signing out: the provider may
   // still have a session, so we must not redirect the person straight back in.
-  const signedOut = new URLSearchParams(window.location.search).get("signed_out") === "1";
+  // Read once, synchronously, and clear it: a one-shot flag that survives the
+  // route guard's own redirect to /login.
+  const [justSignedOut] = useState(() => {
+    const flagged = sessionStorage.getItem("waveflow.signed-out") === "1";
+    if (flagged) sessionStorage.removeItem("waveflow.signed-out");
+    return flagged;
+  });
+  const signedOut =
+    justSignedOut ||
+    new URLSearchParams(window.location.search).get("signed_out") === "1";
   // Whether the provider refused this identity: show the error instead of
   // redirecting again into the same refusal.
   const oidcError = new URLSearchParams(window.location.search).get("oidc_error") ?? null;
