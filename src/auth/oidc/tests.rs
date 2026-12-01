@@ -317,6 +317,7 @@ fn discovery_with_keys_at(jwks_uri: &str) -> Discovery {
         userinfo_endpoint: None,
         jwks_uri: url(jwks_uri),
         algorithms: provider::allowed_algorithms(&[]),
+        end_session_endpoint: None,
     }
 }
 
@@ -335,6 +336,8 @@ fn provider_at(address: &str) -> provider::Provider {
         token_auth_method: crate::config::TokenAuthMethod::ClientSecretBasic,
         only: false,
         autostart: false,
+        end_session: false,
+        post_logout_redirect_uri: "http://localhost:4533/login".into(),
         redirect_uri: "http://localhost:4533/login/oidc".into(),
     };
     provider::Provider::new(settings, Duration::from_secs(5)).unwrap()

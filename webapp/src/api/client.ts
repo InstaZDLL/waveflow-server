@@ -497,13 +497,29 @@ export async function bootstrapAdmin(
   }
 }
 
-export async function logout(): Promise<void> {
+/**
+ * Signs this browser out. Resolves to the identity provider's sign-out
+ * address when the server answers one (RFC-031 decision 13): the session here
+ * is over, and the caller sends the browser there so the provider ends its
+ * own. `null` otherwise, the sign-out complete.
+ */
+export async function logout(): Promise<string | null> {
   try {
     const csrf = cookieValue("waveflow-csrf");
-    await call<void>("/api/v2/web/auth/logout", {
-      method: "POST",
-      headers: csrf ? { "x-waveflow-csrf": csrf } : undefined,
-    });
+    const answer = await call<{ end_session_url?: unknown } | undefined>(
+      "/api/v2/web/auth/logout",
+      {
+        method: "POST",
+        headers: csrf ? { "x-waveflow-csrf": csrf } : undefined,
+      },
+    );
+    const away = answer?.end_session_url;
+    // An address the browser may open, and nothing else: the server builds it
+    // from the provider's discovery document, whose addresses are https.
+    return typeof away === "string" &&
+      (away.startsWith("https://") || away.startsWith("http://"))
+      ? away
+      : null;
   } finally {
     session = null;
     clearSessionState();

@@ -443,3 +443,36 @@ describe("canvasUrl", () => {
     });
   });
 });
+
+describe("logout", () => {
+  function answering(response: Response) {
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+  }
+
+  it("hands back the provider's sign-out address when the server names one", async () => {
+    const address = "https://idp.example.org/end-session?client_id=waveflow";
+    answering(
+      new Response(JSON.stringify({ end_session_url: address }), {
+        status: 200,
+      }),
+    );
+    await expect(logout()).resolves.toBe(address);
+    expect(hasSession()).toBe(false);
+  });
+
+  it("answers null for a plain sign-out", async () => {
+    answering(new Response(null, { status: 204 }));
+    await expect(logout()).resolves.toBeNull();
+  });
+
+  it("ignores an address the browser should not open", async () => {
+    answering(
+      new Response(JSON.stringify({ end_session_url: "javascript:alert(1)" }), {
+        status: 200,
+      }),
+    );
+    await expect(logout()).resolves.toBeNull();
+  });
+});

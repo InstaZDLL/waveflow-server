@@ -304,11 +304,19 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
               // that. It is in memory, so it covers this landing and no later
               // visit: coming back from the dashboard is a fresh sign-in.
               markSignedOut();
+              let away: string | null = null;
               try {
-                await logout();
+                away = await logout();
               } catch {
                 // logout always clears local session state in its finally
                 // block; an unavailable server must not trap the user here.
+              }
+              // A session the provider opened, with signing out of it on
+              // (RFC-031 decision 13): the provider ends its own session and
+              // sends the browser back to the sign-in page.
+              if (away) {
+                window.location.assign(away);
+                return;
               }
               await navigate({ to: "/login" });
             }}

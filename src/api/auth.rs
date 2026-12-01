@@ -178,12 +178,21 @@ pub async fn web_refresh(
     )
 }
 
+/// A web sign-out that goes on to the identity provider (RFC-031 decision 13).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WebSignedOut {
+    /// The provider's sign-out address, for the browser to open next: the
+    /// session here has ended, and this ends the provider's own.
+    pub end_session_url: String,
+}
+
 #[utoipa::path(
     post,
     path = "/api/v2/web/auth/logout",
     tag = "authentication",
     responses(
-        (status = 204),
+        (status = 204, description = "Signed out"),
+        (status = 200, body = WebSignedOut, description = "Signed out here; with `WAVEFLOW_OIDC_END_SESSION` on, a session the provider opened goes on to the provider's sign-out address"),
         (status = 401, body = ErrorResponse),
         (status = 403, body = ErrorResponse),
         (status = 503, body = ErrorResponse)
@@ -196,12 +205,21 @@ pub async fn web_logout(
 ) -> Result<Response, ApiError> {
     validate_web_request(&state, &ingress, &headers)?;
     let result = match cookie_value(&headers, WEB_REFRESH_COOKIE) {
-        Some(refresh_token) => state.auth.revoke_refresh(refresh_token).await,
-        None => Err(AuthError::InvalidRefreshToken),
+        Some(refresh_token) => crate::auth::oidc::end_session::sign_out(
+            &state.db,
+            &state.secret_box,
+            state.oidc.as_deref(),
+            refresh_token,
+            crate::auth::authentication::now_ms(),
+        )
+        .await
+        .map_err(|_| ApiError::Unavailable),
+        None => Err(ApiError::from(AuthError::InvalidRefreshToken)),
     };
     let mut response = match result {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => ApiError::from(error).into_response(),
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(end_session_url)) => Json(WebSignedOut { end_session_url }).into_response(),
+        Err(error) => error.into_response(),
     };
     let scope = CookieScope::of(&state, &ingress, &headers);
     append_cookie(

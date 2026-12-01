@@ -341,7 +341,11 @@ address are both on a loopback host.
 
 **Kept.** The issuer and the subject (`sub`) of each linked identity, in
 `account_oidc_identity`, and for an invitation to link an account only the
-SHA-256 of its secret, deleted when it is spent or replaced. Not the ID token, the access token, or any other claim: the
+SHA-256 of its secret, deleted when it is spent or replaced. Not the access token or any other claim,
+and not the ID token, with one exception an operator turns on:
+`WAVEFLOW_OIDC_END_SESSION=true` keeps the ID token of each web session the
+provider opened, encrypted under the instance key, to name that session when
+signing out of the provider too, and deletes it when the session ends. The
 username claim becomes a new account's name, and the groups are read at
 sign-in and dropped. **What it logs**: a
 reason when a sign-in fails after the provider was reached, never a code, a

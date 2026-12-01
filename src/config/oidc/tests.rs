@@ -74,6 +74,14 @@ fn a_full_set_reads_with_its_defaults() {
     assert!(settings.auto_create);
     assert!(!settings.only, "alongside a password unless asked");
     assert!(!settings.autostart, "a button unless asked");
+    assert!(
+        !settings.end_session,
+        "the provider's session is left alone unless asked"
+    );
+    assert_eq!(
+        settings.post_logout_redirect_uri,
+        "https://music.example.org/login"
+    );
     assert!(settings.allowed_groups.is_empty());
     assert_eq!(settings.admin_group, None);
     assert_eq!(
@@ -221,5 +229,23 @@ fn autostart_is_opt_in() {
     assert!(!settings.autostart);
 
     let pairs = with(&[("WAVEFLOW_OIDC_AUTOSTART", "maybe")]);
+    assert!(settings_from(&lookup(&pairs), Some("https://music.example.org")).is_err());
+}
+
+#[test]
+fn signing_out_of_the_provider_is_opt_in() {
+    let pairs = with(&[("WAVEFLOW_OIDC_END_SESSION", "true")]);
+    let settings = settings_from(&lookup(&pairs), Some("https://music.example.org/"))
+        .unwrap()
+        .unwrap();
+    assert!(settings.end_session);
+    // One trailing slash of the public address comes off, as for the
+    // redirect address.
+    assert_eq!(
+        settings.post_logout_redirect_uri,
+        "https://music.example.org/login"
+    );
+
+    let pairs = with(&[("WAVEFLOW_OIDC_END_SESSION", "sometimes")]);
     assert!(settings_from(&lookup(&pairs), Some("https://music.example.org")).is_err());
 }

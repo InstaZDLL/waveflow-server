@@ -87,6 +87,7 @@ button too.
 | `WAVEFLOW_OIDC_AUTO_CREATE` | `true` | `false` to sign in only people whose account is already linked. |
 | `WAVEFLOW_OIDC_ONLY` | `false` | `true` turns passwords off: the provider is the only way in. Read [Signing in through the provider alone](#signing-in-through-the-provider-alone) before setting it. |
 | `WAVEFLOW_OIDC_AUTOSTART` | `false` | With `WAVEFLOW_OIDC_ONLY=true`, send the browser to the provider at once instead of showing its button. A sign-out or a refusal returns to the page and stays there. |
+| `WAVEFLOW_OIDC_END_SESSION` | `false` | `true` makes *Sign out*, in a web session the provider opened, sign out of the provider too. Read [Signing out of the provider too](#signing-out-of-the-provider-too) before setting it. |
 
 **What to register at the provider.** One redirect address,
 `<WAVEFLOW_PUBLIC_URL>/login/oidc`, and a confidential client (one with a
@@ -102,6 +103,31 @@ in Authentik, the provider's *Encryption Key* stays empty — since this server
 reads signed tokens only; with one set, every sign-in fails and the log says
 `the ID token is encrypted`. In Authentik, also check that the provider's
 scopes include `profile` (the username and the groups) and `email`.
+
+**Signing out of the provider too.** Signing out of WaveFlow ends WaveFlow's
+session, not the provider's. Whoever opens WaveFlow next in that browser and
+chooses *Sign in with …* is then signed straight back into the previous
+account, without typing anything; with `WAVEFLOW_OIDC_AUTOSTART`, without even
+the click. On a machine people share, set `WAVEFLOW_OIDC_END_SESSION=true`
+([RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 13):
+
+- *Sign out* in a web session the provider opened then sends the browser to
+  the provider's `end_session_endpoint` (OpenID Connect RP-Initiated Logout),
+  which ends the provider's own session and sends the browser back to
+  `<WAVEFLOW_PUBLIC_URL>/login`. **Register that address at the provider** as
+  a post-logout redirect address — Keycloak's *Valid post logout redirect
+  URIs*, for one — or the provider stops on its own page instead.
+- It signs the person out of **every application that shares the provider's
+  session**, not WaveFlow alone. That is why it is off by default.
+- To name the session to the provider, the server keeps each such session's
+  ID token, **encrypted under the instance key** like the Subsonic password,
+  and deletes it when the session ends, whichever way it ends. Without it,
+  Keycloak asks the person to confirm, and a stricter provider may refuse.
+- A provider whose discovery document names no `end_session_endpoint` is left
+  as it is: the sign-out here happens, and the log says why it went no
+  further. So does a provider that cannot be reached at that moment.
+- Only the web player does this. A session signed in with a password, the
+  desktop and Android apps, and Home Assistant's panel sign out as before.
 
 **Give WaveFlow a host name of its own** (`music.example.org`) when other
 services on the same host are not trusted as much. A browser sends a site's

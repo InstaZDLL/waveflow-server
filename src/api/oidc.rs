@@ -344,6 +344,18 @@ pub async fn oidc_complete(
             // account that cannot be signed in to.
             _ => ApiError::Oidc(Refusal::AccountUnavailable),
         })?;
+    // Kept only to sign out of the provider later, and only when asked to
+    // (RFC-031 decision 13).
+    if settings.end_session {
+        crate::auth::oidc::end_session::keep_id_token(
+            &state.db,
+            &state.secret_box,
+            &tokens.refresh_token,
+            &completed.id_token,
+            crate::auth::authentication::now_ms(),
+        )
+        .await;
+    }
     web_auth_response(
         &state,
         &CookieScope::of(&state, &ingress, &headers),

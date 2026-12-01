@@ -14,6 +14,11 @@ out first, whether or not it breaks a compile.
 `autostart`, `true` only when passwords are off and `WAVEFLOW_OIDC_AUTOSTART`
 is set.
 
+**The web sign-out may answer a body.** With `WAVEFLOW_OIDC_END_SESSION` on,
+`POST /api/v2/web/auth/logout` answers `200` with `end_session_url` for a
+session the provider opened, instead of `204`. The schema gains a table,
+`session_id_token`, and a trigger on `session`.
+
 ### Added
 
 - **The provider-only mode can skip its button.** With
@@ -25,6 +30,15 @@ is set.
   passwords are on or inside Home Assistant's panel
   ([#486](https://github.com/InstaZDLL/waveflow-server/pull/486), by
   Danguilhen).
+- **Signing out can sign out of the identity provider too.** With
+  `WAVEFLOW_OIDC_END_SESSION=true`, *Sign out* in a web session the provider
+  opened goes on to the provider's `end_session_endpoint`, which ends its own
+  session and comes back to `/login`. Before, the next person at that browser
+  was signed straight back into the previous account by the provider. The
+  ID token of each such session is kept, encrypted under the instance key,
+  to name it, and deleted when the session ends. Off by default: it signs the
+  person out of every application sharing the provider's session
+  ([#489](https://github.com/InstaZDLL/waveflow-server/issues/489)).
 
 ## [2.4.0] — 2026-12-01
 

@@ -10,6 +10,7 @@
 //! and the session, are the domain services' and the handler's.
 
 mod attempt;
+pub mod end_session;
 mod provider;
 mod spent;
 
@@ -19,7 +20,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub use attempt::{resolve_return_to, Attempt, LinkTarget, Purpose, ATTEMPT_TTL_MS};
-pub use provider::{Discovery, Failure, Vouched};
+pub use provider::{Discovery, Failure, RawIdToken, Vouched};
 pub use spent::{Unreserved, MAX_SPENT_STATES};
 
 use crate::auth::security::{self, SecretBox};
@@ -98,6 +99,9 @@ pub struct Completed {
     pub purpose: Purpose,
     pub device_name: String,
     pub return_to: String,
+    /// The verified ID token, kept beside the session only while
+    /// `WAVEFLOW_OIDC_END_SESSION` is on (RFC-031 decision 13).
+    pub id_token: RawIdToken,
     pub identity: Identity,
 }
 
@@ -303,6 +307,7 @@ impl OidcService {
         };
 
         let settings = self.provider.settings();
+        let id_token = vouched.id_token;
         let identity = Identity {
             issuer: settings.issuer.clone(),
             subject: vouched.subject,
@@ -323,10 +328,48 @@ impl OidcService {
                 purpose: attempt.purpose,
                 device_name: attempt.device_name,
                 return_to: attempt.return_to,
+                id_token,
                 identity,
             },
             admitted,
         })
+    }
+
+    /// Where to send the browser so the provider ends its own session too
+    /// (OpenID Connect RP-Initiated Logout 1.0, RFC-031 decision 13): its
+    /// `end_session_endpoint` with this client, the address to come back to
+    /// and, when one was kept, the session's ID token as `id_token_hint`.
+    ///
+    /// `None` when the provider publishes no such endpoint or cannot be
+    /// reached. The sign-out here has happened either way; the provider's
+    /// session is then left as it was, and the log says why.
+    pub async fn end_session_address(&self, id_token: Option<&str>) -> Option<String> {
+        let discovery = match self.provider.discovery().await {
+            Ok(discovery) => discovery,
+            Err(failure) => {
+                log_failure(failure);
+                return None;
+            }
+        };
+        let Some(mut address) = discovery.end_session_endpoint.clone() else {
+            tracing::warn!(
+                "WAVEFLOW_OIDC_END_SESSION is on, but the provider publishes no end_session_endpoint; signed out of WaveFlow only"
+            );
+            return None;
+        };
+        let settings = self.provider.settings();
+        {
+            let mut query = address.query_pairs_mut();
+            query.append_pair("client_id", &settings.client_id);
+            query.append_pair(
+                "post_logout_redirect_uri",
+                &settings.post_logout_redirect_uri,
+            );
+            if let Some(hint) = id_token {
+                query.append_pair("id_token_hint", hint);
+            }
+        }
+        Some(address.into())
     }
 
     fn reserve(&self, attempt: &Attempt, now_ms: i64) -> Result<(), Refusal> {

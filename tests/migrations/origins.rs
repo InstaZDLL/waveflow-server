@@ -264,6 +264,8 @@ async fn a_first_boot_in_the_provider_only_mode_ends_what_predates_it() {
         token_auth_method: waveflow_server::config::TokenAuthMethod::ClientSecretBasic,
         only: true,
         autostart: false,
+        end_session: false,
+        post_logout_redirect_uri: "http://localhost:4533/login".into(),
         redirect_uri: "http://localhost:4533/login/oidc".into(),
     });
     let state = waveflow_server::initialize(&config)

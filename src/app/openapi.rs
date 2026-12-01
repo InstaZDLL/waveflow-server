@@ -209,6 +209,7 @@ pub const SCALAR_PATH: &str = "/reference";
         api::SetupRequest,
         api::SetupResponse,
         api::LoginRequest,
+        api::WebSignedOut,
         api::RefreshRequest,
         api::WebAuthResponse,
         api::ErrorResponse,

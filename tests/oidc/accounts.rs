@@ -71,6 +71,8 @@ async fn no_ordinary_sign_in_makes_the_first_account() {
         token_auth_method: TokenAuthMethod::ClientSecretBasic,
         only: false,
         autostart: false,
+        end_session: false,
+        post_logout_redirect_uri: format!("{PUBLIC}/login"),
         redirect_uri: format!("{PUBLIC}/login/oidc"),
     };
     let harness = harness_with(Some(settings), provider, false).await;
