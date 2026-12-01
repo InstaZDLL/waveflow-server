@@ -10,7 +10,7 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
-## [2.4.0] — 2026-11-30
+## [2.4.0] — 2026-12-01
 
 The schema gains two tables, `account_oidc_identity` and
 `account_oidc_invitation`, an `origin` column on `session` and on
