@@ -334,6 +334,7 @@ fn provider_at(address: &str) -> provider::Provider {
         auto_create: false,
         token_auth_method: crate::config::TokenAuthMethod::ClientSecretBasic,
         only: false,
+        autostart: false,
         redirect_uri: "http://localhost:4533/login/oidc".into(),
     };
     provider::Provider::new(settings, Duration::from_secs(5)).unwrap()

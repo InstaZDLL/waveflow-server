@@ -73,6 +73,7 @@ fn a_full_set_reads_with_its_defaults() {
     assert_eq!(settings.groups_claim, "groups");
     assert!(settings.auto_create);
     assert!(!settings.only, "alongside a password unless asked");
+    assert!(!settings.autostart, "a button unless asked");
     assert!(settings.allowed_groups.is_empty());
     assert_eq!(settings.admin_group, None);
     assert_eq!(
@@ -203,4 +204,22 @@ fn groups_and_methods_are_checked() {
         settings.token_auth_method,
         TokenAuthMethod::ClientSecretPost
     );
+}
+
+#[test]
+fn autostart_is_opt_in() {
+    let pairs = with(&[("WAVEFLOW_OIDC_AUTOSTART", "true")]);
+    let settings = settings_from(&lookup(&pairs), Some("https://music.example.org"))
+        .unwrap()
+        .unwrap();
+    assert!(settings.autostart);
+
+    let pairs = with(&[("WAVEFLOW_OIDC_AUTOSTART", "false")]);
+    let settings = settings_from(&lookup(&pairs), Some("https://music.example.org"))
+        .unwrap()
+        .unwrap();
+    assert!(!settings.autostart);
+
+    let pairs = with(&[("WAVEFLOW_OIDC_AUTOSTART", "maybe")]);
+    assert!(settings_from(&lookup(&pairs), Some("https://music.example.org")).is_err());
 }

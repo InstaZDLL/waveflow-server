@@ -86,6 +86,7 @@ button too.
 | `WAVEFLOW_OIDC_ADMIN_GROUP` | empty | When set, an account's role follows this group at each sign-in through the provider. |
 | `WAVEFLOW_OIDC_AUTO_CREATE` | `true` | `false` to sign in only people whose account is already linked. |
 | `WAVEFLOW_OIDC_ONLY` | `false` | `true` turns passwords off: the provider is the only way in. Read [Signing in through the provider alone](#signing-in-through-the-provider-alone) before setting it. |
+| `WAVEFLOW_OIDC_AUTOSTART` | `false` | With `WAVEFLOW_OIDC_ONLY=true`, send the browser to the provider at once instead of showing its button. A sign-out or a refusal returns to the page and stays there. |
 
 **What to register at the provider.** One redirect address,
 `<WAVEFLOW_PUBLIC_URL>/login/oidc`, and a confidential client (one with a
@@ -222,6 +223,15 @@ start with it and no `WAVEFLOW_OIDC_ISSUER`. Then:
   new way in, by the list above.
 - **Inside Home Assistant's panel nobody can sign in**, since the provider's
   redirect cannot come back there: open the server's own address.
+
+**Going to the provider without a click.** In this mode the sign-in page shows
+the provider's button alone. `WAVEFLOW_OIDC_AUTOSTART=true` sends the browser
+there at once instead. The page stays where it is after a sign-out, so a
+provider that still holds a session does not sign the person straight back in,
+and after a refusal, so the same refusal does not come back in a loop: the
+button starts the sign-in again. A new visit, a reload included, goes straight
+to the provider. The setting does nothing while passwords are on, nor inside
+Home Assistant's panel.
 
 **Moving an instance into the mode.** Alongside first: everyone links their
 account from *Settings*, and the administration page lists the accounts not

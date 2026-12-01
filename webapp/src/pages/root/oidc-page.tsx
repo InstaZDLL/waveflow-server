@@ -7,25 +7,17 @@ import {
   type KeptAttempt,
   takeOidcAttempt,
 } from "../../api";
+import {
+  isOidcRefusal,
+  OIDC_REFUSAL_MESSAGES,
+  type OidcRefusal,
+} from "../../lib/oidc-refusals";
 import { useI18n } from "../../state/i18n";
 
-/** The refusals the server names (RFC-031 decision 11), and their message. */
-const MESSAGES = {
-  oidc_failed: "oidc.failed",
-  oidc_cancelled: "oidc.cancelled",
-  oidc_unavailable: "oidc.unavailable",
-  oidc_not_allowed: "oidc.notAllowed",
-  oidc_account_unavailable: "oidc.accountUnavailable",
-  oidc_link_conflict: "identity.linkConflict",
-  oidc_setup_closed: "oidc.setupClosed",
-} as const;
-
-type Refusal = keyof typeof MESSAGES;
-
-const refusalOf = (failure: unknown): Refusal =>
-  failure instanceof ApiError && failure.code && failure.code in MESSAGES
-    ? (failure.code as Refusal)
-    : "oidc_unavailable";
+const refusalOf = (failure: unknown): OidcRefusal => {
+  const code = failure instanceof ApiError ? (failure.code ?? null) : null;
+  return isOidcRefusal(code) ? code : "oidc_unavailable";
+};
 
 /**
  * Where the identity provider sends the browser back (RFC-031 decision 3):
@@ -36,7 +28,7 @@ const refusalOf = (failure: unknown): Refusal =>
  */
 export function OidcReturnPage() {
   const { t } = useI18n();
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [refusal, setRefusal] = useState<OidcRefusal | null>(null);
   const [purpose, setPurpose] = useState<KeptAttempt["purpose"]>("sign_in");
   // Once per page: React may run an effect twice in development, and the
   // second run would find the address already cleared.
@@ -71,7 +63,13 @@ export function OidcReturnPage() {
         }
         window.location.assign(returnTo);
       },
-      (failure: unknown) => setRefusal(refusalOf(failure)),
+      (failure: unknown) => {
+        const code = refusalOf(failure);
+        setRefusal(code);
+        // Stay on this page and show the error so the user can retry
+        // manually instead of being stuck in a redirect loop if automatic
+        // sign-in were on.
+      },
     );
   }, []);
 
@@ -82,11 +80,13 @@ export function OidcReturnPage() {
         <span className="eyebrow">{t("login.server")}</span>
         {refusal ? (
           <>
-            <p className="error">{t(MESSAGES[refusal])}</p>
+            <p className="error">{t(OIDC_REFUSAL_MESSAGES[refusal])}</p>
             {link ? (
               <Link to="/settings">{t("identity.backToSettings")}</Link>
             ) : (
-              <Link to="/login">{t("oidc.back")}</Link>
+              <Link to="/login" search={{ oidc_error: refusal }}>
+                {t("oidc.back")}
+              </Link>
             )}
           </>
         ) : (

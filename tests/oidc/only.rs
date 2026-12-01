@@ -618,3 +618,37 @@ fn setup_token(harness: &Harness) -> String {
         .trim()
         .to_owned()
 }
+
+/// `WAVEFLOW_OIDC_AUTOSTART` is announced only where it can act: with
+/// passwords off. Beside a password form it reads `false`, whatever the
+/// setting, so a client never has to combine the two fields itself.
+#[tokio::test]
+async fn autostart_is_announced_only_with_passwords_off() {
+    for (only, autostart, announced) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let harness = harness(|settings| {
+            settings.only = only;
+            settings.autostart = autostart;
+        })
+        .await;
+        let methods = harness
+            .router
+            .clone()
+            .oneshot(
+                Request::get("/api/v2/web/auth/methods")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let methods = json_body(methods).await;
+        assert_eq!(methods["password"], !only, "only={only}");
+        assert_eq!(
+            methods["autostart"], announced,
+            "only={only} autostart={autostart}"
+        );
+    }
+}

@@ -9,7 +9,11 @@ import { resetAndMockApi } from "./fixtures/api";
 test.beforeEach(resetAndMockApi);
 
 /** `/methods` and `/setup` as such a server answers them. */
-async function providerOnly(page: Page, setupRequired: boolean) {
+async function providerOnly(
+  page: Page,
+  setupRequired: boolean,
+  autostart = false,
+) {
   await page.route("**/api/v2/setup", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({ json: { required: setupRequired } })
@@ -19,6 +23,7 @@ async function providerOnly(page: Page, setupRequired: boolean) {
     route.fulfill({
       json: {
         password: false,
+        autostart,
         oidc: { name: "Mock IdP", available_here: true },
       },
     }),
@@ -201,4 +206,167 @@ test("an account is made without a password, its subject optional", async ({
     oidc_subject: "subject-newcomer",
     role: "user",
   });
+});
+
+test("autostart off: shows the provider button", async ({ page }) => {
+  await providerOnly(page, false, false);
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Password")).toHaveCount(0);
+  // Nothing navigated away: still on the login page.
+  await expect(page).toHaveURL("/login");
+});
+
+test("autostart on: redirects to the provider at once", async ({ page }) => {
+  await page.route("**/api/v2/web/auth/oidc/start", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    return route.fulfill({
+      json: {
+        redirect_to: `${origin}/api/v2/auth/oidc/login?code=abc&state=xyz`,
+        state: "state-only",
+        flow: "flow-only",
+        binding: "binding-only",
+        expires_at: Date.now() + 600_000,
+      },
+    });
+  });
+  await providerOnly(page, false, true);
+  await page.goto("/login");
+  await expect(page).toHaveURL(
+    /\/api\/v2\/auth\/oidc\/login\?code=abc&state=xyz/,
+  );
+});
+
+test("signing out stays on the page; coming back signs in again", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  await providerOnly(page, false, true);
+  const starts: string[] = [];
+  await page.route("**/api/v2/web/auth/oidc/start", (route) => {
+    starts.push(route.request().url());
+    const origin = new URL(route.request().url()).origin;
+    return route.fulfill({
+      json: {
+        redirect_to: `${origin}/api/v2/auth/oidc/login?code=abc&state=xyz`,
+        state: "state-only",
+        flow: "flow-only",
+        binding: "binding-only",
+        expires_at: Date.now() + 600_000,
+      },
+    });
+  });
+
+  // The fixture answers the session probe, so this lands in the app.
+  await page.goto("/");
+  // Dispatched rather than clicked: the sidebar's footer sits under the fixed
+  // player bar at some viewports.
+  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+
+  // The landing that follows the sign-out: no automatic sign-in, even though
+  // the provider still holds a session.
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  expect(starts).toHaveLength(0);
+
+  // Coming back later is a new document — the dashboard's link, a reload —
+  // and a fresh visit signs in again.
+  await page.goto("/login");
+  await expect(page).toHaveURL(
+    /\/api\/v2\/auth\/oidc\/login\?code=abc&state=xyz/,
+  );
+  expect(starts).toHaveLength(1);
+});
+
+test("autostart on but oidc_error: shows the error, no redirect", async ({
+  page,
+}) => {
+  await providerOnly(page, false, true);
+  const sent = await start(page);
+  // The code the return page puts in the address (RFC-031 decision 11).
+  await page.goto("/login?oidc_error=oidc_account_unavailable");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/No account on this server is linked/),
+  ).toBeVisible();
+  // The bare code is not shown to the reader.
+  await expect(page.getByText("oidc_account_unavailable")).toHaveCount(0);
+  expect(sent.start, "no automatic start").toBeNull();
+});
+
+test("a name every object inherits is not a refusal", async ({ page }) => {
+  await providerOnly(page, false, true);
+  const sent = await start(page);
+  // `constructor` is a key of every object, not of the refusals: the page
+  // says the generic failure, and still does not start on its own.
+  await page.goto("/login?oidc_error=constructor");
+  await expect(page.getByText(/^The sign-in did not go through/)).toBeVisible();
+  expect(sent.start, "no automatic start").toBeNull();
+});
+
+test("a refusal sends the reader back without a second round trip", async ({
+  page,
+}) => {
+  await providerOnly(page, false, true);
+  let starts = 0;
+  await page.route("**/api/v2/web/auth/oidc/start", async (route) => {
+    starts += 1;
+    const origin = new URL(route.request().url()).origin;
+    await route.fulfill({
+      json: {
+        redirect_to: `${origin}/login/oidc?code=the-code&state=state-only`,
+        state: "state-only",
+        flow: "the-sealed-attempt",
+        binding: "the-binding",
+        expires_at: Date.now() + 600_000,
+      },
+    });
+  });
+  await page.route("**/api/v2/web/auth/oidc/complete", (route) =>
+    route.fulfill({
+      status: 403,
+      json: { code: "oidc_not_allowed", message: "not allowed" },
+    }),
+  );
+  // The first visit starts on its own, and the provider refuses.
+  await page.goto("/login");
+  await expect(
+    page.getByText(/^Your identity is not in a group/),
+  ).toBeVisible();
+  expect(starts).toBe(1);
+
+  // The return page's own link, which carries the refusal back.
+  await page.getByRole("link", { name: "Back to sign-in" }).click();
+  await expect(page).toHaveURL(/\/login\?oidc_error=oidc_not_allowed$/);
+  await expect(
+    page.getByText(/^Your identity is not in a group/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  expect(starts, "no second automatic start").toBe(1);
+});
+
+test("autostart start failure: shows the error, stays on the page", async ({
+  page,
+}) => {
+  await providerOnly(page, false, true);
+  await page.route("**/api/v2/web/auth/oidc/start", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { code: "oidc_unavailable", message: "provider down" },
+    }),
+  );
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page.getByText(/could not be reached/)).toBeVisible();
+  await expect(page).toHaveURL("/login");
 });
