@@ -20,7 +20,10 @@ import {
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
 import { localDayKey } from "../lib/local-day";
-import { markSignedOut } from "../lib/signed-out";
+import {
+  markLeavingForProviderSignOut,
+  markSignedOut,
+} from "../lib/signed-out";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
@@ -315,6 +318,9 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
               // (RFC-031 decision 13): the provider ends its own session and
               // sends the browser back to the sign-in page.
               if (away) {
+                // The page it comes back to is a new document, which the
+                // in-memory flag does not reach.
+                markLeavingForProviderSignOut();
                 window.location.assign(away);
                 return;
               }
