@@ -193,12 +193,7 @@ holds the database and the instance key. Nothing else reopens a password.
 
 `WAVEFLOW_OIDC_ONLY=true` makes the provider the only way in
 ([RFC-031](../rfcs/RFC-031-oidc-sign-in.md), decision 7). The server refuses to
-start with it and no `WAVEFLOW_OIDC_ISSUER`.
-
-`WAVEFLOW_OIDC_AUTOSTART=true` also sends the browser straight to the provider
-instead of showing its button. A sign-out, or a refusal from the provider,
-returns to the sign-in page and stays there; clicking Sign in starts the
-redirect again. It has no effect while passwords are still on. Then:
+start with it and no `WAVEFLOW_OIDC_ISSUER`. Then:
 
 - **No password signs anyone in.** Both sign-in routes answer
   `403 password_sign_in_disabled`, before the limiter counts anything,
@@ -227,6 +222,15 @@ redirect again. It has no effect while passwords are still on. Then:
   new way in, by the list above.
 - **Inside Home Assistant's panel nobody can sign in**, since the provider's
   redirect cannot come back there: open the server's own address.
+
+**Going to the provider without a click.** In this mode the sign-in page shows
+the provider's button alone. `WAVEFLOW_OIDC_AUTOSTART=true` sends the browser
+there at once instead. The page stays where it is after a sign-out, so a
+provider that still holds a session does not sign the person straight back in,
+and after a refusal, so the same refusal does not come back in a loop: the
+button starts the sign-in again. A new visit, a reload included, goes straight
+to the provider. The setting does nothing while passwords are on, nor inside
+Home Assistant's panel.
 
 **Moving an instance into the mode.** Alongside first: everyone links their
 account from *Settings*, and the administration page lists the accounts not
