@@ -116,6 +116,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState(false);
+  const [setupKnown, setSetupKnown] = useState(false);
   const [methods, setMethods] = useState<SignInMethods | null>(null);
   const [providerBusy, setProviderBusy] = useState(false);
 
@@ -131,7 +132,10 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
-    void setupRequired().then(setSetup, () => setSetup(false));
+    void setupRequired().then((isSetup) => {
+      setSetup(isSetup);
+      setSetupKnown(true);
+    });
     // Without an answer, the password form alone, as before RFC-031.
     void signInMethods().then(setMethods, () => setMethods(null));
   }, []);
@@ -144,20 +148,16 @@ export function LoginPage() {
   // click, the browser goes straight there.
   useEffect(() => {
     if (passwords || !methods?.oidc?.available_here) return;
-    if (error || providerBusy) return;
+    if (!setupKnown || setup || error || providerBusy) return;
     (async () => {
       try {
         const returnTo = sessionStorage.getItem("waveflow.after-login");
-        window.location.assign(
-          setup
-            ? await startOidcSetup(setupToken)
-            : await startOidcSignIn(returnTo),
-        );
+        window.location.assign(await startOidcSignIn(returnTo));
       } catch {
         // startProvider already reports its own errors.
       }
     })();
-  }, [passwords, methods, error, providerBusy, setup, setupToken]);
+  }, [passwords, methods, error, providerBusy, setup, setupKnown]);
 
   // The token a laptop server hands over in the fragment on its first start.
   // Taken once, whether or not setup turns out to be open, so it never stays
