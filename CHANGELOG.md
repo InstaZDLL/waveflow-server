@@ -10,6 +10,22 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+**One response grows one field.** `GET /api/v2/web/auth/methods` answers
+`autostart`, `true` only when passwords are off and `WAVEFLOW_OIDC_AUTOSTART`
+is set.
+
+### Added
+
+- **The provider-only mode can skip its button.** With
+  `WAVEFLOW_OIDC_AUTOSTART=true`, the sign-in page sends the browser to the
+  provider at once. It stays put after a sign-out, so a provider that still
+  holds a session does not sign the person straight back in, and after a
+  refusal, which it shows rather than meet again in a loop. A start that
+  fails is said on the page. Off by default, and without effect while
+  passwords are on or inside Home Assistant's panel
+  ([#486](https://github.com/InstaZDLL/waveflow-server/pull/486), by
+  Danguilhen).
+
 ## [2.4.0] — 2026-12-01
 
 The schema gains two tables, `account_oidc_identity` and
