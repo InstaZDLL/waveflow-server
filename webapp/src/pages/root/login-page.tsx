@@ -150,7 +150,7 @@ export function LoginPage() {
   // Unless the server says otherwise, as before RFC-031: a server that has
   // turned passwords off says so (decision 7), and offers its provider alone.
   const passwords = methods?.password !== false;
-  const autostart = methods?.oidc?.autostart ?? false;
+  const autostart = methods?.autostart ?? false;
 
   // With passwords off, sign in through the provider at once: no button to
   // click, the browser goes straight there. We never start setup
@@ -159,8 +159,10 @@ export function LoginPage() {
     if (passwords || !methods?.oidc?.available_here || !autostart) return;
     if (!setupKnown || setup || error || providerBusy || signedOut || oidcError)
       return;
-    const returnTo = sessionStorage.getItem("waveflow.after-login");
-    window.location.assign(await startOidcSignIn(returnTo));
+    (async () => {
+      const returnTo = sessionStorage.getItem("waveflow.after-login");
+      window.location.assign(await startOidcSignIn(returnTo));
+    })();
   }, [passwords, methods, error, providerBusy, setup, setupKnown, signedOut, oidcError]);
 
   // The token a laptop server hands over in the fragment on its first start.

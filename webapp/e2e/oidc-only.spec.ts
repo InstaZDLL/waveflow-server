@@ -202,3 +202,117 @@ test("an account is made without a password, its subject optional", async ({
     role: "user",
   });
 });
+
+test("autostart off: shows the provider button", async ({ page }) => {
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        autostart: false,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Password"),
+  ).toHaveCount(0);
+  // Nothing navigated away: still on the login page.
+  await expect(page).toHaveURL("/login");
+});
+
+test("autostart on: redirects to the provider at once", async ({ page }) => {
+  const started = await page.route("**/api/v2/web/auth/oidc/start", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    return route.fulfill({
+      json: {
+        redirect_to: `${origin}/api/v2/auth/oidc/login?code=abc&state=xyz`,
+        state: "state-only",
+        flow: "flow-only",
+        binding: "binding-only",
+        expires_at: Date.now() + 600_000,
+      },
+    });
+  });
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        autostart: true,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+  await page.goto("/login");
+  await expect.poll(() => started.start).not.toBeNull();
+  await expect(page).toHaveURL(
+    /\/api\/v2\/auth\/oidc\/login\?code=abc&state=xyz/,
+  );
+});
+
+test("autostart on but signed_out=1: shows the button, no redirect", async ({
+  page,
+}) => {
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        autostart: true,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+  await page.goto("/login?signed_out=1");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL("/login?signed_out=1");
+});
+
+test("autostart on but oidc_error: shows the error, no redirect", async ({
+  page,
+}) => {
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        autostart: true,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+  await page.goto("/login?oidc_error=account_unavailable");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page.getByText(/account_unavailable/)).toBeVisible();
+});
+
+test("autostart start failure: shows the error, stays on the page", async ({
+  page,
+}) => {
+  await page.route("**/api/v2/web/auth/methods", (route) =>
+    route.fulfill({
+      json: {
+        password: false,
+        autostart: true,
+        oidc: { name: "Mock IdP", available_here: true },
+      },
+    }),
+  );
+  await page.route("**/api/v2/web/auth/oidc/start", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { code: "oidc_unavailable", message: "provider down" },
+    }),
+  );
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  await expect(page.getByText(/provider down/)).toBeVisible();
+  await expect(page).toHaveURL("/login");
+});
