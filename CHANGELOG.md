@@ -26,6 +26,15 @@ is set.
   ([#486](https://github.com/InstaZDLL/waveflow-server/pull/486), by
   Danguilhen).
 
+### Changed
+
+- **Built with Rust 1.100.1, named once.** `rust-toolchain.toml` pins the
+  compiler of every check, build and release, as the desktop app does, and
+  `rust-version` rises from 1.98 to 1.100. CI used to test on whatever
+  `stable` was that week while the image and the archives built on 1.98; a
+  check now fails when a workflow, an image or `.gitlab-ci.yml` names another
+  version. Building from source needs Rust 1.100 or later.
+
 ## [2.4.0] — 2026-12-01
 
 The schema gains two tables, `account_oidc_identity` and

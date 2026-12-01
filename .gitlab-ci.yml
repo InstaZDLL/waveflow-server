@@ -72,9 +72,9 @@ variables:
   MACOS_X86_64_RUNNER_TAG: macos-x86_64
   # The images standalone.yml and ffmpeg.yml pin, by digest.
   ALPINE_IMAGE: alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
-  RUST_ALPINE_IMAGE: rust:1.98-alpine3.24@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f
+  RUST_ALPINE_IMAGE: rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
   # The compiler of the standalone archives, as standalone.yml pins it.
-  RELEASE_RUST: "1.98"
+  RELEASE_RUST: "1.100.1"
   FFMPEG_DOWNLOADS: ffmpeg-downloads
 
 # ---------------------------------------------------------------- templates
@@ -103,7 +103,7 @@ variables:
 
 .rust-debian:
   extends: .linux
-  image: rust:1-trixie
+  image: rust:1.100.1-trixie
   variables:
     CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
     DEBIAN_FRONTEND: noninteractive
@@ -132,6 +132,12 @@ variables:
         - Cargo.lock
         - build.rs
         - scripts/check-rust-layout.sh
+        - scripts/check-toolchain-pin.sh
+        - rust-toolchain.toml
+        - README.md
+        - Dockerfile
+        # The pin check reads every workflow, as ci-rust.yml watches them.
+        - ".github/workflows/**/*"
         - "src/**/*"
         - "migrations-v2/**/*"
         - "tests/**/*"
@@ -151,23 +157,12 @@ rust-linux:
   script:
     - rustup component add clippy rustfmt
     - sh scripts/check-rust-layout.sh
+    - sh scripts/check-toolchain-pin.sh
     - cargo fmt --all --check
     - cargo clippy --all-targets --all-features -- -D warnings
     - cargo check --all-targets --all-features
     - RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
     - cargo test --all-features
-
-# The declared rust-version, which the image's builder uses: checked, not tested.
-msrv:
-  extends: [.rust-debian, .rust-changes]
-  stage: check
-  interruptible: true
-  timeout: 45m
-  script:
-    - version="$(sed -n '/^\[package\]/,/^\[/ s/^rust-version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1)"
-    - test -n "$version" || { echo "Cargo.toml declares no rust-version"; exit 1; }
-    - rustup toolchain install "$version" --profile minimal
-    - cargo +"$version" check --all-targets --all-features
 
 rust-windows:
   extends: [.windows, .rust-changes]
@@ -176,7 +171,7 @@ rust-windows:
   timeout: 1h
   script:
     - *rustup-windows
-    - rustup toolchain install stable --profile minimal --component clippy
+    - rustup toolchain install $env:RELEASE_RUST --profile minimal --component clippy
     - *core-mirror-pwsh
     # As in ci-rust.yml: Chocolatey can exit 0 without installing, so the
     # binaries are asked for rather than assumed.

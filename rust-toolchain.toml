@@ -1,0 +1,19 @@
+# The compiler every check, build and release of this repository runs under.
+#
+# `stable` meant whatever shipped last Thursday: a release built here and one
+# built in CI could be two compilers, and clippy grew new lints on a pull
+# request that changed nothing. Naming the version makes a local run and a CI
+# run the same run, and a compiler bump a reviewed commit like any other.
+#
+# Bumping it: change the channel here, then every place that names it — the
+# `toolchain:` inputs of the workflows, the Rust images in the Dockerfile,
+# `standalone.yml` and `.gitlab-ci.yml`, `RELEASE_RUST`, `rust-version` in
+# Cargo.toml and the README. `scripts/check-toolchain-pin.sh` compares them
+# on every pull request, so a place left behind fails instead of building
+# quietly under another compiler.
+#
+# No `components`: a Rust image of this exact version then needs nothing more,
+# offline included, and CI installs clippy and rustfmt where it runs them.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
