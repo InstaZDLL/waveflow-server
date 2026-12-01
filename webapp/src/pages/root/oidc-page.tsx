@@ -74,10 +74,9 @@ export function OidcReturnPage() {
       (failure: unknown) => {
         const code = refusalOf(failure);
         setRefusal(code);
-        // Redirect back to the login page with the error so the user can
-        // see it and retry manually instead of being stuck in a redirect
-        // loop if automatic sign-in were on.
-        window.location.assign(`/login?oidc_error=${code}`);
+        // Stay on this page and show the error so the user can retry
+        // manually instead of being stuck in a redirect loop if automatic
+        // sign-in were on.
       },
     );
   }, []);
@@ -93,7 +92,15 @@ export function OidcReturnPage() {
             {link ? (
               <Link to="/settings">{t("identity.backToSettings")}</Link>
             ) : (
-              <Link to="/login">{t("oidc.back")}</Link>
+              <Link
+                to={{
+                  pathname: "/login",
+                  search: `?oidc_error=${refusal}`,
+                }}
+                state={refusal}
+              >
+                {t("oidc.back")}
+              </Link>
             )}
           </>
         ) : (
