@@ -12,7 +12,8 @@
   [#483](https://github.com/InstaZDLL/waveflow-server/pull/483) is the fourth:
   the provider-only mode (decision 7's table, setup and switch). Signing out
   of the provider too, decision 13, was added after them for
-  [#489](https://github.com/InstaZDLL/waveflow-server/issues/489). The *Status*
+  [#489](https://github.com/InstaZDLL/waveflow-server/issues/489), by
+  [#491](https://github.com/InstaZDLL/waveflow-server/pull/491). The *Status*
   field above never flips in this project; this line is the one that says
   what is running.
 - **Date**: 2026-11-28
