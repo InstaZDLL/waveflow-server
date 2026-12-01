@@ -225,10 +225,10 @@ The app runs the image above, unchanged, on amd64 and aarch64: Home Assistant Gr
 Its first start differs from the steps above, and [its documentation](https://github.com/InstaZDLL/waveflow-home-assistant/blob/main/waveflow/DOCS.md) walks through it:
 
 - you choose the setup token yourself, in the app's **Configuration** tab;
-- you add a library from the web player rather than from a terminal;
-- scrobbling works with ListenBrainz alone, which needs no setting: the **Configuration** tab offers none of the lines Maloja and Last.fm need.
+- you name your music folder there too, such as `/media/Music`, and setup makes it your first library rather than a terminal command;
+- the other settings, Maloja, Last.fm scrobbling and an OpenID Connect provider among them, are options of that same tab, in nine languages.
 
-The web player opens on port 4533, in a tab of its own. It cannot show inside Home Assistant's sidebar yet.
+From 2.4.0, the web player opens as **WaveFlow** in Home Assistant's sidebar, and still on port 4533 in a tab of its own. Offline listening, linking Last.fm and signing in through a provider are offered only in that tab.
 
 ### On one computer, without Docker
 
