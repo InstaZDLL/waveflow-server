@@ -282,6 +282,44 @@ test("signing out stays on the page; coming back signs in again", async ({
   expect(starts).toHaveLength(1);
 });
 
+test("signing out goes on to the provider when the server says so", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  // Autostart on: the page the provider sends the browser back to must not
+  // start another sign-in on its own.
+  await providerOnly(page, false, true);
+  const sent = await start(page);
+  // RFC-031 decision 13: the session the provider opened ends here, and the
+  // answer names the provider's own sign-out.
+  await page.route("**/api/v2/web/auth/logout", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    return route.fulfill({
+      json: {
+        end_session_url: `${origin}/provider/end-session?client_id=waveflow`,
+      },
+    });
+  });
+  await page.route("**/provider/end-session**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>Signed out</p>" }),
+  );
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await expect(page).toHaveURL(/\/provider\/end-session\?client_id=waveflow$/);
+
+  // The provider's redirect back: a new document, which still stays put.
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "Sign in with Mock IdP" }),
+  ).toBeVisible();
+  expect(sent.start, "no automatic start on the way back").toBeNull();
+
+  // Once only: a later visit is a fresh one, and signs in on its own.
+  await page.goto("/login");
+  await expect.poll(() => sent.start).not.toBeNull();
+});
+
 test("autostart on but oidc_error: shows the error, no redirect", async ({
   page,
 }) => {

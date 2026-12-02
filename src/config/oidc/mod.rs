@@ -65,6 +65,14 @@ pub struct OidcSettings {
     /// true, the sign-in page redirects to the provider immediately instead of
     /// showing its button. Has no effect when passwords are still on.
     pub autostart: bool,
+    /// `WAVEFLOW_OIDC_END_SESSION`, off by default: signing out of a web
+    /// session the provider opened signs out of the provider too (RFC-031
+    /// decision 13). Keeps each such session's ID token, encrypted, to name it.
+    pub end_session: bool,
+    /// Where the provider sends the browser after signing it out:
+    /// `<WAVEFLOW_PUBLIC_URL>/login`, which the operator registers beside the
+    /// redirect address. Built, never configured, as that one is.
+    pub post_logout_redirect_uri: String,
     /// The redirect address the operator registers at the provider:
     /// `<WAVEFLOW_PUBLIC_URL>/login/oidc`, a page of the web client. Built,
     /// never configured, so it cannot disagree with the public URL.
@@ -88,6 +96,8 @@ impl std::fmt::Debug for OidcSettings {
             .field("token_auth_method", &self.token_auth_method)
             .field("only", &self.only)
             .field("autostart", &self.autostart)
+            .field("end_session", &self.end_session)
+            .field("post_logout_redirect_uri", &self.post_logout_redirect_uri)
             .field("redirect_uri", &self.redirect_uri)
             .finish()
     }
@@ -185,6 +195,11 @@ pub(super) fn settings_from(
         lookup("WAVEFLOW_OIDC_AUTOSTART").as_deref(),
         false,
     )?;
+    let end_session = super::env::parse_bool_value(
+        "WAVEFLOW_OIDC_END_SESSION",
+        lookup("WAVEFLOW_OIDC_END_SESSION").as_deref(),
+        false,
+    )?;
     let token_auth_method = match lookup("WAVEFLOW_OIDC_TOKEN_AUTH_METHOD").as_deref() {
         None | Some("client_secret_basic") => TokenAuthMethod::ClientSecretBasic,
         Some("client_secret_post") => TokenAuthMethod::ClientSecretPost,
@@ -208,6 +223,8 @@ pub(super) fn settings_from(
         token_auth_method,
         only,
         autostart,
+        end_session,
+        post_logout_redirect_uri: format!("{}/login", public_url.trim_end_matches('/')),
         redirect_uri: format!("{}/login/oidc", public_url.trim_end_matches('/')),
     }))
 }

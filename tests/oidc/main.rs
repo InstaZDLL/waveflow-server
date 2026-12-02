@@ -19,6 +19,7 @@ mod provider;
 use provider::{Grant, MockProvider, CLIENT_ID, CLIENT_SECRET};
 
 mod accounts;
+mod end_session;
 mod links;
 mod only;
 mod sign_in;
@@ -59,6 +60,8 @@ fn settings_for(provider: &MockProvider) -> OidcSettings {
         token_auth_method: TokenAuthMethod::ClientSecretBasic,
         only: false,
         autostart: false,
+        end_session: false,
+        post_logout_redirect_uri: format!("{PUBLIC}/login"),
         redirect_uri: format!("{PUBLIC}/login/oidc"),
     }
 }

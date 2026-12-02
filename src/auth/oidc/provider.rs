@@ -58,6 +58,8 @@ struct Document {
     userinfo_endpoint: Option<String>,
     jwks_uri: String,
     #[serde(default)]
+    end_session_endpoint: Option<String>,
+    #[serde(default)]
     id_token_signing_alg_values_supported: Vec<String>,
     #[serde(default)]
     token_endpoint_auth_methods_supported: Option<Vec<String>>,
@@ -71,6 +73,9 @@ pub struct Discovery {
     pub userinfo_endpoint: Option<url::Url>,
     pub jwks_uri: url::Url,
     pub algorithms: Vec<CoreJwsSigningAlgorithm>,
+    /// Where a sign-out of the provider goes (RP-Initiated Logout 1.0), when
+    /// the provider publishes one (RFC-031 decision 13).
+    pub end_session_endpoint: Option<url::Url>,
 }
 
 /// What the provider vouched for, once every check passed.
@@ -79,6 +84,27 @@ pub struct Vouched {
     pub subject: String,
     /// The ID token's claims, completed — never replaced — by userinfo's.
     pub claims: Map<String, Value>,
+    /// The ID token as the provider sent it, for naming the session when
+    /// signing out of the provider (RFC-031 decision 13).
+    pub id_token: RawIdToken,
+}
+
+/// An ID token as it came, verified. Its `Debug` names nothing of it: it
+/// carries the person's claims and opens nothing on its own, but a log line
+/// is the last place it belongs.
+#[derive(Clone)]
+pub struct RawIdToken(String);
+
+impl RawIdToken {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for RawIdToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RawIdToken(<redacted>)")
+    }
 }
 
 /// An OAuth error answer (RFC 6749 §5.2), as far as this server reads it.
@@ -185,6 +211,11 @@ impl Provider {
                 .transpose()?,
             jwks_uri: endpoint(&document.jwks_uri, "the keys endpoint is not https")?,
             algorithms: allowed_algorithms(&document.id_token_signing_alg_values_supported),
+            end_session_endpoint: document
+                .end_session_endpoint
+                .as_deref()
+                .map(|value| endpoint(value, "the end session endpoint is not https"))
+                .transpose()?,
         };
         if let Some(methods) = document.token_endpoint_auth_methods_supported {
             let chosen = self.settings.token_auth_method.as_str();
@@ -292,7 +323,11 @@ impl Provider {
                 claims.entry(name).or_insert(value);
             }
         }
-        Ok(Vouched { subject, claims })
+        Ok(Vouched {
+            subject,
+            claims,
+            id_token: RawIdToken(raw),
+        })
     }
 
     async fn exchange(

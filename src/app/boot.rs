@@ -62,6 +62,13 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
             "provider-only mode: every session and code the provider did not open has ended"
         );
     }
+    // The ID tokens of sessions that expired since the last boot: no sign-out
+    // will ask for them (RFC-031 decision 13). Revoked sessions lose theirs
+    // by trigger, the moment they are revoked.
+    let swept = db.sweep_session_id_tokens(authentication::now_ms()).await?;
+    if swept > 0 {
+        tracing::info!(swept, "deleted the ID tokens of expired sessions");
+    }
     // After the key check too: a boot that is about to be refused has no
     // business writing a token into a data directory that is not its own.
     let setup = Arc::new(setup_token::SetupGate::prepare(

@@ -263,6 +263,14 @@ impl Database {
             }
         }
 
+        // The ID tokens kept for signing out of the provider (RFC-031
+        // decision 13) are not moved, whichever the plan: each is worth one
+        // sign-out, the session it belongs to goes on without it, and that
+        // sign-out reaches the provider all the same, only without a hint.
+        sqlx::query("DELETE FROM session_id_token")
+            .execute(&mut *tx)
+            .await?;
+
         for id in sqlx::query_scalar::<_, String>("SELECT id FROM share")
             .fetch_all(&mut *tx)
             .await?
