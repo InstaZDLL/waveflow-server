@@ -109,6 +109,8 @@ export const library = {
   "search.query": "Search query",
   "search.tracks": "Tracks",
   "search.empty": "Nothing found.",
+  "search.request": "Not in your library? {request}",
+  "search.requestLink": "Request it",
   "search.thisLibrary": "Searching {library}.",
   "genres.detail": { one: "{count} genre", other: "{count} genres" },
   "genres.empty": "No genre is tagged in this library yet.",

@@ -111,7 +111,18 @@ export function SearchPage() {
           {value.artists.length === 0 &&
             value.albums.length === 0 &&
             value.songs.length === 0 && (
-              <p className="muted">{t("search.empty")}</p>
+              <p className="muted">
+                {t("search.empty")}
+                {" "}
+                <a
+                  href={`/acquire/?q=${encodeURIComponent(submitted)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="request-link"
+                >
+                  {t("search.requestLink")}
+                </a>
+              </p>
             )}
         </>
       )}
