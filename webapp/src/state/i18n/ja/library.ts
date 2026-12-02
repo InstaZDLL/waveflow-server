@@ -118,6 +118,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "search.query": "検索キーワード",
   "search.tracks": "曲",
   "search.empty": "見つかりませんでした。",
+  "search.request": "ライブラリにありませんか？ {request}",
+  "search.requestLink": "リクエスト",
   "search.thisLibrary": "{library}を検索しています。",
   "genres.detail": { one: "{count}ジャンル", other: "{count}ジャンル" },
   "genres.empty":

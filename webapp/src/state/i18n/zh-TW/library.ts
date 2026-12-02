@@ -109,6 +109,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "search.query": "搜尋關鍵字",
   "search.tracks": "曲目",
   "search.empty": "找不到任何結果。",
+  "search.request": "不在您的資料庫中？ {request}",
+  "search.requestLink": "請求",
   "search.thisLibrary": "正在 {library} 中搜尋。",
   "genres.detail": { one: "{count} 種類型", other: "{count} 種類型" },
   "genres.empty": "這個音樂庫中還沒有標記任何類型。",

@@ -113,6 +113,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "search.query": "Requête de recherche",
   "search.tracks": "Pistes",
   "search.empty": "Aucun résultat.",
+  "search.request": "Pas dans votre bibliothèque ? {request}",
+  "search.requestLink": "Le demander",
   "search.thisLibrary": "Recherche dans {library}.",
   "genres.detail": { one: "{count} genre", other: "{count} genres" },
   "genres.empty": "Aucun genre n’est encore étiqueté dans cette bibliothèque.",

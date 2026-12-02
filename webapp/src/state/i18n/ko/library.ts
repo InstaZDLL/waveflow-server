@@ -112,6 +112,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "search.query": "검색어",
   "search.tracks": "곡",
   "search.empty": "검색 결과가 없어요.",
+  "search.request": "라이브러리에 없나요? {request}",
+  "search.requestLink": "요청하기",
   "search.thisLibrary": "{library}에서 검색하는 중이에요.",
   "genres.detail": { one: "장르 {count}개", other: "장르 {count}개" },
   "genres.empty": "이 보관함에는 아직 장르 태그가 없어요.",
