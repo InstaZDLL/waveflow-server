@@ -46,11 +46,17 @@ export async function searchAcquisition(
 
 /**
  * Request a release. The sidecar finds the best indexer row for it and hands
- * that to rqbit; the torrent never reaches this client. `true` when accepted.
+ * that to rqbit; the torrent never reaches this client.
+ *
+ * `"notfound"` is a distinct answer: the indexer has no release matching the
+ * album (only, perhaps, the artist's others), which is different from a
+ * transport failure and is worth saying.
  */
+export type RequestOutcome = "done" | "notfound" | "failed";
+
 export async function requestAcquisition(
   result: AcquisitionResult,
-): Promise<boolean> {
+): Promise<RequestOutcome> {
   try {
     const res = await fetch(serverUrl("/acquire/acquire"), {
       method: "POST",
@@ -62,8 +68,42 @@ export async function requestAcquisition(
         year: result.year,
       }),
     });
-    return res.ok;
+    if (res.ok) return "done";
+    if (res.status === 404) return "notfound";
+    return "failed";
   } catch {
-    return false;
+    return "failed";
+  }
+}
+
+/** One track of a release group's tracklist. */
+export type ReleaseTrack = {
+  position: number;
+  title: string;
+  length_ms: number | null;
+};
+
+/** A release group with its tracklist, for the details dialog. */
+export type ReleaseDetail = {
+  mbid: string;
+  title: string;
+  artist: string;
+  year: number | null;
+  kind: string | null;
+  tracks: ReleaseTrack[];
+};
+
+/** Fetch a release group's details; `null` when they cannot be had. */
+export async function getAcquisitionRelease(
+  mbid: string,
+): Promise<ReleaseDetail | null> {
+  try {
+    const res = await fetch(
+      serverUrl(`/acquire/release?mbid=${encodeURIComponent(mbid)}`),
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as ReleaseDetail;
+  } catch {
+    return null;
   }
 }

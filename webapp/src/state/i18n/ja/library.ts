@@ -131,6 +131,11 @@ export const library: Record<keyof typeof en, TranslationValue> = {
     "Not in your library. Request a release and the sidecar downloads it over the private tunnel.",
   "acquisition.searching": "Searching indexers…",
   "acquisition.none": "The indexers answered nothing for this search.",
+  "acquisition.notFound": "Not on the indexers",
+  "acquisition.tracklist": "Tracklist",
+  "acquisition.loadingTracks": "Loading tracklist…",
+  "acquisition.noTracks": "Tracklist unavailable.",
+  "acquisition.close": "Close",
   "search.thisLibrary": "{library}を検索しています。",
   "genres.detail": { one: "{count}ジャンル", other: "{count}ジャンル" },
   "genres.empty":

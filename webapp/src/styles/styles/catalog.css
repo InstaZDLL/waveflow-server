@@ -608,3 +608,168 @@ button.danger {
   opacity: 0.55;
   cursor: default;
 }
+
+/* MusicBrainz release cards: a catalogue card whose body opens details and
+   whose sleeve carries the Request action, as kroma draws a title. */
+.acquisition-grid li.release-item {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+
+.release-open {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.release-open > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.release-request {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--space-2);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(0.5rem);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.release-request:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.release-request:disabled {
+  cursor: default;
+}
+
+.release-request.state-done {
+  color: var(--accent);
+}
+
+.release-request.state-failed,
+.release-request.state-notfound {
+  color: var(--danger);
+}
+
+/* The release details dialog (a native <dialog>). */
+.release-dialog[open] {
+  display: grid;
+  gap: var(--space-4);
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: min(48rem, calc(100dvh - 2rem));
+  padding: var(--space-6);
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--space-4);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.release-dialog::backdrop {
+  background: color-mix(in srgb, black 55%, transparent);
+}
+
+.release-dialog header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.release-dialog h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.release-dialog h3 {
+  margin: 0;
+}
+
+.dialog-close {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--space-2);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.dialog-close:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.release-head {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.release-head .cover {
+  width: 10rem;
+  flex: 0 0 auto;
+}
+
+.release-head-text {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  min-width: 0;
+}
+
+.release-tracks {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-tracks li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.release-tracks li span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.release-tracks li span:last-child {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}

@@ -3,13 +3,14 @@ import { useState } from "react";
 import {
   type AcquisitionResult,
   acquisitionCoverUrl,
+  type RequestOutcome,
   requestAcquisition,
 } from "../../api/acquisition";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
+import { ReleaseDialog } from "./release-dialog";
 
-/** How one card's request is going, keyed by its mbid. */
-type RequestState = "idle" | "busy" | "done" | "failed";
+type Outcome = RequestOutcome | "busy" | "idle";
 
 /**
  * A release group's cover, proxied by the sidecar. A missing cover falls back
@@ -38,9 +39,9 @@ function Cover({ result }: { result: AcquisitionResult }) {
 
 /**
  * The MusicBrainz answer under a search: release groups that are not in the
- * library, drawn as the catalogue draws its own albums — cover, title, artist,
- * year — with one Request button. No torrent, no indexer, no size: how the
- * release is fetched is the sidecar's business, as it is kroma's.
+ * library, drawn as the catalogue draws its own albums. A card opens the
+ * release's details; the small button on the sleeve requests it. No torrent,
+ * no indexer, no size — as it is in kroma.
  */
 export function AcquisitionResults({
   results,
@@ -50,7 +51,8 @@ export function AcquisitionResults({
   searching: boolean;
 }>) {
   const { t } = useI18n();
-  const [state, setState] = useState<Record<string, RequestState>>({});
+  const [state, setState] = useState<Record<string, Outcome>>({});
+  const [opened, setOpened] = useState<AcquisitionResult | null>(null);
 
   if (searching) {
     return (
@@ -66,47 +68,56 @@ export function AcquisitionResults({
 
   async function request(result: AcquisitionResult) {
     setState((current) => ({ ...current, [result.mbid]: "busy" }));
-    const ok = await requestAcquisition(result);
-    setState((current) => ({
-      ...current,
-      [result.mbid]: ok ? "done" : "failed",
-    }));
+    const outcome = await requestAcquisition(result);
+    setState((current) => ({ ...current, [result.mbid]: outcome }));
   }
 
   return (
     <section className="acquisition-section">
       <h3>{t("acquisition.sectionTitle")}</h3>
       <p className="muted acquisition-hint">{t("acquisition.sectionHint")}</p>
-      <ul className="grid">
+      <ul className="grid acquisition-grid">
         {results.map((result) => {
           const status = state[result.mbid] ?? "idle";
           const detail = [result.artist, result.year, result.kind]
             .filter((part) => part !== null && part !== "")
             .join(" · ");
+          const label =
+            status === "done"
+              ? t("acquisition.requested")
+              : status === "notfound"
+                ? t("acquisition.notFound")
+                : status === "failed"
+                  ? t("acquisition.failed")
+                  : t("acquisition.request");
           return (
-            <li key={result.mbid}>
-              <Cover result={result} />
-              <strong>{result.title}</strong>
-              <span className="muted">{detail}</span>
+            <li key={result.mbid} className="release-item">
               <button
                 type="button"
-                className="request-release"
+                className="release-open"
+                onClick={() => setOpened(result)}
+              >
+                <Cover result={result} />
+                <strong>{result.title}</strong>
+                <span className="muted">{detail}</span>
+              </button>
+              <button
+                type="button"
+                className={`release-request state-${status}`}
                 disabled={status === "busy" || status === "done"}
+                aria-label={`${label}: ${result.title}`}
+                title={label}
                 onClick={() => void request(result)}
               >
                 <Icon name="download" size={16} />
-                <span>
-                  {status === "done"
-                    ? t("acquisition.requested")
-                    : status === "failed"
-                      ? t("acquisition.failed")
-                      : t("acquisition.request")}
-                </span>
               </button>
             </li>
           );
         })}
       </ul>
+      {opened ? (
+        <ReleaseDialog result={opened} onClose={() => setOpened(null)} />
+      ) : null}
     </section>
   );
 }
