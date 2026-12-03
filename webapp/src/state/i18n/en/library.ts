@@ -117,9 +117,9 @@ export const library = {
   "acquisition.request": "Request",
   "acquisition.requested": "Requested",
   "acquisition.failed": "Failed — try again",
-  "acquisition.sectionTitle": "From indexers",
+  "acquisition.sectionTitle": "Not in your library",
   "acquisition.sectionHint":
-    "Not in your library. Request a release and the sidecar downloads it over the private tunnel.",
+    "Choose a release. It is downloaded over the private tunnel and added to your library.",
   "acquisition.searching": "Searching indexers…",
   "acquisition.none": "The indexers answered nothing for this search.",
   "search.thisLibrary": "Searching {library}.",
