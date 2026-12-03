@@ -117,6 +117,8 @@ export const library = {
   "acquisition.request": "Request",
   "acquisition.requested": "Requested",
   "acquisition.pending": "Awaiting approval",
+  "acquisition.approved": "Approved",
+  "acquisition.refused": "Refused",
   "acquisition.signIn": "Sign in to request",
   "acquisition.failed": "Failed — try again",
   "acquisition.sectionTitle": "Not in your library",

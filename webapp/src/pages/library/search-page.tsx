@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import type { Album, Song } from "../../api";
+import type { AcquisitionResult } from "../../api/acquisition";
 import { acquisitionSearchQuery, searchQuery } from "../../api/queries";
 import { AcquisitionResults } from "../../components/catalog/acquisition-results";
 import { AlbumGrid } from "../../components/catalog/album-grid";
@@ -20,13 +22,66 @@ import { useLibraryScope } from "../../state/library-scope";
  */
 const SEARCH_DEBOUNCE_MS = 250;
 
+/** Case, accents and punctuation do not make two album titles different. */
+function normalize(value: string | null | undefined): string {
+  return (value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Whether a MusicBrainz release is already one of the library's albums or the
+ * album a found track belongs to. The names come from tags and from
+ * MusicBrainz, so punctuation and credit order differ; the normalized title
+ * has to match and one artist credit has to contain the other.
+ */
+function sameRelease(
+  title: string | null | undefined,
+  artist: string | null | undefined,
+  result: AcquisitionResult,
+): boolean {
+  const localTitle = normalize(title);
+  const localArtist = normalize(artist);
+  const wantedTitle = normalize(result.title);
+  const wantedArtist = normalize(result.artist);
+  if (!localTitle || !localArtist || !wantedTitle || !wantedArtist) {
+    return false;
+  }
+  if (localTitle !== wantedTitle) return false;
+  return (
+    localArtist === wantedArtist ||
+    localArtist.includes(wantedArtist) ||
+    wantedArtist.includes(localArtist)
+  );
+}
+
+function alreadyInLibrary(
+  result: AcquisitionResult,
+  albums: Album[],
+  songs: Song[],
+): boolean {
+  return (
+    albums.some((album) => sameRelease(album.title, album.artist, result)) ||
+    songs.some((song) => sameRelease(song.album, song.artist, result))
+  );
+}
+
 export function SearchPage() {
   const { t } = useI18n();
   const { libraries, active } = useLibraryScope();
   const scope = active?.id;
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
-  const { data: value, error } = useQuery(searchQuery(submitted, scope));
+  const { data: value, error } = useQuery({
+    ...searchQuery(submitted, scope),
+    // Poll gently while a result is on screen: an approved request imports
+    // and is scanned in the background, and the card must leave "not in your
+    // library" as soon as the library knows the album, without a re-search.
+    refetchInterval: submitted ? 10_000 : false,
+  });
   // The same needle, asked of the acquisition sidecar. Its own answer and its
   // own failure: a search the library cannot answer must not be a search that
   // failed, and the indexers are where the missing thing is found.
@@ -58,7 +113,13 @@ export function SearchPage() {
     value.artists.length === 0 &&
     value.albums.length === 0 &&
     value.songs.length === 0;
-  const releasesEmpty = releases == null || releases.length === 0;
+  // The sidecar answers with MusicBrainz release groups; some are already
+  // here. The section is "not in your library", so those leave it — a newly
+  // imported album falls out on the next poll rather than staying forever.
+  const missing = (releases ?? []).filter(
+    (result) => !value || !alreadyInLibrary(result, value.albums, value.songs),
+  );
+  const releasesEmpty = missing.length === 0;
 
   return (
     <section>
@@ -127,7 +188,7 @@ export function SearchPage() {
               when it found something, this is the other versions a person may
               prefer. Asking is one click, and no page is left to visit. */}
           <AcquisitionResults
-            results={releases ?? []}
+            results={missing}
             searching={submitted.length > 0 && acquiring}
           />
           {libraryEmpty && releasesEmpty && !acquiring && (

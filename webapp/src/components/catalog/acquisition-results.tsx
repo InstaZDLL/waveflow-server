@@ -1,16 +1,41 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 
 import {
   type AcquisitionResult,
   acquisitionCoverUrl,
+  getMyAcquisitionRequests,
   type RequestStatus,
   requestAcquisition,
 } from "../../api/acquisition";
+import { session } from "../../api/client";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
 import { ReleaseDialog } from "./release-dialog";
 
 type Outcome = RequestStatus | "busy" | "idle";
+
+/** A release's identity across the queue: MusicBrainz id first, else names. */
+function nameKey(artist: string, title: string): string {
+  return `${artist.trim().toLowerCase()}|${title.trim().toLowerCase()}`;
+}
+
+function statusOfRequest(status: string): Outcome | null {
+  switch (status) {
+    case "pending":
+      return "pending";
+    case "approved":
+      return "approved";
+    case "acquired":
+      return "acquired";
+    case "refused":
+      return "refused";
+    case "notfound":
+      return "notfound";
+    default:
+      return null;
+  }
+}
 
 /**
  * A release group's cover, proxied by the sidecar. A missing cover falls back
@@ -40,8 +65,9 @@ function Cover({ result }: { result: AcquisitionResult }) {
 /**
  * The MusicBrainz answer under a search: release groups that are not in the
  * library, drawn as the catalogue draws its own albums. A card opens the
- * release's details; the small button on the sleeve requests it. No torrent,
- * no indexer, no size — as it is in kroma.
+ * release's details; the small button on the sleeve requests it. Once asked
+ * for, the card says so — and keeps saying it after a reload, because the
+ * queue remembers the request. No torrent, no indexer, no size.
  */
 export function AcquisitionResults({
   results,
@@ -53,6 +79,70 @@ export function AcquisitionResults({
   const { t } = useI18n();
   const [state, setState] = useState<Record<string, Outcome>>({});
   const [opened, setOpened] = useState<AcquisitionResult | null>(null);
+  const username = session?.user.username;
+
+  // The listener's own requests, so a status survives leaving the page and
+  // an approval shows up on the card without another search.
+  const ownRequests = useQuery({
+    queryKey: ["acquisition", "requests", "mine", username ?? null],
+    queryFn: () => getMyAcquisitionRequests(username ?? ""),
+    enabled: Boolean(username),
+    refetchInterval: 5000,
+    staleTime: 0,
+  });
+
+  const persisted = useMemo(() => {
+    const map: Record<string, Outcome> = {};
+    for (const request of ownRequests.data ?? []) {
+      const status = statusOfRequest(request.status);
+      if (!status) continue;
+      map[nameKey(request.artist, request.title)] = status;
+      if (request.mbid) map[`mbid:${request.mbid}`] = status;
+    }
+    return map;
+  }, [ownRequests.data]);
+
+  function labelFor(status: Outcome): string {
+    switch (status) {
+      case "acquired":
+        return t("acquisition.requested");
+      case "approved":
+        return t("acquisition.approved");
+      case "pending":
+        return t("acquisition.pending");
+      case "refused":
+        return t("acquisition.refused");
+      case "notfound":
+        return t("acquisition.notFound");
+      case "unauthorized":
+        return t("acquisition.signIn");
+      case "failed":
+        return t("acquisition.failed");
+      case "busy":
+        return "…";
+      default:
+        return t("acquisition.request");
+    }
+  }
+
+  function statusFor(result: AcquisitionResult): Outcome {
+    return (
+      state[result.mbid] ??
+      persisted[`mbid:${result.mbid}`] ??
+      persisted[nameKey(result.artist, result.title)] ??
+      "idle"
+    );
+  }
+
+  function isDone(status: Outcome): boolean {
+    return (
+      status === "acquired" ||
+      status === "approved" ||
+      status === "pending" ||
+      status === "refused" ||
+      status === "unauthorized"
+    );
+  }
 
   if (searching) {
     return (
@@ -70,6 +160,7 @@ export function AcquisitionResults({
     setState((current) => ({ ...current, [result.mbid]: "busy" }));
     const outcome = await requestAcquisition(result);
     setState((current) => ({ ...current, [result.mbid]: outcome }));
+    void ownRequests.refetch();
   }
 
   return (
@@ -78,26 +169,12 @@ export function AcquisitionResults({
       <p className="muted acquisition-hint">{t("acquisition.sectionHint")}</p>
       <ul className="grid acquisition-grid">
         {results.map((result) => {
-          const status = state[result.mbid] ?? "idle";
+          const status = statusFor(result);
+          const label = labelFor(status);
+          const done = isDone(status);
           const detail = [result.artist, result.year, result.kind]
             .filter((part) => part !== null && part !== "")
             .join(" · ");
-          const label =
-            status === "acquired"
-              ? t("acquisition.requested")
-              : status === "pending"
-                ? t("acquisition.pending")
-                : status === "notfound"
-                  ? t("acquisition.notFound")
-                  : status === "unauthorized"
-                    ? t("acquisition.signIn")
-                    : status === "failed"
-                      ? t("acquisition.failed")
-                      : t("acquisition.request");
-          const done =
-            status === "acquired" ||
-            status === "pending" ||
-            status === "unauthorized";
           return (
             <li key={result.mbid} className="release-item">
               <button
@@ -109,22 +186,40 @@ export function AcquisitionResults({
                 <strong>{result.title}</strong>
                 <span className="muted">{detail}</span>
               </button>
-              <button
-                type="button"
-                className={`release-request state-${status}`}
-                disabled={status === "busy" || done}
-                aria-label={`${label}: ${result.title}`}
-                title={label}
-                onClick={() => void request(result)}
-              >
-                <Icon name="download" size={16} />
-              </button>
+              {status !== "idle" && status !== "busy" ? (
+                <span
+                  className={`release-state state-${status}`}
+                  aria-live="polite"
+                >
+                  {label}
+                </span>
+              ) : null}
+              {!done ? (
+                <button
+                  type="button"
+                  className={`release-request state-${status}`}
+                  disabled={status === "busy"}
+                  aria-label={`${label}: ${result.title}`}
+                  title={label}
+                  onClick={() => void request(result)}
+                >
+                  <Icon name="download" size={16} />
+                </button>
+              ) : null}
             </li>
           );
         })}
       </ul>
       {opened ? (
-        <ReleaseDialog result={opened} onClose={() => setOpened(null)} />
+        <ReleaseDialog
+          result={opened}
+          status={statusFor(opened)}
+          onStatus={(status) => {
+            setState((current) => ({ ...current, [opened.mbid]: status }));
+            void ownRequests.refetch();
+          }}
+          onClose={() => setOpened(null)}
+        />
       ) : null}
     </section>
   );

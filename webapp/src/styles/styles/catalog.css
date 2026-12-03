@@ -675,6 +675,30 @@ button.danger {
   color: var(--danger);
 }
 
+/* The card says what became of a request in words, not only in a tooltip:
+   "Awaiting approval", "Approved", "Refused". */
+.release-state {
+  justify-self: start;
+  margin-top: var(--space-1);
+  padding: 0.1rem var(--space-2);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.release-state.state-pending {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+
+.release-state.state-refused,
+.release-state.state-notfound {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
 /* The release details dialog (a native <dialog>). */
 .release-dialog[open] {
   display: grid;

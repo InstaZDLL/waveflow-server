@@ -117,6 +117,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "acquisition.request": "Request",
   "acquisition.requested": "Requested",
   "acquisition.pending": "等待核准",
+  "acquisition.approved": "已核准",
+  "acquisition.refused": "已拒絕",
   "acquisition.signIn": "登入後請求",
   "acquisition.failed": "Failed — try again",
   "acquisition.sectionTitle": "From indexers",

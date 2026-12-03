@@ -54,7 +54,9 @@ export async function searchAcquisition(
  */
 export type RequestStatus =
   | "acquired"
+  | "approved"
   | "pending"
+  | "refused"
   | "notfound"
   | "unauthorized"
   | "failed";
@@ -171,6 +173,28 @@ export async function getAcquisitionRequests(): Promise<AcquireRequest[]> {
     const res = await fetch(serverUrl("/acquire/admin/requests"), {
       headers: authHeaders(),
     });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { requests?: AcquireRequest[] };
+    return body.requests ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The signed-in listener's own requests. The cards read this so "requested",
+ * "awaiting approval" or "approved" survives a reload, exactly as the queue
+ * behind them does.
+ */
+export async function getMyAcquisitionRequests(
+  user: string,
+): Promise<AcquireRequest[]> {
+  if (!user) return [];
+  try {
+    const res = await fetch(
+      serverUrl(`/acquire/requests?user=${encodeURIComponent(user)}`),
+      { headers: authHeaders() },
+    );
     if (!res.ok) return [];
     const body = (await res.json()) as { requests?: AcquireRequest[] };
     return body.requests ?? [];

@@ -21,16 +21,20 @@ type Outcome = RequestStatus | "busy" | "idle";
  */
 export function ReleaseDialog({
   result,
+  status,
+  onStatus,
   onClose,
 }: {
   result: AcquisitionResult;
+  status: Outcome;
+  onStatus: (status: RequestStatus) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const frame = useRef<HTMLDialogElement | null>(null);
   const [detail, setDetail] = useState<ReleaseDetail | null>(null);
   const [failed, setFailed] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>("idle");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const dialog = frame.current;
@@ -56,29 +60,38 @@ export function ReleaseDialog({
   }
 
   async function request() {
-    setOutcome("busy");
-    setOutcome(await requestAcquisition(result));
+    setBusy(true);
+    const next = await requestAcquisition(result);
+    setBusy(false);
+    onStatus(next);
   }
 
   const meta = [result.artist, result.year, result.kind]
     .filter((part) => part !== null && part !== "")
     .join(" · ");
   const tracks = detail?.tracks ?? [];
+  const outcome: Outcome = busy ? "busy" : status;
   const label =
     outcome === "acquired"
       ? t("acquisition.requested")
-      : outcome === "pending"
-        ? t("acquisition.pending")
-        : outcome === "notfound"
-          ? t("acquisition.notFound")
-          : outcome === "unauthorized"
-            ? t("acquisition.signIn")
-            : outcome === "failed"
-              ? t("acquisition.failed")
-              : t("acquisition.request");
+      : outcome === "approved"
+        ? t("acquisition.approved")
+        : outcome === "pending"
+          ? t("acquisition.pending")
+          : outcome === "refused"
+            ? t("acquisition.refused")
+            : outcome === "notfound"
+              ? t("acquisition.notFound")
+              : outcome === "unauthorized"
+                ? t("acquisition.signIn")
+                : outcome === "failed"
+                  ? t("acquisition.failed")
+                  : t("acquisition.request");
   const done =
     outcome === "acquired" ||
+    outcome === "approved" ||
     outcome === "pending" ||
+    outcome === "refused" ||
     outcome === "unauthorized";
 
   return (

@@ -120,6 +120,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "acquisition.request": "Request",
   "acquisition.requested": "Requested",
   "acquisition.pending": "승인 대기 중",
+  "acquisition.approved": "승인됨",
+  "acquisition.refused": "거절됨",
   "acquisition.signIn": "요청하려면 로그인하세요",
   "acquisition.failed": "Failed — try again",
   "acquisition.sectionTitle": "From indexers",
