@@ -1,12 +1,11 @@
-// The acquisition sidecar, as the search screen sees it (WaveFlow Acquisition).
+// The acquisition sidecar, as the web client sees it (WaveFlow Acquisition).
 //
-// A separate service from the library server: the results are MusicBrainz
-// release groups, not songs, and asking for one never touches the catalogue.
-// `serverUrl` still applies, so every route resolves under Home Assistant's
-// ingress prefix like the rest. There is no bearer here because the sidecar
-// sits behind the same nginx vhost and holds no library data of its own.
+// Search and covers are public to signed-in viewers; requesting and the admin
+// dashboard carry the WaveFlow session bearer, which the sidecar verifies
+// against the library server to learn whether the caller is an administrator.
 
 import { serverUrl } from "./base";
+import { session } from "./client";
 
 /** One MusicBrainz release group, as the sidecar presents it. */
 export type AcquisitionResult = {
@@ -23,11 +22,16 @@ export function acquisitionCoverUrl(mbid: string): string {
   return serverUrl(`/acquire/cover?mbid=${encodeURIComponent(mbid)}`);
 }
 
-/**
- * Ask MusicBrainz (through the sidecar) for release groups matching `query`.
- * Any failure — the sidecar down, the tunnel gone, a timeout — reads as "no
- * releases": the search screen must still show the library's own answer.
- */
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
+  const token = session?.access_token;
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
+}
+
+/** Ask MusicBrainz (through the sidecar) for release groups matching `query`. */
 export async function searchAcquisition(
   query: string,
   signal?: AbortSignal,
@@ -45,32 +49,44 @@ export async function searchAcquisition(
 }
 
 /**
- * Request a release. The sidecar finds the best indexer row for it and hands
- * that to rqbit; the torrent never reaches this client.
- *
- * `"notfound"` is a distinct answer: the indexer has no release matching the
- * album (only, perhaps, the artist's others), which is different from a
- * transport failure and is worth saying.
+ * Request a release. An administrator acquires at once ("acquired" /
+ * "notfound"); anyone else is queued for approval ("pending").
  */
-export type RequestOutcome = "done" | "notfound" | "failed";
+export type RequestStatus =
+  | "acquired"
+  | "pending"
+  | "notfound"
+  | "unauthorized"
+  | "failed";
 
 export async function requestAcquisition(
   result: AcquisitionResult,
-): Promise<RequestOutcome> {
+): Promise<RequestStatus> {
   try {
-    const res = await fetch(serverUrl("/acquire/acquire"), {
+    const res = await fetch(serverUrl("/acquire/request"), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: authHeaders(),
       body: JSON.stringify({
-        mbid: result.mbid,
         artist: result.artist,
         title: result.title,
         year: result.year,
+        mbid: result.mbid,
+        user: session?.user.username,
       }),
     });
-    if (res.ok) return "done";
-    if (res.status === 404) return "notfound";
-    return "failed";
+    if (res.status === 401 || res.status === 403) return "unauthorized";
+    if (!res.ok) return "failed";
+    const body = (await res.json()) as { status?: string };
+    switch (body.status) {
+      case "acquired":
+        return "acquired";
+      case "pending":
+        return "pending";
+      case "notfound":
+        return "notfound";
+      default:
+        return "failed";
+    }
   } catch {
     return "failed";
   }
@@ -105,5 +121,88 @@ export async function getAcquisitionRelease(
     return (await res.json()) as ReleaseDetail;
   } catch {
     return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Admin: live stats, the approval queue, and gaps
+// ---------------------------------------------------------------------------
+
+/** One dashboard sample (bytes/second and queue depth). */
+export type StatSample = {
+  t: number;
+  down_bps: number;
+  up_bps: number;
+  active: number;
+  queued: number;
+  down_bytes: number;
+  up_bytes: number;
+};
+
+/** A release requested by a person, and what became of it. */
+export type AcquireRequest = {
+  id: string;
+  artist: string;
+  title: string;
+  year: number | null;
+  mbid: string | null;
+  user: string | null;
+  /** pending | approved | refused | notfound */
+  status: string;
+  created_at: number;
+  decided_by: string | null;
+};
+
+export async function getAcquisitionStats(): Promise<StatSample[]> {
+  try {
+    const res = await fetch(serverUrl("/acquire/admin/stats"), {
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { history?: StatSample[] };
+    return body.history ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getAcquisitionRequests(): Promise<AcquireRequest[]> {
+  try {
+    const res = await fetch(serverUrl("/acquire/admin/requests"), {
+      headers: authHeaders(),
+    });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { requests?: AcquireRequest[] };
+    return body.requests ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function approveAcquisitionRequest(
+  id: string,
+): Promise<string | null> {
+  try {
+    const res = await fetch(
+      serverUrl(`/acquire/admin/requests/${encodeURIComponent(id)}/approve`),
+      { method: "POST", headers: authHeaders() },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { status?: string };
+    return body.status ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function refuseAcquisitionRequest(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(
+      serverUrl(`/acquire/admin/requests/${encodeURIComponent(id)}/refuse`),
+      { method: "POST", headers: authHeaders() },
+    );
+    return res.ok;
+  } catch {
+    return false;
   }
 }

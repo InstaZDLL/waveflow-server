@@ -20,6 +20,7 @@ import {
 import { useI18n } from "../../../state/i18n";
 import { useLibraryScope } from "../../../state/library-scope";
 import { AccountRemoval } from "./account-removal";
+import { AcquisitionPanel } from "./acquisition";
 import { NowPlayingPanel, ScanProgress, TranscodingPanel } from "./activity";
 import { ApiTokensPanel, CredentialForm } from "./credentials";
 import { IdentityLinkPanel } from "./identity";
@@ -314,6 +315,7 @@ export function AdminPage() {
           </article>
         ))}
       </div>
+      <AcquisitionPanel />
       <NowPlayingPanel />
       <TranscodingPanel />
       <UpdatesPanel />

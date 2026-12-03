@@ -119,6 +119,8 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "acquisition.seeds": "Seeders",
   "acquisition.request": "Request",
   "acquisition.requested": "Requested",
+  "acquisition.pending": "승인 대기 중",
+  "acquisition.signIn": "요청하려면 로그인하세요",
   "acquisition.failed": "Failed — try again",
   "acquisition.sectionTitle": "From indexers",
   "acquisition.sectionHint":

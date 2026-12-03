@@ -6,13 +6,13 @@ import {
   acquisitionCoverUrl,
   getAcquisitionRelease,
   type ReleaseDetail,
-  type RequestOutcome,
+  type RequestStatus,
   requestAcquisition,
 } from "../../api/acquisition";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
 
-type Outcome = RequestOutcome | "busy" | "idle";
+type Outcome = RequestStatus | "busy" | "idle";
 
 /**
  * A MusicBrainz release group opened from a search card: its sleeve, metadata
@@ -65,13 +65,21 @@ export function ReleaseDialog({
     .join(" · ");
   const tracks = detail?.tracks ?? [];
   const label =
-    outcome === "done"
+    outcome === "acquired"
       ? t("acquisition.requested")
-      : outcome === "notfound"
-        ? t("acquisition.notFound")
-        : outcome === "failed"
-          ? t("acquisition.failed")
-          : t("acquisition.request");
+      : outcome === "pending"
+        ? t("acquisition.pending")
+        : outcome === "notfound"
+          ? t("acquisition.notFound")
+          : outcome === "unauthorized"
+            ? t("acquisition.signIn")
+            : outcome === "failed"
+              ? t("acquisition.failed")
+              : t("acquisition.request");
+  const done =
+    outcome === "acquired" ||
+    outcome === "pending" ||
+    outcome === "unauthorized";
 
   return (
     <dialog
@@ -111,7 +119,7 @@ export function ReleaseDialog({
           <button
             type="button"
             className="request-release"
-            disabled={outcome === "busy" || outcome === "done"}
+            disabled={outcome === "busy" || done}
             onClick={() => void request()}
           >
             <Icon name="download" size={16} />

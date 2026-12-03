@@ -665,7 +665,8 @@ button.danger {
   cursor: default;
 }
 
-.release-request.state-done {
+.release-request.state-acquired,
+.release-request.state-pending {
   color: var(--accent);
 }
 

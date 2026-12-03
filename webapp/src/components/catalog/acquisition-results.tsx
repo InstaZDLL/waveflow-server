@@ -3,14 +3,14 @@ import { useState } from "react";
 import {
   type AcquisitionResult,
   acquisitionCoverUrl,
-  type RequestOutcome,
+  type RequestStatus,
   requestAcquisition,
 } from "../../api/acquisition";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
 import { ReleaseDialog } from "./release-dialog";
 
-type Outcome = RequestOutcome | "busy" | "idle";
+type Outcome = RequestStatus | "busy" | "idle";
 
 /**
  * A release group's cover, proxied by the sidecar. A missing cover falls back
@@ -83,13 +83,21 @@ export function AcquisitionResults({
             .filter((part) => part !== null && part !== "")
             .join(" · ");
           const label =
-            status === "done"
+            status === "acquired"
               ? t("acquisition.requested")
-              : status === "notfound"
-                ? t("acquisition.notFound")
-                : status === "failed"
-                  ? t("acquisition.failed")
-                  : t("acquisition.request");
+              : status === "pending"
+                ? t("acquisition.pending")
+                : status === "notfound"
+                  ? t("acquisition.notFound")
+                  : status === "unauthorized"
+                    ? t("acquisition.signIn")
+                    : status === "failed"
+                      ? t("acquisition.failed")
+                      : t("acquisition.request");
+          const done =
+            status === "acquired" ||
+            status === "pending" ||
+            status === "unauthorized";
           return (
             <li key={result.mbid} className="release-item">
               <button
@@ -104,7 +112,7 @@ export function AcquisitionResults({
               <button
                 type="button"
                 className={`release-request state-${status}`}
-                disabled={status === "busy" || status === "done"}
+                disabled={status === "busy" || done}
                 aria-label={`${label}: ${result.title}`}
                 title={label}
                 onClick={() => void request(result)}

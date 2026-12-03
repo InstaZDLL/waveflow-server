@@ -604,3 +604,175 @@
 .account-removal > p {
   margin: 0;
 }
+
+/* --------------------------------------------------------------------------
+   Acquisition: the dashboard inside Administration. Live curves, the approval
+   queue, and the gaps — what nobody could find.
+   -------------------------------------------------------------------------- */
+
+.acquisition-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.acq-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.acq-totals > div {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--space-2);
+  background: var(--panel-soft);
+}
+
+.acq-totals span {
+  font-size: var(--text-xs);
+}
+
+.acq-totals strong {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.acq-chart {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.acq-chart svg {
+  width: 100%;
+  height: 9rem;
+  overflow: visible;
+  border: 1px solid var(--line);
+  border-radius: var(--space-2);
+  background: var(--panel-soft);
+}
+
+.acq-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.acq-line-down {
+  stroke: var(--accent);
+}
+
+.acq-line-up {
+  stroke: var(--warn);
+}
+
+.acq-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.acq-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.acq-key::before {
+  content: "";
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.acq-key-down {
+  color: var(--accent);
+}
+
+.acq-key-up {
+  color: var(--warn);
+}
+
+.acq-requests {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.acq-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--space-2);
+  background: var(--panel-soft);
+}
+
+.acq-request-text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.acq-request-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acq-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.acq-status {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+}
+
+.acq-status.status-approved {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.acq-status.status-refused,
+.acq-status.status-notfound {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.acq-status.status-pending {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.acq-decided > summary {
+  cursor: pointer;
+  margin-bottom: var(--space-2);
+}
+
+@media (max-width: 40rem) {
+  .acq-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .acq-request {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

@@ -116,6 +116,8 @@ export const library = {
   "acquisition.seeds": "Seeders",
   "acquisition.request": "Request",
   "acquisition.requested": "Requested",
+  "acquisition.pending": "Awaiting approval",
+  "acquisition.signIn": "Sign in to request",
   "acquisition.failed": "Failed — try again",
   "acquisition.sectionTitle": "Not in your library",
   "acquisition.sectionHint":
