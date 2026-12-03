@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { searchQuery } from "../../api/queries";
+import { acquisitionSearchQuery, searchQuery } from "../../api/queries";
+import { AcquisitionResults } from "../../components/catalog/acquisition-results";
 import { AlbumGrid } from "../../components/catalog/album-grid";
 import { SongTable } from "../../components/catalog/song-table";
 import { Loading, PageHeader } from "../../components/layout/page-shell";
@@ -26,6 +27,12 @@ export function SearchPage() {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const { data: value, error } = useQuery(searchQuery(submitted, scope));
+  // The same needle, asked of the acquisition sidecar. Its own answer and its
+  // own failure: a search the library cannot answer must not be a search that
+  // failed, and the indexers are where the missing thing is found.
+  const { data: releases, isLoading: acquiring } = useQuery(
+    acquisitionSearchQuery(submitted),
+  );
 
   /**
    * The question follows the typing, once the typing pauses.
@@ -45,6 +52,13 @@ export function SearchPage() {
     const timer = setTimeout(() => setSubmitted(needle), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [query, submitted]);
+
+  const libraryEmpty =
+    value != null &&
+    value.artists.length === 0 &&
+    value.albums.length === 0 &&
+    value.songs.length === 0;
+  const releasesEmpty = releases == null || releases.length === 0;
 
   return (
     <section>
@@ -108,22 +122,17 @@ export function SearchPage() {
               <SongTable songs={value.songs} />
             </>
           )}
-          {value.artists.length === 0 &&
-            value.albums.length === 0 &&
-            value.songs.length === 0 && (
-              <p className="muted">
-                {t("search.empty")}
-                {" "}
-                <a
-                  href={`/acquire/?q=${encodeURIComponent(submitted)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="request-link"
-                >
-                  {t("search.requestLink")}
-                </a>
-              </p>
-            )}
+          {/* The indexers' answer sits under the library's, styled as its own
+              table. When the library found nothing, this is the whole screen;
+              when it found something, this is the other versions a person may
+              prefer. Asking is one click, and no page is left to visit. */}
+          <AcquisitionResults
+            results={releases ?? []}
+            searching={submitted.length > 0 && acquiring}
+          />
+          {libraryEmpty && releasesEmpty && !acquiring && (
+            <p className="muted">{t("search.empty")}</p>
+          )}
         </>
       )}
     </section>

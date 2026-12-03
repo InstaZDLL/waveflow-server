@@ -120,6 +120,17 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "search.empty": "見つかりませんでした。",
   "search.request": "ライブラリにありませんか？ {request}",
   "search.requestLink": "リクエスト",
+  "acquisition.title": "Release",
+  "acquisition.size": "Size",
+  "acquisition.seeds": "Seeders",
+  "acquisition.request": "Request",
+  "acquisition.requested": "Requested",
+  "acquisition.failed": "Failed — try again",
+  "acquisition.sectionTitle": "From indexers",
+  "acquisition.sectionHint":
+    "Not in your library. Request a release and the sidecar downloads it over the private tunnel.",
+  "acquisition.searching": "Searching indexers…",
+  "acquisition.none": "The indexers answered nothing for this search.",
   "search.thisLibrary": "{library}を検索しています。",
   "genres.detail": { one: "{count}ジャンル", other: "{count}ジャンル" },
   "genres.empty":

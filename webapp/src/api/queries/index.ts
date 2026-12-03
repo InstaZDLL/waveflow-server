@@ -23,6 +23,7 @@ export {
   signInMethodsQuery,
 } from "./administration";
 export {
+  acquisitionSearchQuery,
   albumQuery,
   albumsQuery,
   artistAlbumsQuery,
