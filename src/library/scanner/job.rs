@@ -26,6 +26,18 @@ impl ScanManager {
         let library = settings.library;
         tokio::fs::create_dir_all(&self.artwork_dir).await?;
         let root = tokio::fs::canonicalize(&library.root_path).await?;
+        // Registered before roots were checked against the server's own
+        // folders: the walk leaves those folders out (and refuses a root that
+        // is one of them) and the watcher ignores them, but the operator
+        // should move it.
+        if let Some(own) = self.own_dirs.held_by(&root) {
+            tracing::warn!(
+                library_id = %library.id,
+                root = %root.display(),
+                holds = %own.display(),
+                "this library's root holds a folder the server writes to; that folder is left out of the scan, and the root should be moved to the music itself"
+            );
+        }
         let follow_links = settings.follow_links;
         // The folders a followed link may reach outside the root, and every
         // other library's root, which none may reach into. Resolved when the
@@ -78,6 +90,7 @@ impl ScanManager {
         } = tokio::task::spawn_blocking({
             let root = root.clone();
             let scope = scope.clone();
+            let own_dirs = self.own_dirs.clone();
             move || {
                 let link_roots = link_roots.map(|roots| roots.resolved()).unwrap_or_default();
                 let libraries: Vec<PathBuf> = other_roots
@@ -90,6 +103,7 @@ impl ScanManager {
                         follow_links,
                         link_roots: &link_roots,
                         libraries: &libraries,
+                        own_dirs: &own_dirs,
                     },
                     scope.as_deref(),
                 )

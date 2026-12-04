@@ -1062,6 +1062,20 @@ on a share), `@eaDir`, `#recycle` and `#snapshot` (Synology), `$RECYCLE.BIN`
 and `System Volume Information` (Windows), and `lost+found`. The one exception
 is `.waveflow-managed` at the library root, where received files land.
 
+The server's own folders are never scanned either: the data directory, the
+folders of the database and the instance key when they are elsewhere, and the
+artwork, transcode cache, canvas and podcast folders. A library root may not
+hold one of them, so creating or moving a library at `/`, or at a folder above
+`WAVEFLOW_DATA_DIR`, is refused. A library *inside* the data directory is
+allowed and scanned as any other; only the server's folders beside it are left
+out. Point a library at the music itself — in the
+Docker image, `/music`. A library registered at such a root by an earlier
+version still works, without those folders, and every scan of it logs a
+warning naming the root to move. A followed link into one of them is skipped,
+from inside the root or through `WAVEFLOW_LINK_ROOTS`, and so is a folder of
+theirs reached through a link to a folder above them. A library whose root
+*is* one of them fails its scans until it is moved.
+
 To leave out more, put a **`.waveflowignore`** file in any folder. Its syntax is
 `.gitignore`'s and applies to that folder and below:
 

@@ -125,6 +125,8 @@ enum SkippedLink {
     Broken,
     /// It leads back to one of its own ancestors.
     Loop,
+    /// Its target lies in one of the server's own folders.
+    ServerFolder,
 }
 
 impl SkippedLink {
@@ -134,6 +136,7 @@ impl SkippedLink {
             Self::Outside => "its target is outside the library",
             Self::Broken => "its target cannot be read",
             Self::Loop => "it leads back to a folder above it",
+            Self::ServerFolder => "its target is in a folder the server writes to",
         }
     }
 }
@@ -173,6 +176,9 @@ pub(super) struct Reach<'a> {
     pub(super) follow_links: bool,
     pub(super) link_roots: &'a [PathBuf],
     pub(super) libraries: &'a [PathBuf],
+    /// The server's own folders, which the walk never enters: a root that
+    /// holds one predates the check that refuses it.
+    pub(super) own_dirs: &'a crate::library::own_dirs::OwnDirs,
 }
 
 impl Reach<'_> {
@@ -320,6 +326,7 @@ fn admit(
     }
     // By the name the walk sees, a link's own included (decision 1).
     if built_in_exclusion(entry.file_name(), base + entry.depth(), is_dir)
+        || (is_dir && reach.own_dirs.is_own(path))
         || walk.ignored(root, path, is_dir)
     {
         walk.excluded += 1;
@@ -331,6 +338,9 @@ fn admit(
             Some(SkippedLink::NotFollowed)
         } else {
             match fs::canonicalize(path) {
+                Ok(target) if reach.own_dirs.keeps_out(root, &target) => {
+                    Some(SkippedLink::ServerFolder)
+                }
                 Ok(target) if reach.admits_target(&target) => None,
                 Ok(_) => Some(SkippedLink::Outside),
                 Err(_) => Some(SkippedLink::Broken),
@@ -340,16 +350,24 @@ fn admit(
             walk.skip_link(&relative_to(root, path), why);
             return false;
         }
-    } else if is_dir && reach.follow_links && !reach.link_roots.is_empty() {
-        // A folder that is no link itself, reached through one into an
-        // allowed folder, may be another library's root: the link that led
-        // here stops at it, and is counted as skipped there.
-        match fs::canonicalize(path) {
-            Ok(target) if reach.admits_target(&target) => {}
-            _ => {
-                walk.skip_link(&relative_to(root, path), SkippedLink::Outside);
-                return false;
+    } else if is_dir && reach.follow_links {
+        // A folder that is no link itself, reached through one: a link to a
+        // parent of a server folder leads into it by its own path, and the
+        // walk would read the server's caches as music. With link roots, it
+        // may also be another library's root: the link that led here stops
+        // at it, and is counted as skipped there.
+        let target = fs::canonicalize(path).ok();
+        let why = match &target {
+            Some(target) if reach.own_dirs.keeps_out(root, target) => {
+                Some(SkippedLink::ServerFolder)
             }
+            Some(target) if reach.admits_target(target) => None,
+            _ if reach.link_roots.is_empty() => None,
+            _ => Some(SkippedLink::Outside),
+        };
+        if let Some(why) = why {
+            walk.skip_link(&relative_to(root, path), why);
+            return false;
         }
     }
     if is_dir {
@@ -478,7 +496,10 @@ fn enter_scope(
             // whole, holds it.
             return Some((current, depth - 1));
         }
+        // A server folder is left out of a scoped walk as of a full one: a
+        // scope saved before the check, or a watcher's, may name one.
         if built_in_exclusion(std::ffi::OsStr::new(name), depth, true)
+            || reach.own_dirs.is_own(&next)
             || state.ignored(root, &next, true)
         {
             state.excluded += 1;
@@ -519,6 +540,11 @@ pub(super) fn discover_audio(
     scope: Option<&[String]>,
 ) -> anyhow::Result<Discovery> {
     let root = reach.root;
+    // A root that is itself one of the server's folders has no music of its
+    // own to give: walked, it would index the server's caches.
+    if reach.own_dirs.is_own(root) {
+        anyhow::bail!("the library root is a folder the server writes to");
+    }
     let walk = std::cell::RefCell::new(WalkState::default());
     match load_rules(root, true) {
         Rules::Matcher(rules) => {

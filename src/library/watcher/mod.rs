@@ -181,6 +181,22 @@ pub fn library_of(libraries: &HashMap<Uuid, LibraryRecord>, path: &Path) -> Opti
         .map(|(_, id)| id)
 }
 
+/// The library a change at `path` is news for: the one that holds it, unless
+/// the change is the server's own write — its database, its caches — under a
+/// root that holds them, or anything under a root that *is* one of the
+/// server's folders, whose scans fail and so write again themselves.
+/// Answering those would have a scan write again, and wake the watcher
+/// again, for ever.
+pub fn library_changed(
+    libraries: &HashMap<Uuid, LibraryRecord>,
+    own_dirs: &crate::library::own_dirs::OwnDirs,
+    path: &Path,
+) -> Option<Uuid> {
+    let library_id = library_of(libraries, path)?;
+    let root = &libraries.get(&library_id)?.root_path;
+    (!own_dirs.is_own(root) && !own_dirs.keeps_out(root, path)).then_some(library_id)
+}
+
 /// The folder a change at `path` was in, relative to the root of the library
 /// that holds it, as a scoped scan names folders — or `None` when only the
 /// whole library can say what it was: a change at the root itself.
@@ -255,7 +271,9 @@ pub fn spawn(scanner: ScanManager, db: Database, delay: Duration) -> tokio::task
                         }
                         Ok(event) if relevant(&event) => {
                             for path in &event.paths {
-                                let Some(library_id) = library_of(&watched, path) else {
+                                let Some(library_id) =
+                                    library_changed(&watched, scanner.own_dirs(), path)
+                                else {
                                     continue;
                                 };
                                 let folder = scopable
@@ -272,7 +290,9 @@ pub fn spawn(scanner: ScanManager, db: Database, delay: Duration) -> tokio::task
                         Ok(_) => {}
                         Err(error) => {
                             for path in &error.paths {
-                                if let Some(library_id) = library_of(&watched, path) {
+                                if let Some(library_id) =
+                                    library_changed(&watched, scanner.own_dirs(), path)
+                                {
                                     settle.touch(library_id, now);
                                 }
                             }

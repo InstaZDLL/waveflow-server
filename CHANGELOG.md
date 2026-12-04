@@ -49,6 +49,22 @@ session the provider opened, instead of `204`. The schema gains a table,
   check now fails when a workflow, an image or `.gitlab-ci.yml` names another
   version. Building from source needs Rust 1.100 or later.
 
+### Fixed
+
+- **A library can no longer hold the server's own data.** A library whose
+  root held the data directory — `/`, the whole file system, say — had the
+  watcher answer every write to the database with a
+  scan, which wrote to the database again: one core busy for good, and
+  requests waiting minutes on the writer. Creating or moving a library now
+  refuses a root that holds the data directory, the folders of the database
+  and the instance key, or the artwork, transcode cache, canvas or podcast
+  folders, over the API, the command line and setup. For a library already
+  registered at a folder above one of them, the scan leaves that folder out,
+  links into it included, the watcher ignores what happens in it, and each
+  scan logs a warning naming the root to move. One registered at such a
+  folder itself fails its scans, saying so, until it is moved. A library
+  inside the data directory is not affected.
+
 ## [2.4.0] — 2026-12-01
 
 The schema gains two tables, `account_oidc_identity` and

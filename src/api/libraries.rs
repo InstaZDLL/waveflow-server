@@ -79,7 +79,8 @@ pub async fn create_library(
 /// The one way a library comes to exist over HTTP: the administration route,
 /// and setup when `WAVEFLOW_MUSIC_DIR` names the first library's folder. A
 /// path that is not a directory, or is a symbolic link, is refused, as is an
-/// empty name.
+/// empty name, and so is a folder that holds one the server writes to: `/`
+/// would have the watcher answer the database's own writes with scans.
 pub(super) async fn register_library(
     state: &AppState,
     owner: Uuid,
@@ -96,6 +97,9 @@ pub(super) async fn register_library(
     let canonical = tokio::fs::canonicalize(path)
         .await
         .map_err(|_| ApiError::Validation)?;
+    if state.scanner.own_dirs().held_by(&canonical).is_some() {
+        return Err(ApiError::Validation);
+    }
     let library_id = state
         .db
         .create_library(

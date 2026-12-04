@@ -5,6 +5,7 @@
 pub mod credit_split;
 pub mod link_roots;
 pub mod lyrics;
+pub mod own_dirs;
 pub mod pid;
 pub mod playlist_file;
 pub mod scanner;

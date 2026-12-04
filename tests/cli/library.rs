@@ -210,3 +210,71 @@ async fn the_cli_renames_moves_purges_and_deletes_a_library() {
     assert_eq!(count(&state, "SELECT COUNT(*) FROM track").await, 0);
     assert!(moved.join("Kept.wav").exists(), "a file was touched");
 }
+
+/// The command line refuses a root that holds the data directory, as the API
+/// does, and says which folder it holds; a root inside it is accepted.
+#[tokio::test]
+async fn the_cli_refuses_a_root_that_holds_the_data_directory() {
+    let (temp, config, state) = test_app().await;
+    inserted_account(&state, "roots-owner", "admin").await;
+    let wide = temp.path().to_string_lossy().into_owned();
+    let error = run_cli(
+        &state,
+        &[
+            "library",
+            "add",
+            "--owner",
+            "roots-owner",
+            "--name",
+            "Wide",
+            "--path",
+            &wide,
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("holds"),
+        "unexpected error: {error}"
+    );
+    assert_eq!(state.db.all_libraries().await.unwrap().len(), 0);
+
+    let music = config.data_dir.join("roots-music");
+    std::fs::create_dir_all(&music).unwrap();
+    let wide = std::fs::canonicalize(temp.path()).unwrap();
+    let library = state
+        .db
+        .create_library(
+            state
+                .db
+                .account_by_username("roots-owner")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            "Inside",
+            &std::fs::canonicalize(&music).unwrap(),
+            waveflow_server::storage::database::LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    let moved = run_cli(
+        &state,
+        &[
+            "library",
+            "set-path",
+            "--actor",
+            "roots-owner",
+            "--library-id",
+            &library.to_string(),
+            "--path",
+            &wide.to_string_lossy(),
+        ],
+    )
+    .await;
+    assert!(
+        moved.is_err(),
+        "a move onto a root that holds the data directory"
+    );
+}

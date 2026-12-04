@@ -4,8 +4,11 @@ use super::purge::Removed;
 use super::*;
 
 /// A root as creating a library accepts one: an existing directory, not
-/// itself a link, stored canonical.
-async fn validated_root(path: &str) -> Result<PathBuf, ServiceError> {
+/// itself a link, holding none of the server's own folders, stored canonical.
+async fn validated_root(
+    path: &str,
+    own_dirs: &crate::library::own_dirs::OwnDirs,
+) -> Result<PathBuf, ServiceError> {
     let path = PathBuf::from(path);
     let metadata = tokio::fs::symlink_metadata(&path)
         .await
@@ -13,9 +16,13 @@ async fn validated_root(path: &str) -> Result<PathBuf, ServiceError> {
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(ServiceError::Invalid);
     }
-    tokio::fs::canonicalize(&path)
+    let canonical = tokio::fs::canonicalize(&path)
         .await
-        .map_err(|_| ServiceError::Invalid)
+        .map_err(|_| ServiceError::Invalid)?;
+    if own_dirs.held_by(&canonical).is_some() {
+        return Err(ServiceError::Invalid);
+    }
+    Ok(canonical)
 }
 
 impl DomainServices {
@@ -80,7 +87,7 @@ impl DomainServices {
             other => other.map(str::to_owned),
         };
         let root = match update.path.as_deref() {
-            Some(path) => Some(validated_root(path).await?),
+            Some(path) => Some(validated_root(path, self.scanner.own_dirs()).await?),
             None => None,
         };
         // Only what changes how the library is walked has to wait for no scan;
