@@ -183,8 +183,10 @@ pub fn library_of(libraries: &HashMap<Uuid, LibraryRecord>, path: &Path) -> Opti
 
 /// The library a change at `path` is news for: the one that holds it, unless
 /// the change is the server's own write — its database, its caches — under a
-/// root that holds them. Answering those would have a scan write again, and
-/// wake the watcher again, for ever.
+/// root that holds them, or anything under a root that *is* one of the
+/// server's folders, whose scans fail and so write again themselves.
+/// Answering those would have a scan write again, and wake the watcher
+/// again, for ever.
 pub fn library_changed(
     libraries: &HashMap<Uuid, LibraryRecord>,
     own_dirs: &crate::library::own_dirs::OwnDirs,
@@ -192,7 +194,7 @@ pub fn library_changed(
 ) -> Option<Uuid> {
     let library_id = library_of(libraries, path)?;
     let root = &libraries.get(&library_id)?.root_path;
-    (!own_dirs.keeps_out(root, path)).then_some(library_id)
+    (!own_dirs.is_own(root) && !own_dirs.keeps_out(root, path)).then_some(library_id)
 }
 
 /// The folder a change at `path` was in, relative to the root of the library

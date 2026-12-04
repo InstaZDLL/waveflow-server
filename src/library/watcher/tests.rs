@@ -305,4 +305,22 @@ fn the_server_s_own_writes_wake_no_scan() {
         library_changed(&libraries, &own_dirs, &data.join("music/b.flac")),
         Some(inside)
     );
+
+    // A root that is the data directory itself: its scans fail and write to
+    // the database, so nothing under it may wake one — a library strictly
+    // inside it still hears its music.
+    let exact = Uuid::new_v4();
+    let exact_root = data.to_string_lossy().into_owned();
+    let libraries = HashMap::from([
+        (exact, library(exact, &exact_root)),
+        (inside, library(inside, &inside_root)),
+    ]);
+    assert_eq!(
+        library_changed(&libraries, &own_dirs, &data.join("waveflow.db-wal")),
+        None
+    );
+    assert_eq!(
+        library_changed(&libraries, &own_dirs, &data.join("music/b.flac")),
+        Some(inside)
+    );
 }
