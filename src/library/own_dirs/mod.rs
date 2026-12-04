@@ -54,8 +54,7 @@ impl OwnDirs {
                 Some(config.podcasts.dir.clone()),
             ]
             .into_iter()
-            .flatten()
-            .filter(|dir| !dir.as_os_str().is_empty()),
+            .flatten(),
         )
     }
 
@@ -86,8 +85,15 @@ impl OwnDirs {
 }
 
 /// `dir` canonical when it exists; otherwise its deepest existing ancestor
-/// canonical, with the components below it appended as written.
+/// canonical, with the components below it appended as written. An empty
+/// path is the working directory: what an empty `WAVEFLOW_DATA_DIR` means,
+/// and the parent of a database or key path given as a bare file name.
 fn resolve(dir: PathBuf) -> PathBuf {
+    let dir = if dir.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        dir
+    };
     let absolute = std::path::absolute(&dir).unwrap_or(dir);
     let mut missing = Vec::new();
     let mut existing = absolute.as_path();

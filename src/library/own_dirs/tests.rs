@@ -117,3 +117,15 @@ fn a_folder_not_made_yet_is_named_by_its_resolved_parent() {
     let root = std::fs::canonicalize(&cache).unwrap();
     assert_eq!(dirs.held_by(&root), Some(root.as_path()));
 }
+
+/// An empty data directory is the working directory, and so is the parent of
+/// a database named by a bare file name: neither may drop out of the list.
+#[test]
+fn an_empty_folder_is_the_working_directory() {
+    let here = std::fs::canonicalize(".").unwrap();
+    let bare_parent = Path::new("waveflow.db").parent().unwrap().to_path_buf();
+    for dir in [PathBuf::new(), bare_parent] {
+        let dirs = OwnDirs::new([dir]);
+        assert_eq!(dirs.held_by(&here), Some(here.as_path()));
+    }
+}
