@@ -17,7 +17,8 @@ going back to 2.4.0 requires restoring a backup.
 
 **One response grows one field.** `GET /api/v2/web/auth/methods` answers
 `autostart`, `true` only when passwords are off and `WAVEFLOW_OIDC_AUTOSTART`
-is set.
+is set, wherever the request comes from: a client also checks
+`oidc.available_here` before it starts a sign-in on its own.
 
 **The web sign-out may return a body.** With `WAVEFLOW_OIDC_END_SESSION` on,
 `POST /api/v2/web/auth/logout` answers `200` with `end_session_url` for a
