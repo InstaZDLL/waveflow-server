@@ -219,6 +219,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRequestedBy": "Solicitado por {user}",
   "admin.acqUnknownUser": "un oyente",
   "admin.acqPending": "En espera",
+  "admin.acqAcquiring": "Buscando…",
   "admin.acqApproved": "Adquirido",
   "admin.acqRefused": "Rechazado",
   "admin.acqNotFound": "No encontrado",

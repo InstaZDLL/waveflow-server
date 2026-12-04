@@ -49,6 +49,7 @@ export async function searchAcquisition(
  */
 export type RequestStatus =
   | "acquired"
+  | "acquiring"
   | "approved"
   | "pending"
   | "refused"
@@ -74,6 +75,8 @@ export async function requestAcquisition(
     switch (body.status) {
       case "acquired":
         return "acquired";
+      case "acquiring":
+        return "acquiring";
       case "pending":
         return "pending";
       case "notfound":

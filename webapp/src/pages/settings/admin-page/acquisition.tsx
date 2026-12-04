@@ -110,11 +110,14 @@ function TransferChart({ history }: { history: StatSample[] }) {
 function statusLabel(
   status: string,
 ):
+  | "admin.acqAcquiring"
   | "admin.acqPending"
   | "admin.acqApproved"
   | "admin.acqRefused"
   | "admin.acqNotFound" {
   switch (status) {
+    case "acquiring":
+      return "admin.acqAcquiring";
     case "approved":
       return "admin.acqApproved";
     case "refused":

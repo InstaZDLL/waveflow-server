@@ -214,6 +214,7 @@ export const admin = {
   "admin.acqRequestedBy": "Requested by {user}",
   "admin.acqUnknownUser": "a listener",
   "admin.acqPending": "Waiting",
+  "admin.acqAcquiring": "Searching…",
   "admin.acqApproved": "Acquired",
   "admin.acqRefused": "Refused",
   "admin.acqNotFound": "Not found",

@@ -220,6 +220,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRequestedBy": "{user} によるリクエスト",
   "admin.acqUnknownUser": "リスナー",
   "admin.acqPending": "待機中",
+  "admin.acqAcquiring": "検索中…",
   "admin.acqApproved": "取得済み",
   "admin.acqRefused": "拒否済み",
   "admin.acqNotFound": "見つかりません",

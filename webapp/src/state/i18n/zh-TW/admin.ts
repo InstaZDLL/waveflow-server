@@ -211,6 +211,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRequestedBy": "由 {user} 請求",
   "admin.acqUnknownUser": "一位聽眾",
   "admin.acqPending": "等待中",
+  "admin.acqAcquiring": "搜尋中…",
   "admin.acqApproved": "已取得",
   "admin.acqRefused": "已拒絕",
   "admin.acqNotFound": "未找到",

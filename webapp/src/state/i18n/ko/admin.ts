@@ -217,6 +217,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRequestedBy": "{user} 님이 요청함",
   "admin.acqUnknownUser": "청취자",
   "admin.acqPending": "대기 중",
+  "admin.acqAcquiring": "검색 중…",
   "admin.acqApproved": "수집됨",
   "admin.acqRefused": "거절됨",
   "admin.acqNotFound": "찾을 수 없음",

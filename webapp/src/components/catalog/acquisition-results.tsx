@@ -22,6 +22,8 @@ function nameKey(artist: string, title: string): string {
 
 function statusOfRequest(status: string): Outcome | null {
   switch (status) {
+    case "acquiring":
+      return "acquiring";
     case "pending":
       return "pending";
     case "approved":
@@ -108,6 +110,8 @@ export function AcquisitionResults({
         return t("acquisition.requested");
       case "approved":
         return t("acquisition.approved");
+      case "acquiring":
+        return t("acquisition.searching");
       case "pending":
         return t("acquisition.pending");
       case "refused":
@@ -137,6 +141,7 @@ export function AcquisitionResults({
   function isDone(status: Outcome): boolean {
     return (
       status === "acquired" ||
+      status === "acquiring" ||
       status === "approved" ||
       status === "pending" ||
       status === "refused" ||

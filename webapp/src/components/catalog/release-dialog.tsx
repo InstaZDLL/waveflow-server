@@ -74,21 +74,24 @@ export function ReleaseDialog({
   const label =
     outcome === "acquired"
       ? t("acquisition.requested")
-      : outcome === "approved"
-        ? t("acquisition.approved")
-        : outcome === "pending"
-          ? t("acquisition.pending")
-          : outcome === "refused"
-            ? t("acquisition.refused")
-            : outcome === "notfound"
-              ? t("acquisition.notFound")
-              : outcome === "unauthorized"
-                ? t("acquisition.signIn")
-                : outcome === "failed"
-                  ? t("acquisition.failed")
-                  : t("acquisition.request");
+      : outcome === "acquiring"
+        ? t("acquisition.searching")
+        : outcome === "approved"
+          ? t("acquisition.approved")
+          : outcome === "pending"
+            ? t("acquisition.pending")
+            : outcome === "refused"
+              ? t("acquisition.refused")
+              : outcome === "notfound"
+                ? t("acquisition.notFound")
+                : outcome === "unauthorized"
+                  ? t("acquisition.signIn")
+                  : outcome === "failed"
+                    ? t("acquisition.failed")
+                    : t("acquisition.request");
   const done =
     outcome === "acquired" ||
+    outcome === "acquiring" ||
     outcome === "approved" ||
     outcome === "pending" ||
     outcome === "refused" ||
