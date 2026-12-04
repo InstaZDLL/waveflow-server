@@ -340,9 +340,11 @@ impl OidcService {
     /// `end_session_endpoint` with this client, the address to come back to
     /// and, when one was kept, the session's ID token as `id_token_hint`.
     ///
-    /// `None` when the provider publishes no such endpoint or cannot be
-    /// reached. The sign-out here has happened either way; the provider's
-    /// session is then left as it was, and the log says why.
+    /// `None` when the discovery document names no such endpoint, or cannot
+    /// be fetched while no copy under an hour old is held. The endpoint itself
+    /// is never contacted, so an address returned may still fail in the
+    /// browser. The sign-out here has happened either way; when `None`, the
+    /// provider's session is left as it was, and the log says why.
     pub async fn end_session_address(&self, id_token: Option<&str>) -> Option<String> {
         let discovery = match self.provider.discovery().await {
             Ok(discovery) => discovery,

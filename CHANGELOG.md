@@ -21,8 +21,9 @@ is set.
 
 **The web sign-out may return a body.** With `WAVEFLOW_OIDC_END_SESSION` on,
 `POST /api/v2/web/auth/logout` answers `200` with `end_session_url` for a
-session the provider opened, when the provider publishes a reachable
-`end_session_endpoint`; otherwise `204`, as before.
+session the provider opened, when the provider's discovery document names an
+`end_session_endpoint`; otherwise `204`, as before. The server reads that
+document, kept for up to an hour, and never contacts the endpoint itself.
 
 **A library root is refused where it was accepted.** Creating or moving a
 library answers the usual `422` validation error for a root that holds one of
