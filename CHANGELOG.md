@@ -10,6 +10,16 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+### Added
+
+- **A Nix flake.** `nix build github:InstaZDLL/waveflow-server` builds the
+  server, web client included, with the sandbox on; the binary finds the
+  FFmpeg of its closure, and the version is Cargo.toml's. `nixosModules.default`
+  runs it as a service. Built for x86_64 and aarch64 Linux on every pull
+  request that could break it
+  ([docs/guides/nix.md](docs/guides/nix.md), after a first flake by
+  Danguilhen in [#487](https://github.com/InstaZDLL/waveflow-server/pull/487)).
+
 ## [2.5.0] — 2026-12-04
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so

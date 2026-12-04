@@ -1,0 +1,88 @@
+name: Nix
+
+# Builds the flake (flake.nix, nix/) with the sandbox on, the web client
+# included, and runs its checks: the package, a run of the wrapped binary, and
+# the NixOS module evaluated down to its unit file.
+#
+# The flake downloads nothing outside fixed-output derivations, each held to a
+# hash in nix/package.nix: webapp/bun.lock's dependencies, and the git
+# dependency waveflow-core. A change to either lock file that leaves its hash
+# behind fails here, with the right value printed under "got:", rather than for
+# someone running `nix build`. Crates from crates.io need no hash of their own:
+# Cargo.lock's checksums are what the flake fetches them by.
+#
+# Each system builds on a runner of its own kind, so aarch64 is built, not only
+# evaluated.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "rust-toolchain.toml"
+      - "src/**"
+      - "migrations-v2/**"
+      - "assets/scalar/**"
+      - "webapp/**"
+      - "!webapp/e2e/**"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "rust-toolchain.toml"
+      - "src/**"
+      - "migrations-v2/**"
+      - "assets/scalar/**"
+      - "webapp/**"
+      - "!webapp/e2e/**"
+      - ".github/workflows/nix.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Nix (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The build runs code from the pull request, build scripts included.
+          # Leave no token behind in `.git/config` for one to read.
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          # The sandbox is the point: a build that reaches the network outside
+          # a hash fails here as it would for a user.
+          extra_nix_config: |
+            sandbox = true
+
+      - name: nix build
+        run: nix build --print-build-logs .#waveflow-server
+
+      - name: nix flake check
+        run: nix flake check --print-build-logs
