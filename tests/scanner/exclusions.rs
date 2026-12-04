@@ -443,3 +443,33 @@ async fn wavpack_and_monkeys_audio_are_not_indexed_yet() {
     assert_eq!(scan.excluded, 0, "an unindexed format is not an exclusion");
     assert_eq!(scan.errors, 0);
 }
+
+/// A library registered before roots were checked, at a folder that holds the
+/// data directory: the walk leaves the data directory out — the database, the
+/// caches and any audio file in them — and still reads the music beside it.
+#[tokio::test]
+async fn a_root_that_holds_the_data_directory_leaves_it_out() {
+    let (temp, config, state) = test_app().await;
+    let owner = insert_account(&state, "wide-root", "admin").await;
+    let wide = std::fs::canonicalize(temp.path()).unwrap();
+    std::fs::create_dir_all(wide.join("Album")).unwrap();
+    write_test_wav(&wide.join("Album/One.wav"));
+    // Where a transcode or an upload in progress could leave audio.
+    std::fs::create_dir_all(config.data_dir.join("transcode-cache")).unwrap();
+    write_test_wav_of_len(&config.data_dir.join("transcode-cache/Cached.wav"), 900);
+    let library_id = state
+        .db
+        .create_library(owner, "Wide", &wide, LibraryVisibility::Private, now_ms())
+        .await
+        .unwrap();
+    let library = LibraryRecord {
+        id: library_id,
+        name: "Wide".into(),
+        root_path: wide,
+    };
+    let scan = job(&state, owner, scan_once(&state, owner, library).await).await;
+    assert_eq!(available_paths(&state).await, ["Album/One.wav"]);
+    // The data directory, once, whatever it holds.
+    assert_eq!(scan.excluded, 1);
+    assert_eq!(scan.errors, 0);
+}

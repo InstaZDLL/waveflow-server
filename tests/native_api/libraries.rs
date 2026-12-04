@@ -715,3 +715,57 @@ async fn an_administrator_opens_and_closes_a_library_to_uploads() {
     assert_eq!(audited("library.uploads_closed").await, 1);
     assert_eq!(audited("library.uploads_opened").await, 2);
 }
+
+/// A root that holds a folder the server writes to is refused, created or
+/// moved: `/` holds the data directory, and the watcher then answered the
+/// database's own writes with scans for ever. A root kept inside the data
+/// directory is not such a root, and stays allowed.
+#[tokio::test]
+async fn a_root_that_holds_the_data_directory_is_refused() {
+    let (temp, config, state) = test_app().await;
+    let (_admin, admin_token) = account_with_token(&state, "roots-admin", "admin").await;
+    let music = config.data_dir.join("roots-music");
+    std::fs::create_dir_all(&music).unwrap();
+    let router = waveflow_server::app(&config, state);
+    let send = |request: Request<Body>| {
+        let router = router.clone();
+        async move { router.oneshot(request).await.unwrap() }
+    };
+    let create = |path: &std::path::Path| {
+        bearer_json(
+            "POST",
+            "/api/v2/libraries",
+            &admin_token,
+            serde_json::json!({
+                "name": "Roots",
+                "path": path.to_string_lossy(),
+                "visibility": "private",
+            }),
+        )
+    };
+
+    for holds in [temp.path(), config.data_dir.as_path()] {
+        let refused = send(create(holds)).await;
+        assert_eq!(
+            refused.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{} holds the data directory",
+            holds.display()
+        );
+    }
+    let created = send(create(&music)).await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let library_id = json_body(created).await["library_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let moved = send(bearer_json(
+        "PATCH",
+        &format!("/api/v2/libraries/{library_id}"),
+        &admin_token,
+        serde_json::json!({"path": temp.path().to_string_lossy()}),
+    ))
+    .await;
+    assert_eq!(moved.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

@@ -173,6 +173,9 @@ pub(super) struct Reach<'a> {
     pub(super) follow_links: bool,
     pub(super) link_roots: &'a [PathBuf],
     pub(super) libraries: &'a [PathBuf],
+    /// The server's own folders, which the walk never enters: a root that
+    /// holds one predates the check that refuses it.
+    pub(super) own_dirs: &'a crate::library::own_dirs::OwnDirs,
 }
 
 impl Reach<'_> {
@@ -320,6 +323,7 @@ fn admit(
     }
     // By the name the walk sees, a link's own included (decision 1).
     if built_in_exclusion(entry.file_name(), base + entry.depth(), is_dir)
+        || (is_dir && reach.own_dirs.is_own(path))
         || walk.ignored(root, path, is_dir)
     {
         walk.excluded += 1;

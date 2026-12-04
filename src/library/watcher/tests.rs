@@ -273,3 +273,36 @@ fn reads_and_received_files_are_not_changes() {
     );
     assert_eq!(library_of(&libraries, Path::new("/elsewhere/d.flac")), None);
 }
+
+/// A root that holds the data directory — `/`, say — hears the music under it
+/// but not the server's own writes: answering those had the server scan its
+/// own database journal in a loop. A library kept inside the data directory
+/// still hears its music.
+#[test]
+fn the_server_s_own_writes_wake_no_scan() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(temp.path()).unwrap();
+    let data = base.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let own_dirs = crate::library::own_dirs::OwnDirs::new([data.clone()]);
+
+    let (wide, inside) = (Uuid::new_v4(), Uuid::new_v4());
+    let wide_root = base.to_string_lossy().into_owned();
+    let inside_root = data.join("music").to_string_lossy().into_owned();
+    let libraries = HashMap::from([
+        (wide, library(wide, &wide_root)),
+        (inside, library(inside, &inside_root)),
+    ]);
+    assert_eq!(
+        library_changed(&libraries, &own_dirs, &base.join("music/a.flac")),
+        Some(wide)
+    );
+    assert_eq!(
+        library_changed(&libraries, &own_dirs, &data.join("waveflow.db-wal")),
+        None
+    );
+    assert_eq!(
+        library_changed(&libraries, &own_dirs, &data.join("music/b.flac")),
+        Some(inside)
+    );
+}

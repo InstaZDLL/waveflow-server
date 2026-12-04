@@ -198,6 +198,7 @@ fn the_matcher_answers_what_find_clip_answers() {
             root: &root,
             follow_links: false,
             link_roots: &[],
+            own_dirs: &Default::default(),
             libraries: &[],
         },
         None,

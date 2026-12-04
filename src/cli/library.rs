@@ -32,6 +32,13 @@ pub(super) async fn add_library(state: &AppState, args: AddLibraryArgs) -> anyho
         anyhow::bail!("library path must be a directory");
     }
     let canonical = std::fs::canonicalize(&args.path)?;
+    if let Some(own) = state.scanner.own_dirs().held_by(&canonical) {
+        anyhow::bail!(
+            "library root cannot hold a folder the server writes to: {} holds {}",
+            canonical.display(),
+            own.display()
+        );
+    }
     let visibility = LibraryVisibility::from_str(&args.visibility)?;
     let id = state
         .db

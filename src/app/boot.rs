@@ -81,7 +81,8 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
         config.artwork_dir.clone(),
         config.scan_parallelism,
     )
-    .with_link_roots(link_roots::LinkRoots::new(config.link_roots.clone()));
+    .with_link_roots(link_roots::LinkRoots::new(config.link_roots.clone()))
+    .with_own_dirs(crate::library::own_dirs::OwnDirs::from_config(config));
     let media = media::MediaService::initialize(config).await?;
     let sync = sync::SyncService::new(db.clone());
     let services = services::DomainServices::new(

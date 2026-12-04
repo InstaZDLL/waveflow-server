@@ -117,6 +117,9 @@ pub struct ScanManager {
     /// The folders outside every library a followed link may reach into
     /// (`WAVEFLOW_LINK_ROOTS`).
     link_roots: crate::library::link_roots::LinkRoots,
+    /// The folders the server writes to itself, which no walk enters and no
+    /// root may hold.
+    own_dirs: crate::library::own_dirs::OwnDirs,
 }
 
 /// One scan counted as running, for as long as this lives.
@@ -173,6 +176,7 @@ impl ScanManager {
             scanning: Arc::new(DashMap::new()),
             libraries: Arc::new(watch::Sender::new(0)),
             link_roots: crate::library::link_roots::LinkRoots::default(),
+            own_dirs: crate::library::own_dirs::OwnDirs::default(),
         }
     }
 
@@ -181,6 +185,18 @@ impl ScanManager {
     pub fn with_link_roots(mut self, link_roots: crate::library::link_roots::LinkRoots) -> Self {
         self.link_roots = link_roots;
         self
+    }
+
+    /// The folders the server writes to itself.
+    pub fn with_own_dirs(mut self, own_dirs: crate::library::own_dirs::OwnDirs) -> Self {
+        self.own_dirs = own_dirs;
+        self
+    }
+
+    /// The folders the server writes to itself, which no library root may
+    /// hold.
+    pub fn own_dirs(&self) -> &crate::library::own_dirs::OwnDirs {
+        &self.own_dirs
     }
 
     /// Queues a scan of `scope` only, folders relative to the library root,
