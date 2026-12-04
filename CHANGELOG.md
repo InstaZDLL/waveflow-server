@@ -10,7 +10,7 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
-## [2.5.0] — 2026-12-04
+## [2.5.0] — 2026-12-05
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so
 going back to 2.4.0 requires restoring a backup.
