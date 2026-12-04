@@ -13,6 +13,7 @@ What a client author or an operator reads first.
 | [Native API v2 guide](guides/api-v2-guide.md) | Clients of `/api/v2`: authentication, sessions, the resources and their errors. The full route list is the server's own `/reference` page. |
 | [Subsonic and OpenSubsonic guide](guides/subsonic-api-guide.md) | Clients of the `/rest` façade: authentication, the methods served, the extensions, and where WaveFlow differs from the reference server. |
 | [Running a WaveFlow Server](guides/operations.md) | Operators: the first account, backups and the instance key, reverse proxies, the optional features, scanning, older Subsonic clients and the probes. |
+| [Nix](guides/nix.md) | Operators on Nix or NixOS: the flake, the service module, and the hashes a dependency change asks for. |
 | [What leaves the server](guides/privacy.md) | Operators: every outbound request the server can make, and what it sends. |
 | [Releasing, the R2 mirror and the GitLab standby](guides/releasing.md) | The maintainer: where a release goes, the second copy on GitLab and R2, and the day GitHub stops answering. |
 

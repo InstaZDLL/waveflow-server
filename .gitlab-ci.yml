@@ -1,5 +1,5 @@
 # GitLab CI/CD: the standby twin of .github/workflows/ (ci-rust, ci-web,
-# ci-image, release, standalone, ffmpeg).
+# ci-image, nix, release, standalone, ffmpeg).
 #
 # Nothing runs it while the repository lives on GitHub: the backup at
 # gitlab.com/waveflow-groupe/waveflow-server has CI/CD turned off, and
@@ -10,7 +10,7 @@
 #
 # What it covers:
 #   - on a merge request and on the default branch: the checks of ci-rust.yml,
-#     ci-web.yml and ci-image.yml;
+#     ci-web.yml, ci-image.yml and nix.yml;
 #   - on a tag vX.Y.Z[-suffix]: what release.yml does. The image is built per
 #     architecture, pushed by digest to GitLab's registry and Docker Hub, and
 #     joined under the version and `latest` or `beta`; the five standalone
@@ -205,6 +205,47 @@ webapp:
     - bun run test
     - bunx playwright install --with-deps chromium
     - bun run test:e2e
+
+# ------------------------------------------------------ checks (nix.yml)
+
+# The flake built with the sandbox on, and its checks. The hosted runners are
+# privileged, which is what the sandbox's namespaces need inside a container.
+# nix.yml builds aarch64 as well; this twin builds amd64 only, the small arm64
+# runner having too little room for the closure.
+#
+# No redirect of waveflow-core here: the flake fetches it from the URL
+# Cargo.lock names, as every user's `nix build` does. Once GitHub is gone, that
+# URL is what has to move, in Cargo.toml.
+nix:
+  extends: .linux
+  stage: check
+  image: nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470
+  interruptible: true
+  timeout: 60m
+  variables:
+    NIX_CONFIG: |
+      experimental-features = nix-command flakes
+      sandbox = true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - flake.nix
+        - flake.lock
+        - "nix/**/*"
+        - Cargo.toml
+        - Cargo.lock
+        - build.rs
+        - rust-toolchain.toml
+        - "src/**/*"
+        - "migrations-v2/**/*"
+        - "assets/scalar/**/*"
+        - "webapp/**/*"
+        - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "web"
+  script:
+    - nix build --print-build-logs .#waveflow-server
+    - nix flake check --print-build-logs
 
 # ------------------------------------------------ checks (ci-image.yml)
 
