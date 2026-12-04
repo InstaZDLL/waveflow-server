@@ -11,6 +11,11 @@ The first flake was Danguilhen's, in
 
 ## Building and running
 
+The commands below need flakes, which Nix still ships as experimental: add
+`experimental-features = nix-command flakes` to `nix.conf`
+(`nix.settings.experimental-features` on NixOS), or pass
+`--extra-experimental-features 'nix-command flakes'` to each command.
+
 ```sh
 nix build github:InstaZDLL/waveflow-server
 ./result/bin/waveflow-server --version
