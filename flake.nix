@@ -32,18 +32,24 @@
         system:
         import nixpkgs {
           inherit system;
-          overlays = [ rust-overlay.overlays.default ];
+          overlays = [ self.overlays.default ];
         };
       forAllSystems = f: lib.genAttrs systems (system: f (pkgsFor system));
     in
     {
-      packages = forAllSystems (pkgs: rec {
-        waveflow-server = pkgs.callPackage ./nix/package.nix { };
-        default = waveflow-server;
+      packages = forAllSystems (pkgs: {
+        inherit (pkgs) waveflow-server;
+        default = pkgs.waveflow-server;
       });
 
+      # The package built from the nixpkgs it is applied to, so an override
+      # made there — another FFmpeg, say — reaches the server and its wrapper.
+      # The compiler comes from rust-overlay's mkRustBin over that same nixpkgs,
+      # which adds no `rust-bin` of its own to it.
       overlays.default = final: _prev: {
-        waveflow-server = self.packages.${final.stdenv.hostPlatform.system}.waveflow-server;
+        waveflow-server = final.callPackage ./nix/package.nix {
+          rust-bin = rust-overlay.lib.mkRustBin { } final;
+        };
       };
 
       nixosModules.default = import ./nix/module.nix self;
