@@ -50,19 +50,32 @@ fn a_root_beside_or_inside_them_is_not() {
 }
 
 #[test]
-fn only_a_write_in_a_server_folder_under_the_root_is_shadowed() {
+fn a_server_folder_is_kept_out_unless_it_holds_the_library() {
     let layout = layout();
     let root = &layout.base;
     assert!(layout
         .dirs
-        .shadows(root, &layout.data.join("waveflow.db-wal")));
-    assert!(layout.dirs.shadows(root, &layout.cache.join("ab/cd.flac")));
+        .keeps_out(root, &layout.data.join("waveflow.db-wal")));
+    assert!(layout
+        .dirs
+        .keeps_out(root, &layout.cache.join("ab/cd.flac")));
     assert!(!layout
         .dirs
-        .shadows(root, &layout.base.join("music/album/01.flac")));
+        .keeps_out(root, &layout.base.join("music/album/01.flac")));
     // A library kept inside the data directory still hears its own music.
     let inside = layout.data.join("music");
-    assert!(!layout.dirs.shadows(&inside, &inside.join("01.flac")));
+    assert!(!layout.dirs.keeps_out(&inside, &inside.join("01.flac")));
+    // From a library beside them, through a link that leaves the root: the
+    // cache is still the server's.
+    let beside = layout.base.join("music");
+    assert!(layout
+        .dirs
+        .keeps_out(&beside, &layout.cache.join("ab/cd.flac")));
+    // From a library inside the data directory, a sibling server folder
+    // is kept out all the same.
+    assert!(layout
+        .dirs
+        .keeps_out(&inside, &layout.data.join("artwork/x.jpg")));
 }
 
 #[test]

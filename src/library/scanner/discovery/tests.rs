@@ -154,3 +154,123 @@ fn a_scope_is_plain_folders_or_the_whole_library() {
         .collect();
     assert_eq!(super::normalised_scope(&many), None);
 }
+
+/// A tree with a server folder in it: `srv/data/transcode-cache` holds a
+/// cached file, `srv/other` a file that is music, and `music` is a library
+/// beside them. Canonical paths, so the comparisons hold on every platform.
+struct ServerTree {
+    _temp: tempfile::TempDir,
+    base: std::path::PathBuf,
+    music: std::path::PathBuf,
+    cache: std::path::PathBuf,
+    own_dirs: crate::library::own_dirs::OwnDirs,
+}
+
+fn server_tree() -> ServerTree {
+    let temp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(temp.path()).unwrap();
+    let music = base.join("music");
+    let cache = base.join("srv/data/transcode-cache");
+    std::fs::create_dir_all(&music).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::create_dir_all(base.join("srv/other")).unwrap();
+    std::fs::write(music.join("One.wav"), b"x").unwrap();
+    std::fs::write(cache.join("Cached.wav"), b"x").unwrap();
+    std::fs::write(base.join("srv/other/Fine.wav"), b"x").unwrap();
+    let own_dirs = crate::library::own_dirs::OwnDirs::new([base.join("srv/data"), cache.clone()]);
+    ServerTree {
+        _temp: temp,
+        base,
+        music,
+        cache,
+        own_dirs,
+    }
+}
+
+fn link(target: &std::path::Path, at: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, at).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        if target.is_dir() {
+            std::os::windows::fs::symlink_dir(target, at).is_ok()
+        } else {
+            std::os::windows::fs::symlink_file(target, at).is_ok()
+        }
+    }
+}
+
+fn names(discovery: &super::Discovery) -> Vec<&str> {
+    discovery
+        .paths
+        .iter()
+        .map(|(_, name)| name.as_str())
+        .collect()
+}
+
+/// A library beside the server's folders, following links into a link root
+/// that holds them: a link into the cache, to a file in it, or to a parent of
+/// it whose walk would reach it, never makes the cache music. The rest of the
+/// link root still is.
+#[test]
+fn a_link_from_outside_the_root_never_reaches_a_server_folder() {
+    let tree = server_tree();
+    if !(link(&tree.cache, &tree.music.join("Alias"))
+        && link(
+            &tree.cache.join("Cached.wav"),
+            &tree.music.join("Direct.wav"),
+        )
+        && link(&tree.base.join("srv"), &tree.music.join("Srv")))
+    {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let link_roots = [tree.base.join("srv")];
+    let walk = super::discover_audio(
+        &super::Reach {
+            root: &tree.music,
+            follow_links: true,
+            link_roots: &link_roots,
+            libraries: &[],
+            own_dirs: &tree.own_dirs,
+        },
+        None,
+    )
+    .unwrap();
+    let found = names(&walk);
+    assert!(
+        found.iter().all(|name| !name.contains("Cached")),
+        "the cache was read as music: {found:?}"
+    );
+    assert!(found.iter().any(|name| name.contains("Fine")), "{found:?}");
+    assert!(found.contains(&"One.wav"), "{found:?}");
+    // Alias, Direct.wav, and the data folder reached through Srv.
+    assert_eq!(walk.skipped_links, 3);
+}
+
+/// A scoped walk leaves a server folder out as a full one does, whether the
+/// scope names it or a folder above it.
+#[test]
+fn a_scope_never_walks_a_server_folder() {
+    let tree = server_tree();
+    for scope in ["srv/data/transcode-cache", "srv/data", "srv"] {
+        let walk = super::discover_audio(
+            &super::Reach {
+                root: &tree.base,
+                follow_links: false,
+                link_roots: &[],
+                libraries: &[],
+                own_dirs: &tree.own_dirs,
+            },
+            Some(&[scope.to_owned()]),
+        )
+        .unwrap();
+        let found = names(&walk);
+        assert!(
+            found.iter().all(|name| !name.contains("Cached")),
+            "{scope}: the cache was read as music: {found:?}"
+        );
+    }
+}

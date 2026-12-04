@@ -1069,7 +1069,9 @@ hold one of them, so creating or moving a library at `/`, or at a folder above
 Docker image, `/music`. A library registered at such a root by an earlier
 version still works, without those folders, and every scan of it logs a
 warning naming the root to move. A followed link into one of them is skipped,
-and a library whose root *is* one of them fails its scans until it is moved.
+from inside the root or through `WAVEFLOW_LINK_ROOTS`, and so is a folder of
+theirs reached through a link to a folder above them. A library whose root
+*is* one of them fails its scans until it is moved.
 
 To leave out more, put a **`.waveflowignore`** file in any folder. Its syntax is
 `.gitignore`'s and applies to that folder and below:

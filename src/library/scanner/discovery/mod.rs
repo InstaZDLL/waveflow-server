@@ -338,7 +338,7 @@ fn admit(
             Some(SkippedLink::NotFollowed)
         } else {
             match fs::canonicalize(path) {
-                Ok(target) if reach.own_dirs.shadows(root, &target) => {
+                Ok(target) if reach.own_dirs.keeps_out(root, &target) => {
                     Some(SkippedLink::ServerFolder)
                 }
                 Ok(target) if reach.admits_target(&target) => None,
@@ -350,16 +350,24 @@ fn admit(
             walk.skip_link(&relative_to(root, path), why);
             return false;
         }
-    } else if is_dir && reach.follow_links && !reach.link_roots.is_empty() {
-        // A folder that is no link itself, reached through one into an
-        // allowed folder, may be another library's root: the link that led
-        // here stops at it, and is counted as skipped there.
-        match fs::canonicalize(path) {
-            Ok(target) if reach.admits_target(&target) => {}
-            _ => {
-                walk.skip_link(&relative_to(root, path), SkippedLink::Outside);
-                return false;
+    } else if is_dir && reach.follow_links {
+        // A folder that is no link itself, reached through one: a link to a
+        // parent of a server folder leads into it by its own path, and the
+        // walk would read the server's caches as music. With link roots, it
+        // may also be another library's root: the link that led here stops
+        // at it, and is counted as skipped there.
+        let target = fs::canonicalize(path).ok();
+        let why = match &target {
+            Some(target) if reach.own_dirs.keeps_out(root, target) => {
+                Some(SkippedLink::ServerFolder)
             }
+            Some(target) if reach.admits_target(target) => None,
+            _ if reach.link_roots.is_empty() => None,
+            _ => Some(SkippedLink::Outside),
+        };
+        if let Some(why) = why {
+            walk.skip_link(&relative_to(root, path), why);
+            return false;
         }
     }
     if is_dir {
@@ -488,7 +496,10 @@ fn enter_scope(
             // whole, holds it.
             return Some((current, depth - 1));
         }
+        // A server folder is left out of a scoped walk as of a full one: a
+        // scope saved before the check, or a watcher's, may name one.
         if built_in_exclusion(std::ffi::OsStr::new(name), depth, true)
+            || reach.own_dirs.is_own(&next)
             || state.ignored(root, &next, true)
         {
             state.excluded += 1;

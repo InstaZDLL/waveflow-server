@@ -73,13 +73,15 @@ impl OwnDirs {
         self.0.iter().any(|dir| dir == path)
     }
 
-    /// Whether a change at `path`, in the library at `root`, is the server's
-    /// own write: `path` lies in one of its folders, and that folder lies
-    /// under the root.
-    pub fn shadows(&self, root: &Path, path: &Path) -> bool {
+    /// Whether the library at `root` must leave `path`, a canonical path,
+    /// alone: it lies in one of the server's folders, and not one that holds
+    /// the library itself. That answers the watcher, for a change under a
+    /// root that holds the data directory, and the walk, for a link that
+    /// leads into a server folder from inside the root or from outside it.
+    pub fn keeps_out(&self, root: &Path, path: &Path) -> bool {
         self.0
             .iter()
-            .any(|dir| dir.starts_with(root) && path.starts_with(dir))
+            .any(|dir| path.starts_with(dir) && !root.starts_with(dir))
     }
 }
 

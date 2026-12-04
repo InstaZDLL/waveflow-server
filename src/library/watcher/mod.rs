@@ -192,7 +192,7 @@ pub fn library_changed(
 ) -> Option<Uuid> {
     let library_id = library_of(libraries, path)?;
     let root = &libraries.get(&library_id)?.root_path;
-    (!own_dirs.shadows(root, path)).then_some(library_id)
+    (!own_dirs.keeps_out(root, path)).then_some(library_id)
 }
 
 /// The folder a change at `path` was in, relative to the root of the library
