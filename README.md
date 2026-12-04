@@ -155,6 +155,7 @@
 | A server, a NAS or a Raspberry Pi that stays on | [With Docker Compose](#with-docker-compose), or [with `docker run`](#with-docker-run) |
 | Home Assistant OS | [Home Assistant](#home-assistant) |
 | Your own computer, for your own music | [On one computer, without Docker](#on-one-computer-without-docker) |
+| NixOS, or any Linux with Nix | [The flake and its service module](docs/guides/nix.md) |
 
 ### With Docker Compose
 

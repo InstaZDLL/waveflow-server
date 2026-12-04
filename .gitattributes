@@ -19,6 +19,9 @@
 # Run by sh on every platform, MSYS2 on Windows included, where a carriage
 # return at the end of each line breaks the script.
 *.sh        text eol=lf
+# Read by Nix on Linux, where a carriage return breaks the shell the
+# expressions carry into the build.
+*.nix       text eol=lf
 # Copied into the archives as they are checked out, and a Windows runner checks
 # text out with carriage returns: the same bytes in all five, read by a server
 # that has to take laptop.env's lines as they come.
@@ -28,6 +31,7 @@ packaging/standalone/** text eol=lf
 # doesn't see noisy diffs against Windows contributors.
 Cargo.lock  text eol=lf
 bun.lock    text eol=lf
+flake.lock  text eol=lf
 
 # Vendored, pre-compressed assets (assets/scalar/): bytes, never text.
 *.gz        binary

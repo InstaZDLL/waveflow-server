@@ -54,6 +54,16 @@ the server's own folders.
   ([#489](https://github.com/InstaZDLL/waveflow-server/issues/489),
   [#491](https://github.com/InstaZDLL/waveflow-server/pull/491)).
 
+- **A Nix flake.** `nix build github:InstaZDLL/waveflow-server` builds the
+  server, web client included, with the sandbox on; the binary finds the
+  FFmpeg of its closure, and the version is Cargo.toml's. `nixosModules.default`
+  runs it as a service. Built for x86_64 and aarch64 Linux on every pull
+  request that could break it
+  ([docs/guides/nix.md](docs/guides/nix.md),
+  [#495](https://github.com/InstaZDLL/waveflow-server/pull/495), after a first
+  flake by Danguilhen in
+  [#487](https://github.com/InstaZDLL/waveflow-server/pull/487)).
+
 ### Changed
 
 - **Built with Rust 1.100.1, named once.** `rust-toolchain.toml` pins the
