@@ -206,6 +206,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRange": "기간",
   "admin.acqPeak": "최대 {speed}",
   "admin.acqNoSamples": "첫 샘플을 기다리는 중…",
+  "admin.acqReconnecting": "다시 연결 중…",
   "admin.acqRequests": "요청",
   "admin.acqNoRequests": "승인을 기다리는 요청이 없습니다.",
   "admin.acqDecided": "최근 결정",

@@ -2,7 +2,7 @@
 // releases people asked for that no indexer could supply. The sidecar samples
 // its own transfers every two seconds; this panel only reads the series.
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -183,11 +183,15 @@ export function AcquisitionPanel() {
     queryKey: ["acquisition", "stats", range],
     queryFn: () => getAcquisitionStats(range),
     refetchInterval: 2000,
+    // Keep the last curve while the next poll is in flight, and through a
+    // failed poll: one dropped request must not blank the dashboard.
+    placeholderData: keepPreviousData,
   });
   const requests = useQuery({
     queryKey: ["acquisition", "requests"],
     queryFn: getAcquisitionRequests,
     refetchInterval: 2000,
+    placeholderData: keepPreviousData,
   });
 
   const history = stats.data ?? [];
@@ -253,7 +257,20 @@ export function AcquisitionPanel() {
         ))}
       </fieldset>
 
-      <TransferChart history={history} />
+      {history.length < 2 && stats.isError ? (
+        <p className="muted acq-reconnecting" role="status">
+          {t("admin.acqReconnecting")}
+        </p>
+      ) : (
+        <>
+          <TransferChart history={history} />
+          {stats.isError ? (
+            <p className="muted acq-reconnecting" role="status">
+              {t("admin.acqReconnecting")}
+            </p>
+          ) : null}
+        </>
+      )}
 
       {error ? (
         <p className="error" role="alert">

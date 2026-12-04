@@ -203,6 +203,7 @@ export const admin = {
   "admin.acqRange": "Time range",
   "admin.acqPeak": "Peak {speed}",
   "admin.acqNoSamples": "Waiting for the first samples…",
+  "admin.acqReconnecting": "Reconnecting…",
   "admin.acqRequests": "Requests",
   "admin.acqNoRequests": "No request is waiting for approval.",
   "admin.acqDecided": "Recent decisions",

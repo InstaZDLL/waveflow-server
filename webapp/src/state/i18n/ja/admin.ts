@@ -209,6 +209,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRange": "期間",
   "admin.acqPeak": "ピーク {speed}",
   "admin.acqNoSamples": "最初のサンプルを待っています…",
+  "admin.acqReconnecting": "再接続中…",
   "admin.acqRequests": "リクエスト",
   "admin.acqNoRequests": "承認待ちのリクエストはありません。",
   "admin.acqDecided": "最近の判断",

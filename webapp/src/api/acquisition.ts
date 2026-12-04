@@ -3,9 +3,13 @@
 // Search and covers are public to signed-in viewers; requesting and the admin
 // dashboard carry the WaveFlow session bearer, which the sidecar verifies
 // against the library server to learn whether the caller is an administrator.
+//
+// Authenticated calls go through `request`, not a bare `fetch`: it attaches
+// the bearer, renews an expired access token once and retries. A poll that
+// meets an expired token therefore refreshes instead of blanking the screen.
 
 import { serverUrl } from "./base";
-import { session } from "./client";
+import { ApiError, request, session } from "./client";
 
 /** One MusicBrainz release group, as the sidecar presents it. */
 export type AcquisitionResult = {
@@ -20,15 +24,6 @@ export type AcquisitionResult = {
 /** The front cover, proxied by the sidecar so the browser stays on our origin. */
 export function acquisitionCoverUrl(mbid: string): string {
   return serverUrl(`/acquire/cover?mbid=${encodeURIComponent(mbid)}`);
-}
-
-function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-  };
-  const token = session?.access_token;
-  if (token) headers.authorization = `Bearer ${token}`;
-  return headers;
 }
 
 /** Ask MusicBrainz (through the sidecar) for release groups matching `query`. */
@@ -65,9 +60,8 @@ export async function requestAcquisition(
   result: AcquisitionResult,
 ): Promise<RequestStatus> {
   try {
-    const res = await fetch(serverUrl("/acquire/request"), {
+    const res = await request("/acquire/request", {
       method: "POST",
-      headers: authHeaders(),
       body: JSON.stringify({
         artist: result.artist,
         title: result.title,
@@ -76,8 +70,6 @@ export async function requestAcquisition(
         user: session?.user.username,
       }),
     });
-    if (res.status === 401 || res.status === 403) return "unauthorized";
-    if (!res.ok) return "failed";
     const body = (await res.json()) as { status?: string };
     switch (body.status) {
       case "acquired":
@@ -89,7 +81,13 @@ export async function requestAcquisition(
       default:
         return "failed";
     }
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      return "unauthorized";
+    }
     return "failed";
   }
 }
@@ -158,33 +156,25 @@ export type AcquireRequest = {
 /** The windows the admin curve can show. */
 export type StatsRange = "5m" | "30m" | "1h" | "6h" | "24h";
 
+/**
+ * The dashboard series. A failure is thrown, not turned into an empty list:
+ * the query keeps the curve it already has instead of replacing it with the
+ * "waiting for samples" message on one bad poll.
+ */
 export async function getAcquisitionStats(
   range: StatsRange,
 ): Promise<StatSample[]> {
-  try {
-    const res = await fetch(
-      serverUrl(`/acquire/admin/stats?range=${encodeURIComponent(range)}`),
-      { headers: authHeaders() },
-    );
-    if (!res.ok) return [];
-    const body = (await res.json()) as { history?: StatSample[] };
-    return body.history ?? [];
-  } catch {
-    return [];
-  }
+  const res = await request(
+    `/acquire/admin/stats?range=${encodeURIComponent(range)}`,
+  );
+  const body = (await res.json()) as { history?: StatSample[] };
+  return body.history ?? [];
 }
 
 export async function getAcquisitionRequests(): Promise<AcquireRequest[]> {
-  try {
-    const res = await fetch(serverUrl("/acquire/admin/requests"), {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return [];
-    const body = (await res.json()) as { requests?: AcquireRequest[] };
-    return body.requests ?? [];
-  } catch {
-    return [];
-  }
+  const res = await request("/acquire/admin/requests");
+  const body = (await res.json()) as { requests?: AcquireRequest[] };
+  return body.requests ?? [];
 }
 
 /**
@@ -196,28 +186,21 @@ export async function getMyAcquisitionRequests(
   user: string,
 ): Promise<AcquireRequest[]> {
   if (!user) return [];
-  try {
-    const res = await fetch(
-      serverUrl(`/acquire/requests?user=${encodeURIComponent(user)}`),
-      { headers: authHeaders() },
-    );
-    if (!res.ok) return [];
-    const body = (await res.json()) as { requests?: AcquireRequest[] };
-    return body.requests ?? [];
-  } catch {
-    return [];
-  }
+  const res = await request(
+    `/acquire/requests?user=${encodeURIComponent(user)}`,
+  );
+  const body = (await res.json()) as { requests?: AcquireRequest[] };
+  return body.requests ?? [];
 }
 
 export async function approveAcquisitionRequest(
   id: string,
 ): Promise<string | null> {
   try {
-    const res = await fetch(
-      serverUrl(`/acquire/admin/requests/${encodeURIComponent(id)}/approve`),
-      { method: "POST", headers: authHeaders() },
+    const res = await request(
+      `/acquire/admin/requests/${encodeURIComponent(id)}/approve`,
+      { method: "POST" },
     );
-    if (!res.ok) return null;
     const body = (await res.json()) as { status?: string };
     return body.status ?? null;
   } catch {
@@ -227,11 +210,10 @@ export async function approveAcquisitionRequest(
 
 export async function refuseAcquisitionRequest(id: string): Promise<boolean> {
   try {
-    const res = await fetch(
-      serverUrl(`/acquire/admin/requests/${encodeURIComponent(id)}/refuse`),
-      { method: "POST", headers: authHeaders() },
-    );
-    return res.ok;
+    await request(`/acquire/admin/requests/${encodeURIComponent(id)}/refuse`, {
+      method: "POST",
+    });
+    return true;
   } catch {
     return false;
   }

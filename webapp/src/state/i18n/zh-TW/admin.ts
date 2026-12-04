@@ -200,6 +200,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRange": "時間範圍",
   "admin.acqPeak": "峰值 {speed}",
   "admin.acqNoSamples": "正在等待第一批取樣…",
+  "admin.acqReconnecting": "正在重新連線…",
   "admin.acqRequests": "請求",
   "admin.acqNoRequests": "沒有等待核准的請求。",
   "admin.acqDecided": "最近的決定",

@@ -209,6 +209,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqRange": "Plage de temps",
   "admin.acqPeak": "Pic {speed}",
   "admin.acqNoSamples": "En attente des premiers échantillons…",
+  "admin.acqReconnecting": "Reconnexion…",
   "admin.acqRequests": "Demandes",
   "admin.acqNoRequests": "Aucune demande n'attend d'approbation.",
   "admin.acqDecided": "Décisions récentes",
