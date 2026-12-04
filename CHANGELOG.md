@@ -10,14 +10,22 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+## [2.5.0] — 2026-12-04
+
+The schema gains a table, `session_id_token`, and a trigger on `session`, so
+going back to 2.4.0 takes a restore.
+
 **One response grows one field.** `GET /api/v2/web/auth/methods` answers
 `autostart`, `true` only when passwords are off and `WAVEFLOW_OIDC_AUTOSTART`
 is set.
 
 **The web sign-out may answer a body.** With `WAVEFLOW_OIDC_END_SESSION` on,
 `POST /api/v2/web/auth/logout` answers `200` with `end_session_url` for a
-session the provider opened, instead of `204`. The schema gains a table,
-`session_id_token`, and a trigger on `session`.
+session the provider opened, instead of `204`.
+
+**A library root is refused where it was accepted.** Creating or moving a
+library answers the usual `422` validation error for a root that holds one of
+the server's own folders.
 
 ### Added
 
@@ -38,7 +46,8 @@ session the provider opened, instead of `204`. The schema gains a table,
   ID token of each such session is kept, encrypted under the instance key,
   to name it, and deleted when the session ends. Off by default: it signs the
   person out of every application sharing the provider's session
-  ([#489](https://github.com/InstaZDLL/waveflow-server/issues/489)).
+  ([#489](https://github.com/InstaZDLL/waveflow-server/issues/489),
+  [#491](https://github.com/InstaZDLL/waveflow-server/pull/491)).
 
 ### Changed
 
@@ -47,7 +56,8 @@ session the provider opened, instead of `204`. The schema gains a table,
   `rust-version` rises from 1.98 to 1.100. CI used to test on whatever
   `stable` was that week while the image and the archives built on 1.98; a
   check now fails when a workflow, an image or `.gitlab-ci.yml` names another
-  version. Building from source needs Rust 1.100 or later.
+  version. Building from source needs Rust 1.100 or later
+  ([#490](https://github.com/InstaZDLL/waveflow-server/pull/490)).
 
 ### Fixed
 
@@ -63,7 +73,8 @@ session the provider opened, instead of `204`. The schema gains a table,
   links into it included, the watcher ignores what happens in it, and each
   scan logs a warning naming the root to move. One registered at such a
   folder itself fails its scans, saying so, until it is moved. A library
-  inside the data directory is not affected.
+  inside the data directory is not affected
+  ([#492](https://github.com/InstaZDLL/waveflow-server/pull/492)).
 
 ## [2.4.0] — 2026-12-01
 
@@ -981,7 +992,8 @@ FFmpeg for transcoding, an OpenSubsonic façade, and a React client compiled int
 the binary. The accepted design is
 [RFC-002](docs/rfcs/RFC-002-waveflow-server-v2.md).
 
-[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.4.0...main
+[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.5.0...main
+[2.5.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.5.0
 [2.4.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.4.0
 [2.3.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.3.0
 [2.2.2]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.2.2

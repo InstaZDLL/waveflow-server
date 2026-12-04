@@ -20,7 +20,7 @@
 # checkout. That is what a contributor wants and what an operator does not.
 services:
   waveflow:
-    image: ghcr.io/instazdll/waveflow-server:2.4.0
+    image: ghcr.io/instazdll/waveflow-server:2.5.0
     # build: .
     restart: unless-stopped
     ports:
