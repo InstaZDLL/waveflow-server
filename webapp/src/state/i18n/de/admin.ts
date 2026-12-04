@@ -207,6 +207,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqActive": "Aktiv",
   "admin.acqQueued": "In Warteschlange",
   "admin.acqLastHour": "Übertragungen der letzten Stunde",
+  "admin.acqRange": "Zeitraum",
   "admin.acqPeak": "Spitze {speed}",
   "admin.acqNoSamples": "Warte auf die ersten Messwerte…",
   "admin.acqRequests": "Anfragen",

@@ -203,6 +203,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqActive": "활성",
   "admin.acqQueued": "대기 중",
   "admin.acqLastHour": "지난 1시간 전송량",
+  "admin.acqRange": "기간",
   "admin.acqPeak": "최대 {speed}",
   "admin.acqNoSamples": "첫 샘플을 기다리는 중…",
   "admin.acqRequests": "요청",

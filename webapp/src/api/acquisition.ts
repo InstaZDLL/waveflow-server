@@ -155,11 +155,17 @@ export type AcquireRequest = {
   decided_by: string | null;
 };
 
-export async function getAcquisitionStats(): Promise<StatSample[]> {
+/** The windows the admin curve can show. */
+export type StatsRange = "5m" | "30m" | "1h" | "6h" | "24h";
+
+export async function getAcquisitionStats(
+  range: StatsRange,
+): Promise<StatSample[]> {
   try {
-    const res = await fetch(serverUrl("/acquire/admin/stats"), {
-      headers: authHeaders(),
-    });
+    const res = await fetch(
+      serverUrl(`/acquire/admin/stats?range=${encodeURIComponent(range)}`),
+      { headers: authHeaders() },
+    );
     if (!res.ok) return [];
     const body = (await res.json()) as { history?: StatSample[] };
     return body.history ?? [];

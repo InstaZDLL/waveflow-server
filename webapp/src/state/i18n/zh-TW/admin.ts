@@ -197,6 +197,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqActive": "進行中",
   "admin.acqQueued": "排隊中",
   "admin.acqLastHour": "最近一小時的傳輸",
+  "admin.acqRange": "時間範圍",
   "admin.acqPeak": "峰值 {speed}",
   "admin.acqNoSamples": "正在等待第一批取樣…",
   "admin.acqRequests": "請求",

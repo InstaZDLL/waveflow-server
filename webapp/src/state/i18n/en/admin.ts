@@ -200,6 +200,7 @@ export const admin = {
   "admin.acqActive": "Active",
   "admin.acqQueued": "Queued",
   "admin.acqLastHour": "Transfers over the last hour",
+  "admin.acqRange": "Time range",
   "admin.acqPeak": "Peak {speed}",
   "admin.acqNoSamples": "Waiting for the first samples…",
   "admin.acqRequests": "Requests",

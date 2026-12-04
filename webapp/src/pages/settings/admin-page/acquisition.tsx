@@ -12,11 +12,13 @@ import {
   getAcquisitionStats,
   refuseAcquisitionRequest,
   type StatSample,
+  type StatsRange,
 } from "../../../api/acquisition";
 import { useI18n } from "../../../state/i18n";
 
 const PENDING = "pending";
 const NOT_FOUND = "notfound";
+const RANGES: StatsRange[] = ["5m", "30m", "1h", "6h", "24h"];
 
 /** Bytes as a short, human figure. */
 function formatBytes(bytes: number): string {
@@ -87,6 +89,20 @@ function TransferChart({ history }: { history: StatSample[] }) {
           {t("admin.acqPeak", { speed: formatSpeed(peak) })}
         </span>
       </figcaption>
+      <div className="acq-axis" aria-hidden="true">
+        <span>
+          {new Date(history[0].t).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </span>
+        <span>
+          {new Date(last.t).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </span>
+      </div>
     </figure>
   );
 }
@@ -161,10 +177,11 @@ export function AcquisitionPanel() {
   const { t } = useI18n();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [range, setRange] = useState<StatsRange>("1h");
 
   const stats = useQuery({
-    queryKey: ["acquisition", "stats"],
-    queryFn: getAcquisitionStats,
+    queryKey: ["acquisition", "stats", range],
+    queryFn: () => getAcquisitionStats(range),
     refetchInterval: 2000,
   });
   const requests = useQuery({
@@ -221,6 +238,20 @@ export function AcquisitionPanel() {
           <strong>{latest?.queued ?? 0}</strong>
         </div>
       </div>
+
+      <fieldset className="acq-ranges" aria-label={t("admin.acqRange")}>
+        {RANGES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={value === range ? "is-active" : undefined}
+            aria-pressed={value === range}
+            onClick={() => setRange(value)}
+          >
+            {value}
+          </button>
+        ))}
+      </fieldset>
 
       <TransferChart history={history} />
 
