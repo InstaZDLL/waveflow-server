@@ -27,8 +27,9 @@ impl ScanManager {
         tokio::fs::create_dir_all(&self.artwork_dir).await?;
         let root = tokio::fs::canonicalize(&library.root_path).await?;
         // Registered before roots were checked against the server's own
-        // folders, or moved there by hand: the walk leaves those folders out
-        // and the watcher ignores them, but the operator should move it.
+        // folders: the walk leaves those folders out (and refuses a root that
+        // is one of them) and the watcher ignores them, but the operator
+        // should move it.
         if let Some(own) = self.own_dirs.held_by(&root) {
             tracing::warn!(
                 library_id = %library.id,

@@ -80,3 +80,27 @@ fn a_folder_not_made_yet_still_counts() {
     let dirs = OwnDirs::new([later.clone()]);
     assert_eq!(dirs.held_by(&layout.base), Some(later.as_path()));
 }
+
+/// A data directory reached through a link: a cache not made yet is named by
+/// the link's target, as the root of a library made there later will be.
+#[test]
+fn a_folder_not_made_yet_is_named_by_its_resolved_parent() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(temp.path()).unwrap();
+    let real = base.join("disk-data");
+    std::fs::create_dir_all(&real).unwrap();
+    let linked = base.join("srv-data");
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&real, &linked).is_ok();
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(&real, &linked).is_ok();
+    if !made {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let dirs = OwnDirs::new([linked.join("transcode-cache")]);
+    let cache = real.join("transcode-cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let root = std::fs::canonicalize(&cache).unwrap();
+    assert_eq!(dirs.held_by(&root), Some(root.as_path()));
+}

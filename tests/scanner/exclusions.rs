@@ -473,3 +473,96 @@ async fn a_root_that_holds_the_data_directory_leaves_it_out() {
     assert_eq!(scan.excluded, 1);
     assert_eq!(scan.errors, 0);
 }
+
+/// The same library following links: a link into the data directory, to a
+/// folder or straight to a file, is skipped and counted, never a way round the
+/// exclusion.
+#[tokio::test]
+async fn a_link_into_the_data_directory_is_not_followed() {
+    let (temp, config, state) = test_app().await;
+    let owner = insert_account(&state, "wide-links", "admin").await;
+    let wide = std::fs::canonicalize(temp.path()).unwrap();
+    std::fs::create_dir_all(wide.join("Album")).unwrap();
+    write_test_wav(&wide.join("Album/One.wav"));
+    let cache = config.data_dir.join("transcode-cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    write_test_wav_of_len(&cache.join("Cached.wav"), 900);
+    if !(make_link(&cache, &wide.join("Album/Alias"), true)
+        && make_link(
+            &cache.join("Cached.wav"),
+            &wide.join("Album/Direct.wav"),
+            false,
+        ))
+    {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let library_id = state
+        .db
+        .create_library(owner, "Wide", &wide, LibraryVisibility::Private, now_ms())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE library SET follow_links = 1 WHERE id = ?")
+        .bind(library_id.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let library = LibraryRecord {
+        id: library_id,
+        name: "Wide".into(),
+        root_path: wide,
+    };
+    let scan = job(&state, owner, scan_once(&state, owner, library).await).await;
+    assert_eq!(available_paths(&state).await, ["Album/One.wav"]);
+    assert_eq!(scan.skipped_links, 2);
+}
+
+/// A library whose root is itself one of the server's folders has no music to
+/// give: its scan fails, saying so, rather than index the server's cache.
+#[tokio::test]
+async fn a_root_that_is_a_server_folder_is_not_walked() {
+    let (_temp, config, state) = test_app().await;
+    let owner = insert_account(&state, "cache-root", "admin").await;
+    let cache = config.data_dir.join("transcode-cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    write_test_wav(&cache.join("Cached.wav"));
+    let root = std::fs::canonicalize(&cache).unwrap();
+    let library_id = state
+        .db
+        .create_library(owner, "Cache", &root, LibraryVisibility::Private, now_ms())
+        .await
+        .unwrap();
+    let scan = state
+        .scanner
+        .trigger(
+            LibraryRecord {
+                id: library_id,
+                name: "Cache".into(),
+                root_path: root,
+            },
+            Some(owner),
+            "manual",
+        )
+        .await
+        .unwrap();
+    let mut failed = None;
+    for _ in 0..200 {
+        let record = job(&state, owner, scan).await;
+        if record.status == "failed" {
+            failed = Some(record);
+            break;
+        }
+        assert_ne!(record.status, "completed", "the cache was walked");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let failed = failed.expect("the scan never ended");
+    assert!(
+        failed
+            .message
+            .as_deref()
+            .is_some_and(|message| message.contains("server writes to")),
+        "unexpected message: {:?}",
+        failed.message
+    );
+    assert!(available_paths(&state).await.is_empty());
+}

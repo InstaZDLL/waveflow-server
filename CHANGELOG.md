@@ -56,11 +56,11 @@ session the provider opened, instead of `204`. The schema gains a table,
   watcher answer every write to the database with a
   scan, which wrote to the database again: one core busy for good, and
   requests waiting minutes on the writer. Creating or moving a library now
-  refuses a root that holds the data directory or the artwork, transcode cache
-  or canvas folders, over the API, the command line and setup. For a library
-  already registered there, the scan leaves those folders out, the watcher
-  ignores what happens in them, and each scan logs a warning naming the root
-  to move.
+  refuses a root that holds the data directory or the artwork, transcode
+  cache, canvas or podcast folders, over the API, the command line and setup.
+  For a library already registered there, the scan leaves those folders out,
+  links into them included, the watcher ignores what happens in them, and each
+  scan logs a warning naming the root to move.
 
 ## [2.4.0] — 2026-12-01
 

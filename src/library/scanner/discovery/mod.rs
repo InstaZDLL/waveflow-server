@@ -125,6 +125,8 @@ enum SkippedLink {
     Broken,
     /// It leads back to one of its own ancestors.
     Loop,
+    /// Its target lies in one of the server's own folders.
+    ServerFolder,
 }
 
 impl SkippedLink {
@@ -134,6 +136,7 @@ impl SkippedLink {
             Self::Outside => "its target is outside the library",
             Self::Broken => "its target cannot be read",
             Self::Loop => "it leads back to a folder above it",
+            Self::ServerFolder => "its target is in a folder the server writes to",
         }
     }
 }
@@ -335,6 +338,9 @@ fn admit(
             Some(SkippedLink::NotFollowed)
         } else {
             match fs::canonicalize(path) {
+                Ok(target) if reach.own_dirs.shadows(root, &target) => {
+                    Some(SkippedLink::ServerFolder)
+                }
                 Ok(target) if reach.admits_target(&target) => None,
                 Ok(_) => Some(SkippedLink::Outside),
                 Err(_) => Some(SkippedLink::Broken),
@@ -523,6 +529,11 @@ pub(super) fn discover_audio(
     scope: Option<&[String]>,
 ) -> anyhow::Result<Discovery> {
     let root = reach.root;
+    // A root that is itself one of the server's folders has no music of its
+    // own to give: walked, it would index the server's caches.
+    if reach.own_dirs.is_own(root) {
+        anyhow::bail!("the library root is a folder the server writes to");
+    }
     let walk = std::cell::RefCell::new(WalkState::default());
     match load_rules(root, true) {
         Rules::Matcher(rules) => {
