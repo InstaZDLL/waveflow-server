@@ -73,15 +73,65 @@
         in
         {
           inherit package;
-          # The wrapper hands over the FFmpeg of the closure, and the binary
-          # answers the version Cargo.toml names.
-          runs = pkgs.runCommand "waveflow-server-runs" { } ''
-            version="$(${lib.getExe package} --version)"
-            echo "$version"
-            [ "$version" = "waveflow-server ${package.version}" ]
-            grep -q 'WAVEFLOW_FFMPEG_PATH' ${lib.getExe package}
-            touch "$out"
-          '';
+          # The package as an operator runs it: it answers the version
+          # Cargo.toml names, boots on an empty data directory, and serves the
+          # web client it was built with.
+          #
+          # The boot runs `ffmpeg -version` and `ffprobe -version` and refuses
+          # to listen when either fails (src/media/). The sandbox's PATH holds
+          # no FFmpeg, so reaching /ready means the wrapper handed over the
+          # closure's two. build.rs puts a placeholder page in place of a
+          # missing webapp/dist, which a build would not notice: `/` must be
+          # the built client, with its hashed script, and not that page.
+          runs =
+            pkgs.runCommand "waveflow-server-runs"
+              {
+                nativeBuildInputs = [ pkgs.curl ];
+              }
+              ''
+                server=${lib.getExe package}
+                version="$("$server" --version)"
+                echo "$version"
+                if [ "$version" != "waveflow-server ${package.version}" ]; then
+                  echo "expected waveflow-server ${package.version}" >&2
+                  exit 1
+                fi
+
+                export WAVEFLOW_DATA_DIR="$TMPDIR/data"
+                export WAVEFLOW_BIND=127.0.0.1:4533
+                export WAVEFLOW_SETUP_TOKEN=nix-flake-check-setup-token
+                "$server" serve > server.log 2>&1 &
+                pid=$!
+
+                ready=
+                for _ in $(seq 1 60); do
+                  if curl -fsS http://127.0.0.1:4533/ready > /dev/null 2>&1; then
+                    ready=1
+                    break
+                  fi
+                  if ! kill -0 "$pid" 2> /dev/null; then
+                    break
+                  fi
+                  sleep 1
+                done
+                if [ -z "$ready" ]; then
+                  echo "the server never answered /ready:" >&2
+                  cat server.log >&2
+                  kill "$pid" 2> /dev/null || true
+                  exit 1
+                fi
+
+                curl -fsS http://127.0.0.1:4533/ > index.html
+                kill "$pid"
+                wait "$pid" || true
+                if grep -q 'The web client is not built' index.html \
+                  || ! grep -q 'assets/index-[^"]*\.js' index.html; then
+                  echo "/ is not the built web client:" >&2
+                  cat index.html >&2
+                  exit 1
+                fi
+                touch "$out"
+              '';
           module = nixos.config.systemd.units."waveflow-server.service".unit;
         }
       );

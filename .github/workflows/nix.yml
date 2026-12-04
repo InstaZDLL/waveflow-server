@@ -1,8 +1,9 @@
 name: Nix
 
 # Builds the flake (flake.nix, nix/) with the sandbox on, the web client
-# included, and runs its checks: the package, a run of the wrapped binary, and
-# the NixOS module evaluated down to its unit file.
+# included, and runs its checks: the package; the packaged server booted on an
+# empty data directory, which takes the FFmpeg its wrapper names, and asked for
+# its web client; and the NixOS module evaluated down to its unit file.
 #
 # The flake downloads nothing outside fixed-output derivations, each held to a
 # hash in nix/package.nix: webapp/bun.lock's dependencies, and the git
