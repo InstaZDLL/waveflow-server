@@ -74,9 +74,11 @@ function Cover({ result }: { result: AcquisitionResult }) {
 export function AcquisitionResults({
   results,
   searching,
+  query,
 }: Readonly<{
   results: AcquisitionResult[];
   searching: boolean;
+  query: string;
 }>) {
   const { t } = useI18n();
   const [state, setState] = useState<Record<string, Outcome>>({});
@@ -163,7 +165,7 @@ export function AcquisitionResults({
 
   async function request(result: AcquisitionResult) {
     setState((current) => ({ ...current, [result.mbid]: "busy" }));
-    const outcome = await requestAcquisition(result);
+    const outcome = await requestAcquisition(result, query);
     setState((current) => ({ ...current, [result.mbid]: outcome }));
     void ownRequests.refetch();
   }
@@ -218,6 +220,7 @@ export function AcquisitionResults({
       {opened ? (
         <ReleaseDialog
           result={opened}
+          query={query}
           status={statusFor(opened)}
           onStatus={(status) => {
             setState((current) => ({ ...current, [opened.mbid]: status }));

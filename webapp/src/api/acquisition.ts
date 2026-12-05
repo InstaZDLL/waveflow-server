@@ -59,6 +59,7 @@ export type RequestStatus =
 
 export async function requestAcquisition(
   result: AcquisitionResult,
+  query?: string,
 ): Promise<RequestStatus> {
   try {
     const res = await request("/acquire/request", {
@@ -69,6 +70,7 @@ export async function requestAcquisition(
         year: result.year,
         mbid: result.mbid,
         user: session?.user.username,
+        query: query && query.trim() ? query.trim() : undefined,
       }),
     });
     const body = (await res.json()) as { status?: string };

@@ -21,11 +21,13 @@ type Outcome = RequestStatus | "busy" | "idle";
  */
 export function ReleaseDialog({
   result,
+  query,
   status,
   onStatus,
   onClose,
 }: {
   result: AcquisitionResult;
+  query: string;
   status: Outcome;
   onStatus: (status: RequestStatus) => void;
   onClose: () => void;
@@ -61,7 +63,7 @@ export function ReleaseDialog({
 
   async function request() {
     setBusy(true);
-    const next = await requestAcquisition(result);
+    const next = await requestAcquisition(result, query);
     setBusy(false);
     onStatus(next);
   }
