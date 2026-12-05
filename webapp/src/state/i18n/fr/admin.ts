@@ -207,6 +207,10 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acqQueued": "En file",
   "admin.acqLastHour": "Transferts de la dernière heure",
   "admin.acqRange": "Plage de temps",
+  "admin.acqQuality": "Qualité d'acquisition",
+  "admin.acqQualityHint":
+    "Les nouvelles acquisitions sont converties à cette qualité.",
+  "admin.acqQualityLocked": "Défini par le déploiement : {quality}",
   "admin.acqPeak": "Pic {speed}",
   "admin.acqNoSamples": "En attente des premiers échantillons…",
   "admin.acqReconnecting": "Reconnexion…",

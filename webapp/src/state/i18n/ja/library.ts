@@ -140,6 +140,11 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "acquisition.loadingTracks": "Loading tracklist…",
   "acquisition.noTracks": "Tracklist unavailable.",
   "acquisition.close": "Close",
+  "acquisition.quality": "品質",
+  "quality.source": "ソース（ダウンロード形式を保持）",
+  "quality.flac": "FLAC（可逆圧縮）",
+  "quality.mp3-320": "MP3 320 kbps",
+  "quality.opus-160": "Opus 160 kbps",
   "search.thisLibrary": "{library}を検索しています。",
   "genres.detail": { one: "{count}ジャンル", other: "{count}ジャンル" },
   "genres.empty":

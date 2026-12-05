@@ -60,6 +60,7 @@ export type RequestStatus =
 export async function requestAcquisition(
   result: AcquisitionResult,
   query?: string,
+  quality?: AcquisitionQuality,
 ): Promise<RequestStatus> {
   try {
     const res = await request("/acquire/request", {
@@ -71,6 +72,7 @@ export async function requestAcquisition(
         mbid: result.mbid,
         user: session?.user.username,
         query: query && query.trim() ? query.trim() : undefined,
+        quality: quality ?? undefined,
       }),
     });
     const body = (await res.json()) as { status?: string };
@@ -174,6 +176,39 @@ export async function getAcquisitionStats(
   );
   const body = (await res.json()) as { history?: StatSample[] };
   return body.history ?? [];
+}
+
+/** The quality a new acquisition becomes. */
+export type AcquisitionQuality = "source" | "flac" | "mp3-320" | "opus-160";
+
+export type AcquisitionQualityState = {
+  declared: AcquisitionQuality;
+  active: AcquisitionQuality;
+  locked: boolean;
+  profiles: AcquisitionQuality[];
+};
+
+export async function getAcquisitionQuality(): Promise<AcquisitionQualityState | null> {
+  try {
+    const res = await request("/acquire/admin/quality");
+    return (await res.json()) as AcquisitionQualityState;
+  } catch {
+    return null;
+  }
+}
+
+export async function setAcquisitionQuality(
+  quality: AcquisitionQuality,
+): Promise<boolean> {
+  try {
+    await request("/acquire/admin/quality", {
+      method: "POST",
+      body: JSON.stringify({ quality }),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function getAcquisitionRequests(): Promise<AcquireRequest[]> {

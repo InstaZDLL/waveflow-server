@@ -798,3 +798,16 @@ button.danger {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
+
+/* The per-request quality choice in the release dialog. */
+.quality-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.quality-pick select {
+  min-height: 0;
+  padding: var(--space-1) var(--space-2);
+}

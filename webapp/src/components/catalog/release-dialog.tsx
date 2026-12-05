@@ -1,18 +1,28 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { formatDuration } from "../../api";
+import { currentUser, formatDuration } from "../../api";
 import {
+  type AcquisitionQuality,
   type AcquisitionResult,
   acquisitionCoverUrl,
+  getAcquisitionQuality,
   getAcquisitionRelease,
   type ReleaseDetail,
   type RequestStatus,
   requestAcquisition,
 } from "../../api/acquisition";
-import { useI18n } from "../../state/i18n";
+import { type TranslationKey, useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
 
 type Outcome = RequestStatus | "busy" | "idle";
+
+const QUALITIES: AcquisitionQuality[] = [
+  "source",
+  "flac",
+  "mp3-320",
+  "opus-160",
+];
 
 /**
  * A MusicBrainz release group opened from a search card: its sleeve, metadata
@@ -37,6 +47,18 @@ export function ReleaseDialog({
   const [detail, setDetail] = useState<ReleaseDetail | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const isAdmin = currentUser()?.role === "admin";
+  const [quality, setQuality] = useState<AcquisitionQuality>("opus-160");
+  const qualityQuery = useQuery({
+    queryKey: ["acquisition", "quality"],
+    queryFn: getAcquisitionQuality,
+    enabled: isAdmin,
+    staleTime: 30_000,
+  });
+  useEffect(() => {
+    const active = qualityQuery.data?.active;
+    if (active) setQuality(active);
+  }, [qualityQuery.data?.active]);
 
   useEffect(() => {
     const dialog = frame.current;
@@ -63,7 +85,7 @@ export function ReleaseDialog({
 
   async function request() {
     setBusy(true);
-    const next = await requestAcquisition(result, query);
+    const next = await requestAcquisition(result, query, quality);
     setBusy(false);
     onStatus(next);
   }
@@ -134,6 +156,23 @@ export function ReleaseDialog({
         />
         <div className="release-head-text">
           <p className="muted">{meta}</p>
+          {isAdmin && !done ? (
+            <label className="quality-pick">
+              <span className="muted">{t("acquisition.quality")}</span>
+              <select
+                value={quality}
+                onChange={(event) =>
+                  setQuality(event.target.value as AcquisitionQuality)
+                }
+              >
+                {QUALITIES.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`quality.${value}` as TranslationKey)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <button
             type="button"
             className="request-release"

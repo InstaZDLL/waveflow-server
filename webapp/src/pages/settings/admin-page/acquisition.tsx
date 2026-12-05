@@ -7,18 +7,27 @@ import { useState } from "react";
 
 import {
   type AcquireRequest,
+  type AcquisitionQuality,
   approveAcquisitionRequest,
+  getAcquisitionQuality,
   getAcquisitionRequests,
   getAcquisitionStats,
   refuseAcquisitionRequest,
   type StatSample,
   type StatsRange,
+  setAcquisitionQuality,
 } from "../../../api/acquisition";
-import { useI18n } from "../../../state/i18n";
+import { type TranslationKey, useI18n } from "../../../state/i18n";
 
 const PENDING = "pending";
 const NOT_FOUND = "notfound";
 const RANGES: StatsRange[] = ["5m", "30m", "1h", "6h", "24h"];
+const QUALITIES: AcquisitionQuality[] = [
+  "source",
+  "flac",
+  "mp3-320",
+  "opus-160",
+];
 
 /** Bytes as a short, human figure. */
 function formatBytes(bytes: number): string {
@@ -196,6 +205,19 @@ export function AcquisitionPanel() {
     refetchInterval: 2000,
     placeholderData: keepPreviousData,
   });
+  const quality = useQuery({
+    queryKey: ["acquisition", "quality"],
+    queryFn: getAcquisitionQuality,
+    staleTime: 30_000,
+  });
+  const [qualityBusy, setQualityBusy] = useState(false);
+
+  async function chooseQuality(value: AcquisitionQuality) {
+    setQualityBusy(true);
+    await setAcquisitionQuality(value);
+    await quality.refetch();
+    setQualityBusy(false);
+  }
 
   const history = stats.data ?? [];
   const all = requests.data ?? [];
@@ -280,6 +302,36 @@ export function AcquisitionPanel() {
           {t("admin.acqActionError")}
         </p>
       ) : null}
+
+      <div className="acq-quality">
+        <span className="muted">{t("admin.acqQuality")}</span>
+        {quality.data?.locked ? (
+          <strong>
+            {t(`quality.${quality.data.active}` as TranslationKey)}
+          </strong>
+        ) : (
+          <select
+            value={quality.data?.active ?? "source"}
+            disabled={qualityBusy || !quality.data}
+            onChange={(event) =>
+              void chooseQuality(event.target.value as AcquisitionQuality)
+            }
+          >
+            {(quality.data?.profiles ?? QUALITIES).map((value) => (
+              <option key={value} value={value}>
+                {t(`quality.${value}` as TranslationKey)}
+              </option>
+            ))}
+          </select>
+        )}
+        <small className="muted">
+          {quality.data?.locked
+            ? t("admin.acqQualityLocked", {
+                quality: t(`quality.${quality.data.active}` as TranslationKey),
+              })
+            : t("admin.acqQualityHint")}
+        </small>
+      </div>
 
       <h4>{t("admin.acqRequests")}</h4>
       {pending.length === 0 ? (
