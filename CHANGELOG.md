@@ -10,28 +10,21 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
-### Added
-
-- **A Nix flake.** `nix build github:InstaZDLL/waveflow-server` builds the
-  server, web client included, with the sandbox on; the binary finds the
-  FFmpeg of its closure, and the version is Cargo.toml's. `nixosModules.default`
-  runs it as a service. Built for x86_64 and aarch64 Linux on every pull
-  request that could break it
-  ([docs/guides/nix.md](docs/guides/nix.md), after a first flake by
-  Danguilhen in [#487](https://github.com/InstaZDLL/waveflow-server/pull/487)).
-
-## [2.5.0] — 2026-12-04
+## [2.5.0] — 2026-12-05
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so
-going back to 2.4.0 takes a restore.
+going back to 2.4.0 requires restoring a backup.
 
 **One response grows one field.** `GET /api/v2/web/auth/methods` answers
 `autostart`, `true` only when passwords are off and `WAVEFLOW_OIDC_AUTOSTART`
-is set.
+is set, wherever the request comes from: a client also checks
+`oidc.available_here` before it starts a sign-in on its own.
 
-**The web sign-out may answer a body.** With `WAVEFLOW_OIDC_END_SESSION` on,
+**The web sign-out may return a body.** With `WAVEFLOW_OIDC_END_SESSION` on,
 `POST /api/v2/web/auth/logout` answers `200` with `end_session_url` for a
-session the provider opened, instead of `204`.
+session the provider opened, when the provider's discovery document names an
+`end_session_endpoint`; otherwise `204`, as before. The server reads that
+document, kept for up to an hour, and never contacts the endpoint itself.
 
 **A library root is refused where it was accepted.** Creating or moving a
 library answers the usual `422` validation error for a root that holds one of
@@ -54,10 +47,22 @@ the server's own folders.
   session and comes back to `/login`. Before, the next person at that browser
   was signed straight back into the previous account by the provider. The
   ID token of each such session is kept, encrypted under the instance key,
-  to name it, and deleted when the session ends. Off by default: it signs the
-  person out of every application sharing the provider's session
+  to name it, and deleted when the session ends. Only the web player does
+  this, and only with a provider that supports RP-Initiated Logout. Off by
+  default: ending the provider's session may sign the person out of other
+  applications that share it
   ([#489](https://github.com/InstaZDLL/waveflow-server/issues/489),
   [#491](https://github.com/InstaZDLL/waveflow-server/pull/491)).
+
+- **A Nix flake.** `nix build github:InstaZDLL/waveflow-server` builds the
+  server, web client included, with the sandbox on; the binary finds the
+  FFmpeg of its closure, and the version is Cargo.toml's. `nixosModules.default`
+  runs it as a service. Built for x86_64 and aarch64 Linux on every pull
+  request that could break it
+  ([docs/guides/nix.md](docs/guides/nix.md),
+  [#495](https://github.com/InstaZDLL/waveflow-server/pull/495), after a first
+  flake by Danguilhen in
+  [#487](https://github.com/InstaZDLL/waveflow-server/pull/487)).
 
 ### Changed
 
@@ -83,8 +88,15 @@ the server's own folders.
   links into it included, the watcher ignores what happens in it, and each
   scan logs a warning naming the root to move. One registered at such a
   folder itself fails its scans, saying so, until it is moved. A library
-  inside the data directory is not affected
+  inside the data directory is still allowed, as long as its root neither is
+  nor holds one of the server's folders
   ([#492](https://github.com/InstaZDLL/waveflow-server/pull/492)).
+- **The Docker Compose files pass the sign-in settings on.** A
+  `WAVEFLOW_OIDC_*` or `WAVEFLOW_SUBSONIC_ENABLED` line in `.env` never
+  reached the server, since neither compose file named it under
+  `environment`; both now do. `.env.example` lists the three switches it
+  lacked: `WAVEFLOW_OIDC_ONLY`, `WAVEFLOW_OIDC_AUTOSTART` and
+  `WAVEFLOW_OIDC_END_SESSION`.
 
 ## [2.4.0] — 2026-12-01
 

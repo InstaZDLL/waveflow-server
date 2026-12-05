@@ -127,7 +127,10 @@ the click. On a machine people share, set `WAVEFLOW_OIDC_END_SESSION=true`
   Keycloak asks the person to confirm, and a stricter provider may refuse.
 - A provider whose discovery document names no `end_session_endpoint` is left
   as it is: the sign-out here happens, and the log says why it went no
-  further. So does a provider that cannot be reached at that moment.
+  further. So does a provider whose discovery document cannot be fetched
+  while the server holds no copy under an hour old. The server keeps that document for up to an
+  hour and never contacts the endpoint itself, so a provider down at that
+  moment fails in the browser, after the sign-out here has happened.
 - Only the web player does this. A session signed in with a password, the
   desktop and Android apps, and Home Assistant's panel sign out as before.
 
