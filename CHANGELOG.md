@@ -10,6 +10,16 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+### Added
+
+- **Music the library does not have can be requested from search.** The search
+  page lists MusicBrainz release groups answered by an acquisition sidecar
+  under `/acquire/`, and a listener can ask for one; an administrator approves
+  it, chooses the quality it is imported at, and follows the transfer and the
+  queue in Administration. The feature needs the sidecar and a reverse-proxy
+  location for `/acquire/`: without them the section stays empty and the
+  library's own search is unchanged. The sidecar is not part of this binary.
+
 ## [2.5.0] — 2026-12-05
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so
