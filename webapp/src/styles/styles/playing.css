@@ -126,41 +126,6 @@
   font-weight: 600;
 }
 
-/* Word-by-word is estimated from line starts: the sung line's words fill in
-   one by one. The scale is a hint, not karaoke-exact timing, and it is the
-   first thing removed when motion is reduced. */
-.lyric-word {
-  display: inline-block;
-  transition:
-    color 150ms ease,
-    opacity 150ms ease,
-    transform 150ms ease;
-}
-
-.lyric-word.future {
-  opacity: 0.55;
-}
-
-.lyric-word.past {
-  opacity: 0.85;
-}
-
-.lyric-word.on {
-  color: var(--accent);
-  opacity: 1;
-  transform: scale(1.04);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lyric-word {
-    transition: none;
-  }
-
-  .lyric-word.on {
-    transform: none;
-  }
-}
-
 /* ── Editorial pages: the playing screen in two columns ─────────────────────
    The track and its words. In the middle range the cover sits beside the
    names with the words under both, as this screen always read; on a wide

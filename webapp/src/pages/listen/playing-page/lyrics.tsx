@@ -1,13 +1,7 @@
 // The words: the sheet, the sung line, the strip and the lyrics view.
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  Fragment,
-  type RefObject,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
 
 import {
   formatDuration,
@@ -33,41 +27,6 @@ export function currentLyricLine(lines: LyricsLine[], seconds: number): number {
     current = index;
   }
   return current;
-}
-
-/**
- * A line's words, with estimated word timings.
- *
- * A sheet that carries only line starts still has everything needed to move a
- * highlight across the line: spread the line's interval over its words,
- * weighted by length, and the next line's start closes it. The last line is
- * closed by the track's duration (or a few seconds). This is an estimate, not
- * karaoke timing; an exact word-timed sheet would need a server that serves
- * word cues, which this server does not.
- */
-export function timedWords(
-  line: LyricsLine,
-  nextStart: number | undefined,
-  fallbackEnd: number,
-): { value: string; start: number; end: number }[] {
-  if (line.start === undefined) return [];
-  const words = line.value.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const start = line.start;
-  const end =
-    nextStart !== undefined && nextStart > start
-      ? nextStart
-      : Math.max(start + 2000, fallbackEnd);
-  const weights = words.map((word) => Math.max(1, word.length));
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  let cursor = start;
-  return words.map((word, index) => {
-    const span = ((end - start) * weights[index]) / total;
-    const wordStart = cursor;
-    const wordEnd = Math.min(end, cursor + span);
-    cursor = wordEnd;
-    return { value: word, start: wordStart, end: wordEnd };
-  });
 }
 
 /**
@@ -232,27 +191,11 @@ function LyricLines({
 }) {
   const { t } = useI18n();
   const player = usePlayer();
-  const progress = usePlayerProgress();
-  const positionMs = progress.position * 1000;
-  const durationMs = progress.duration * 1000;
   return (
     <ol ref={column} aria-label={t("lyrics.label")}>
       {sheet.line.map((line, index) => {
         const at = line.start;
         const on = index === active;
-        const words =
-          on && sheet.synced && at !== undefined
-            ? timedWords(
-                line,
-                sheet.line[index + 1]?.start,
-                durationMs || at + 4000,
-              )
-            : [];
-        let activeWord = -1;
-        for (const [wordIndex, word] of words.entries()) {
-          if (word.start > positionMs) break;
-          activeWord = wordIndex;
-        }
         return (
           <li
             key={keys[index]}
@@ -278,28 +221,7 @@ function LyricLines({
                     : t("lyrics.seekTo", { when: formatDuration(at) })
                 }
               >
-                {words.length > 0 ? (
-                  <span className="lyric-words">
-                    {words.map((word, wordIndex) => (
-                      <Fragment key={`${word.start}-${word.value}`}>
-                        {wordIndex > 0 ? " " : null}
-                        <span
-                          className={`lyric-word ${
-                            wordIndex < activeWord
-                              ? "past"
-                              : wordIndex === activeWord
-                                ? "on"
-                                : "future"
-                          }`}
-                        >
-                          {word.value}
-                        </span>
-                      </Fragment>
-                    ))}
-                  </span>
-                ) : (
-                  line.value || BLANK_LINE
-                )}
+                {line.value || BLANK_LINE}
               </button>
             ) : (
               line.value || BLANK_LINE
