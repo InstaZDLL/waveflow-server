@@ -80,6 +80,7 @@ export const acquisition = {
   requestBodies: [] as Array<Record<string, unknown>>,
   qualityWrites: [] as string[],
   failsSearch: false,
+  failsStats: false,
 };
 
 function reset() {
@@ -96,6 +97,7 @@ function reset() {
   acquisition.requestBodies = [];
   acquisition.qualityWrites = [];
   acquisition.failsSearch = false;
+  acquisition.failsStats = false;
 }
 
 const json = (body: unknown, status = 200) => ({ status, json: body });
@@ -181,6 +183,10 @@ export async function serveAcquisition(page: Page) {
     }
 
     if (path === "/acquire/admin/stats") {
+      if (acquisition.failsStats) {
+        await route.fulfill({ status: 502, body: "bad gateway" });
+        return;
+      }
       await route.fulfill(json({ history: acquisition.stats }));
       return;
     }

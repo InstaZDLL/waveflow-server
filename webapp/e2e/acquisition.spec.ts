@@ -116,3 +116,16 @@ test("shows the transfer curve and changes the acquisition quality", async ({
   await page.locator(".acq-quality select").selectOption("flac");
   await expect.poll(() => acquisition.qualityWrites).toEqual(["flac"]);
 });
+
+test("keeps the curve it has through a failed poll", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page.locator(".acq-chart")).toBeVisible();
+
+  acquisition.failsStats = true;
+  await expect(page.getByText("Reconnecting…")).toBeVisible({
+    timeout: 10_000,
+  });
+  // The last curve stays on screen; the notice says the next sample is late.
+  await expect(page.locator(".acq-chart")).toBeVisible();
+  await expect(page.locator(".acq-chart polyline")).toHaveCount(2);
+});
