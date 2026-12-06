@@ -200,3 +200,29 @@ async fn capabilities_report_whether_acquisition_is_deployed() {
         json_body(send_json(&router, "GET", "/api/v2/capabilities", "ignored", None).await).await;
     assert_eq!(body["acquisition"], true);
 }
+
+/// A client asks what the deployment offers before it signs in; the account
+/// answer is the caller's alone. Neither route needs a session to be routed,
+/// and only one of them answers without one.
+#[tokio::test]
+async fn capabilities_are_public_and_account_is_not() {
+    let (_temp, config, state) = test_app().await;
+    let router = waveflow_server::app(&config, state);
+
+    let response = router
+        .clone()
+        .oneshot(
+            Request::get("/api/v2/capabilities")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = router
+        .oneshot(Request::get("/api/v2/account").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
