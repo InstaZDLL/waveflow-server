@@ -113,7 +113,6 @@ describe("requestAcquisition", () => {
         title: "Post",
         year: 1995,
         mbid: "release-1",
-        user: "warden",
         query: "björk post",
         quality: "opus-160",
       }),
@@ -284,7 +283,7 @@ describe("the admin dashboard", () => {
     await expect(setAcquisitionQuality("flac")).resolves.toBe(false);
   });
 
-  it("lists the queue, and the caller's own requests only when named", async () => {
+  it("lists the queue, and the caller's own requests for the bearer", async () => {
     ask.mockResolvedValueOnce(
       json({ requests: [{ id: "r1", status: "pending" }] }),
     );
@@ -294,12 +293,9 @@ describe("the admin dashboard", () => {
     expect(ask).toHaveBeenCalledWith("/acquire/admin/requests");
 
     ask.mockClear();
-    await expect(getMyAcquisitionRequests("")).resolves.toEqual([]);
-    expect(ask).not.toHaveBeenCalled();
-
     ask.mockResolvedValueOnce(json({ requests: [] }));
-    await expect(getMyAcquisitionRequests("warden")).resolves.toEqual([]);
-    expect(ask).toHaveBeenCalledWith("/acquire/requests?user=warden");
+    await expect(getMyAcquisitionRequests()).resolves.toEqual([]);
+    expect(ask).toHaveBeenCalledWith("/acquire/requests");
   });
 
   it("approves for the status the sidecar answered, and refuses on success", async () => {

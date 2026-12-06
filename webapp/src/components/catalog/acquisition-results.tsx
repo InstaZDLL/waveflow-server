@@ -89,7 +89,7 @@ export function AcquisitionResults({
   // an approval shows up on the card without another search.
   const ownRequests = useQuery({
     queryKey: ["acquisition", "requests", "mine", username ?? null],
-    queryFn: () => getMyAcquisitionRequests(username ?? ""),
+    queryFn: () => getMyAcquisitionRequests(),
     enabled: Boolean(username),
     refetchInterval: 5000,
     staleTime: 0,

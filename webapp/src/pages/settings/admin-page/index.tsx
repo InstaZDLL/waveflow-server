@@ -11,7 +11,11 @@ import {
   startScan,
   type User,
 } from "../../../api";
-import { administrationQuery, signInMethodsQuery } from "../../../api/queries";
+import {
+  administrationQuery,
+  capabilitiesQuery,
+  signInMethodsQuery,
+} from "../../../api/queries";
 import {
   Loading,
   PageHeader,
@@ -52,6 +56,9 @@ export function AdminPage() {
     isError: methodsFailed,
     refetch: retryMethods,
   } = useQuery(signInMethodsQuery());
+  // The acquisition panel is only mounted where a sidecar is deployed; its
+  // stats, queue and quality queries otherwise poll routes that cannot answer.
+  const { data: capabilities } = useQuery(capabilitiesQuery());
   if (!value) return <Loading error={error} />;
   const [libraries, users] = value;
   // Passwords unless the server says they are off (RFC-031 decision 7): an
@@ -315,7 +322,7 @@ export function AdminPage() {
           </article>
         ))}
       </div>
-      <AcquisitionPanel />
+      {capabilities?.acquisition === true ? <AcquisitionPanel /> : null}
       <NowPlayingPanel />
       <TranscodingPanel />
       <UpdatesPanel />

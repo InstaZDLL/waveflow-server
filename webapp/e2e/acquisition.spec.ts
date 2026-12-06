@@ -43,7 +43,6 @@ test("finds a release, requests it, and shows it in the admin queue", async ({
       title: "Post",
       year: 1995,
       mbid: "release-post",
-      user: "listener",
       query: "björk post",
     }),
   ]);
@@ -85,6 +84,25 @@ test("opens a release, shows its tracklist, and requests the chosen quality", as
   await dialog.getByRole("button", { name: "Request" }).click();
   await expect(dialog.getByText("Awaiting approval")).toBeVisible();
   expect(acquisition.requestBodies[0].quality).toBe("flac");
+});
+
+test("asks nothing of the sidecar when the deployment does not offer it", async ({
+  page,
+}) => {
+  acquisition.enabled = false;
+  await searchFor(page, "björk post");
+
+  await expect(page.getByText("Vespertine")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Not in your library" }),
+  ).toHaveCount(0);
+  // The capability is off, so the search never reaches the sidecar route.
+  expect(acquisition.acquisitionSearches).toEqual([]);
+
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Acquisition" })).toHaveCount(
+    0,
+  );
 });
 
 test("keeps the library answer when the sidecar is down", async ({ page }) => {

@@ -64,6 +64,8 @@ export {
 export { serverBase, serverUrl, underPrefix } from "./base";
 export type { CanvasBlob } from "./canvas";
 export { canvasUrl, placeCanvas, removeCanvas } from "./canvas";
+export type { Capabilities } from "./capabilities";
+export { getCapabilities } from "./capabilities";
 export type {
   Album,
   AlbumDetail,

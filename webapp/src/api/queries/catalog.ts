@@ -165,11 +165,14 @@ export const searchQuery = (needle: string, scope: string | undefined) =>
  * because a person searching twice is asking the same question and the
  * indexers are the slow part.
  */
-export const acquisitionSearchQuery = (needle: string) =>
+export const acquisitionSearchQuery = (needle: string, available: boolean) =>
   queryOptions({
     queryKey: ["acquisition-search", needle],
     queryFn: ({ signal }) => searchAcquisition(needle, signal),
-    enabled: needle.length > 0,
+    // A deployment without the sidecar says so through `/capabilities`; an
+    // empty needle has nothing to ask either way. Disabled means no request
+    // goes to a route that would answer HTML.
+    enabled: available && needle.length > 0,
     staleTime: 60_000,
     retry: false,
   });

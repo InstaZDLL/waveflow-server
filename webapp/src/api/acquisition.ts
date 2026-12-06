@@ -9,7 +9,7 @@
 // meets an expired token therefore refreshes instead of blanking the screen.
 
 import { serverUrl } from "./base";
-import { ApiError, request, session } from "./client";
+import { ApiError, request } from "./client";
 
 /** One MusicBrainz release group, as the sidecar presents it. */
 export type AcquisitionResult = {
@@ -70,7 +70,6 @@ export async function requestAcquisition(
         title: result.title,
         year: result.year,
         mbid: result.mbid,
-        user: session?.user.username,
         query: query && query.trim() ? query.trim() : undefined,
         quality: quality ?? undefined,
       }),
@@ -220,15 +219,11 @@ export async function getAcquisitionRequests(): Promise<AcquireRequest[]> {
 /**
  * The signed-in listener's own requests. The cards read this so "requested",
  * "awaiting approval" or "approved" survives a reload, exactly as the queue
- * behind them does.
+ * behind them does. The sidecar reads the account from the bearer, so there is
+ * no user to name here.
  */
-export async function getMyAcquisitionRequests(
-  user: string,
-): Promise<AcquireRequest[]> {
-  if (!user) return [];
-  const res = await request(
-    `/acquire/requests?user=${encodeURIComponent(user)}`,
-  );
+export async function getMyAcquisitionRequests(): Promise<AcquireRequest[]> {
+  const res = await request("/acquire/requests");
   const body = (await res.json()) as { requests?: AcquireRequest[] };
   return body.requests ?? [];
 }

@@ -44,6 +44,10 @@ const releaseDetail = {
 
 /** Everything the mock sidecar keeps between requests. */
 export const acquisition = {
+  /** Whether `/api/v2/capabilities` says the sidecar is deployed. */
+  enabled: true,
+  /** The account the mock bearer resolves to, as the sidecar would. */
+  currentUser: "listener",
   releases: [release] as MockRelease[],
   /** What the library search answers; only the sidecar is ever taken away. */
   libraryAlbums: [albums[1]] as typeof albums,
@@ -76,7 +80,10 @@ export const acquisition = {
     },
   ],
   /** What the spec asserts about the calls the page made. */
+  /** Library searches, which run whether or not the sidecar is deployed. */
   searches: [] as string[],
+  /** Sidecar searches, which must not run when the capability is off. */
+  acquisitionSearches: [] as string[],
   requestBodies: [] as Array<Record<string, unknown>>,
   qualityWrites: [] as string[],
   failsSearch: false,
@@ -84,6 +91,8 @@ export const acquisition = {
 };
 
 function reset() {
+  acquisition.enabled = true;
+  acquisition.currentUser = "listener";
   acquisition.releases = [release];
   acquisition.libraryAlbums = [albums[1]];
   acquisition.requests = [];
@@ -94,6 +103,7 @@ function reset() {
     profiles: ["source", "flac", "mp3-320", "opus-160"],
   };
   acquisition.searches = [];
+  acquisition.acquisitionSearches = [];
   acquisition.requestBodies = [];
   acquisition.qualityWrites = [];
   acquisition.failsSearch = false;
@@ -112,6 +122,10 @@ const json = (body: unknown, status = 200) => ({ status, json: body });
 export async function serveAcquisition(page: Page) {
   reset();
 
+  await page.route("**/api/v2/capabilities", async (route) => {
+    await route.fulfill(json({ acquisition: acquisition.enabled }));
+  });
+
   await page.route("**/api/v2/search**", async (route) => {
     const url = new URL(route.request().url());
     acquisition.searches.push(url.searchParams.get("q") ?? "");
@@ -126,6 +140,7 @@ export async function serveAcquisition(page: Page) {
     const path = url.pathname;
 
     if (path === "/acquire/search") {
+      acquisition.acquisitionSearches.push(url.searchParams.get("q") ?? "");
       if (acquisition.failsSearch) {
         await route.fulfill({ status: 502, body: "bad gateway" });
         return;
@@ -151,11 +166,11 @@ export async function serveAcquisition(page: Page) {
     }
 
     if (path === "/acquire/requests" && method === "GET") {
-      const user = url.searchParams.get("user")?.toLowerCase();
+      // The bearer names the account; there is no user parameter to answer.
       await route.fulfill(
         json({
           requests: acquisition.requests.filter(
-            (request) => request.user?.toLowerCase() === user,
+            (request) => request.user === acquisition.currentUser,
           ),
         }),
       );
@@ -171,7 +186,7 @@ export async function serveAcquisition(page: Page) {
         title: String(body.title),
         year: (body.year as number | null) ?? null,
         mbid: (body.mbid as string | null) ?? null,
-        user: (body.user as string | null) ?? null,
+        user: acquisition.currentUser,
         status: "pending",
         created_at: Date.now(),
         decided_by: null,

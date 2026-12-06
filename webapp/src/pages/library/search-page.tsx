@@ -3,7 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import type { AcquisitionResult, Album, Song } from "../../api";
-import { acquisitionSearchQuery, searchQuery } from "../../api/queries";
+import {
+  acquisitionSearchQuery,
+  capabilitiesQuery,
+  searchQuery,
+} from "../../api/queries";
 import { AcquisitionResults } from "../../components/catalog/acquisition-results";
 import { AlbumGrid } from "../../components/catalog/album-grid";
 import { SongTable } from "../../components/catalog/song-table";
@@ -81,11 +85,16 @@ export function SearchPage() {
     // library" as soon as the library knows the album, without a re-search.
     refetchInterval: submitted ? 10_000 : false,
   });
+  // The sidecar exists only where an operator deployed it. Ask before asking
+  // it anything: a server without one must not send every search to a route
+  // that answers the web shell rather than JSON.
+  const capabilities = useQuery(capabilitiesQuery());
+  const acquisitionAvailable = capabilities.data?.acquisition === true;
   // The same needle, asked of the acquisition sidecar. Its own answer and its
   // own failure: a search the library cannot answer must not be a search that
   // failed, and the indexers are where the missing thing is found.
   const { data: releases, isLoading: acquiring } = useQuery(
-    acquisitionSearchQuery(submitted),
+    acquisitionSearchQuery(submitted, acquisitionAvailable),
   );
 
   /**

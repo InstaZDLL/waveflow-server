@@ -22,6 +22,7 @@ export {
   ownSubsonicCredentialQuery,
   signInMethodsQuery,
 } from "./administration";
+export { capabilitiesQuery } from "./capabilities";
 export {
   acquisitionSearchQuery,
   albumQuery,
