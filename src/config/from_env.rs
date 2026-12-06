@@ -75,6 +75,7 @@ impl Config {
         let purge_grace = Duration::from_secs(purge_grace_hours.saturating_mul(60 * 60));
         let link_roots = parse_link_roots(std::env::var_os("WAVEFLOW_LINK_ROOTS"))?;
         let subsonic_enabled = parse_bool_env("WAVEFLOW_SUBSONIC_ENABLED", true)?;
+        let acquisition_enabled = parse_bool_env("WAVEFLOW_ACQUISITION_ENABLED", false)?;
         let subsonic_replay_gain = match std::env::var("WAVEFLOW_SUBSONIC_REPLAYGAIN") {
             Err(_) => crate::media::replay_gain::ReplayGainMode::Off,
             Ok(raw) if raw.trim().is_empty() => crate::media::replay_gain::ReplayGainMode::Off,
@@ -345,6 +346,7 @@ impl Config {
             purge_grace,
             link_roots,
             subsonic_enabled,
+            acquisition_enabled,
             subsonic_replay_gain,
             subsonic_legacy_clients,
             ffmpeg_path,

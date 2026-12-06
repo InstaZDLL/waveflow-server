@@ -21,6 +21,14 @@ pub struct ReadyResponse {
     pub database: &'static str,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CapabilitiesResponse {
+    /// Whether the deployment offers the acquisition search and request UI
+    /// under `/acquire/` (`WAVEFLOW_ACQUISITION_ENABLED`). The server does
+    /// not proxy or perform acquisition itself.
+    pub acquisition: bool,
+}
+
 #[utoipa::path(
     get,
     path = "/health",
@@ -67,4 +75,22 @@ pub async fn ready(State(state): State<AppState>) -> Response {
                 .into_response()
         }
     }
+}
+
+/// What this deployment offers beyond the API itself.
+///
+/// Public like the probes: a client asks before it signs in, and a capability
+/// is not a secret. It keeps a server without an acquisition sidecar from
+/// asking `/acquire/` on every search and showing a section that can never
+/// answer.
+#[utoipa::path(
+    get,
+    path = "/api/v2/capabilities",
+    tag = "probes",
+    responses((status = 200, body = CapabilitiesResponse))
+)]
+pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
+    Json(CapabilitiesResponse {
+        acquisition: state.acquisition_enabled,
+    })
 }

@@ -24,6 +24,8 @@ pub const SCALAR_PATH: &str = "/reference";
     paths(
         api::health,
         api::ready,
+        api::capabilities,
+        api::own_account,
         api::setup_status,
         api::setup,
         api::login,
@@ -205,6 +207,8 @@ pub const SCALAR_PATH: &str = "/reference";
     components(schemas(
         api::ProbeResponse,
         api::ReadyResponse,
+        api::CapabilitiesResponse,
+        api::OwnAccount,
         api::SetupStatusResponse,
         api::SetupRequest,
         api::SetupResponse,
@@ -397,7 +401,8 @@ pub const SCALAR_PATH: &str = "/reference";
     )),
     modifiers(&SecurityAddon, &SourceOffer),
     tags(
-        (name = "probes", description = "Process and SQLite health"),
+        (name = "probes", description = "Process and SQLite health, and what the deployment offers"),
+        (name = "account", description = "The signed-in account itself"),
         (name = "authentication", description = "Local WaveFlow sessions")
         ,(name = "catalog", description = "Authoritative library scans and catalogue reads")
         ,(name = "user-data", description = "Cross-protocol playlists and playback state")

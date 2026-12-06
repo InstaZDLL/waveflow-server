@@ -134,3 +134,69 @@ async fn the_owner_of_a_library_is_not_deleted() {
             .unwrap();
     assert_eq!(still, 1);
 }
+
+/// The credential itself names the account and whether it carries
+/// administrative authority: the acquisition sidecar asks this, and a native
+/// client gets the same answer.
+#[tokio::test]
+async fn the_account_route_names_the_caller_and_its_credential() {
+    let (_temp, config, state) = test_app().await;
+    let (admin_id, admin_token) = admin_with_api_token(&state, "account-admin").await;
+    let router = waveflow_server::app(&config, state.clone());
+
+    let body =
+        json_body(send_json(&router, "GET", "/api/v2/account", &admin_token, None).await).await;
+    assert_eq!(body["id"], admin_id.to_string());
+    assert_eq!(body["username"], "account-admin");
+    assert_eq!(body["role"], "admin");
+    assert_eq!(body["admin"], true);
+
+    // A narrowed token of the same administrator is not administrative: the
+    // role alone would have said it was.
+    let (_record, scoped) = state
+        .services
+        .create_api_token(
+            admin_id,
+            &[],
+            "account-admin",
+            "read only",
+            &["catalog:read".to_owned()],
+        )
+        .await
+        .unwrap();
+    let body = json_body(send_json(&router, "GET", "/api/v2/account", &scoped, None).await).await;
+    assert_eq!(body["role"], "admin");
+    assert_eq!(body["admin"], false);
+
+    let password = uuid::Uuid::new_v4().to_string();
+    let hash = security::hash_password(&password).unwrap();
+    state
+        .db
+        .create_account("account-listener", &hash, AccountRole::User, now_ms())
+        .await
+        .unwrap();
+    let listener = login_token(&router, "account-listener", &password).await;
+    let body = json_body(send_json(&router, "GET", "/api/v2/account", &listener, None).await).await;
+    assert_eq!(body["username"], "account-listener");
+    assert_eq!(body["role"], "user");
+    assert_eq!(body["admin"], false);
+}
+
+/// The acquisition UI is offered only when the deployment says the sidecar is
+/// there. Off is the default, so a server with no sidecar never sends a client
+/// to a route that cannot answer.
+#[tokio::test]
+async fn capabilities_report_whether_acquisition_is_deployed() {
+    let (_temp, config, state) = test_app().await;
+    let router = waveflow_server::app(&config, state.clone());
+    let body =
+        json_body(send_json(&router, "GET", "/api/v2/capabilities", "ignored", None).await).await;
+    assert_eq!(body["acquisition"], false);
+
+    let mut enabled = state;
+    enabled.acquisition_enabled = true;
+    let router = waveflow_server::app(&config, enabled);
+    let body =
+        json_body(send_json(&router, "GET", "/api/v2/capabilities", "ignored", None).await).await;
+    assert_eq!(body["acquisition"], true);
+}

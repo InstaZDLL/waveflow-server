@@ -151,6 +151,14 @@ pub struct Config {
     /// desktop, or one that wants no local secret at all beside an identity
     /// provider. Independent of OIDC.
     pub subsonic_enabled: bool,
+    /// `WAVEFLOW_ACQUISITION_ENABLED`, off by default: whether a client is
+    /// offered the acquisition search and request UI.
+    ///
+    /// The server neither performs nor proxies an acquisition itself: the
+    /// sidecar and its `/acquire/` reverse-proxy location are the operator's
+    /// deployment. This flag only tells clients that they are there, so a
+    /// server without one does not ask a dead route on every search.
+    pub acquisition_enabled: bool,
     /// The ReplayGain a Subsonic `stream` that is transcoded applies when the
     /// request does not say (RFC-022, what was still open).
     /// `WAVEFLOW_SUBSONIC_REPLAYGAIN`: `off`, the default, `track` or

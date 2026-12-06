@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::{auth::authentication::AuthError, AppState};
 
 pub(crate) mod access;
+mod account;
 mod attention;
 mod auth;
 mod bookmarks;
@@ -57,6 +58,7 @@ mod users;
 mod web_session;
 
 pub(crate) use access::*;
+pub use account::*;
 pub use attention::*;
 pub use auth::*;
 pub use bookmarks::*;
@@ -109,6 +111,8 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .route("/api/v2/capabilities", get(capabilities))
+        .route("/api/v2/account", get(own_account))
         .route("/api/v2/setup", get(setup_status).post(setup))
         .route("/api/v2/auth/login", post(login))
         .route("/api/v2/auth/refresh", post(refresh))
