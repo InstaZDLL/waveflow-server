@@ -2,8 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import type { Album, Song } from "../../api";
-import type { AcquisitionResult } from "../../api/acquisition";
+import type { AcquisitionResult, Album, Song } from "../../api";
 import { acquisitionSearchQuery, searchQuery } from "../../api/queries";
 import { AcquisitionResults } from "../../components/catalog/acquisition-results";
 import { AlbumGrid } from "../../components/catalog/album-grid";
@@ -38,7 +37,7 @@ function normalize(value: string | null | undefined): string {
  * MusicBrainz, so punctuation and credit order differ; the normalized title
  * has to match and one artist credit has to contain the other.
  */
-function sameRelease(
+export function sameRelease(
   title: string | null | undefined,
   artist: string | null | undefined,
   result: AcquisitionResult,

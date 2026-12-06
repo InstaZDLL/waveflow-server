@@ -17,6 +17,30 @@ export {
   rotateOwnSubsonicCredential,
   SUBSONIC_DISABLED,
 } from "./account";
+export type {
+  AcquireRequest,
+  AcquisitionQuality,
+  AcquisitionQualityState,
+  AcquisitionResult,
+  ReleaseDetail,
+  ReleaseTrack,
+  RequestStatus,
+  StatSample,
+  StatsRange,
+} from "./acquisition";
+export {
+  acquisitionCoverUrl,
+  approveAcquisitionRequest,
+  getAcquisitionQuality,
+  getAcquisitionRelease,
+  getAcquisitionRequests,
+  getAcquisitionStats,
+  getMyAcquisitionRequests,
+  refuseAcquisitionRequest,
+  requestAcquisition,
+  searchAcquisition,
+  setAcquisitionQuality,
+} from "./acquisition";
 export { artworkUrl, cachedArtworkUrl } from "./artwork";
 export type {
   AttentionCategory,

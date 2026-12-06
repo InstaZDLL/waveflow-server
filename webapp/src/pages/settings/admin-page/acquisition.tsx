@@ -16,7 +16,7 @@ import {
   type StatSample,
   type StatsRange,
   setAcquisitionQuality,
-} from "../../../api/acquisition";
+} from "../../../api";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 
 const PENDING = "pending";
@@ -311,6 +311,7 @@ export function AcquisitionPanel() {
           </strong>
         ) : (
           <select
+            aria-label={t("admin.acqQuality")}
             value={quality.data?.active ?? "source"}
             disabled={qualityBusy || !quality.data}
             onChange={(event) =>

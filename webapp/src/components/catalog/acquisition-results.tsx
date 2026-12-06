@@ -4,11 +4,11 @@ import { useMemo, useState } from "react";
 import {
   type AcquisitionResult,
   acquisitionCoverUrl,
+  currentUser,
   getMyAcquisitionRequests,
   type RequestStatus,
   requestAcquisition,
-} from "../../api/acquisition";
-import { session } from "../../api/client";
+} from "../../api";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
 import { ReleaseDialog } from "./release-dialog";
@@ -83,7 +83,7 @@ export function AcquisitionResults({
   const { t } = useI18n();
   const [state, setState] = useState<Record<string, Outcome>>({});
   const [opened, setOpened] = useState<AcquisitionResult | null>(null);
-  const username = session?.user.username;
+  const username = currentUser()?.username;
 
   // The listener's own requests, so a status survives leaving the page and
   // an approval shows up on the card without another search.

@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { currentUser, formatDuration } from "../../api";
 import {
   type AcquisitionQuality,
   type AcquisitionResult,
   acquisitionCoverUrl,
+  currentUser,
+  formatDuration,
   getAcquisitionQuality,
   getAcquisitionRelease,
   type ReleaseDetail,
   type RequestStatus,
   requestAcquisition,
-} from "../../api/acquisition";
+} from "../../api";
 import { type TranslationKey, useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
 
