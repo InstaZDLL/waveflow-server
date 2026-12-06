@@ -46,7 +46,7 @@ const json = (body: unknown, status = 200) =>
 
 describe("searchAcquisition", () => {
   it("asks the sidecar for the encoded needle and returns its answer", async () => {
-    const fetch = vi.fn().mockResolvedValue(
+    ask.mockResolvedValue(
       json([
         {
           mbid: "release-1",
@@ -57,11 +57,10 @@ describe("searchAcquisition", () => {
         },
       ]),
     );
-    vi.stubGlobal("fetch", fetch);
 
     const results = await searchAcquisition("björk post");
 
-    expect(fetch).toHaveBeenCalledWith(
+    expect(ask).toHaveBeenCalledWith(
       "/acquire/search?q=bj%C3%B6rk%20post",
       expect.objectContaining({ signal: undefined }),
     );
@@ -77,11 +76,9 @@ describe("searchAcquisition", () => {
   });
 
   it("answers nothing the sidecar did not answer, never an error", async () => {
-    const fetch = vi
-      .fn()
+    ask
       .mockResolvedValueOnce(new Response("no", { status: 502 }))
       .mockRejectedValueOnce(new Error("offline"));
-    vi.stubGlobal("fetch", fetch);
 
     await expect(searchAcquisition("one")).resolves.toEqual([]);
     await expect(searchAcquisition("two")).resolves.toEqual([]);
@@ -193,7 +190,7 @@ describe("requestAcquisition", () => {
 
 describe("release details", () => {
   it("returns the tracklist the sidecar sent", async () => {
-    const fetch = vi.fn().mockResolvedValue(
+    ask.mockResolvedValue(
       json({
         mbid: "release-1",
         title: "Post",
@@ -203,7 +200,6 @@ describe("release details", () => {
         tracks: [{ position: 1, title: "Army of Me", length_ms: 228_000 }],
       }),
     );
-    vi.stubGlobal("fetch", fetch);
 
     await expect(getAcquisitionRelease("release-1")).resolves.toEqual({
       mbid: "release-1",
@@ -213,15 +209,13 @@ describe("release details", () => {
       kind: "Album",
       tracks: [{ position: 1, title: "Army of Me", length_ms: 228_000 }],
     });
-    expect(fetch).toHaveBeenCalledWith("/acquire/release?mbid=release-1");
+    expect(ask).toHaveBeenCalledWith("/acquire/release?mbid=release-1");
   });
 
   it("gives no detail when the sidecar cannot answer", async () => {
-    const fetch = vi
-      .fn()
+    ask
       .mockResolvedValueOnce(new Response("no", { status: 404 }))
       .mockRejectedValueOnce(new Error("offline"));
-    vi.stubGlobal("fetch", fetch);
 
     await expect(getAcquisitionRelease("missing")).resolves.toBeNull();
     await expect(getAcquisitionRelease("offline")).resolves.toBeNull();

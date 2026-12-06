@@ -27,6 +27,9 @@ deployment offers; today that is whether acquisition is enabled.
   operator sets when the sidecar and its reverse-proxy location are there. The
   sidecar is not part of this binary, and it now takes the caller's identity
   from `/api/v2/account` rather than trusting a user field the browser sent.
+  Its search and release routes require that account and limit each account
+  to thirty requests a minute; covers stay reachable through an `<img>` but
+  are limited per address.
 
 ## [2.5.0] — 2026-12-05
 

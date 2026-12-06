@@ -26,14 +26,18 @@ export function acquisitionCoverUrl(mbid: string): string {
   return serverUrl(`/acquire/cover?mbid=${encodeURIComponent(mbid)}`);
 }
 
-/** Ask MusicBrainz (through the sidecar) for release groups matching `query`. */
+/**
+ * Ask MusicBrainz (through the sidecar) for release groups matching `query`.
+ * The sidecar requires the signed-in account on the public proxy, so this goes
+ * through `request` like every other authenticated call.
+ */
 export async function searchAcquisition(
   query: string,
   signal?: AbortSignal,
 ): Promise<AcquisitionResult[]> {
   try {
-    const res = await fetch(
-      serverUrl(`/acquire/search?q=${encodeURIComponent(query)}`),
+    const res = await request(
+      `/acquire/search?q=${encodeURIComponent(query)}`,
       { signal },
     );
     if (!res.ok) return [];
@@ -120,8 +124,8 @@ export async function getAcquisitionRelease(
   mbid: string,
 ): Promise<ReleaseDetail | null> {
   try {
-    const res = await fetch(
-      serverUrl(`/acquire/release?mbid=${encodeURIComponent(mbid)}`),
+    const res = await request(
+      `/acquire/release?mbid=${encodeURIComponent(mbid)}`,
     );
     if (!res.ok) return null;
     return (await res.json()) as ReleaseDetail;
