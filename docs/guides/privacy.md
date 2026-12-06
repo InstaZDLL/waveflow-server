@@ -106,6 +106,35 @@ lookups waiting or running; each bounded by
 **Kept.** Last.fm's biography (HTML stripped) and similar artists' names and
 scores; image files, under `artwork/` in the data directory by content hash.
 
+## The acquisition sidecar
+
+**Not the server.** WaveFlow Server never contacts a search indexer, a torrent
+tracker or peer, or Soulseek. `GET /api/v2/capabilities` only says whether an
+operator deployed a sidecar; the browser reaches that sidecar at `/acquire/` on
+the same origin. Nothing in the server's own outbound traffic changes when the
+capability is on.
+
+**What the sidecar sends.** With one deployed:
+
+- the search text a signed-in person types, to MusicBrainz and to the indexers
+  the operator configured;
+- a release's MusicBrainz id to MusicBrainz, and a cover's id to the Cover Art
+  Archive;
+- the person's WaveFlow bearer to `GET /api/v2/account`, to learn the username
+  and whether that credential is administrative — no library contents;
+- torrent metadata to trackers and peers, and Soulseek searches through the
+  operator's slskd.
+
+**Who may ask.** Search and release require a signed-in account; covers are
+images and are limited per address. The sidecar allows 30 search and 30 release
+requests a minute per account, and 240 covers a minute per address. A proxy in
+front of it should bound the prefix too. No anonymous search is served.
+
+**What is kept.** The sidecar keeps its own request queue, transfer statistics
+and metadata caches outside `waveflow.db`; the server stores none of it. The
+operator's VPN and kill switch govern where the traffic leaves, and they are
+not WaveFlow settings.
+
 ## Lyrics: LRCLIB
 
 **Off by default.** On only when `WAVEFLOW_LYRICS_PROVIDERS` names `lrclib`

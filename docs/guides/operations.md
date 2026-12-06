@@ -849,6 +849,54 @@ next ask tries again.
 **What it logs.** A verdict, such as `answered HTTP 503` — never the request
 URL, which carries the title and the artist.
 
+## Acquisition sidecar (optional)
+
+**Not part of the server.** WaveFlow can drive a separate acquisition sidecar
+for music the library does not have. The sidecar searches MusicBrainz and
+indexers, downloads over the operator's VPN, transcodes to the chosen quality,
+files the result into a library and asks the server to scan it. It is not
+shipped with WaveFlow Server, and the server does not proxy it. This client was
+written against
+[`Danguilhen/waveflow-acquisition`](https://github.com/Danguilhen/waveflow-acquisition).
+
+**What the server needs.** Set the capability so the web client offers the UI:
+
+```bash
+WAVEFLOW_ACQUISITION_ENABLED=true
+```
+
+Off by default. The flag only changes what clients are told; it starts nothing.
+
+**What the proxy needs.** The sidecar must be reachable at `/acquire/` on the
+same origin as the web client, with the prefix stripped, and the proxy must set
+`X-Real-IP` and `X-Forwarded-For` from the connection. The sidecar uses those
+for its cover limit and does not accept the caller's own values. Bound the
+prefix at the proxy as well; the sidecar limits per account or address, but the
+proxy is the public edge. An nginx example:
+
+```nginx
+# In the http block.
+limit_req_zone $binary_remote_addr zone=acquire:10m rate=240r/m;
+
+# In the /acquire/ location, beside the proxy_pass.
+limit_req zone=acquire burst=80 nodelay;
+limit_req_status 429;
+```
+
+**Identity and limits.** The sidecar asks `GET /api/v2/account` with the
+caller's bearer; it never accepts a username from the request. Search and
+release require a signed-in account and allow 30 requests a minute each;
+covers allow 240 a minute per address. A request is stored under the account
+the bearer names, and the administrator's queue is a separate route.
+
+**Quality.** The deployment may fix the import quality; otherwise an
+administrator chooses it in Administration. The sidecar advertises `source`,
+`flac`, `mp3-320` and `opus-160`.
+
+**Privacy and law.** [What leaves the server](privacy.md) describes the
+sidecar's traffic. Indexers, torrents and Soulseek are the operator's choice
+and responsibility; use them only for content you may obtain.
+
 ## Switching podcasts on
 
 **Off by default, and an upgrade leaves it off.**

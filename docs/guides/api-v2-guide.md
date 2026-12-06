@@ -241,6 +241,42 @@ registry or client secret. An authorization code expires after ten minutes and
 is consumed by its first token request, including a failed request; restart the
 authorization flow instead of retrying a spent code.
 
+## The account and the deployment
+
+Two routes answer before a client needs the catalogue.
+
+`GET /api/v2/account` returns the account the bearer belongs to:
+
+```json
+{
+  "id": "ead29d73-c563-468e-9868-bc90560b8fa2",
+  "username": "listener",
+  "role": "user",
+  "admin": false
+}
+```
+
+`admin` is about **this credential**, not only the account: it is true only
+when the account is an administrator and the credential carries the `admin`
+scope. A session or an unscoped token carries the account's whole authority; a
+token narrowed to `catalog:read` answers `false` even for an administrator.
+Without a valid bearer the route answers `401`.
+
+`GET /api/v2/capabilities` is public and answers what this deployment offers:
+
+```json
+{
+  "acquisition": true
+}
+```
+
+`acquisition` is `WAVEFLOW_ACQUISITION_ENABLED`, off by default. It only tells
+clients that an operator deployed an acquisition sidecar under `/acquire/`:
+the server neither runs nor proxies it, and `/acquire/*` is not part of this
+API. The web client asks this route before it calls the sidecar, so a server
+without one makes no such request. See [Running a WaveFlow
+Server](operations.md) and [What leaves the server](privacy.md).
+
 ## Catalogue
 
 All catalogue queries are filtered by the authenticated account's library
