@@ -45,7 +45,7 @@ export function currentLyricLine(lines: LyricsLine[], seconds: number): number {
  * karaoke timing; an exact word-timed sheet would need a server that serves
  * word cues, which this server does not.
  */
-function timedWords(
+export function timedWords(
   line: LyricsLine,
   nextStart: number | undefined,
   fallbackEnd: number,

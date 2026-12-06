@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { currentLyricLine } from "./lyrics";
+import { currentLyricLine, timedWords } from "./lyrics";
 
 /**
  * The highlight in the now-playing view. Off-by-one here shows a line before
@@ -54,5 +54,67 @@ describe("currentLyricLine", () => {
 
   it("has nothing to highlight in an empty sheet", () => {
     expect(currentLyricLine([], 10)).toBe(-1);
+  });
+});
+
+/**
+ * The word highlight inside the sung line. The server sends line starts, not
+ * word cues, so the words are spread over the line's interval by their length.
+ * This is an estimate; the tests pin the interval it must cover, not the exact
+ * moment a particular syllable lights up.
+ */
+describe("timedWords", () => {
+  it("fills the line from its start to the next line's, in order", () => {
+    const words = timedWords(
+      { start: 1_000, value: "one two three" },
+      4_000,
+      9_000,
+    );
+
+    expect(words.map((word) => word.value)).toEqual(["one", "two", "three"]);
+    expect(words[0].start).toBe(1_000);
+    expect(words.at(-1)?.end).toBe(4_000);
+    // No gap and no overlap: each word starts exactly where the last ended.
+    for (let index = 1; index < words.length; index += 1) {
+      expect(words[index].start).toBeCloseTo(words[index - 1].end, 6);
+    }
+  });
+
+  it("gives a longer word more of the line than a shorter one", () => {
+    const words = timedWords({ start: 0, value: "a longword" }, 10_000, 20_000);
+    const first = words[0].end - words[0].start;
+    const second = words[1].end - words[1].start;
+    expect(second).toBeGreaterThan(first);
+  });
+
+  it("closes the last line on the track when no next line follows", () => {
+    const words = timedWords(
+      { start: 2_000, value: "last line" },
+      undefined,
+      9_500,
+    );
+    expect(words.at(-1)?.end).toBe(9_500);
+  });
+
+  it("keeps a short line on screen for at least two seconds", () => {
+    // A line followed by nothing, in a track whose duration says nothing
+    // useful, still deserves long enough to be read.
+    const words = timedWords({ start: 2_000, value: "last" }, undefined, 2_100);
+    expect(words[0].end).toBe(4_000);
+  });
+
+  it("treats a next start that is not later as no next line", () => {
+    const words = timedWords({ start: 5_000, value: "same" }, 5_000, 8_000);
+    expect(words[0].end).toBe(8_000);
+  });
+
+  it("has nothing to time in an untimed or empty line", () => {
+    expect(timedWords({ value: "plain" }, 3_000, 8_000)).toEqual([]);
+    expect(timedWords({ start: 0, value: "   " }, 3_000, 8_000)).toEqual([]);
+  });
+
+  it("keeps punctuation with its word", () => {
+    const words = timedWords({ start: 0, value: "wait, why?" }, 2_000, 8_000);
+    expect(words.map((word) => word.value)).toEqual(["wait,", "why?"]);
   });
 });
