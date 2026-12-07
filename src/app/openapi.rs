@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use utoipa::OpenApi;
 
 use crate::{
-    api, auth::authentication, library::lyrics, media, services, storage::catalog,
+    api, auth::authentication, config, library::lyrics, media, services, storage::catalog,
     storage::database, storage::sync,
 };
 
@@ -26,6 +26,19 @@ pub const SCALAR_PATH: &str = "/reference";
         api::ready,
         api::capabilities,
         api::own_account,
+        api::acquisition_search,
+        api::acquisition_release,
+        api::acquisition_cover,
+        api::acquisition_create_request,
+        api::acquisition_list_requests,
+        api::acquisition_request,
+        api::acquisition_approve_request,
+        api::acquisition_refuse_request,
+        api::acquisition_cancel_request,
+        api::acquisition_settings,
+        api::acquisition_worker_claim,
+        api::acquisition_worker_heartbeat,
+        api::acquisition_worker_status,
         api::setup_status,
         api::setup,
         api::login,
@@ -209,6 +222,19 @@ pub const SCALAR_PATH: &str = "/reference";
         api::ReadyResponse,
         api::CapabilitiesResponse,
         api::OwnAccount,
+        config::AcquisitionQuality,
+        services::AcquisitionStatus,
+        services::AcquisitionReleaseGroup,
+        services::AcquisitionReleaseDetail,
+        services::AcquisitionTrack,
+        services::AcquisitionRequestItem,
+        services::AcquisitionRequests,
+        services::AcquisitionQualityState,
+        services::CreateAcquisitionRequest,
+        services::ApproveAcquisitionRequest,
+        services::AcquisitionWorkerJob,
+        services::WorkerClaim,
+        services::WorkerStatus,
         api::SetupStatusResponse,
         api::SetupRequest,
         api::SetupResponse,
@@ -403,6 +429,7 @@ pub const SCALAR_PATH: &str = "/reference";
     tags(
         (name = "probes", description = "Process and SQLite health, and what the deployment offers"),
         (name = "account", description = "The signed-in account itself"),
+        (name = "acquisition", description = "Requests for music the library does not have, and the worker that fills them (RFC-032)"),
         (name = "authentication", description = "Local WaveFlow sessions")
         ,(name = "catalog", description = "Authoritative library scans and catalogue reads")
         ,(name = "user-data", description = "Cross-protocol playlists and playback state")

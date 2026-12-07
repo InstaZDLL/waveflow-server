@@ -193,8 +193,10 @@ async fn capabilities_report_whether_acquisition_is_deployed() {
         json_body(send_json(&router, "GET", "/api/v2/capabilities", "ignored", None).await).await;
     assert_eq!(body["acquisition"], false);
 
+    let mut settings = (*state.acquisition).clone();
+    settings.enabled = true;
     let mut enabled = state;
-    enabled.acquisition_enabled = true;
+    enabled.acquisition = std::sync::Arc::new(settings);
     let router = waveflow_server::app(&config, enabled);
     let body =
         json_body(send_json(&router, "GET", "/api/v2/capabilities", "ignored", None).await).await;

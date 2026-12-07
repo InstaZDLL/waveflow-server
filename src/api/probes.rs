@@ -91,6 +91,6 @@ pub async fn ready(State(state): State<AppState>) -> Response {
 )]
 pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
     Json(CapabilitiesResponse {
-        acquisition: state.acquisition_enabled,
+        acquisition: state.acquisition.enabled,
     })
 }

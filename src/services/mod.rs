@@ -131,6 +131,9 @@ pub struct DomainServices {
     /// The update check (RFC-028): who decides, the client, and the manifest
     /// last read.
     update: update_check::UpdateRuntime,
+    /// Acquisition requests (RFC-032): the worker client and the queue's
+    /// settings.
+    acquisition: acquisition::AcquisitionRuntime,
     /// The client names silent Subsonic streams have come with (RFC-027), which
     /// the Settings section offers for an override.
     seen_stream_clients: transcoding_profiles::SeenClients,
@@ -177,6 +180,7 @@ impl From<crate::storage::sync::SyncError> for ServiceError {
 }
 
 mod account_removal;
+mod acquisition;
 mod admin;
 mod albums;
 mod artist_enrichment;
@@ -273,6 +277,12 @@ pub use model::{
 pub use provider_accounts::{ProviderAccountPolicy, ProviderRoles};
 pub use provider_links::{OidcInvitation, INVITATION_TTL_MS};
 
+pub use acquisition::{
+    AcquisitionQualityState, AcquisitionQuery, AcquisitionReleaseDetail, AcquisitionReleaseGroup,
+    AcquisitionRequestItem, AcquisitionRequests, AcquisitionStatus, AcquisitionTrack,
+    AcquisitionWorkerJob, ApproveAcquisitionRequest, CreateAcquisitionRequest, WorkerClaim,
+    WorkerStatus,
+};
 pub use artist_image_search::{ArtistImageCandidate, ARTIST_IMAGE_SEARCH_DEADLINE};
 pub use artist_images::ArtistImageKind;
 pub use attention::{AttentionCategory, AttentionCount, AttentionTrack};
@@ -405,6 +415,7 @@ impl DomainServices {
             station_images: remote_artwork::FetchBudget::default(),
             smart: smart_playlists::SmartRuntime::new(config.db_max_connections),
             update: update_check::UpdateRuntime::new(config.update_check.clone()),
+            acquisition: acquisition::AcquisitionRuntime::new(config.acquisition.clone()),
         }
     }
 
