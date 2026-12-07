@@ -195,7 +195,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "update.never": "아직 확인하지 않았어요.",
   "admin.acquisition": "수집",
   "admin.acquisitionDetail":
-    "비공개 터널을 통한 실시간 전송, 결정을 기다리는 요청, 그리고 아무것도 찾지 못한 릴리스.",
+    "결정을 기다리는 요청, 진행 중인 수집, 그리고 아무것도 찾지 못한 릴리스.",
   "admin.acqDown": "다운로드",
   "admin.acqUp": "업로드",
   "admin.acqDownloaded": "다운로드됨",

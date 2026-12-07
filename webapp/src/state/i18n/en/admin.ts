@@ -192,7 +192,7 @@ export const admin = {
   "update.never": "Not checked yet.",
   "admin.acquisition": "Acquisition",
   "admin.acquisitionDetail":
-    "Live transfers over the private tunnel, requests waiting for a decision, and the releases nothing could find.",
+    "Requests waiting for a decision, what is being acquired, and the releases nothing could find.",
   "admin.acqDown": "Download",
   "admin.acqUp": "Upload",
   "admin.acqDownloaded": "Downloaded",

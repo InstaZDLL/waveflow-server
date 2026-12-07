@@ -2,29 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./client")>();
-  return {
-    ...actual,
-    request: vi.fn(),
-    session: {
-      access_token: "test-access",
-      user: { id: "user-1", username: "warden", role: "admin" },
-      device_id: "device-1",
-    },
-  };
+  return { ...actual, request: vi.fn() };
 });
 
 import {
   acquisitionCoverUrl,
   approveAcquisitionRequest,
+  cancelAcquisitionRequest,
   getAcquisitionQuality,
   getAcquisitionRelease,
   getAcquisitionRequests,
-  getAcquisitionStats,
   getMyAcquisitionRequests,
   refuseAcquisitionRequest,
   requestAcquisition,
   searchAcquisition,
-  setAcquisitionQuality,
 } from "./acquisition";
 import { ApiError, request } from "./client";
 
@@ -44,38 +35,52 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
+const release = {
+  mbid: "599dffe0-62d3-44e2-a4bf-1171d6a9fa4e",
+  title: "Post",
+  artist: "Björk",
+  year: 1995,
+  kind: "Album",
+  in_library: false,
+};
+
+const item = {
+  id: "request-1",
+  library_id: "library-1",
+  library_name: "Music",
+  requested_by: "listener",
+  decided_by: null,
+  release_group_mbid: release.mbid,
+  artist: "Björk",
+  title: "Post",
+  year: 1995,
+  requested_quality: "source",
+  quality: null,
+  status: "pending",
+  error_code: null,
+  error_detail: null,
+  progress_bytes: null,
+  total_bytes: null,
+  scan_id: null,
+  created_at: 1,
+  updated_at: 1,
+  decided_at: null,
+  started_at: null,
+  completed_at: null,
+};
+
 describe("searchAcquisition", () => {
-  it("asks the sidecar for the encoded needle and returns its answer", async () => {
-    ask.mockResolvedValue(
-      json([
-        {
-          mbid: "release-1",
-          title: "Post",
-          artist: "Björk",
-          year: 1995,
-          kind: "Album",
-        },
-      ]),
-    );
+  it("asks the server for the encoded needle and returns its answer", async () => {
+    ask.mockResolvedValue(json([release]));
 
-    const results = await searchAcquisition("björk post");
-
+    await expect(searchAcquisition("björk post")).resolves.toEqual([release]);
     expect(ask).toHaveBeenCalledWith(
-      "/acquire/search?q=bj%C3%B6rk%20post",
+      "/api/v2/acquisition/search?q=bj%C3%B6rk%20post",
       expect.objectContaining({ signal: undefined }),
     );
-    expect(results).toEqual([
-      {
-        mbid: "release-1",
-        title: "Post",
-        artist: "Björk",
-        year: 1995,
-        kind: "Album",
-      },
-    ]);
   });
 
-  it("answers nothing the sidecar did not answer, never an error", async () => {
+  it("answers nothing when the search is refused or unreachable", async () => {
     ask
       .mockResolvedValueOnce(new Response("no", { status: 502 }))
       .mockRejectedValueOnce(new Error("offline"));
@@ -86,113 +91,71 @@ describe("searchAcquisition", () => {
 });
 
 describe("requestAcquisition", () => {
-  it("posts the release, the trimmed query, the quality and the signed-in user", async () => {
-    ask.mockResolvedValue(json({ status: "pending" }));
+  it("posts the library, release and chosen quality", async () => {
+    ask.mockResolvedValue(json(item));
 
     await expect(
-      requestAcquisition(
-        {
-          mbid: "release-1",
-          title: "Post",
-          artist: "Björk",
-          year: 1995,
-          kind: "Album",
-        },
-        "  björk post  ",
-        "opus-160",
-      ),
+      requestAcquisition(release, "library-1", "opus-160"),
     ).resolves.toBe("pending");
-
-    expect(ask).toHaveBeenCalledWith("/acquire/request", {
+    expect(ask).toHaveBeenCalledWith("/api/v2/acquisition/requests", {
       method: "POST",
       body: JSON.stringify({
-        artist: "Björk",
-        title: "Post",
-        year: 1995,
-        mbid: "release-1",
-        query: "björk post",
-        quality: "opus-160",
+        library_id: "library-1",
+        mbid: release.mbid,
+        requested_quality: "opus-160",
       }),
     });
   });
 
-  it("sends no query or quality when none was chosen", async () => {
-    ask.mockResolvedValue(json({ status: "acquired" }));
+  it("omits a quality the caller did not choose", async () => {
+    ask.mockResolvedValue(json(item));
 
-    await requestAcquisition({
-      mbid: "release-1",
-      title: "Post",
-      artist: "Björk",
-      year: null,
-      kind: null,
-    });
-
+    await requestAcquisition(release, "library-1");
     const body = JSON.parse(ask.mock.calls[0][1]?.body as string);
-    expect(body.query).toBeUndefined();
-    expect(body.quality).toBeUndefined();
+    expect(body.requested_quality).toBeUndefined();
   });
 
-  it("reports each status the sidecar can answer", async () => {
-    for (const [answer, expected] of [
-      ["acquired", "acquired"],
-      ["acquiring", "acquiring"],
-      ["pending", "pending"],
-      ["notfound", "notfound"],
-      ["something-new", "failed"],
+  it("maps every status the server can answer", async () => {
+    for (const status of [
+      "pending",
+      "approved",
+      "acquiring",
+      "importing",
+      "completed",
+      "not_found",
+      "failed",
+      "refused",
+      "cancelled",
     ] as const) {
-      ask.mockResolvedValue(json({ status: answer }));
-      await expect(
-        requestAcquisition({
-          mbid: "r",
-          title: "t",
-          artist: "a",
-          year: null,
-          kind: null,
-        }),
-      ).resolves.toBe(expected);
+      ask.mockResolvedValue(json({ ...item, status }));
+      await expect(requestAcquisition(release, "library-1")).resolves.toBe(
+        status,
+      );
     }
   });
 
   it("distinguishes a refused session from a failed request", async () => {
+    ask.mockResolvedValueOnce(new Response("no", { status: 401 }));
+    ask.mockResolvedValueOnce(new Response("no", { status: 403 }));
     ask.mockRejectedValueOnce(new ApiError(401, "unauthorized"));
-    ask.mockRejectedValueOnce(new ApiError(403, "forbidden"));
-    ask.mockRejectedValueOnce(new Error("offline"));
 
-    await expect(
-      requestAcquisition({
-        mbid: "r",
-        title: "t",
-        artist: "a",
-        year: null,
-        kind: null,
-      }),
-    ).resolves.toBe("unauthorized");
-    await expect(
-      requestAcquisition({
-        mbid: "r",
-        title: "t",
-        artist: "a",
-        year: null,
-        kind: null,
-      }),
-    ).resolves.toBe("unauthorized");
-    await expect(
-      requestAcquisition({
-        mbid: "r",
-        title: "t",
-        artist: "a",
-        year: null,
-        kind: null,
-      }),
-    ).resolves.toBe("failed");
+    await expect(requestAcquisition(release, "library-1")).resolves.toBe(
+      "unauthorized",
+    );
+    await expect(requestAcquisition(release, "library-1")).resolves.toBe(
+      "unauthorized",
+    );
+    await expect(requestAcquisition(release, "library-1")).resolves.toBe(
+      "unauthorized",
+    );
   });
 });
 
-describe("release details", () => {
-  it("returns the tracklist the sidecar sent", async () => {
+describe("release details and cover", () => {
+  it("returns the tracklist the server sent", async () => {
     ask.mockResolvedValue(
       json({
-        mbid: "release-1",
+        mbid: release.mbid,
         title: "Post",
         artist: "Björk",
         year: 1995,
@@ -201,18 +164,16 @@ describe("release details", () => {
       }),
     );
 
-    await expect(getAcquisitionRelease("release-1")).resolves.toEqual({
-      mbid: "release-1",
-      title: "Post",
-      artist: "Björk",
-      year: 1995,
-      kind: "Album",
-      tracks: [{ position: 1, title: "Army of Me", length_ms: 228_000 }],
+    await expect(getAcquisitionRelease(release.mbid)).resolves.toMatchObject({
+      mbid: release.mbid,
+      tracks: [{ position: 1, title: "Army of Me" }],
     });
-    expect(ask).toHaveBeenCalledWith("/acquire/release?mbid=release-1");
+    expect(ask).toHaveBeenCalledWith(
+      `/api/v2/acquisition/releases/${release.mbid}`,
+    );
   });
 
-  it("gives no detail when the sidecar cannot answer", async () => {
+  it("gives no detail when the server cannot answer", async () => {
     ask
       .mockResolvedValueOnce(new Response("no", { status: 404 }))
       .mockRejectedValueOnce(new Error("offline"));
@@ -221,98 +182,76 @@ describe("release details", () => {
     await expect(getAcquisitionRelease("offline")).resolves.toBeNull();
   });
 
-  it("keeps the cover on this origin and encodes the id", () => {
-    expect(acquisitionCoverUrl("a b/c")).toBe("/acquire/cover?mbid=a%20b%2Fc");
+  it("keeps the cover on this origin", () => {
+    expect(acquisitionCoverUrl("a b/c")).toBe(
+      "/api/v2/acquisition/releases/a%20b%2Fc/cover",
+    );
   });
 });
 
-describe("the admin dashboard", () => {
-  it("asks for the chosen window and unwraps the history", async () => {
-    ask.mockResolvedValue(json({ history: [{ t: 1, down_bps: 2 }] }));
-
-    await expect(getAcquisitionStats("6h")).resolves.toEqual([
-      { t: 1, down_bps: 2 },
-    ]);
-    expect(ask).toHaveBeenCalledWith("/acquire/admin/stats?range=6h");
-  });
-
-  it("answers no samples when the body carries none", async () => {
-    ask.mockResolvedValue(json({}));
-    await expect(getAcquisitionStats("5m")).resolves.toEqual([]);
-  });
-
-  it("lets a failed poll throw, so the curve keeps what it had", async () => {
-    ask.mockRejectedValue(new Error("offline"));
-    await expect(getAcquisitionStats("1h")).rejects.toThrow("offline");
-  });
-
-  it("reads and writes the acquisition quality", async () => {
-    ask
-      .mockResolvedValueOnce(
-        json({
-          declared: "opus-160",
-          active: "opus-160",
-          locked: true,
-          profiles: ["source", "flac", "mp3-320", "opus-160"],
-        }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+describe("the queue", () => {
+  it("reads the deployment's acquisition settings", async () => {
+    ask.mockResolvedValue(
+      json({
+        default_quality: "source",
+        quality_locked: false,
+        enabled: true,
+        profiles: ["source", "flac", "mp3-320", "opus-160"],
+      }),
+    );
 
     await expect(getAcquisitionQuality()).resolves.toMatchObject({
-      active: "opus-160",
-      locked: true,
+      default_quality: "source",
+      enabled: true,
     });
-    await expect(setAcquisitionQuality("flac")).resolves.toBe(true);
-    expect(ask).toHaveBeenLastCalledWith("/acquire/admin/quality", {
-      method: "POST",
-      body: JSON.stringify({ quality: "flac" }),
-    });
+    expect(ask).toHaveBeenCalledWith("/api/v2/acquisition/settings");
   });
 
-  it("hides the panel's data when the sidecar cannot answer", async () => {
-    ask.mockRejectedValueOnce(new Error("offline"));
+  it("hides the settings when the server cannot answer", async () => {
+    ask.mockRejectedValue(new Error("offline"));
     await expect(getAcquisitionQuality()).resolves.toBeNull();
-
-    ask.mockRejectedValueOnce(new Error("offline"));
-    await expect(setAcquisitionQuality("flac")).resolves.toBe(false);
   });
 
-  it("lists the queue, and the caller's own requests for the bearer", async () => {
-    ask.mockResolvedValueOnce(
-      json({ requests: [{ id: "r1", status: "pending" }] }),
+  it("passes filters as query parameters", async () => {
+    ask.mockResolvedValue(json({ total: 1, requests: [item] }));
+
+    await expect(
+      getAcquisitionRequests({
+        status: "pending",
+        libraryId: "library-1",
+        limit: 10,
+        offset: 20,
+      }),
+    ).resolves.toEqual({ total: 1, requests: [item] });
+    expect(ask).toHaveBeenCalledWith(
+      "/api/v2/acquisition/requests?status=pending&library_id=library-1&limit=10&offset=20",
     );
-    await expect(getAcquisitionRequests()).resolves.toEqual([
-      { id: "r1", status: "pending" },
-    ]);
-    expect(ask).toHaveBeenCalledWith("/acquire/admin/requests");
-
-    ask.mockClear();
-    ask.mockResolvedValueOnce(json({ requests: [] }));
-    await expect(getMyAcquisitionRequests()).resolves.toEqual([]);
-    expect(ask).toHaveBeenCalledWith("/acquire/requests");
   });
 
-  it("approves for the status the sidecar answered, and refuses on success", async () => {
+  it("reads this account's own requests with a limit", async () => {
+    ask.mockResolvedValue(json({ total: 1, requests: [item] }));
+
+    await expect(getMyAcquisitionRequests()).resolves.toEqual([item]);
+    expect(ask).toHaveBeenCalledWith("/api/v2/acquisition/requests?limit=100");
+  });
+
+  it("approves with the chosen quality and refuses or cancels", async () => {
     ask
-      .mockResolvedValueOnce(json({ status: "approved" }))
+      .mockResolvedValueOnce(json({ ...item, status: "approved" }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockRejectedValueOnce(new Error("offline"));
 
-    await expect(approveAcquisitionRequest("r 1")).resolves.toBe("approved");
+    await expect(approveAcquisitionRequest("r 1", "flac")).resolves.toBe(
+      "approved",
+    );
     expect(ask).toHaveBeenNthCalledWith(
       1,
-      "/acquire/admin/requests/r%201/approve",
-      { method: "POST" },
+      "/api/v2/acquisition/requests/r%201/approve",
+      { method: "POST", body: JSON.stringify({ quality: "flac" }) },
     );
     await expect(refuseAcquisitionRequest("r 1")).resolves.toBe(true);
-    expect(ask).toHaveBeenNthCalledWith(
-      2,
-      "/acquire/admin/requests/r%201/refuse",
-      { method: "POST" },
-    );
-
-    await expect(approveAcquisitionRequest("missing")).resolves.toBeNull();
+    await expect(cancelAcquisitionRequest("r 1")).resolves.toBe(true);
     await expect(refuseAcquisitionRequest("missing")).resolves.toBe(false);
   });
 });

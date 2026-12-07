@@ -1,5 +1,5 @@
-// The acquisition UI against a mock sidecar: search, request, approval, and
-// the dashboard's curve and quality controls.
+// Acquisition over the server's API: search, request, approval, and what the
+// page does when the deployment does not offer it or the API fails.
 
 import { expect, test } from "@playwright/test";
 
@@ -39,14 +39,11 @@ test("finds a release, requests it, and shows it in the admin queue", async ({
 
   expect(acquisition.requestBodies).toEqual([
     expect.objectContaining({
-      artist: "Björk",
-      title: "Post",
-      year: 1995,
+      library_id: "library-1",
       mbid: "release-post",
-      query: "björk post",
     }),
   ]);
-  expect(acquisition.requestBodies[0].quality).toBeUndefined();
+  expect(acquisition.requestBodies[0].requested_quality).toBeUndefined();
 
   await page.goto("/admin");
   await expect(
@@ -54,6 +51,7 @@ test("finds a release, requests it, and shows it in the admin queue", async ({
   ).toBeVisible();
   const queued = page.locator(".acq-request").filter({ hasText: "Post" });
   await expect(queued).toContainText("Requested by listener");
+  await queued.locator(".acq-actions select").selectOption("flac");
   await queued.getByRole("button", { name: "Approve" }).click();
 
   await expect(
@@ -63,6 +61,7 @@ test("finds a release, requests it, and shows it in the admin queue", async ({
   const decided = page.locator(".acq-request").filter({ hasText: "Post" });
   await expect(decided).toContainText("Acquired");
   expect(acquisition.requests[0].status).toBe("approved");
+  expect(acquisition.requests[0].quality).toBe("flac");
 });
 
 test("opens a release, shows its tracklist, and requests the chosen quality", async ({
@@ -83,10 +82,10 @@ test("opens a release, shows its tracklist, and requests the chosen quality", as
   await dialog.locator(".quality-pick select").selectOption("flac");
   await dialog.getByRole("button", { name: "Request" }).click();
   await expect(dialog.getByText("Awaiting approval")).toBeVisible();
-  expect(acquisition.requestBodies[0].quality).toBe("flac");
+  expect(acquisition.requestBodies[0].requested_quality).toBe("flac");
 });
 
-test("asks nothing of the sidecar when the deployment does not offer it", async ({
+test("asks nothing of acquisition when the deployment does not offer it", async ({
   page,
 }) => {
   acquisition.enabled = false;
@@ -96,7 +95,7 @@ test("asks nothing of the sidecar when the deployment does not offer it", async 
   await expect(
     page.getByRole("heading", { name: "Not in your library" }),
   ).toHaveCount(0);
-  // The capability is off, so the search never reaches the sidecar route.
+  // The capability is off, so the acquisition route is never reached.
   expect(acquisition.acquisitionSearches).toEqual([]);
 
   await page.goto("/admin");
@@ -105,45 +104,53 @@ test("asks nothing of the sidecar when the deployment does not offer it", async 
   );
 });
 
-test("keeps the library answer when the sidecar is down", async ({ page }) => {
+test("keeps the library answer when acquisition search fails", async ({
+  page,
+}) => {
   acquisition.failsSearch = true;
   await searchFor(page, "björk post");
 
-  // The library's own album is still there; only the indexer section is gone.
   await expect(page.getByText("Vespertine")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Not in your library" }),
   ).toHaveCount(0);
 });
 
-test("shows the transfer curve and changes the acquisition quality", async ({
-  page,
-}) => {
+test("keeps the queue through a failed poll", async ({ page }) => {
+  acquisition.requests = [
+    {
+      id: "r1",
+      library_id: "library-1",
+      library_name: "Music",
+      requested_by: "listener",
+      decided_by: null,
+      release_group_mbid: "release-post",
+      artist: "Björk",
+      title: "Post",
+      year: 1995,
+      requested_quality: "source",
+      quality: null,
+      status: "pending",
+      error_code: null,
+      error_detail: null,
+      progress_bytes: null,
+      total_bytes: null,
+      scan_id: null,
+      created_at: Date.now(),
+      updated_at: Date.now(),
+      decided_at: null,
+      started_at: null,
+      completed_at: null,
+    },
+  ];
   await page.goto("/admin");
-  await expect(
-    page.getByRole("heading", { name: "Acquisition" }),
-  ).toBeVisible();
+  const queued = page.locator(".acq-request").filter({ hasText: "Post" });
+  await expect(queued).toBeVisible();
 
-  // Two samples make a curve; the caption names both series and the peak.
-  await expect(page.locator(".acq-chart")).toBeVisible();
-  await expect(page.locator(".acq-chart")).toContainText("Download");
-  await expect(page.locator(".acq-chart")).toContainText("Upload");
-  await expect(page.locator(".acq-chart")).toContainText("Peak");
-
-  await expectNoWcagViolations(page);
-  await page.locator(".acq-quality select").selectOption("flac");
-  await expect.poll(() => acquisition.qualityWrites).toEqual(["flac"]);
-});
-
-test("keeps the curve it has through a failed poll", async ({ page }) => {
-  await page.goto("/admin");
-  await expect(page.locator(".acq-chart")).toBeVisible();
-
-  acquisition.failsStats = true;
+  acquisition.failsRequests = true;
   await expect(page.getByText("Reconnecting…")).toBeVisible({
     timeout: 10_000,
   });
-  // The last curve stays on screen; the notice says the next sample is late.
-  await expect(page.locator(".acq-chart")).toBeVisible();
-  await expect(page.locator(".acq-chart polyline")).toHaveCount(2);
+  // The row already read stays on screen; only the next sample is late.
+  await expect(queued).toBeVisible();
 });

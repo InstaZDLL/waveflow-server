@@ -18,28 +18,28 @@ export {
   SUBSONIC_DISABLED,
 } from "./account";
 export type {
-  AcquireRequest,
   AcquisitionQuality,
   AcquisitionQualityState,
+  AcquisitionRequestItem,
+  AcquisitionRequests,
   AcquisitionResult,
+  AcquisitionStatus,
   ReleaseDetail,
   ReleaseTrack,
   RequestStatus,
-  StatSample,
-  StatsRange,
 } from "./acquisition";
 export {
+  ACQUISITION_QUALITIES,
   acquisitionCoverUrl,
   approveAcquisitionRequest,
+  cancelAcquisitionRequest,
   getAcquisitionQuality,
   getAcquisitionRelease,
   getAcquisitionRequests,
-  getAcquisitionStats,
   getMyAcquisitionRequests,
   refuseAcquisitionRequest,
   requestAcquisition,
   searchAcquisition,
-  setAcquisitionQuality,
 } from "./acquisition";
 export { artworkUrl, cachedArtworkUrl } from "./artwork";
 export type {

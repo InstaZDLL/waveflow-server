@@ -202,7 +202,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "update.never": "Non ancora controllato.",
   "admin.acquisition": "Acquisizione",
   "admin.acquisitionDetail":
-    "Trasferimenti in diretta sul tunnel privato, richieste in attesa di una decisione e le uscite che nulla è riuscito a trovare.",
+    "Richieste in attesa di decisione, acquisizioni in corso e le uscite che nulla è riuscito a trovare.",
   "admin.acqDown": "Download",
   "admin.acqUp": "Upload",
   "admin.acqDownloaded": "Scaricato",

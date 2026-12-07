@@ -1,5 +1,5 @@
-// The acquisition sidecar, as the web client sees it: search, release details,
-// the request queue, and the admin dashboard's samples and quality.
+// The acquisition API over `/api/v2`: search, release details, the queue and
+// the worker's absence. The sidecar itself is not part of the client's path.
 
 import type { Page } from "@playwright/test";
 
@@ -11,19 +11,34 @@ export type MockRelease = {
   artist: string;
   year: number | null;
   kind: string | null;
+  in_library: boolean;
 };
+
+type Quality = "source" | "flac" | "mp3-320" | "opus-160";
 
 export type MockRequest = {
   id: string;
+  library_id: string;
+  library_name: string;
+  requested_by: string;
+  decided_by: string | null;
+  release_group_mbid: string | null;
   artist: string;
   title: string;
   year: number | null;
-  mbid: string | null;
-  user: string | null;
+  requested_quality: Quality;
+  quality: Quality | null;
   status: string;
+  error_code: string | null;
+  error_detail: string | null;
+  progress_bytes: number | null;
+  total_bytes: number | null;
+  scan_id: string | null;
   created_at: number;
-  decided_by: string | null;
-  quality: string | null;
+  updated_at: number;
+  decided_at: number | null;
+  started_at: number | null;
+  completed_at: number | null;
 };
 
 const release: MockRelease = {
@@ -32,62 +47,43 @@ const release: MockRelease = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
+  in_library: false,
 };
 
 const releaseDetail = {
-  ...release,
+  mbid: release.mbid,
+  title: release.title,
+  artist: release.artist,
+  year: release.year,
+  kind: release.kind,
   tracks: [
     { position: 1, title: "Army of Me", length_ms: 228_000 },
     { position: 2, title: "Hyperballad", length_ms: 321_000 },
   ],
 };
 
-/** Everything the mock sidecar keeps between requests. */
+/** Everything the mock server keeps between requests. */
 export const acquisition = {
-  /** Whether `/api/v2/capabilities` says the sidecar is deployed. */
   enabled: true,
-  /** The account the mock bearer resolves to, as the sidecar would. */
   currentUser: "listener",
   releases: [release] as MockRelease[],
-  /** What the library search answers; only the sidecar is ever taken away. */
   libraryAlbums: [albums[1]] as typeof albums,
   requests: [] as MockRequest[],
   quality: {
-    declared: "opus-160",
-    active: "opus-160",
-    locked: false,
-    profiles: ["source", "flac", "mp3-320", "opus-160"],
+    default_quality: "source" as Quality,
+    quality_locked: false,
+    enabled: true,
+    profiles: ["source", "flac", "mp3-320", "opus-160"] as Quality[],
   },
-  /** One point is not a curve; the dashboard needs two. */
-  stats: [
-    {
-      t: Date.now() - 2_000,
-      down_bps: 1_024_000,
-      up_bps: 20_480,
-      active: 1,
-      queued: 0,
-      down_bytes: 4_096_000,
-      up_bytes: 81_920,
-    },
-    {
-      t: Date.now() - 1_000,
-      down_bps: 2_048_000,
-      up_bps: 40_960,
-      active: 2,
-      queued: 1,
-      down_bytes: 8_192_000,
-      up_bytes: 163_840,
-    },
-  ],
   /** What the spec asserts about the calls the page made. */
-  /** Library searches, which run whether or not the sidecar is deployed. */
+  /** Library searches, which run whether or not acquisition is offered. */
   searches: [] as string[],
-  /** Sidecar searches, which must not run when the capability is off. */
+  /** Acquisition searches, which must not run when the capability is off. */
   acquisitionSearches: [] as string[],
   requestBodies: [] as Array<Record<string, unknown>>,
   qualityWrites: [] as string[],
   failsSearch: false,
-  failsStats: false,
+  failsRequests: false,
 };
 
 function reset() {
@@ -97,9 +93,9 @@ function reset() {
   acquisition.libraryAlbums = [albums[1]];
   acquisition.requests = [];
   acquisition.quality = {
-    declared: "opus-160",
-    active: "opus-160",
-    locked: false,
+    default_quality: "source",
+    quality_locked: false,
+    enabled: true,
     profiles: ["source", "flac", "mp3-320", "opus-160"],
   };
   acquisition.searches = [];
@@ -107,13 +103,41 @@ function reset() {
   acquisition.requestBodies = [];
   acquisition.qualityWrites = [];
   acquisition.failsSearch = false;
-  acquisition.failsStats = false;
+  acquisition.failsRequests = false;
 }
 
 const json = (body: unknown, status = 200) => ({ status, json: body });
 
+function requestFrom(body: Record<string, unknown>): MockRequest {
+  const now = Date.now();
+  return {
+    id: `r${acquisition.requests.length + 1}`,
+    library_id: String(body.library_id),
+    library_name: "Music",
+    requested_by: acquisition.currentUser,
+    decided_by: null,
+    release_group_mbid: (body.mbid as string | null) ?? null,
+    artist: release.artist,
+    title: release.title,
+    year: release.year,
+    requested_quality: (body.requested_quality as Quality) ?? "source",
+    quality: null,
+    status: "pending",
+    error_code: null,
+    error_detail: null,
+    progress_bytes: null,
+    total_bytes: null,
+    scan_id: null,
+    created_at: now,
+    updated_at: now,
+    decided_at: null,
+    started_at: null,
+    completed_at: null,
+  };
+}
+
 /**
- * Resets the sidecar's state and installs its routes over the page's.
+ * Resets the mock's state and installs its routes over the page's.
  *
  * Call it after `resetAndMockApi`: Playwright checks the most recently added
  * route first, and the library search has to answer from this fixture rather
@@ -134,12 +158,12 @@ export async function serveAcquisition(page: Page) {
     );
   });
 
-  await page.route("**/acquire/**", async (route) => {
+  await page.route("**/api/v2/acquisition/**", async (route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
     const path = url.pathname;
 
-    if (path === "/acquire/search") {
+    if (path === "/api/v2/acquisition/search") {
       acquisition.acquisitionSearches.push(url.searchParams.get("q") ?? "");
       if (acquisition.failsSearch) {
         await route.fulfill({ status: 502, body: "bad gateway" });
@@ -149,94 +173,71 @@ export async function serveAcquisition(page: Page) {
       return;
     }
 
-    if (path === "/acquire/release") {
-      const mbid = url.searchParams.get("mbid");
-      if (mbid !== release.mbid) {
-        await route.fulfill({ status: 404, body: "" });
-        return;
-      }
+    if (path === `/api/v2/acquisition/releases/${release.mbid}`) {
       await route.fulfill(json(releaseDetail));
       return;
     }
 
-    if (path === "/acquire/cover") {
-      // The card falls back to the title's initial, which the spec checks.
+    if (path === `/api/v2/acquisition/releases/${release.mbid}/cover`) {
       await route.fulfill({ status: 404, body: "" });
       return;
     }
 
-    if (path === "/acquire/requests" && method === "GET") {
-      // The bearer names the account; there is no user parameter to answer.
-      await route.fulfill(
-        json({
-          requests: acquisition.requests.filter(
-            (request) => request.user === acquisition.currentUser,
-          ),
-        }),
-      );
+    if (path === "/api/v2/acquisition/settings") {
+      await route.fulfill(json(acquisition.quality));
       return;
     }
 
-    if (path === "/acquire/request" && method === "POST") {
-      const body = route.request().postDataJSON() as Record<string, unknown>;
-      acquisition.requestBodies.push(body);
-      const created: MockRequest = {
-        id: `r${acquisition.requests.length + 1}`,
-        artist: String(body.artist),
-        title: String(body.title),
-        year: (body.year as number | null) ?? null,
-        mbid: (body.mbid as string | null) ?? null,
-        user: acquisition.currentUser,
-        status: "pending",
-        created_at: Date.now(),
-        decided_by: null,
-        quality: (body.quality as string | null) ?? null,
-      };
-      acquisition.requests = [created, ...acquisition.requests];
-      await route.fulfill(json({ status: "pending", id: created.id }));
-      return;
-    }
-
-    if (path === "/acquire/admin/stats") {
-      if (acquisition.failsStats) {
+    if (path === "/api/v2/acquisition/requests") {
+      if (method === "POST") {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        acquisition.requestBodies.push(body);
+        const created = requestFrom(body);
+        acquisition.requests = [created, ...acquisition.requests];
+        await route.fulfill(json(created, 201));
+        return;
+      }
+      if (acquisition.failsRequests) {
         await route.fulfill({ status: 502, body: "bad gateway" });
         return;
       }
-      await route.fulfill(json({ history: acquisition.stats }));
+      const status = url.searchParams.get("status");
+      const requests = status
+        ? acquisition.requests.filter((request) => request.status === status)
+        : acquisition.requests;
+      await route.fulfill(json({ total: requests.length, requests }));
       return;
     }
 
-    if (path === "/acquire/admin/requests" && method === "GET") {
-      await route.fulfill(json({ requests: acquisition.requests }));
-      return;
-    }
-
-    if (path.startsWith("/acquire/admin/requests/")) {
-      const [, , , , id, action] = path.split("/");
-      acquisition.requests = acquisition.requests.map((request) =>
-        request.id === id
-          ? {
-              ...request,
-              status: action === "approve" ? "approved" : "refused",
-              decided_by: "listener",
-            }
-          : request,
-      );
-      await route.fulfill(
-        json({ status: action === "approve" ? "approved" : "refused" }),
-      );
-      return;
-    }
-
-    if (path === "/acquire/admin/quality") {
-      if (method === "POST") {
-        const body = route.request().postDataJSON() as { quality: string };
-        acquisition.qualityWrites.push(body.quality);
-        acquisition.quality.active = body.quality;
+    if (path.startsWith("/api/v2/acquisition/requests/")) {
+      const [, , , , , id, action] = path.split("/");
+      const found = acquisition.requests.find((request) => request.id === id);
+      if (!found) {
+        await route.fulfill({ status: 404, body: "" });
+        return;
+      }
+      if (method === "POST" && action === "approve") {
+        const body = route.request().postDataJSON() as { quality?: Quality };
+        found.status = "approved";
+        found.decided_by = acquisition.currentUser;
+        found.quality = body.quality ?? found.requested_quality;
+        found.decided_at = Date.now();
+        await route.fulfill(json(found));
+        return;
+      }
+      if (method === "POST" && action === "refuse") {
+        found.status = "refused";
+        found.decided_by = acquisition.currentUser;
+        found.decided_at = Date.now();
+        await route.fulfill(json(found));
+        return;
+      }
+      if (method === "POST" && action === "cancel") {
+        found.status = "cancelled";
         await route.fulfill({ status: 204, body: "" });
         return;
       }
-      await route.fulfill(json(acquisition.quality));
+      await route.fulfill(json(found));
       return;
     }
 

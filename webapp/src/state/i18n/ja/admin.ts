@@ -198,7 +198,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "update.never": "まだ確認していません。",
   "admin.acquisition": "取得",
   "admin.acquisitionDetail":
-    "プライベートトンネル経由のリアルタイム転送、承認待ちのリクエスト、そして何も見つけられなかった作品。",
+    "承認待ちのリクエスト、進行中の取得、そして何も見つけられなかった作品。",
   "admin.acqDown": "ダウンロード",
   "admin.acqUp": "アップロード",
   "admin.acqDownloaded": "ダウンロード済み",

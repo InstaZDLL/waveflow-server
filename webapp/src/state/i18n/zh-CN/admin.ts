@@ -188,7 +188,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "update.never": "尚未检查。",
   "admin.acquisition": "获取",
   "admin.acquisitionDetail":
-    "通过私有隧道的实时传输、等待决定的请求，以及未能找到的专辑。",
+    "等待决定的请求、正在获取的专辑，以及未能找到的发行版。",
   "admin.acqDown": "下载",
   "admin.acqUp": "上传",
   "admin.acqDownloaded": "已下载",

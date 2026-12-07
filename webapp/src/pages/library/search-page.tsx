@@ -198,7 +198,7 @@ export function SearchPage() {
           <AcquisitionResults
             results={missing}
             searching={submitted.length > 0 && acquiring}
-            query={submitted}
+            libraryId={scope}
           />
           {libraryEmpty && releasesEmpty && !acquiring && (
             <p className="muted">{t("search.empty")}</p>

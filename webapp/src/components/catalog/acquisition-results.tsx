@@ -22,18 +22,24 @@ function nameKey(artist: string, title: string): string {
 
 function statusOfRequest(status: string): Outcome | null {
   switch (status) {
-    case "acquiring":
-      return "acquiring";
     case "pending":
       return "pending";
     case "approved":
       return "approved";
-    case "acquired":
-      return "acquired";
+    case "acquiring":
+      return "acquiring";
+    case "importing":
+      return "importing";
+    case "completed":
+      return "completed";
+    case "not_found":
+      return "not_found";
+    case "failed":
+      return "failed";
     case "refused":
       return "refused";
-    case "notfound":
-      return "notfound";
+    case "cancelled":
+      return "cancelled";
     default:
       return null;
   }
@@ -74,11 +80,11 @@ function Cover({ result }: { result: AcquisitionResult }) {
 export function AcquisitionResults({
   results,
   searching,
-  query,
+  libraryId,
 }: Readonly<{
   results: AcquisitionResult[];
   searching: boolean;
-  query: string;
+  libraryId?: string;
 }>) {
   const { t } = useI18n();
   const [state, setState] = useState<Record<string, Outcome>>({});
@@ -101,24 +107,28 @@ export function AcquisitionResults({
       const status = statusOfRequest(request.status);
       if (!status) continue;
       map[nameKey(request.artist, request.title)] = status;
-      if (request.mbid) map[`mbid:${request.mbid}`] = status;
+      if (request.release_group_mbid) {
+        map[`mbid:${request.release_group_mbid}`] = status;
+      }
     }
     return map;
   }, [ownRequests.data]);
 
   function labelFor(status: Outcome): string {
     switch (status) {
-      case "acquired":
+      case "completed":
         return t("acquisition.requested");
       case "approved":
         return t("acquisition.approved");
       case "acquiring":
+      case "importing":
         return t("acquisition.searching");
       case "pending":
         return t("acquisition.pending");
       case "refused":
+      case "cancelled":
         return t("acquisition.refused");
-      case "notfound":
+      case "not_found":
         return t("acquisition.notFound");
       case "unauthorized":
         return t("acquisition.signIn");
@@ -141,14 +151,7 @@ export function AcquisitionResults({
   }
 
   function isDone(status: Outcome): boolean {
-    return (
-      status === "acquired" ||
-      status === "acquiring" ||
-      status === "approved" ||
-      status === "pending" ||
-      status === "refused" ||
-      status === "unauthorized"
-    );
+    return status !== "idle" && status !== "busy" && status !== "failed";
   }
 
   if (searching) {
@@ -164,8 +167,9 @@ export function AcquisitionResults({
   }
 
   async function request(result: AcquisitionResult) {
+    if (!libraryId) return;
     setState((current) => ({ ...current, [result.mbid]: "busy" }));
-    const outcome = await requestAcquisition(result, query);
+    const outcome = await requestAcquisition(result, libraryId);
     setState((current) => ({ ...current, [result.mbid]: outcome }));
     void ownRequests.refetch();
   }
@@ -205,7 +209,7 @@ export function AcquisitionResults({
                 <button
                   type="button"
                   className={`release-request state-${status}`}
-                  disabled={status === "busy"}
+                  disabled={status === "busy" || !libraryId}
                   aria-label={`${label}: ${result.title}`}
                   title={label}
                   onClick={() => void request(result)}
@@ -220,7 +224,7 @@ export function AcquisitionResults({
       {opened ? (
         <ReleaseDialog
           result={opened}
-          query={query}
+          libraryId={libraryId}
           status={statusFor(opened)}
           onStatus={(status) => {
             setState((current) => ({ ...current, [opened.mbid]: status }));

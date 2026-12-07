@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  ACQUISITION_QUALITIES,
   type AcquisitionQuality,
   type AcquisitionResult,
   acquisitionCoverUrl,
@@ -18,13 +19,6 @@ import { Icon } from "../layout/icons";
 
 type Outcome = RequestStatus | "busy" | "idle";
 
-const QUALITIES: AcquisitionQuality[] = [
-  "source",
-  "flac",
-  "mp3-320",
-  "opus-160",
-];
-
 /**
  * A MusicBrainz release group opened from a search card: its sleeve, metadata
  * and tracklist, and the same Request action the card offers. A native
@@ -32,13 +26,13 @@ const QUALITIES: AcquisitionQuality[] = [
  */
 export function ReleaseDialog({
   result,
-  query,
+  libraryId,
   status,
   onStatus,
   onClose,
 }: {
   result: AcquisitionResult;
-  query: string;
+  libraryId?: string;
   status: Outcome;
   onStatus: (status: RequestStatus) => void;
   onClose: () => void;
@@ -49,7 +43,7 @@ export function ReleaseDialog({
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const isAdmin = currentUser()?.role === "admin";
-  const [quality, setQuality] = useState<AcquisitionQuality>("opus-160");
+  const [quality, setQuality] = useState<AcquisitionQuality>("source");
   const qualityQuery = useQuery({
     queryKey: ["acquisition", "quality"],
     queryFn: getAcquisitionQuality,
@@ -57,9 +51,9 @@ export function ReleaseDialog({
     staleTime: 30_000,
   });
   useEffect(() => {
-    const active = qualityQuery.data?.active;
+    const active = qualityQuery.data?.default_quality;
     if (active) setQuality(active);
-  }, [qualityQuery.data?.active]);
+  }, [qualityQuery.data?.default_quality]);
 
   useEffect(() => {
     const dialog = frame.current;
@@ -85,8 +79,9 @@ export function ReleaseDialog({
   }
 
   async function request() {
+    if (!libraryId) return;
     setBusy(true);
-    const next = await requestAcquisition(result, query, quality);
+    const next = await requestAcquisition(result, libraryId, quality);
     setBusy(false);
     onStatus(next);
   }
@@ -97,30 +92,24 @@ export function ReleaseDialog({
   const tracks = detail?.tracks ?? [];
   const outcome: Outcome = busy ? "busy" : status;
   const label =
-    outcome === "acquired"
+    outcome === "completed"
       ? t("acquisition.requested")
-      : outcome === "acquiring"
+      : outcome === "acquiring" || outcome === "importing"
         ? t("acquisition.searching")
         : outcome === "approved"
           ? t("acquisition.approved")
           : outcome === "pending"
             ? t("acquisition.pending")
-            : outcome === "refused"
+            : outcome === "refused" || outcome === "cancelled"
               ? t("acquisition.refused")
-              : outcome === "notfound"
+              : outcome === "not_found"
                 ? t("acquisition.notFound")
                 : outcome === "unauthorized"
                   ? t("acquisition.signIn")
                   : outcome === "failed"
                     ? t("acquisition.failed")
                     : t("acquisition.request");
-  const done =
-    outcome === "acquired" ||
-    outcome === "acquiring" ||
-    outcome === "approved" ||
-    outcome === "pending" ||
-    outcome === "refused" ||
-    outcome === "unauthorized";
+  const done = outcome !== "idle" && outcome !== "busy" && outcome !== "failed";
 
   return (
     <dialog
@@ -166,7 +155,7 @@ export function ReleaseDialog({
                   setQuality(event.target.value as AcquisitionQuality)
                 }
               >
-                {QUALITIES.map((value) => (
+                {ACQUISITION_QUALITIES.map((value) => (
                   <option key={value} value={value}>
                     {t(`quality.${value}` as TranslationKey)}
                   </option>
@@ -177,7 +166,7 @@ export function ReleaseDialog({
           <button
             type="button"
             className="request-release"
-            disabled={outcome === "busy" || done}
+            disabled={outcome === "busy" || done || !libraryId}
             onClick={() => void request()}
           >
             <Icon name="download" size={16} />

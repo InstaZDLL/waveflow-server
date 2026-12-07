@@ -1,33 +1,24 @@
-// Acquisition: live transfer curves, the approval queue, and the gaps —
-// releases people asked for that no indexer could supply. The sidecar samples
-// its own transfers every two seconds; this panel only reads the series.
+// Acquisition: the approval queue, the gaps, and what became of each request.
+// The server owns the queue; the worker is only its implementation.
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
-  type AcquireRequest,
+  ACQUISITION_QUALITIES,
   type AcquisitionQuality,
+  type AcquisitionQualityState,
+  type AcquisitionRequestItem,
   approveAcquisitionRequest,
   getAcquisitionQuality,
   getAcquisitionRequests,
-  getAcquisitionStats,
   refuseAcquisitionRequest,
-  type StatSample,
-  type StatsRange,
-  setAcquisitionQuality,
 } from "../../../api";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 
 const PENDING = "pending";
-const NOT_FOUND = "notfound";
-const RANGES: StatsRange[] = ["5m", "30m", "1h", "6h", "24h"];
-const QUALITIES: AcquisitionQuality[] = [
-  "source",
-  "flac",
-  "mp3-320",
-  "opus-160",
-];
+const NOT_FOUND = "not_found";
+const FAILED = "failed";
 
 /** Bytes as a short, human figure. */
 function formatBytes(bytes: number): string {
@@ -41,95 +32,21 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-function formatSpeed(bytesPerSecond: number): string {
-  return `${formatBytes(bytesPerSecond)}/s`;
-}
-
-/**
- * Two series over the last hour, drawn as one small chart. The y axis is
- * scaled to whichever of download and upload was faster, so both keep their
- * true proportion to each other.
- */
-function TransferChart({ history }: { history: StatSample[] }) {
-  const { t } = useI18n();
-  if (history.length < 2) {
-    return <p className="muted">{t("admin.acqNoSamples")}</p>;
-  }
-  const width = 720;
-  const height = 140;
-  const peak = Math.max(
-    1,
-    ...history.map((sample) => Math.max(sample.down_bps, sample.up_bps)),
-  );
-  const last = history[history.length - 1];
-  const point = (value: number, index: number) => {
-    const x = (index / (history.length - 1)) * width;
-    const y = height - (value / peak) * height;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  };
-  const line = (pick: (sample: StatSample) => number) =>
-    history.map((sample, index) => point(pick(sample), index)).join(" ");
-  return (
-    <figure className="acq-chart">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={t("admin.acqLastHour")}
-        preserveAspectRatio="none"
-      >
-        <title>{t("admin.acqLastHour")}</title>
-        <polyline
-          className="acq-line acq-line-down"
-          points={line((sample) => sample.down_bps)}
-        />
-        <polyline
-          className="acq-line acq-line-up"
-          points={line((sample) => sample.up_bps)}
-        />
-      </svg>
-      <figcaption>
-        <span className="acq-key acq-key-down">
-          {t("admin.acqDown")} · {formatSpeed(last.down_bps)}
-        </span>
-        <span className="acq-key acq-key-up">
-          {t("admin.acqUp")} · {formatSpeed(last.up_bps)}
-        </span>
-        <span className="muted">
-          {t("admin.acqPeak", { speed: formatSpeed(peak) })}
-        </span>
-      </figcaption>
-      <div className="acq-axis" aria-hidden="true">
-        <span>
-          {new Date(history[0].t).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-        </span>
-        <span>
-          {new Date(last.t).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-        </span>
-      </div>
-    </figure>
-  );
-}
-
-function statusLabel(
-  status: string,
-):
-  | "admin.acqAcquiring"
-  | "admin.acqPending"
-  | "admin.acqApproved"
-  | "admin.acqRefused"
-  | "admin.acqNotFound" {
+function statusLabel(status: string): TranslationKey {
   switch (status) {
-    case "acquiring":
-      return "admin.acqAcquiring";
+    case "pending":
+      return "admin.acqPending";
     case "approved":
       return "admin.acqApproved";
+    case "acquiring":
+      return "admin.acqAcquiring";
+    case "importing":
+      return "admin.acqAcquiring";
+    case "completed":
+      return "admin.acqApproved";
     case "refused":
+      return "admin.acqRefused";
+    case "cancelled":
       return "admin.acqRefused";
     case NOT_FOUND:
       return "admin.acqNotFound";
@@ -138,20 +55,32 @@ function statusLabel(
   }
 }
 
+function progress(request: AcquisitionRequestItem): string | null {
+  if (request.total_bytes === null) return null;
+  return `${formatBytes(request.progress_bytes ?? 0)} / ${formatBytes(request.total_bytes)}`;
+}
+
 function RequestRow({
   request,
+  quality,
   busy,
   onApprove,
   onRefuse,
 }: {
-  request: AcquireRequest;
+  request: AcquisitionRequestItem;
+  quality: AcquisitionQualityState | undefined;
   busy: boolean;
-  onApprove: () => void;
+  onApprove: (quality: AcquisitionQuality) => void;
   onRefuse: () => void;
 }) {
   const { t } = useI18n();
+  const [chosen, setChosen] = useState<AcquisitionQuality>(
+    request.requested_quality,
+  );
   const pending = request.status === PENDING;
+  const locked = quality?.quality_locked ?? false;
   const year = request.year ? ` (${request.year})` : "";
+  const detail = progress(request);
   return (
     <li className={`acq-request status-${request.status}`}>
       <div className="acq-request-text">
@@ -160,27 +89,51 @@ function RequestRow({
           {year}
         </strong>
         <span className="muted">
-          {request.user
-            ? t("admin.acqRequestedBy", { user: request.user })
-            : t("admin.acqRequestedBy", {
-                user: t("admin.acqUnknownUser"),
-              })}
+          {t("admin.acqRequestedBy", { user: request.requested_by })} ·{" "}
+          {request.library_name}
         </span>
+        {detail ? <span className="muted">{detail}</span> : null}
+        {request.error_code ? (
+          <span className="muted">{request.error_code}</span>
+        ) : null}
       </div>
+      <span className={`acq-status status-${request.status}`}>
+        {t(statusLabel(request.status))}
+      </span>
       {pending ? (
         <div className="acq-actions">
-          <button type="button" disabled={busy} onClick={onApprove}>
+          {!locked ? (
+            <select
+              aria-label={t("admin.acqQuality")}
+              value={chosen}
+              disabled={busy}
+              onChange={(event) =>
+                setChosen(event.target.value as AcquisitionQuality)
+              }
+            >
+              {ACQUISITION_QUALITIES.map((value) => (
+                <option key={value} value={value}>
+                  {t(`quality.${value}` as TranslationKey)}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              onApprove(
+                locked ? (quality?.default_quality ?? "source") : chosen,
+              )
+            }
+          >
             {t("admin.acqApprove")}
           </button>
           <button type="button" disabled={busy} onClick={onRefuse}>
             {t("admin.acqRefuse")}
           </button>
         </div>
-      ) : (
-        <span className={`acq-status status-${request.status}`}>
-          {t(statusLabel(request.status))}
-        </span>
-      )}
+      ) : null}
     </li>
   );
 }
@@ -189,19 +142,10 @@ export function AcquisitionPanel() {
   const { t } = useI18n();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const [range, setRange] = useState<StatsRange>("1h");
 
-  const stats = useQuery({
-    queryKey: ["acquisition", "stats", range],
-    queryFn: () => getAcquisitionStats(range),
-    refetchInterval: 2000,
-    // Keep the last curve while the next poll is in flight, and through a
-    // failed poll: one dropped request must not blank the dashboard.
-    placeholderData: keepPreviousData,
-  });
   const requests = useQuery({
-    queryKey: ["acquisition", "requests"],
-    queryFn: getAcquisitionRequests,
+    queryKey: ["acquisition", "requests", "admin"],
+    queryFn: () => getAcquisitionRequests({ limit: 100 }),
     refetchInterval: 2000,
     placeholderData: keepPreviousData,
   });
@@ -210,26 +154,23 @@ export function AcquisitionPanel() {
     queryFn: getAcquisitionQuality,
     staleTime: 30_000,
   });
-  const [qualityBusy, setQualityBusy] = useState(false);
 
-  async function chooseQuality(value: AcquisitionQuality) {
-    setQualityBusy(true);
-    await setAcquisitionQuality(value);
-    await quality.refetch();
-    setQualityBusy(false);
-  }
-
-  const history = stats.data ?? [];
-  const all = requests.data ?? [];
-  const latest = history.length > 0 ? history[history.length - 1] : null;
+  const all = requests.data?.requests ?? [];
   const pending = all.filter((request) => request.status === PENDING);
-  const gaps = all.filter((request) => request.status === NOT_FOUND);
-  const decided = all.filter((request) => request.status !== PENDING);
+  const gaps = all.filter(
+    (request) => request.status === NOT_FOUND || request.status === FAILED,
+  );
+  const decided = all.filter(
+    (request) =>
+      request.status !== PENDING &&
+      request.status !== NOT_FOUND &&
+      request.status !== FAILED,
+  );
 
-  async function approve(id: string) {
+  async function approve(id: string, chosen: AcquisitionQuality) {
     setBusyId(id);
     setError(false);
-    const status = await approveAcquisitionRequest(id);
+    const status = await approveAcquisitionRequest(id, chosen);
     if (status === null) setError(true);
     await requests.refetch();
     setBusyId(null);
@@ -249,90 +190,16 @@ export function AcquisitionPanel() {
       <h3>{t("admin.acquisition")}</h3>
       <p className="muted">{t("admin.acquisitionDetail")}</p>
 
-      <div className="acq-totals">
-        <div>
-          <span className="muted">{t("admin.acqDownloaded")}</span>
-          <strong>{formatBytes(latest?.down_bytes ?? 0)}</strong>
-        </div>
-        <div>
-          <span className="muted">{t("admin.acqUploaded")}</span>
-          <strong>{formatBytes(latest?.up_bytes ?? 0)}</strong>
-        </div>
-        <div>
-          <span className="muted">{t("admin.acqActive")}</span>
-          <strong>{latest?.active ?? 0}</strong>
-        </div>
-        <div>
-          <span className="muted">{t("admin.acqQueued")}</span>
-          <strong>{latest?.queued ?? 0}</strong>
-        </div>
-      </div>
-
-      <fieldset className="acq-ranges" aria-label={t("admin.acqRange")}>
-        {RANGES.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className={value === range ? "is-active" : undefined}
-            aria-pressed={value === range}
-            onClick={() => setRange(value)}
-          >
-            {value}
-          </button>
-        ))}
-      </fieldset>
-
-      {history.length < 2 && stats.isError ? (
-        <p className="muted acq-reconnecting" role="status">
-          {t("admin.acqReconnecting")}
-        </p>
-      ) : (
-        <>
-          <TransferChart history={history} />
-          {stats.isError ? (
-            <p className="muted acq-reconnecting" role="status">
-              {t("admin.acqReconnecting")}
-            </p>
-          ) : null}
-        </>
-      )}
-
       {error ? (
         <p className="error" role="alert">
           {t("admin.acqActionError")}
         </p>
       ) : null}
-
-      <div className="acq-quality">
-        <span className="muted">{t("admin.acqQuality")}</span>
-        {quality.data?.locked ? (
-          <strong>
-            {t(`quality.${quality.data.active}` as TranslationKey)}
-          </strong>
-        ) : (
-          <select
-            aria-label={t("admin.acqQuality")}
-            value={quality.data?.active ?? "source"}
-            disabled={qualityBusy || !quality.data}
-            onChange={(event) =>
-              void chooseQuality(event.target.value as AcquisitionQuality)
-            }
-          >
-            {(quality.data?.profiles ?? QUALITIES).map((value) => (
-              <option key={value} value={value}>
-                {t(`quality.${value}` as TranslationKey)}
-              </option>
-            ))}
-          </select>
-        )}
-        <small className="muted">
-          {quality.data?.locked
-            ? t("admin.acqQualityLocked", {
-                quality: t(`quality.${quality.data.active}` as TranslationKey),
-              })
-            : t("admin.acqQualityHint")}
-        </small>
-      </div>
+      {requests.isError ? (
+        <p className="muted acq-reconnecting" role="status">
+          {t("admin.acqReconnecting")}
+        </p>
+      ) : null}
 
       <h4>{t("admin.acqRequests")}</h4>
       {pending.length === 0 ? (
@@ -343,8 +210,9 @@ export function AcquisitionPanel() {
             <RequestRow
               key={request.id}
               request={request}
+              quality={quality.data ?? undefined}
               busy={busyId === request.id}
-              onApprove={() => void approve(request.id)}
+              onApprove={(chosen) => void approve(request.id, chosen)}
               onRefuse={() => void refuse(request.id)}
             />
           ))}
@@ -359,6 +227,7 @@ export function AcquisitionPanel() {
               <RequestRow
                 key={request.id}
                 request={request}
+                quality={quality.data ?? undefined}
                 busy={false}
                 onApprove={() => {}}
                 onRefuse={() => {}}
@@ -377,6 +246,7 @@ export function AcquisitionPanel() {
             <RequestRow
               key={request.id}
               request={request}
+              quality={quality.data ?? undefined}
               busy={false}
               onApprove={() => {}}
               onRefuse={() => {}}
