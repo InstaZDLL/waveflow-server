@@ -214,6 +214,30 @@ async fn a_listener_requests_the_owner_approves_and_the_worker_completes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(duplicate["id"], id);
 
+    // An administrator's own list is still their own; the whole queue needs
+    // the explicit `all` flag.
+    let (_admin_id, admin_token) = admin_with_api_token(&fixture.state, "acq-admin").await;
+    let (status, own) = call(
+        &fixture.router,
+        "GET",
+        "/api/v2/acquisition/requests",
+        &admin_token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own["total"], 0);
+    let (status, all) = call(
+        &fixture.router,
+        "GET",
+        "/api/v2/acquisition/requests?all=true",
+        &admin_token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all["total"], 1);
+
     // A listener may not approve, and a stranger may not request into the
     // library at all.
     let (status, _) = call(

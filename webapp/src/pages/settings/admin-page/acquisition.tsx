@@ -145,7 +145,7 @@ export function AcquisitionPanel() {
 
   const requests = useQuery({
     queryKey: ["acquisition", "requests", "admin"],
-    queryFn: () => getAcquisitionRequests({ limit: 100 }),
+    queryFn: () => getAcquisitionRequests({ all: true, limit: 100 }),
     refetchInterval: 2000,
     placeholderData: keepPreviousData,
   });

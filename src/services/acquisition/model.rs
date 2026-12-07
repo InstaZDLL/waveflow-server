@@ -160,6 +160,10 @@ pub struct AcquisitionQuery {
     pub status: Option<AcquisitionStatus>,
     #[serde(default)]
     pub library_id: Option<Uuid>,
+    /// Every library's queue, for an instance administrator. Without it the
+    /// answer is the caller's own rows, even for an administrator.
+    #[serde(default)]
+    pub all: bool,
     #[serde(default)]
     pub limit: Option<i64>,
     #[serde(default)]

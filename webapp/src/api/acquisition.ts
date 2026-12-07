@@ -174,12 +174,15 @@ export async function getAcquisitionQuality(): Promise<AcquisitionQualityState |
 export async function getAcquisitionRequests(params?: {
   status?: AcquisitionStatus;
   libraryId?: string;
+  /** Every library's queue, for an instance administrator. */
+  all?: boolean;
   limit?: number;
   offset?: number;
 }): Promise<AcquisitionRequests> {
   const query = new URLSearchParams();
   if (params?.status) query.set("status", params.status);
   if (params?.libraryId) query.set("library_id", params.libraryId);
+  if (params?.all) query.set("all", "true");
   if (params?.limit) query.set("limit", String(params.limit));
   if (params?.offset) query.set("offset", String(params.offset));
   const suffix = query.toString() ? `?${query}` : "";

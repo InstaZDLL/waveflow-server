@@ -174,7 +174,10 @@ impl DomainServices {
                 return Err(ServiceError::NotFound);
             }
             format!("r.library_id = '{library_id}'")
-        } else if self.acquisition_is_admin(actor).await? {
+        } else if query.all {
+            if !self.acquisition_is_admin(actor).await? {
+                return Err(ServiceError::NotFound);
+            }
             "1 = 1".to_owned()
         } else {
             format!("r.requested_by = '{}'", actor.id)
