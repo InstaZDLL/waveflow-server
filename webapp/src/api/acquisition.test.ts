@@ -41,6 +41,7 @@ const release = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
+  cover_url: "/api/v2/acquisition/releases/599dffe0-62d3-44e2-a4bf-1171d6a9fa4e/cover?expires=1&signature=abc",
 };
 
 const item = {
@@ -181,9 +182,10 @@ describe("release details and cover", () => {
     await expect(getAcquisitionRelease("offline")).resolves.toBeNull();
   });
 
-  it("keeps the cover on this origin", () => {
-    expect(acquisitionCoverUrl("a b/c")).toBe(
-      "/api/v2/acquisition/releases/a%20b%2Fc/cover",
+  it("keeps the signed cover on this origin", () => {
+    expect(acquisitionCoverUrl(release.cover_url)).toBe(release.cover_url);
+    expect(acquisitionCoverUrl("/api/v2/x/cover?expires=1&signature=abc")).toBe(
+      "/api/v2/x/cover?expires=1&signature=abc",
     );
   });
 });

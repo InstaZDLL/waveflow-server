@@ -12,4 +12,4 @@ pub use model::{
     ApproveAcquisitionRequest, CreateAcquisitionRequest,
 };
 pub use runtime::AcquisitionRuntime;
-pub use worker::{AcquisitionWorkerJob, WorkerClaim, WorkerStatus};
+pub use worker::{AcquisitionWorkerJob, WorkerClaim, WorkerHeartbeat, WorkerStatus};

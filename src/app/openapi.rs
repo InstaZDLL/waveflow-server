@@ -234,6 +234,7 @@ pub const SCALAR_PATH: &str = "/reference";
         services::ApproveAcquisitionRequest,
         services::AcquisitionWorkerJob,
         services::WorkerClaim,
+        services::WorkerHeartbeat,
         services::WorkerStatus,
         api::SetupStatusResponse,
         api::SetupRequest,

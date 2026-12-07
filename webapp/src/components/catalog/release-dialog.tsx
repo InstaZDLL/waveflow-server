@@ -142,7 +142,7 @@ export function ReleaseDialog({
       <div className="release-head">
         <img
           className="cover"
-          src={acquisitionCoverUrl(result.mbid)}
+          src={acquisitionCoverUrl(result.cover_url)}
           alt=""
           onError={(event) => {
             event.currentTarget.style.visibility = "hidden";

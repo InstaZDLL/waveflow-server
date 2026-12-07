@@ -62,7 +62,7 @@ function Cover({ result }: { result: AcquisitionResult }) {
   return (
     <img
       className="cover"
-      src={acquisitionCoverUrl(result.mbid)}
+      src={acquisitionCoverUrl(result.cover_url)}
       alt=""
       loading="lazy"
       onError={() => setFailed(true)}

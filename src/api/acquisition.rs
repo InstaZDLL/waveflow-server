@@ -12,6 +12,12 @@ pub struct AcquisitionSearchQuery {
     pub q: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct AcquisitionCoverQuery {
+    expires: i64,
+    signature: String,
+}
+
 #[utoipa::path(
     get,
     path = "/api/v2/acquisition/search",
@@ -69,9 +75,14 @@ pub async fn acquisition_release(
     get,
     path = "/api/v2/acquisition/releases/{mbid}/cover",
     tag = "acquisition",
-    params(("mbid" = Uuid, Path, description = "MusicBrainz release-group id")),
+    params(
+        ("mbid" = Uuid, Path, description = "MusicBrainz release-group id"),
+        ("expires" = i64, Query, description = "Unix milliseconds the link stops working"),
+        ("signature" = String, Query, description = "Keyed digest from the search result")
+    ),
     responses(
         (status = 200, description = "The front cover", content_type = "image/jpeg"),
+        (status = 403, body = ErrorResponse),
         (status = 404, body = ErrorResponse),
         (status = 429, body = ErrorResponse),
         (status = 503, body = ErrorResponse)
@@ -81,21 +92,30 @@ pub async fn acquisition_cover(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(mbid): Path<String>,
+    Query(signature): Query<AcquisitionCoverQuery>,
 ) -> Result<Response, ApiError> {
-    // An `<img>` cannot send a bearer. The worker rate-limits the address,
-    // which is the one nginx names, not the caller.
+    // An `<img>` cannot send a bearer; it carries a short-lived signature the
+    // authenticated search result handed it instead. The worker also
+    // rate-limits the address, which is the one nginx names, not the caller.
     let (content_type, bytes) = state
         .services
-        .acquisition_cover(&mbid, client_address(&headers))
+        .acquisition_cover(
+            &mbid,
+            signature.expires,
+            &signature.signature,
+            client_address(&headers),
+        )
         .await
         .map_err(service_error)?;
     let mut response = bytes.into_response();
     if let Ok(value) = HeaderValue::from_str(&content_type) {
         response.headers_mut().insert(header::CONTENT_TYPE, value);
     }
+    // The link itself expires; let the browser keep the picture for about as
+    // long, but not a shared cache beyond the signature's life.
     response.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=86400"),
+        HeaderValue::from_static("private, max-age=900"),
     );
     Ok(response)
 }
@@ -325,7 +345,7 @@ pub async fn acquisition_worker_claim(
     path = "/api/v2/acquisition/worker/jobs/{id}/heartbeat",
     tag = "acquisition",
     params(("id" = Uuid, Path)),
-    request_body = crate::services::WorkerClaim,
+    request_body = crate::services::WorkerHeartbeat,
     responses(
         (status = 204),
         (status = 401, body = ErrorResponse),
@@ -336,12 +356,17 @@ pub async fn acquisition_worker_heartbeat(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-    Json(claim): Json<crate::services::WorkerClaim>,
+    Json(beat): Json<crate::services::WorkerHeartbeat>,
 ) -> Result<StatusCode, ApiError> {
     require_worker(&state, &headers)?;
     state
         .services
-        .acquisition_heartbeat(claim.worker_id.trim(), id)
+        .acquisition_heartbeat(
+            beat.worker_id.trim(),
+            id,
+            beat.progress_bytes,
+            beat.total_bytes,
+        )
         .await
         .map_err(service_error)?;
     Ok(StatusCode::NO_CONTENT)

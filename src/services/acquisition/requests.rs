@@ -74,8 +74,16 @@ impl DomainServices {
     pub async fn acquisition_cover(
         &self,
         mbid: &str,
+        expires: i64,
+        signature: &str,
         client_ip: Option<&str>,
     ) -> Result<(String, axum::body::Bytes), ServiceError> {
+        if !self
+            .acquisition
+            .cover_signature_valid(mbid, expires, signature)
+        {
+            return Err(ServiceError::Forbidden);
+        }
         self.acquisition.cover(mbid, client_ip).await
     }
 
@@ -419,17 +427,25 @@ impl DomainServices {
         &self,
         worker_id: &str,
         id: Uuid,
+        progress_bytes: Option<i64>,
+        total_bytes: Option<i64>,
     ) -> Result<(), ServiceError> {
         let now = now_ms();
         let lease_until =
             now + i64::try_from(self.acquisition.settings().lease.as_millis()).unwrap_or(i64::MAX);
         let _writer = self.db.writer_guard().await;
+        // A heartbeat carries live progress; `None` means the downloader had
+        // no number this round, so the last known value stands.
         let updated = sqlx::query(
-            "UPDATE acquisition_request SET lease_expires_at = ?, updated_at = ? \
+            "UPDATE acquisition_request SET lease_expires_at = ?, updated_at = ?, \
+             progress_bytes = COALESCE(?, progress_bytes), \
+             total_bytes = COALESCE(?, total_bytes) \
              WHERE id = ? AND worker_id = ? AND status IN ('acquiring', 'importing')",
         )
         .bind(lease_until)
         .bind(now)
+        .bind(progress_bytes)
+        .bind(total_bytes)
         .bind(id.to_string())
         .bind(worker_id)
         .execute(self.db.pool())
@@ -476,20 +492,21 @@ impl DomainServices {
         .to_string();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
-        let library_id: Option<String> = sqlx::query_scalar(
-            "SELECT library_id FROM acquisition_request WHERE id = ? AND worker_id = ? \
+        let current: Option<(String, String)> = sqlx::query_as(
+            "SELECT library_id, status FROM acquisition_request WHERE id = ? AND worker_id = ? \
              AND status IN ('acquiring', 'importing')",
         )
         .bind(id.to_string())
         .bind(worker_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(library_id) = library_id else {
+        let Some((library_id, current_status)) = current else {
             tx.rollback().await?;
             return Err(ServiceError::NotFound);
         };
         let updated = sqlx::query(
-            "UPDATE acquisition_request SET status = ?, progress_bytes = ?, total_bytes = ?, \
+            "UPDATE acquisition_request SET status = ?, \
+             progress_bytes = COALESCE(?, progress_bytes), total_bytes = COALESCE(?, total_bytes), \
              error_code = ?, error_detail = ?, completed_at = CASE WHEN ? THEN ? ELSE completed_at END, \
              updated_at = ? WHERE id = ? AND worker_id = ? AND status IN ('acquiring', 'importing')",
         )
@@ -509,8 +526,13 @@ impl DomainServices {
             tx.rollback().await?;
             return Err(ServiceError::Conflict);
         }
-        self.acquisition_event(&mut tx, id, "status", None, Some(detail.as_str()))
-            .await?;
+        // The web client polls the queue, so a repeated status carrying only
+        // new bytes is not history worth recording every few seconds. The
+        // event trail keeps the transitions and the terminal report.
+        if terminal || report.status.as_str() != current_status {
+            self.acquisition_event(&mut tx, id, "status", None, Some(detail.as_str()))
+                .await?;
+        }
         tx.commit().await?;
         // The scan job takes the writer gate again; do not hold it while it
         // does, or the status call would wait for itself.

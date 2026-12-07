@@ -29,6 +29,18 @@ pub struct WorkerClaim {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct WorkerHeartbeat {
+    /// The worker that claimed the job.
+    pub worker_id: String,
+    /// Bytes transferred so far, when the downloader reports them.
+    #[serde(default)]
+    pub progress_bytes: Option<i64>,
+    /// The release's total size in bytes, when known.
+    #[serde(default)]
+    pub total_bytes: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct WorkerStatus {
     /// The worker that claimed the job.
     pub worker_id: String,

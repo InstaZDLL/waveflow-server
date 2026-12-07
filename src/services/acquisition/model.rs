@@ -83,6 +83,8 @@ pub struct AcquisitionReleaseGroup {
     pub artist: String,
     pub year: Option<i32>,
     pub kind: Option<String>,
+    /// A short-lived, signed path the browser can load without a bearer.
+    pub cover_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -100,6 +102,9 @@ pub struct AcquisitionReleaseDetail {
     pub year: Option<i32>,
     pub kind: Option<String>,
     pub tracks: Vec<AcquisitionTrack>,
+    /// Filled by the server; the worker does not sign cover links.
+    #[serde(default)]
+    pub cover_url: String,
 }
 
 /// A request as its owner, a library's managers and an administrator see it.

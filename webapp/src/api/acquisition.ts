@@ -32,13 +32,13 @@ export type AcquisitionResult = {
   artist: string;
   year: number | null;
   kind: string | null;
+  /** A signed, short-lived path; an `<img>` cannot send a bearer. */
+  cover_url: string;
 };
 
-/** The front cover, through the server; an `<img>` cannot send a bearer. */
-export function acquisitionCoverUrl(mbid: string): string {
-  return serverUrl(
-    `/api/v2/acquisition/releases/${encodeURIComponent(mbid)}/cover`,
-  );
+/** The front cover, through the server. The search signed the path already. */
+export function acquisitionCoverUrl(coverUrl: string): string {
+  return serverUrl(coverUrl);
 }
 
 export async function searchAcquisition(
@@ -70,6 +70,7 @@ export type ReleaseDetail = {
   year: number | null;
   kind: string | null;
   tracks: ReleaseTrack[];
+  cover_url: string;
 };
 
 export async function getAcquisitionRelease(

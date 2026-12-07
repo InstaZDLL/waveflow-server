@@ -309,6 +309,32 @@ async fn a_listener_requests_the_owner_approves_and_the_worker_completes() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
+    // The heartbeat renews the lease and carries live bytes without writing a
+    // status row of its own.
+    let (status, _) = call(
+        &fixture.router,
+        "POST",
+        &format!("/api/v2/acquisition/worker/jobs/{id}/heartbeat"),
+        WORKER_TOKEN,
+        Some(json!({
+            "worker_id": "w1",
+            "progress_bytes": 40,
+            "total_bytes": 100
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, live) = call(
+        &fixture.router,
+        "GET",
+        &format!("/api/v2/acquisition/requests/{id}"),
+        &fixture.owner_token,
+        None,
+    )
+    .await;
+    assert_eq!(live["progress_bytes"], 40);
+    assert_eq!(live["total_bytes"], 100);
+
     let (status, _) = call(
         &fixture.router,
         "POST",
@@ -335,6 +361,17 @@ async fn a_listener_requests_the_owner_approves_and_the_worker_completes() {
     assert_eq!(completed["status"], "completed");
     assert!(completed["scan_id"].is_string());
 
+    // Only the transition is history: the repeated `acquiring` status and the
+    // heartbeat did not each write an event row.
+    let transitions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM acquisition_event WHERE request_id = ? AND kind = 'status'",
+    )
+    .bind(&id)
+    .fetch_one(fixture.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(transitions, 1);
+
     let scans: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM scan_job WHERE library_id = ? AND trigger = 'manual'",
     )
@@ -360,6 +397,11 @@ async fn search_release_and_cover_go_through_the_server() {
     assert_eq!(status, StatusCode::OK, "{results}");
     assert_eq!(results[0]["mbid"], MBID);
     assert_eq!(results[0]["title"], "Post");
+    let cover = results[0]["cover_url"]
+        .as_str()
+        .expect("the search signs a cover link")
+        .to_owned();
+    assert!(cover.contains("expires=") && cover.contains("signature="));
 
     let (status, detail) = call(
         &fixture.router,
@@ -371,15 +413,14 @@ async fn search_release_and_cover_go_through_the_server() {
     .await;
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert_eq!(detail["tracks"][0]["title"], "Army of Me");
+    assert!(detail["cover_url"].as_str().unwrap().starts_with(&format!(
+        "/api/v2/acquisition/releases/{MBID}/cover?expires="
+    )));
 
     let response = fixture
         .router
         .clone()
-        .oneshot(
-            Request::get(format!("/api/v2/acquisition/releases/{MBID}/cover"))
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(Request::get(&cover).body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -387,6 +428,27 @@ async fn search_release_and_cover_go_through_the_server() {
         response.headers().get(header::CONTENT_TYPE).unwrap(),
         "image/jpeg"
     );
+
+    // Without the signature the cover is not a public door, and a made-up one
+    // does not open it either.
+    for uri in [
+        format!("/api/v2/acquisition/releases/{MBID}/cover"),
+        format!(
+            "/api/v2/acquisition/releases/{MBID}/cover?expires=9999999999999&signature=deadbeef"
+        ),
+        format!("/api/v2/acquisition/releases/{MBID}/cover?expires=1&signature=deadbeef"),
+    ] {
+        let response = fixture
+            .router
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(
+            !response.status().is_success(),
+            "an unsigned or stale cover must not be served"
+        );
+    }
 
     let response = fixture
         .router

@@ -8,11 +8,15 @@ use std::{
 };
 
 use axum::body::Bytes;
+use rand::{rngs::SysRng, TryRng};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
+    auth::authentication::now_ms,
     config::{AcquisitionQuality, AcquisitionSettings},
     remote::outbound,
     services::ServiceError,
@@ -27,6 +31,11 @@ const WINDOW: Duration = Duration::from_secs(60);
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
+/// A cover link is handed to an `<img>` in the search results; it has to
+/// outlive a person reading the page, and little more.
+const COVER_URL_TTL_MS: i64 = 15 * 60 * 1000;
+const COVER_KEY_BYTES: usize = 32;
+const SHA256_BLOCK_BYTES: usize = 64;
 
 #[derive(Debug)]
 struct Window {
@@ -83,6 +92,10 @@ pub struct AcquisitionRuntime {
     settings: Arc<AcquisitionSettings>,
     http: reqwest::Client,
     rate: Arc<Mutex<Rate>>,
+    /// Signs the short-lived cover links the browser loads without a bearer.
+    /// Regenerated on every start, so an old link dies with the process even
+    /// before its own expiry.
+    cover_key: [u8; COVER_KEY_BYTES],
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,11 +113,36 @@ impl AcquisitionRuntime {
     pub fn new(settings: AcquisitionSettings) -> Self {
         let http = outbound::client(settings.worker_timeout)
             .expect("the outbound client accepts its own timeout");
+        let mut cover_key = [0u8; COVER_KEY_BYTES];
+        SysRng
+            .try_fill_bytes(&mut cover_key)
+            .expect("the system CSPRNG must answer for cover links");
         Self {
             settings: Arc::new(settings),
             http,
             rate: Arc::new(Mutex::new(Rate::default())),
+            cover_key,
         }
+    }
+
+    /// The path an `<img>` can load without a bearer. It carries an expiry
+    /// and a keyed digest, so it is not a public door to the worker.
+    fn cover_path(&self, mbid: &str) -> String {
+        let mbid = canonical_mbid(mbid).unwrap_or_else(|_| mbid.to_owned());
+        let expires = now_ms().saturating_add(COVER_URL_TTL_MS);
+        let signature = hex::encode(cover_mac(&self.cover_key, &mbid, expires));
+        format!("/api/v2/acquisition/releases/{mbid}/cover?expires={expires}&signature={signature}")
+    }
+
+    pub fn cover_signature_valid(&self, mbid: &str, expires: i64, signature: &str) -> bool {
+        if expires < now_ms() {
+            return false;
+        }
+        let Ok(mbid) = canonical_mbid(mbid) else {
+            return false;
+        };
+        let expected = hex::encode(cover_mac(&self.cover_key, &mbid, expires));
+        expected.as_bytes().ct_eq(signature.as_bytes()).into()
     }
 
     pub fn settings(&self) -> &AcquisitionSettings {
@@ -179,12 +217,16 @@ impl AcquisitionRuntime {
             serde_json::from_slice(&body).map_err(|_| ServiceError::Unavailable)?;
         Ok(groups
             .into_iter()
-            .map(|group| AcquisitionReleaseGroup {
-                mbid: group.mbid,
-                title: group.title,
-                artist: group.artist,
-                year: group.year,
-                kind: group.kind,
+            .map(|group| {
+                let cover_url = self.cover_path(&group.mbid);
+                AcquisitionReleaseGroup {
+                    mbid: group.mbid,
+                    title: group.title,
+                    artist: group.artist,
+                    year: group.year,
+                    kind: group.kind,
+                    cover_url,
+                }
             })
             .collect())
     }
@@ -219,8 +261,9 @@ impl AcquisitionRuntime {
         let body = outbound::read_bounded_body(response, MAX_ANSWER_BYTES)
             .await
             .map_err(|_| ServiceError::Unavailable)?;
-        let detail: AcquisitionReleaseDetail =
+        let mut detail: AcquisitionReleaseDetail =
             serde_json::from_slice(&body).map_err(|_| ServiceError::Unavailable)?;
+        detail.cover_url = self.cover_path(&detail.mbid);
         Ok(detail)
     }
 
@@ -264,6 +307,28 @@ impl AcquisitionRuntime {
             .map_err(|_| ServiceError::Unavailable)?;
         Ok((content_type, Bytes::from(body)))
     }
+}
+
+/// HMAC-SHA256 over a release id and its expiry. `sha2` is already in the
+/// tree and a keyed digest is all this needs; no second MAC dependency.
+fn cover_mac(key: &[u8], mbid: &str, expires: i64) -> [u8; 32] {
+    let mut block = [0u8; SHA256_BLOCK_BYTES];
+    if key.len() > SHA256_BLOCK_BYTES {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(block.map(|byte| byte ^ 0x36));
+    inner.update(mbid.as_bytes());
+    inner.update(b"\0");
+    inner.update(expires.to_le_bytes());
+
+    let mut outer = Sha256::new();
+    outer.update(block.map(|byte| byte ^ 0x5c));
+    outer.update(inner.finalize());
+    outer.finalize().into()
 }
 
 /// A MusicBrainz id, in the canonical lower-case hyphenated form. The worker

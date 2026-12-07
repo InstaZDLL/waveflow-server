@@ -281,7 +281,7 @@ pub use acquisition::{
     AcquisitionQualityState, AcquisitionQuery, AcquisitionReleaseDetail, AcquisitionReleaseGroup,
     AcquisitionRequestItem, AcquisitionRequests, AcquisitionStatus, AcquisitionTrack,
     AcquisitionWorkerJob, ApproveAcquisitionRequest, CreateAcquisitionRequest, WorkerClaim,
-    WorkerStatus,
+    WorkerHeartbeat, WorkerStatus,
 };
 pub use artist_image_search::{ArtistImageCandidate, ARTIST_IMAGE_SEARCH_DEADLINE};
 pub use artist_images::ArtistImageKind;
