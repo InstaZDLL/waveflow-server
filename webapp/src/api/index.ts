@@ -17,6 +17,30 @@ export {
   rotateOwnSubsonicCredential,
   SUBSONIC_DISABLED,
 } from "./account";
+export type {
+  AcquisitionQuality,
+  AcquisitionQualityState,
+  AcquisitionRequestItem,
+  AcquisitionRequests,
+  AcquisitionResult,
+  AcquisitionStatus,
+  ReleaseDetail,
+  ReleaseTrack,
+  RequestStatus,
+} from "./acquisition";
+export {
+  ACQUISITION_QUALITIES,
+  acquisitionCoverUrl,
+  approveAcquisitionRequest,
+  cancelAcquisitionRequest,
+  getAcquisitionQuality,
+  getAcquisitionRelease,
+  getAcquisitionRequests,
+  getMyAcquisitionRequests,
+  refuseAcquisitionRequest,
+  requestAcquisition,
+  searchAcquisition,
+} from "./acquisition";
 export { artworkUrl, cachedArtworkUrl } from "./artwork";
 export type {
   AttentionCategory,
@@ -40,6 +64,8 @@ export {
 export { serverBase, serverUrl, underPrefix } from "./base";
 export type { CanvasBlob } from "./canvas";
 export { canvasUrl, placeCanvas, removeCanvas } from "./canvas";
+export type { Capabilities } from "./capabilities";
+export { getCapabilities } from "./capabilities";
 export type {
   Album,
   AlbumDetail,

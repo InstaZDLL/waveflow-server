@@ -27,6 +27,7 @@ mod support;
 use support::*;
 
 mod accounts;
+mod acquisition;
 mod artists;
 mod browse;
 mod correction_patches;

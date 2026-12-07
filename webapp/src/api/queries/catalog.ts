@@ -1,6 +1,7 @@
 // The catalogue: albums, songs, artists, genres, a random draw, search.
 
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { searchAcquisition } from "../acquisition";
 import {
   type AlbumSort,
   type ArtistDetail,
@@ -153,4 +154,25 @@ export const searchQuery = (needle: string, scope: string | undefined) =>
     // spending one round trip per keystroke on the server.
     queryFn: ({ signal }) => search(needle, scope, signal),
     enabled: needle.length > 0,
+  });
+
+/**
+ * The same needle, asked of the acquisition sidecar's indexers.
+ *
+ * A separate query with its own key and its own failure: the sidecar is a
+ * different service, and a search that the library answers must not wait on —
+ * or fail because of — the one that does not. Results are held for a minute,
+ * because a person searching twice is asking the same question and the
+ * indexers are the slow part.
+ */
+export const acquisitionSearchQuery = (needle: string, available: boolean) =>
+  queryOptions({
+    queryKey: ["acquisition-search", needle],
+    queryFn: ({ signal }) => searchAcquisition(needle, signal),
+    // A deployment without the sidecar says so through `/capabilities`; an
+    // empty needle has nothing to ask either way. Disabled means no request
+    // goes to a route that would answer HTML.
+    enabled: available && needle.length > 0,
+    staleTime: 60_000,
+    retry: false,
   });

@@ -106,6 +106,39 @@ lookups waiting or running; each bounded by
 **Kept.** Last.fm's biography (HTML stripped) and similar artists' names and
 scores; image files, under `artwork/` in the data directory by content hash.
 
+## Acquisition requests
+
+**Two services, two sets of traffic.** WaveFlow Server never contacts a search
+indexer, a torrent tracker or peer, or Soulseek. With
+`WAVEFLOW_ACQUISITION_ENABLED` on, the server calls the operator's worker at
+`WAVEFLOW_ACQUISITION_WORKER_URL` with the worker token, and the worker does
+the outbound traffic:
+
+- the server sends the search text a signed-in person typed, the MusicBrainz id
+  they chose, and a cover id to the worker;
+- the worker sends the search text to MusicBrainz and the indexers the operator
+  configured;
+- a release's MusicBrainz id goes to MusicBrainz, and a cover's id to the Cover
+  Art Archive;
+- torrent metadata goes to trackers and peers, and Soulseek searches go through
+  the operator's slskd.
+
+**What the worker gets from the server.** The worker token, the release's
+metadata, the quality to produce, and the library root an approved job is filed
+under. It never receives a user's bearer, and the server never sends it a
+library listing.
+
+**Who may ask.** Search and release require a signed-in account; the server
+allows 30 of each a minute per account. Covers are images, so they are public
+and rate-limited; the worker limits them per address. The request queue is in
+`waveflow.db`; the worker keeps only its downloads, caches and its own
+operational state.
+
+**Retention.** The server keeps the request, its decisions and its status
+timeline. The worker's downloaded files and caches live under the operator's
+data directory; the VPN and kill switch govern where the traffic leaves, and
+neither is a WaveFlow setting.
+
 ## Lyrics: LRCLIB
 
 **Off by default.** On only when `WAVEFLOW_LYRICS_PROVIDERS` names `lrclib`

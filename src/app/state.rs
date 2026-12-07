@@ -52,6 +52,9 @@ pub struct AppState {
     /// Subsonic password refuse with `409 subsonic_disabled` (RFC-031
     /// decision 8), since the password would open nothing.
     pub subsonic_enabled: bool,
+    /// Acquisition requests (RFC-032): the capability, the worker to call,
+    /// and the quality an approval starts from.
+    pub acquisition: Arc<config::AcquisitionSettings>,
     /// Signing in through an OpenID Connect provider (RFC-031), when one is
     /// configured.
     pub oidc: Option<Arc<crate::auth::oidc::OidcService>>,

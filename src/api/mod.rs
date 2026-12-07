@@ -23,6 +23,8 @@ use uuid::Uuid;
 use crate::{auth::authentication::AuthError, AppState};
 
 pub(crate) mod access;
+mod account;
+mod acquisition;
 mod attention;
 mod auth;
 mod bookmarks;
@@ -57,6 +59,8 @@ mod users;
 mod web_session;
 
 pub(crate) use access::*;
+pub use account::*;
+pub use acquisition::*;
 pub use attention::*;
 pub use auth::*;
 pub use bookmarks::*;
@@ -109,6 +113,50 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .route("/api/v2/capabilities", get(capabilities))
+        .route("/api/v2/account", get(own_account))
+        .route("/api/v2/acquisition/search", get(acquisition_search))
+        .route(
+            "/api/v2/acquisition/releases/{mbid}",
+            get(acquisition_release),
+        )
+        .route(
+            "/api/v2/acquisition/releases/{mbid}/cover",
+            get(acquisition_cover),
+        )
+        .route(
+            "/api/v2/acquisition/requests",
+            get(acquisition_list_requests).post(acquisition_create_request),
+        )
+        .route(
+            "/api/v2/acquisition/requests/{id}",
+            get(acquisition_request),
+        )
+        .route(
+            "/api/v2/acquisition/requests/{id}/approve",
+            post(acquisition_approve_request),
+        )
+        .route(
+            "/api/v2/acquisition/requests/{id}/refuse",
+            post(acquisition_refuse_request),
+        )
+        .route(
+            "/api/v2/acquisition/requests/{id}/cancel",
+            post(acquisition_cancel_request),
+        )
+        .route("/api/v2/acquisition/settings", get(acquisition_settings))
+        .route(
+            "/api/v2/acquisition/worker/claim",
+            post(acquisition_worker_claim),
+        )
+        .route(
+            "/api/v2/acquisition/worker/jobs/{id}/heartbeat",
+            post(acquisition_worker_heartbeat),
+        )
+        .route(
+            "/api/v2/acquisition/worker/jobs/{id}/status",
+            post(acquisition_worker_status),
+        )
         .route("/api/v2/setup", get(setup_status).post(setup))
         .route("/api/v2/auth/login", post(login))
         .route("/api/v2/auth/refresh", post(refresh))

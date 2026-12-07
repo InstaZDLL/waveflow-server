@@ -5,8 +5,8 @@ use std::{path::PathBuf, time::Duration};
 use super::pid::default_pid_specs;
 use super::scrobbling::test_destinations;
 use super::{
-    CanvasLimits, Config, LibraryEventRetention, LyricsSettings, MetadataSettings, PodcastSettings,
-    RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
+    AcquisitionSettings, CanvasLimits, Config, LibraryEventRetention, LyricsSettings,
+    MetadataSettings, PodcastSettings, RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
 };
 
 impl Config {
@@ -54,6 +54,9 @@ impl Config {
             purge_grace: Duration::from_secs(168 * 60 * 60),
             link_roots: Vec::new(),
             subsonic_enabled: true,
+            // Off, like production: a test that means to exercise
+            // acquisition turns it on for its own config.
+            acquisition: AcquisitionSettings::default(),
             subsonic_replay_gain: crate::media::replay_gain::ReplayGainMode::Off,
             // Production's default, so the suite answers DSub as a deployment
             // does and every other client in full.

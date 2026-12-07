@@ -849,6 +849,54 @@ next ask tries again.
 **What it logs.** A verdict, such as `answered HTTP 503` — never the request
 URL, which carries the title and the artist.
 
+## Acquisition requests (optional)
+
+**Off by default.** WaveFlow owns the request queue and the client API; an
+operator-provided worker does the searching, downloading and importing. The
+worker is not shipped with WaveFlow Server. This implementation was written
+against
+[`Danguilhen/waveflow-acquisition`](https://github.com/Danguilhen/waveflow-acquisition).
+
+The server needs the worker's origin and a token, and a token file is the
+preferred way to keep it out of the unit environment:
+
+```bash
+WAVEFLOW_ACQUISITION_ENABLED=true
+WAVEFLOW_ACQUISITION_WORKER_URL=http://127.0.0.1:7779
+WAVEFLOW_ACQUISITION_WORKER_TOKEN_FILE=/etc/waveflow/acquisition-worker-token
+```
+
+Plain `http` is accepted only on loopback; a worker on another host must be
+`https`. `WAVEFLOW_ACQUISITION_WORKER_TOKEN` is the alternative for a token
+kept outside a file. The same value is given to the worker; a worker that
+presents a different one is refused.
+
+**The worker pulls.** It asks
+`POST /api/v2/acquisition/worker/claim` for an approved job, heartbeats while
+it runs, and reports `acquiring`, `importing`, `completed`, `not_found` or
+`failed` to
+`POST /api/v2/acquisition/worker/jobs/{id}/status`. On `completed` the server
+queues a scan of the library; the worker reports the paths it filed, and does
+not need the server's administration token.
+
+**What the worker needs.** It must be able to write under the library root it
+is given, and its import directory must be that library. A worker serving
+several libraries needs a mapping per library; the reference sidecar serves
+the one it is configured with.
+
+**Quality.** `WAVEFLOW_ACQUISITION_QUALITY` names the default (`source`, `flac`,
+`mp3-320` or `opus-160`). `WAVEFLOW_ACQUISITION_QUALITY_LOCKED=true` refuses a
+different choice at request or approval time; off, the approver may choose.
+The worker executes the approved quality.
+
+**Clients** use `/api/v2/acquisition/*`; there is no `/acquire/` proxy to put
+in front of the browser. The server calls the worker, and the browser calls the
+server.
+
+**Privacy and law.** [What leaves the server](privacy.md) describes both
+directions. Indexers, torrents and Soulseek are the operator's choice and
+responsibility; use them only for content you may obtain.
+
 ## Switching podcasts on
 
 **Off by default, and an upgrade leaves it off.**

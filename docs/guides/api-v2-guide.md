@@ -241,6 +241,91 @@ registry or client secret. An authorization code expires after ten minutes and
 is consumed by its first token request, including a failed request; restart the
 authorization flow instead of retrying a spent code.
 
+## The account and the deployment
+
+Two routes answer before a client needs the catalogue.
+
+`GET /api/v2/account` returns the account the bearer belongs to:
+
+```json
+{
+  "id": "ead29d73-c563-468e-9868-bc90560b8fa2",
+  "username": "listener",
+  "role": "user",
+  "admin": false
+}
+```
+
+`admin` is about **this credential**, not only the account: it is true only
+when the account is an administrator and the credential carries the `admin`
+scope. A session or an unscoped token carries the account's whole authority; a
+token narrowed to `catalog:read` answers `false` even for an administrator.
+Without a valid bearer the route answers `401`.
+
+`GET /api/v2/capabilities` is public and answers what this deployment offers:
+
+```json
+{
+  "acquisition": true
+}
+```
+
+`acquisition` is `WAVEFLOW_ACQUISITION_ENABLED`, off by default. It tells
+clients whether the acquisition routes below are available. The server owns
+the queue and the client API; an operator's worker does the downloading. The
+web client asks this route before it calls acquisition, so a server without one
+makes no such request. See [Running a WaveFlow Server](operations.md) and
+[What leaves the server](privacy.md).
+
+## Acquisition
+
+Acquisition asks for music the library does not have. A client searches
+MusicBrainz release groups through the server, requests one for a library it
+belongs to, and reads the request's state. A library's owner or manager, or an
+instance administrator, approves or refuses; an operator's worker claims the
+approved job and reports progress.
+
+All routes need a normal bearer. A search or release answer carries a
+`cover_url`: a signed path an `<img>` can load without a bearer, valid for
+an hour.
+
+```http
+GET  /api/v2/acquisition/search?q=…
+GET  /api/v2/acquisition/releases/{mbid}
+GET  /api/v2/acquisition/releases/{mbid}/cover?expires=…&signature=…
+POST /api/v2/acquisition/requests
+GET  /api/v2/acquisition/requests
+GET  /api/v2/acquisition/requests/{id}
+POST /api/v2/acquisition/requests/{id}/approve
+POST /api/v2/acquisition/requests/{id}/refuse
+POST /api/v2/acquisition/requests/{id}/cancel
+GET  /api/v2/acquisition/settings
+```
+
+The request body names the library and the release group:
+
+```json
+{
+  "library_id": "…",
+  "mbid": "599dffe0-62d3-44e2-a4bf-1171d6a9fa4e",
+  "requested_quality": "opus-160"
+}
+```
+
+`requested_quality` is optional; omitted, the deployment's default applies.
+The answer is the queue item. A second active request for the same release in
+the same library returns the existing item with `200` instead of creating a
+duplicate (`201` for a new one). `GET /api/v2/acquisition/requests` returns the
+caller's own rows; with `library_id` it returns a library's rows for an
+owner/manager or administrator, and with `all=true` every library's rows for
+an instance administrator. The statuses are `pending`, `approved`,
+`acquiring`, `importing`, `completed`, `not_found`, `failed`, `refused` and
+`cancelled`.
+
+The worker routes under `/api/v2/acquisition/worker/*` are not for clients.
+They take a worker token from `WAVEFLOW_ACQUISITION_WORKER_TOKEN` or
+`WAVEFLOW_ACQUISITION_WORKER_TOKEN_FILE`, not a user's bearer.
+
 ## Catalogue
 
 All catalogue queries are filtered by the authenticated account's library

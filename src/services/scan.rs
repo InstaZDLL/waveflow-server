@@ -34,6 +34,32 @@ impl DomainServices {
         Ok(scan_id)
     }
 
+    /// Queues the scan an acquisition completion asks for. The worker is not
+    /// an account, so the job is recorded against the library's owner, whose
+    /// role is what the insert checks. No client can reach this without the
+    /// worker token.
+    pub async fn start_acquisition_scan(&self, library_id: Uuid) -> Result<Uuid, ServiceError> {
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT owner_user_id FROM library WHERE id = ?")
+                .bind(library_id.to_string())
+                .fetch_optional(self.db.pool())
+                .await?;
+        let owner = Uuid::parse_str(&owner.ok_or(ServiceError::NotFound)?)
+            .map_err(|_| ServiceError::Invalid)?;
+        let settings = self
+            .db
+            .library_scan_settings(library_id)
+            .await?
+            .ok_or(ServiceError::NotFound)?;
+        let scan_id = self
+            .db
+            .create_scan_job_for_user(owner, library_id, "manual")
+            .await?
+            .ok_or(ServiceError::NotFound)?;
+        self.scanner.spawn(scan_id, settings.library);
+        Ok(scan_id)
+    }
+
     /// Queues a rescan of every library the user may scan, for the Subsonic
     /// `startScan`, which takes no library parameter.
     ///

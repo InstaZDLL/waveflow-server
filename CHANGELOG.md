@@ -10,6 +10,37 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+The schema gains `acquisition_request` and `acquisition_event`, so going back
+to 2.5.0 requires restoring a backup.
+
+**Two routes for clients.** `GET /api/v2/account` names the signed-in account
+and whether **this credential** carries administrative authority, which is the
+role and its scopes together. `GET /api/v2/capabilities` answers what the
+deployment offers; today that is whether acquisition is enabled.
+
+### Added
+
+- **Music the library does not have can be requested from search.** A client
+  searches MusicBrainz release groups through `/api/v2/acquisition/search`,
+  requests one for a library it belongs to, and reads the queue through
+  `/api/v2/acquisition/requests`; a library's owner/manager or an instance
+  administrator approves or refuses, and the web client shows the queue and
+  the outcome in Administration. The server owns the queue in SQLite; an
+  operator-provided worker claims approved jobs with its own token, downloads,
+  imports into the library root, reports its paths, and the server queues the
+  scan. `WAVEFLOW_ACQUISITION_ENABLED`, off by default, needs
+  `WAVEFLOW_ACQUISITION_WORKER_URL` and a worker token; the worker is not part
+  of this binary. No torrent, indexer or Soulseek client is linked into the
+  server, and no client talks to the worker. Search and release are limited
+  to thirty requests a minute per account. A search or release answer carries
+  a signed cover path valid for an hour, so an `<img>` can load the cover
+  without a bearer; the worker limits cover fetches per address. The worker's
+  heartbeat carries bytes moved and the total when known, and the queue row
+  shows download progress. The web client asks `GET /api/v2/capabilities`
+  first, so a server without acquisition makes no such request and shows no
+  empty section. The lyrics screen stays on the server's line timing; the
+  estimated word-by-word highlight is not included.
+
 ## [2.5.0] — 2026-12-05
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so

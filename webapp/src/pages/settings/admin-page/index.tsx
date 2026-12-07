@@ -11,7 +11,11 @@ import {
   startScan,
   type User,
 } from "../../../api";
-import { administrationQuery, signInMethodsQuery } from "../../../api/queries";
+import {
+  administrationQuery,
+  capabilitiesQuery,
+  signInMethodsQuery,
+} from "../../../api/queries";
 import {
   Loading,
   PageHeader,
@@ -20,6 +24,7 @@ import {
 import { useI18n } from "../../../state/i18n";
 import { useLibraryScope } from "../../../state/library-scope";
 import { AccountRemoval } from "./account-removal";
+import { AcquisitionPanel } from "./acquisition";
 import { NowPlayingPanel, ScanProgress, TranscodingPanel } from "./activity";
 import { ApiTokensPanel, CredentialForm } from "./credentials";
 import { IdentityLinkPanel } from "./identity";
@@ -51,6 +56,9 @@ export function AdminPage() {
     isError: methodsFailed,
     refetch: retryMethods,
   } = useQuery(signInMethodsQuery());
+  // The acquisition panel is only mounted where a sidecar is deployed; its
+  // stats, queue and quality queries otherwise poll routes that cannot answer.
+  const { data: capabilities } = useQuery(capabilitiesQuery());
   if (!value) return <Loading error={error} />;
   const [libraries, users] = value;
   // Passwords unless the server says they are off (RFC-031 decision 7): an
@@ -314,6 +322,7 @@ export function AdminPage() {
           </article>
         ))}
       </div>
+      {capabilities?.acquisition === true ? <AcquisitionPanel /> : null}
       <NowPlayingPanel />
       <TranscodingPanel />
       <UpdatesPanel />
