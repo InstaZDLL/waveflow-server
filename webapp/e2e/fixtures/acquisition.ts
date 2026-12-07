@@ -11,7 +11,6 @@ export type MockRelease = {
   artist: string;
   year: number | null;
   kind: string | null;
-  in_library: boolean;
 };
 
 type Quality = "source" | "flac" | "mp3-320" | "opus-160";
@@ -47,7 +46,6 @@ const release: MockRelease = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
-  in_library: false,
 };
 
 const releaseDetail = {

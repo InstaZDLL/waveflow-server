@@ -185,7 +185,6 @@ impl AcquisitionRuntime {
                 artist: group.artist,
                 year: group.year,
                 kind: group.kind,
-                in_library: false,
             })
             .collect())
     }

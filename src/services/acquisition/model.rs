@@ -75,8 +75,7 @@ impl std::str::FromStr for AcquisitionStatus {
     }
 }
 
-/// One release group as the search returns it. `in_library` is computed from
-/// the catalogue's MusicBrainz ids where it can be, and is false otherwise.
+/// One release group as the search returns it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AcquisitionReleaseGroup {
     pub mbid: String,
@@ -84,7 +83,6 @@ pub struct AcquisitionReleaseGroup {
     pub artist: String,
     pub year: Option<i32>,
     pub kind: Option<String>,
-    pub in_library: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

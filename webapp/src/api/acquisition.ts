@@ -32,7 +32,6 @@ export type AcquisitionResult = {
   artist: string;
   year: number | null;
   kind: string | null;
-  in_library: boolean;
 };
 
 /** The front cover, through the server; an `<img>` cannot send a bearer. */

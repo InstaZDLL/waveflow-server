@@ -41,7 +41,6 @@ const release = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
-  in_library: false,
 };
 
 const item = {
