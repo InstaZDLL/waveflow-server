@@ -106,34 +106,38 @@ lookups waiting or running; each bounded by
 **Kept.** Last.fm's biography (HTML stripped) and similar artists' names and
 scores; image files, under `artwork/` in the data directory by content hash.
 
-## The acquisition sidecar
+## Acquisition requests
 
-**Not the server.** WaveFlow Server never contacts a search indexer, a torrent
-tracker or peer, or Soulseek. `GET /api/v2/capabilities` only says whether an
-operator deployed a sidecar; the browser reaches that sidecar at `/acquire/` on
-the same origin. Nothing in the server's own outbound traffic changes when the
-capability is on.
+**Two services, two sets of traffic.** WaveFlow Server never contacts a search
+indexer, a torrent tracker or peer, or Soulseek. With
+`WAVEFLOW_ACQUISITION_ENABLED` on, the server calls the operator's worker at
+`WAVEFLOW_ACQUISITION_WORKER_URL` with the worker token, and the worker does
+the outbound traffic:
 
-**What the sidecar sends.** With one deployed:
+- the server sends the search text a signed-in person typed, the MusicBrainz id
+  they chose, and a cover id to the worker;
+- the worker sends the search text to MusicBrainz and the indexers the operator
+  configured;
+- a release's MusicBrainz id goes to MusicBrainz, and a cover's id to the Cover
+  Art Archive;
+- torrent metadata goes to trackers and peers, and Soulseek searches go through
+  the operator's slskd.
 
-- the search text a signed-in person types, to MusicBrainz and to the indexers
-  the operator configured;
-- a release's MusicBrainz id to MusicBrainz, and a cover's id to the Cover Art
-  Archive;
-- the person's WaveFlow bearer to `GET /api/v2/account`, to learn the username
-  and whether that credential is administrative — no library contents;
-- torrent metadata to trackers and peers, and Soulseek searches through the
-  operator's slskd.
+**What the worker gets from the server.** The worker token, the release's
+metadata, the quality to produce, and the library root an approved job is filed
+under. It never receives a user's bearer, and the server never sends it a
+library listing.
 
-**Who may ask.** Search and release require a signed-in account; covers are
-images and are limited per address. The sidecar allows 30 search and 30 release
-requests a minute per account, and 240 covers a minute per address. A proxy in
-front of it should bound the prefix too. No anonymous search is served.
+**Who may ask.** Search and release require a signed-in account; the server
+allows 30 of each a minute per account. Covers are images, so they are public
+and rate-limited; the worker limits them per address. The request queue is in
+`waveflow.db`; the worker keeps only its downloads, caches and its own
+operational state.
 
-**What is kept.** The sidecar keeps its own request queue, transfer statistics
-and metadata caches outside `waveflow.db`; the server stores none of it. The
-operator's VPN and kill switch govern where the traffic leaves, and they are
-not WaveFlow settings.
+**Retention.** The server keeps the request, its decisions and its status
+timeline. The worker's downloaded files and caches live under the operator's
+data directory; the VPN and kill switch govern where the traffic leaves, and
+neither is a WaveFlow setting.
 
 ## Lyrics: LRCLIB
 

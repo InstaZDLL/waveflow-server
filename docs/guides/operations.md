@@ -849,53 +849,53 @@ next ask tries again.
 **What it logs.** A verdict, such as `answered HTTP 503` — never the request
 URL, which carries the title and the artist.
 
-## Acquisition sidecar (optional)
+## Acquisition requests (optional)
 
-**Not part of the server.** WaveFlow can drive a separate acquisition sidecar
-for music the library does not have. The sidecar searches MusicBrainz and
-indexers, downloads over the operator's VPN, transcodes to the chosen quality,
-files the result into a library and asks the server to scan it. It is not
-shipped with WaveFlow Server, and the server does not proxy it. This client was
-written against
+**Off by default.** WaveFlow owns the request queue and the client API; an
+operator-provided worker does the searching, downloading and importing. The
+worker is not shipped with WaveFlow Server. This implementation was written
+against
 [`Danguilhen/waveflow-acquisition`](https://github.com/Danguilhen/waveflow-acquisition).
 
-**What the server needs.** Set the capability so the web client offers the UI:
+The server needs the worker's origin and a token, and a token file is the
+preferred way to keep it out of the unit environment:
 
 ```bash
 WAVEFLOW_ACQUISITION_ENABLED=true
+WAVEFLOW_ACQUISITION_WORKER_URL=http://127.0.0.1:7779
+WAVEFLOW_ACQUISITION_WORKER_TOKEN_FILE=/etc/waveflow/acquisition-worker-token
 ```
 
-Off by default. The flag only changes what clients are told; it starts nothing.
+Plain `http` is accepted only on loopback; a worker on another host must be
+`https`. `WAVEFLOW_ACQUISITION_WORKER_TOKEN` is the alternative for a token
+kept outside a file. The same value is given to the worker; a worker that
+presents a different one is refused.
 
-**What the proxy needs.** The sidecar must be reachable at `/acquire/` on the
-same origin as the web client, with the prefix stripped, and the proxy must set
-`X-Real-IP` and `X-Forwarded-For` from the connection. The sidecar uses those
-for its cover limit and does not accept the caller's own values. Bound the
-prefix at the proxy as well; the sidecar limits per account or address, but the
-proxy is the public edge. An nginx example:
+**The worker pulls.** It asks
+`POST /api/v2/acquisition/worker/claim` for an approved job, heartbeats while
+it runs, and reports `acquiring`, `importing`, `completed`, `not_found` or
+`failed` to
+`POST /api/v2/acquisition/worker/jobs/{id}/status`. On `completed` the server
+queues a scan of the library; the worker reports the paths it filed, and does
+not need the server's administration token.
 
-```nginx
-# In the http block.
-limit_req_zone $binary_remote_addr zone=acquire:10m rate=240r/m;
+**What the worker needs.** It must be able to write under the library root it
+is given, and its import directory must be that library. A worker serving
+several libraries needs a mapping per library; the reference sidecar serves
+the one it is configured with.
 
-# In the /acquire/ location, beside the proxy_pass.
-limit_req zone=acquire burst=80 nodelay;
-limit_req_status 429;
-```
+**Quality.** `WAVEFLOW_ACQUISITION_QUALITY` names the default (`source`, `flac`,
+`mp3-320` or `opus-160`). `WAVEFLOW_ACQUISITION_QUALITY_LOCKED=true` refuses a
+different choice at request or approval time; off, the approver may choose.
+The worker executes the approved quality.
 
-**Identity and limits.** The sidecar asks `GET /api/v2/account` with the
-caller's bearer; it never accepts a username from the request. Search and
-release require a signed-in account and allow 30 requests a minute each;
-covers allow 240 a minute per address. A request is stored under the account
-the bearer names, and the administrator's queue is a separate route.
+**Clients** use `/api/v2/acquisition/*`; there is no `/acquire/` proxy to put
+in front of the browser. The server calls the worker, and the browser calls the
+server.
 
-**Quality.** The deployment may fix the import quality; otherwise an
-administrator chooses it in Administration. The sidecar advertises `source`,
-`flac`, `mp3-320` and `opus-160`.
-
-**Privacy and law.** [What leaves the server](privacy.md) describes the
-sidecar's traffic. Indexers, torrents and Soulseek are the operator's choice
-and responsibility; use them only for content you may obtain.
+**Privacy and law.** [What leaves the server](privacy.md) describes both
+directions. Indexers, torrents and Soulseek are the operator's choice and
+responsibility; use them only for content you may obtain.
 
 ## Switching podcasts on
 
