@@ -285,12 +285,14 @@ belongs to, and reads the request's state. A library's owner or manager, or an
 instance administrator, approves or refuses; an operator's worker claims the
 approved job and reports progress.
 
-All routes need a normal bearer except the cover, which is an image.
+All routes need a normal bearer. A search or release answer carries a
+`cover_url`: a signed path an `<img>` can load without a bearer, valid for
+fifteen minutes.
 
 ```http
 GET  /api/v2/acquisition/search?q=…
 GET  /api/v2/acquisition/releases/{mbid}
-GET  /api/v2/acquisition/releases/{mbid}/cover
+GET  /api/v2/acquisition/releases/{mbid}/cover?expires=…&signature=…
 POST /api/v2/acquisition/requests
 GET  /api/v2/acquisition/requests
 GET  /api/v2/acquisition/requests/{id}

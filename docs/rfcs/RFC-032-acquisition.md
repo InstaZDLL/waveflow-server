@@ -70,10 +70,13 @@ alike; the actor comes from the bearer, never from a body or query parameter.
 
 The worker claims one approved request at a time with
 `POST /api/v2/acquisition/worker/claim`; the response carries the library root
-and metadata. While it works it heartbeats; if the lease expires, the request
-returns to the queue. It reports `acquiring`, `importing`, `completed`,
-`not_found` or `failed` to the status route, with progress and the relative
-paths it filed. Only the worker token opens these routes.
+and metadata. While it works it heartbeats, carrying the bytes moved and the
+total when its downloader knows them; if the lease expires, the request returns
+to the queue. It reports `acquiring`, `importing`, `completed`, `not_found` or
+`failed` to the status route, with the relative paths it filed. Only the worker
+token opens these routes. A status that only repeats the current state with new
+bytes is not written to the event trail; the queue row is the live view, and
+the events are transitions.
 
 A completed request queues a scan of its library. The worker does not need an
 administrator's API token to make the library see the files.
@@ -88,8 +91,10 @@ executes the approved value.
 ## Decision 7 — off by default, bounded and private
 
 `WAVEFLOW_ACQUISITION_ENABLED` is off; `GET /api/v2/capabilities` says whether
-the routes are offered. Search and release are limited per account; covers
-remain an image route, public and limited per address. The server sends the
+the routes are offered. Search and release are limited per account; a cover
+answer carries a signed path valid for fifteen minutes, because an `<img>`
+cannot send a bearer, and the worker limits covers per address behind the
+server's own token. The server sends the
 worker the search text, the release id, the quality and the library root; it
 does not send a user's bearer or a library listing. The worker's own outbound
 traffic is the operator's responsibility and is listed in

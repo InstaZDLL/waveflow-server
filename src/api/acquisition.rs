@@ -82,7 +82,6 @@ pub async fn acquisition_release(
     ),
     responses(
         (status = 200, description = "The front cover", content_type = "image/jpeg"),
-        (status = 403, body = ErrorResponse),
         (status = 404, body = ErrorResponse),
         (status = 429, body = ErrorResponse),
         (status = 503, body = ErrorResponse)
