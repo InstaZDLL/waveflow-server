@@ -32,8 +32,8 @@ const MAX_QUERY_CHARS: usize = 200;
 const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
 /// A cover link is handed to an `<img>` in the search results; it has to
-/// outlive a person reading the page, and little more.
-const COVER_URL_TTL_MS: i64 = 15 * 60 * 1000;
+/// outlive a page left open, and little more.
+const COVER_URL_TTL_MS: i64 = 60 * 60 * 1000;
 const COVER_KEY_BYTES: usize = 32;
 const SHA256_BLOCK_BYTES: usize = 64;
 

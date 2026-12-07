@@ -41,7 +41,8 @@ const release = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
-  cover_url: "/api/v2/acquisition/releases/599dffe0-62d3-44e2-a4bf-1171d6a9fa4e/cover?expires=1&signature=abc",
+  cover_url:
+    "/api/v2/acquisition/releases/599dffe0-62d3-44e2-a4bf-1171d6a9fa4e/cover?expires=1&signature=abc",
 };
 
 const item = {

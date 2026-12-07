@@ -11,6 +11,7 @@ export type MockRelease = {
   artist: string;
   year: number | null;
   kind: string | null;
+  cover_url: string;
 };
 
 type Quality = "source" | "flac" | "mp3-320" | "opus-160";
@@ -46,6 +47,8 @@ const release: MockRelease = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
+  cover_url:
+    "/api/v2/acquisition/releases/release-post/cover?expires=1&signature=mock",
 };
 
 const releaseDetail = {
@@ -54,6 +57,7 @@ const releaseDetail = {
   artist: release.artist,
   year: release.year,
   kind: release.kind,
+  cover_url: release.cover_url,
   tracks: [
     { position: 1, title: "Army of Me", length_ms: 228_000 },
     { position: 2, title: "Hyperballad", length_ms: 321_000 },

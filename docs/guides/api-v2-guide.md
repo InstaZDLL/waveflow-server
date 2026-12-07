@@ -287,7 +287,7 @@ approved job and reports progress.
 
 All routes need a normal bearer. A search or release answer carries a
 `cover_url`: a signed path an `<img>` can load without a bearer, valid for
-fifteen minutes.
+an hour.
 
 ```http
 GET  /api/v2/acquisition/search?q=…
@@ -317,7 +317,8 @@ The answer is the queue item. A second active request for the same release in
 the same library returns the existing item with `200` instead of creating a
 duplicate (`201` for a new one). `GET /api/v2/acquisition/requests` returns the
 caller's own rows; with `library_id` it returns a library's rows for an
-owner/manager or administrator. The statuses are `pending`, `approved`,
+owner/manager or administrator, and with `all=true` every library's rows for
+an instance administrator. The statuses are `pending`, `approved`,
 `acquiring`, `importing`, `completed`, `not_found`, `failed`, `refused` and
 `cancelled`.
 

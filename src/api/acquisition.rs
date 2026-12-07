@@ -114,7 +114,7 @@ pub async fn acquisition_cover(
     // long, but not a shared cache beyond the signature's life.
     response.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=900"),
+        HeaderValue::from_static("private, max-age=3600"),
     );
     Ok(response)
 }

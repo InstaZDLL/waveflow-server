@@ -32,11 +32,14 @@ deployment offers; today that is whether acquisition is enabled.
   `WAVEFLOW_ACQUISITION_WORKER_URL` and a worker token; the worker is not part
   of this binary. No torrent, indexer or Soulseek client is linked into the
   server, and no client talks to the worker. Search and release are limited
-  to thirty requests a minute per account; covers remain reachable through an
-  `<img>` and are limited per address. The web client asks
-  `GET /api/v2/capabilities` first, so a server without acquisition makes no
-  such request and shows no empty section. The lyrics screen stays on the
-  server's line timing; the estimated word-by-word highlight is not included.
+  to thirty requests a minute per account. A search or release answer carries
+  a signed cover path valid for an hour, so an `<img>` can load the cover
+  without a bearer; the worker limits cover fetches per address. The worker's
+  heartbeat carries bytes moved and the total when known, and the queue row
+  shows download progress. The web client asks `GET /api/v2/capabilities`
+  first, so a server without acquisition makes no such request and shows no
+  empty section. The lyrics screen stays on the server's line timing; the
+  estimated word-by-word highlight is not included.
 
 ## [2.5.0] — 2026-12-05
 

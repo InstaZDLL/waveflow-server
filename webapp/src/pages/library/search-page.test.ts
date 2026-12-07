@@ -8,7 +8,8 @@ const post = {
   artist: "Björk",
   year: 1995,
   kind: "Album",
-  cover_url: "/api/v2/acquisition/releases/release-post/cover?expires=1&signature=abc",
+  cover_url:
+    "/api/v2/acquisition/releases/release-post/cover?expires=1&signature=abc",
 };
 
 /**

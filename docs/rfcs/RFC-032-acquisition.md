@@ -92,7 +92,7 @@ executes the approved value.
 
 `WAVEFLOW_ACQUISITION_ENABLED` is off; `GET /api/v2/capabilities` says whether
 the routes are offered. Search and release are limited per account; a cover
-answer carries a signed path valid for fifteen minutes, because an `<img>`
+answer carries a signed path valid for an hour, because an `<img>`
 cannot send a bearer, and the worker limits covers per address behind the
 server's own token. The server sends the
 worker the search text, the release id, the quality and the library root; it
