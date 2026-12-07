@@ -81,7 +81,11 @@ export function ReleaseDialog({
   async function request() {
     if (!libraryId) return;
     setBusy(true);
-    const next = await requestAcquisition(result, libraryId, quality);
+    const next = await requestAcquisition(
+      result,
+      libraryId,
+      isAdmin ? quality : undefined,
+    );
     setBusy(false);
     onStatus(next);
   }
