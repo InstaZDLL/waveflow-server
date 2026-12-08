@@ -376,3 +376,49 @@ test("draws a long playlist in batches as it is scrolled", async ({ page }) => {
   // Numbered by their place in the whole list, not in the batch.
   await expect(rows.last().locator("td.index")).toHaveText("450");
 });
+
+/**
+ * Play on a card reads the playlist first. Two presses in a row, the first
+ * answered last: the later one is what plays, and the earlier answer, arriving
+ * after it, does not take the queue back.
+ */
+test("plays the playlist pressed last when an earlier one answers late", async ({
+  page,
+}) => {
+  const morning = {
+    ...playlists[0],
+    id: "playlist-2",
+    name: "Morning",
+    songs: [song(2, "Cocoon", 0, false)],
+  };
+  await page.route("**/api/v2/playlists?*", (route) =>
+    route.fulfill({ json: [summaryOf(playlists[0]), summaryOf(morning)] }),
+  );
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let evening = 0;
+  await page.route("**/api/v2/playlists/playlist-1", async (route) => {
+    evening += 1;
+    await held;
+    await route.fulfill({ json: playlists[0] });
+  });
+  await page.route("**/api/v2/playlists/playlist-2", (route) =>
+    route.fulfill({ json: morning }),
+  );
+  await page.goto("/playlists");
+  const card = (name: string) =>
+    page.locator("article.collection", {
+      has: page.getByRole("heading", { name }),
+    });
+  await card("Evening").getByRole("button", { name: "Play" }).click();
+  await expect.poll(() => evening).toBe(1);
+  await card("Morning").getByRole("button", { name: "Play" }).click();
+  await expect(page.locator(".player-track strong")).toHaveText("Cocoon");
+
+  answer();
+  // Long enough for the held answer to be applied if anything would apply it.
+  await page.waitForTimeout(500);
+  await expect(page.locator(".player-track strong")).toHaveText("Cocoon");
+});

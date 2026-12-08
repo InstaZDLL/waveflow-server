@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import {
   appendToPlaylist,
@@ -41,6 +41,9 @@ export function PlaylistsPage() {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [mutationError, setMutationError] = useState<string | null>(null);
+  // The latest Play pressed: a card's tracks are read first, and a slower
+  // answer for an earlier press must not replace the queue a later one set.
+  const latestPlay = useRef(0);
   const { data: value, error } = useQuery(playlistsQuery());
 
   async function create(event: FormEvent) {
@@ -58,11 +61,15 @@ export function PlaylistsPage() {
   /** Reads the playlist's tracks, which a card does not hold, and plays them. */
   async function play(playlist: PlaylistSummary) {
     setMutationError(null);
+    const press = ++latestPlay.current;
     try {
       const full = await client.fetchQuery(playlistQuery(playlist.id));
+      if (press !== latestPlay.current) return;
       if (full.songs.length) player.play(full.songs, 0);
     } catch {
-      setMutationError(t("playlists.loadError"));
+      if (press === latestPlay.current) {
+        setMutationError(t("playlists.loadError"));
+      }
     }
   }
 
