@@ -8,7 +8,7 @@
 //! library the administrator is not a member of is neither shown nor counted.
 //! Every write stays the owner's.
 
-use super::playlists::playlist_from_row;
+use super::playlists::{playlist_from_row, summaries_from_rows_on};
 use super::*;
 
 /// The columns `playlist_from_row` reads, as the playlist reads select them.
@@ -33,25 +33,7 @@ impl DomainServices {
         username: &str,
     ) -> Result<Vec<PlaylistItem>, ServiceError> {
         let mut connection = self.db.pool().acquire().await?;
-        let owner: Option<String> = sqlx::query_scalar(
-            "SELECT target.id FROM account target \
-             WHERE target.username=? COLLATE NOCASE \
-               AND EXISTS (SELECT 1 FROM account admin \
-                           WHERE admin.id=? AND admin.role='admin' AND admin.disabled=0)",
-        )
-        .bind(username.trim())
-        .bind(admin_id.to_string())
-        .fetch_optional(&mut *connection)
-        .await?;
-        let owner = owner.ok_or(ServiceError::NotFound)?;
-        let rows = sqlx::query(concat!(
-            administered_columns!(),
-            "AND p.owner_user_id=? ORDER BY p.updated_at DESC, p.id"
-        ))
-        .bind(admin_id.to_string())
-        .bind(&owner)
-        .fetch_all(&mut *connection)
-        .await?;
+        let rows = administered_rows_on(&mut connection, admin_id, username).await?;
         let mut playlists = Vec::with_capacity(rows.len());
         for row in rows {
             let id = parse_uuid(row.try_get("id")?)?;
@@ -61,6 +43,22 @@ impl DomainServices {
             playlists.push(playlist_from_row(&row, id, songs)?);
         }
         Ok(playlists)
+    }
+
+    /// What [`Self::administered_playlists`] lists, counted rather than
+    /// loaded, through the administrator's own libraries as ever: what
+    /// `getPlaylists?username=` answers.
+    pub async fn administered_playlist_summaries(
+        &self,
+        admin_id: Uuid,
+        username: &str,
+    ) -> Result<Vec<PlaylistSummary>, ServiceError> {
+        // One snapshot for the rows and their counts, as for any listing.
+        let mut read = self.db.pool().begin().await?;
+        let rows = administered_rows_on(&mut read, admin_id, username).await?;
+        let summaries = summaries_from_rows_on(&mut read, admin_id, rows).await?;
+        read.commit().await?;
+        Ok(summaries)
     }
 
     /// One playlist of any account, for an active administrator: the playlist
@@ -102,4 +100,30 @@ impl DomainServices {
         self.songs_by_ids_lenient_on(connection, admin_id, &ids)
             .await
     }
+}
+
+/// Every playlist `username` owns, for an active administrator, newest first.
+/// Not-found to anyone else, and for a name no account carries: the answer
+/// must not say which accounts exist to someone not entitled to list them.
+async fn administered_rows_on(
+    connection: &mut SqliteConnection,
+    admin_id: Uuid,
+    username: &str,
+) -> Result<Vec<sqlx::sqlite::SqliteRow>, ServiceError> {
+    let owner: Option<String> = sqlx::query_scalar(
+        "SELECT target.id FROM account target          WHERE target.username=? COLLATE NOCASE            AND EXISTS (SELECT 1 FROM account admin                        WHERE admin.id=? AND admin.role='admin' AND admin.disabled=0)",
+    )
+    .bind(username.trim())
+    .bind(admin_id.to_string())
+    .fetch_optional(&mut *connection)
+    .await?;
+    let owner = owner.ok_or(ServiceError::NotFound)?;
+    Ok(sqlx::query(concat!(
+        administered_columns!(),
+        "AND p.owner_user_id=? ORDER BY p.updated_at DESC, p.id"
+    ))
+    .bind(admin_id.to_string())
+    .bind(&owner)
+    .fetch_all(&mut *connection)
+    .await?)
 }

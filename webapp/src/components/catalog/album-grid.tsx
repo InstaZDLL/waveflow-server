@@ -56,9 +56,11 @@ export function AlbumGrid({ albums }: { albums: Album[] }) {
               className="card-action"
               disabled={pending.has(album.id)}
               aria-label={`${t("card.play")}: ${album.title}`}
-              onClick={() =>
-                void withSongs(album, (songs) => player.play(songs, 0))
-              }
+              onClick={() => {
+                // Inside the click, before the album is read (see `prime`).
+                player.prime();
+                void withSongs(album, (songs) => player.play(songs, 0));
+              }}
             >
               <Icon name="play" size={16} />
             </button>

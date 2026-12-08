@@ -19,6 +19,19 @@ export type Playlist = {
 };
 
 /**
+ * A playlist as the list of playlists shows it: counted, not loaded.
+ *
+ * The listing used to carry every track of every playlist, so an account
+ * with a few long ones fetched megabytes and drew a table for each to show a
+ * name and a count. The tracks are read when one playlist is opened.
+ */
+export type PlaylistSummary = Omit<Playlist, "songs"> & {
+  /** Entries this account can play: a track it cannot reach is not counted. */
+  song_count: number;
+  duration_ms: number;
+};
+
+/**
  * What an import made of a playlist file.
  *
  * `unresolved` is the point of it. An import that quietly produced a shorter
@@ -57,11 +70,15 @@ export type UnresolvedEntry = {
 export const listPlaylists = () => call<Playlist[]>("/api/v2/playlists");
 
 /**
- * This account's playlists, then every other account's public ones, each with
- * its tracks read through this account's libraries.
+ * This account's playlists, then every other account's public ones, each
+ * counted through this account's libraries rather than loaded.
  */
-export const listVisiblePlaylists = () =>
-  call<Playlist[]>("/api/v2/playlists?include_public=true");
+export const listPlaylistSummaries = () =>
+  call<PlaylistSummary[]>("/api/v2/playlists?include_public=true&summary=true");
+
+/** One playlist with its tracks: this account's own, or a public one. */
+export const getPlaylist = (id: string) =>
+  call<Playlist>(`/api/v2/playlists/${encodeURIComponent(id)}`);
 
 /** Publishes a playlist to every account on the server, or withdraws it. */
 export const setPlaylistPublic = (id: string, isPublic: boolean) =>

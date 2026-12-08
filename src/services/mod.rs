@@ -265,7 +265,10 @@ pub use model::{
         BookmarkItem, HistoryItem, QueueItem, RadioStationItem, RatingItem, ShareClear, ShareItem,
         SyncSnapshotData,
     },
-    playlists::{PlaylistClear, PlaylistImport, PlaylistItem, UnresolvedEntry, UnresolvedReason},
+    playlists::{
+        PlaylistClear, PlaylistImport, PlaylistItem, PlaylistSummary, UnresolvedEntry,
+        UnresolvedReason,
+    },
     uploads::{
         CanvasBlob, CommittedUpload, UploadDecision, UploadOffer, UploadSessionState, UploadVerdict,
     },

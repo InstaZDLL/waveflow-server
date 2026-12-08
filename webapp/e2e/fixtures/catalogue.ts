@@ -271,6 +271,19 @@ export const playlists = [
   },
 ];
 
+/**
+ * A playlist as `?summary=true` answers it: counted, its tracks left out, as
+ * the server's `PlaylistSummary` is.
+ */
+export const summaryOf = ({
+  songs,
+  ...playlist
+}: (typeof playlists)[number]) => ({
+  ...playlist,
+  song_count: songs.length,
+  duration_ms: songs.reduce((total, entry) => total + entry.duration_ms, 0),
+});
+
 export const genres = [
   { name: "Art Pop", song_count: 412, album_count: 31 },
   { name: "Shoegaze", song_count: 233, album_count: 18 },

@@ -41,6 +41,7 @@ import {
   SMART_SORTS,
   withField,
 } from "../../lib/smart-rules";
+import type { LatestPress } from "../../player/latest-press";
 import { usePlayer } from "../../player/player";
 import { type TranslationKey, useI18n } from "../../state/i18n";
 import { useLibraryScope } from "../../state/library-scope";
@@ -60,7 +61,12 @@ const operatorKey = (operator: SmartOperator) =>
   `smart.op.${operator}` as TranslationKey;
 const sortKey = (sort: SmartSort) => `smart.sort.${sort}` as TranslationKey;
 
-export function SmartPlaylistsSection() {
+export function SmartPlaylistsSection({
+  latestPlay,
+}: {
+  /** The page's latest Play, shared with its ordinary playlists. */
+  latestPlay: LatestPress;
+}) {
   const { t } = useI18n();
   const player = usePlayer();
   const reload = useReload(smartPlaylistsQuery().queryKey);
@@ -72,14 +78,17 @@ export function SmartPlaylistsSection() {
 
   async function play(playlist: SmartPlaylist) {
     setMessage(null);
+    const isLatest = latestPlay.press();
+    // Inside the click, before the rules are evaluated (see `prime`).
+    player.prime();
     try {
       // Evaluated now, by the server: a listing evaluates nothing. Asking
       // again afterwards shows the count this evaluation found.
       const full = await getSmartPlaylist(playlist.id);
-      if (full.songs?.length) player.play(full.songs, 0);
+      if (isLatest() && full.songs?.length) player.play(full.songs, 0);
       reload();
     } catch {
-      setMessage(t("smart.loadError"));
+      if (isLatest()) setMessage(t("smart.loadError"));
     }
   }
 

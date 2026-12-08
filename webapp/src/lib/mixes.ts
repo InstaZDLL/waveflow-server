@@ -5,7 +5,7 @@
  * words are the client's, in the listener's language (RFC-024 decision 7).
  */
 
-import type { MixSummary } from "../api";
+import { formatDuration, type MixSummary } from "../api";
 import type { TranslationKey } from "../state/i18n";
 
 type Translate = (
@@ -46,6 +46,15 @@ export function listeningTime(ms: number, t: Translate): string {
   const rest = minutes % 60;
   if (hours === 0) return t("stats.minutes", { count: rest });
   return t("stats.hoursMinutes", { hours, minutes: rest });
+}
+
+/**
+ * The length of a set of tracks: as a track's is written under an hour, and
+ * as a person says it past one — a playlist of 900 tracks is "27 h 41 min",
+ * not "1661:11".
+ */
+export function setLength(ms: number, t: Translate): string {
+  return ms < 3_600_000 ? formatDuration(ms) : listeningTime(ms, t);
 }
 
 /**

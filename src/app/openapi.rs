@@ -266,6 +266,8 @@ pub const SCALAR_PATH: &str = "/reference";
         services::Mix,
         services::SearchResult,
         services::PlaylistItem,
+        services::PlaylistSummary,
+        api::PlaylistListing,
         services::SmartPlaylistItem,
         services::SmartPlaylistPreview,
         services::SmartRules,

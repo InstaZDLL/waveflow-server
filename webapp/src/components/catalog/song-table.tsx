@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { formatDuration, type Song, setFavorite, setRating } from "../../api";
 import { creditedArtists } from "../../lib/artist-credits";
@@ -12,6 +12,46 @@ import { Icon } from "../layout/icons";
 import { useTrackMenu } from "../menus/track-menu";
 
 const RATING_STARS = [1, 2, 3, 4, 5];
+
+/**
+ * Rows drawn at first, and how many more each time the reader nears the end.
+ *
+ * A row is some forty elements — five rating radios, links, a cover, the row's
+ * own controls — so a list of 900 tracks drawn whole was 36,000 of them, and
+ * every star clicked or list read again rebuilt them all: the browser froze
+ * for seconds. A list this long or shorter is drawn whole, as it always was.
+ */
+export const ROWS_AT_ONCE = 200;
+
+/**
+ * How many of `count` rows to draw: all of them where nothing can say when
+ * the end comes into view, otherwise a first batch that grows as it does.
+ */
+function useRowsShown(count: number) {
+  const [shown, setShown] = useState(ROWS_AT_ONCE);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (count <= shown) return;
+    const node = end.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setShown(count);
+      return;
+    }
+    // A new observer for each batch: one reports a change of state, so a
+    // marker still in view once a batch is drawn would never ask again.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShown((current) => current + ROWS_AT_ONCE);
+        }
+      },
+      { rootMargin: "1200px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [count, shown]);
+  return { shown: Math.min(shown, count), more: count > shown, end };
+}
 
 /**
  * A track's artists, each a link to its own page.
@@ -159,6 +199,7 @@ export function SongTable({
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const { libraries } = useLibraryScope();
   const { rowProps, menu } = useTrackMenu();
+  const rows = useRowsShown(songs.length);
   // Offered only where the server would accept the correction. It refuses
   // anyway; this keeps the table from offering a refusal on every row.
   const mayCorrect = (song: Song) =>
@@ -219,7 +260,7 @@ export function SongTable({
           </thead>
         ) : null}
         <tbody>
-          {songs.map((song, position) => {
+          {songs.slice(0, rows.shown).map((song, position) => {
             const starred = stars[song.id] ?? song.starred_at !== null;
             const active = player.current?.id === song.id;
             const picked = selection?.selected.has(song.id) ?? false;
@@ -348,6 +389,10 @@ export function SongTable({
           })}
         </tbody>
       </table>
+      {rows.more ? (
+        // The rest of the list is drawn when this comes near the viewport.
+        <div ref={rows.end} className="songs-more" aria-hidden="true" />
+      ) : null}
       {menu}
     </div>
   );

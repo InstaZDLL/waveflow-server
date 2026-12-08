@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
-import { currentUser, type Playlist } from "../../api";
+import { currentUser, type PlaylistSummary } from "../../api";
 import { playlistsQuery } from "../../api/queries";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
@@ -21,7 +21,7 @@ export function PlaylistPicker({
 }: {
   title: string;
   /** Rejects to keep the dialog open and say the tracks were not added. */
-  onPick: (playlist: Playlist) => Promise<void>;
+  onPick: (playlist: PlaylistSummary) => Promise<void>;
   /** Rejects likewise. */
   onCreate: (name: string) => Promise<void>;
   onClose: () => void;
@@ -131,7 +131,7 @@ export function PlaylistPicker({
                 <Icon name="playlists" size={16} />
                 <span>{playlist.name}</span>
                 <small className="muted">
-                  {t("common.tracks", { count: playlist.songs.length })}
+                  {t("common.tracks", { count: playlist.song_count })}
                 </small>
               </button>
             </li>

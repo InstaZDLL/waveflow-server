@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 
 import {
@@ -6,15 +7,10 @@ import {
   createPlaylist,
   currentUser,
   deletePlaylist,
-  movePlaylistEntry,
-  type Playlist,
-  removePlaylistEntry,
-  type Song,
+  type PlaylistSummary,
   setPlaylistPublic,
 } from "../../api";
-import { playlistsQuery } from "../../api/queries";
-import { SongTable } from "../../components/catalog/song-table";
-import { Icon } from "../../components/layout/icons";
+import { playlistQuery, playlistsQuery } from "../../api/queries";
 import {
   EmptyState,
   Loading,
@@ -26,17 +22,29 @@ import {
   PlaylistImportPanel,
 } from "../../components/playlists/playlist-import";
 import { SmartPlaylistsSection } from "../../components/playlists/smart-playlists";
+import { setLength } from "../../lib/mixes";
+import { useLatestPress } from "../../player/latest-press";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
 
+/**
+ * The playlists: this account's own, then the public ones of others.
+ *
+ * Each is a card, counted rather than loaded, and opens onto its own page
+ * with its tracks. Every playlist drawn here in full, a table each, was some
+ * 100,000 elements for an account with a few long ones, and the page froze
+ * for seconds each time it was opened.
+ */
 export function PlaylistsPage() {
   const player = usePlayer();
   const { t } = useI18n();
   const reload = useReload(playlistsQuery().queryKey);
   const client = useQueryClient();
-  const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [mutationError, setMutationError] = useState<string | null>(null);
+  // Shared with the smart playlists below: the last Play pressed on this
+  // page wins, whichever section its card sits in.
+  const latestPlay = useLatestPress();
   const { data: value, error } = useQuery(playlistsQuery());
 
   async function create(event: FormEvent) {
@@ -51,7 +59,23 @@ export function PlaylistsPage() {
     }
   }
 
-  async function addQueue(playlist: Playlist) {
+  /** Reads the playlist's tracks, which a card does not hold, and plays them. */
+  async function play(playlist: PlaylistSummary) {
+    setMutationError(null);
+    const isLatest = latestPlay.press();
+    player.prime();
+    try {
+      const full = await client.fetchQuery(playlistQuery(playlist.id));
+      if (!isLatest()) return;
+      if (full.songs.length) player.play(full.songs, 0);
+    } catch {
+      if (isLatest()) {
+        setMutationError(t("playlists.loadError"));
+      }
+    }
+  }
+
+  async function addQueue(playlist: PlaylistSummary) {
     if (!player.queue.length) return;
     setMutationError(null);
     try {
@@ -75,7 +99,7 @@ export function PlaylistsPage() {
     }
   }
 
-  async function publish(playlist: Playlist, isPublic: boolean) {
+  async function publish(playlist: PlaylistSummary, isPublic: boolean) {
     setMutationError(null);
     try {
       await setPlaylistPublic(playlist.id, isPublic);
@@ -85,91 +109,7 @@ export function PlaylistsPage() {
     }
   }
 
-  /**
-   * Moves the entry shown at `from` to `to`, naming the track the page
-   * believes is there: a list edited elsewhere since it was read is refused
-   * rather than having another entry moved, and re-read.
-   */
-  async function move(playlist: Playlist, from: number, to: number) {
-    const song = playlist.songs[from];
-    if (!song || to < 0 || to >= playlist.songs.length) return;
-    await editEntry(
-      () => movePlaylistEntry(playlist.id, from, to, song.id),
-      "playlists.moveError",
-    );
-  }
-
-  /** Removes the entry shown at `position`, guarded like a move. */
-  async function removeEntry(playlist: Playlist, position: number) {
-    const song = playlist.songs[position];
-    if (!song) return;
-    await editEntry(
-      () => removePlaylistEntry(playlist.id, position, song.id),
-      "playlists.removeEntryError",
-    );
-  }
-
-  /**
-   * One entry edit at a time, the controls held until the list is read
-   * again: a second click sent before the first edit's answer came back
-   * would name positions in a list that no longer exists.
-   */
-  async function editEntry(
-    edit: () => Promise<unknown>,
-    failure: "playlists.moveError" | "playlists.removeEntryError",
-  ) {
-    if (editing) return;
-    setEditing(true);
-    setMutationError(null);
-    try {
-      await edit();
-    } catch {
-      setMutationError(t(failure));
-    }
-    try {
-      await client.invalidateQueries({ queryKey: playlistsQuery().queryKey });
-    } finally {
-      setEditing(false);
-    }
-  }
-
-  const entryActions =
-    (playlist: Playlist) => (song: Song, position: number, count: number) => (
-      <span className="playlist-entry-actions">
-        <button
-          type="button"
-          className="row-action"
-          disabled={editing || position === 0}
-          onClick={() => void move(playlist, position, position - 1)}
-          aria-label={t("playlists.moveUp", { title: song.title })}
-          title={t("playlists.moveUp", { title: song.title })}
-        >
-          <span aria-hidden="true">↑</span>
-        </button>
-        <button
-          type="button"
-          className="row-action"
-          disabled={editing || position === count - 1}
-          onClick={() => void move(playlist, position, position + 1)}
-          aria-label={t("playlists.moveDown", { title: song.title })}
-          title={t("playlists.moveDown", { title: song.title })}
-        >
-          <span aria-hidden="true">↓</span>
-        </button>
-        <button
-          type="button"
-          className="row-action"
-          disabled={editing}
-          onClick={() => void removeEntry(playlist, position)}
-          aria-label={t("playlists.removeEntry", { title: song.title })}
-          title={t("playlists.removeEntry", { title: song.title })}
-        >
-          <Icon name="close" size={16} />
-        </button>
-      </span>
-    );
-
-  async function save(playlist: Playlist) {
+  async function save(playlist: PlaylistSummary) {
     setMutationError(null);
     try {
       await downloadPlaylist(playlist.id, playlist.name);
@@ -186,23 +126,41 @@ export function PlaylistsPage() {
   const own = value.filter((playlist) => playlist.owner_id === me);
   const others = value.filter((playlist) => playlist.owner_id !== me);
 
-  const card = (playlist: Playlist, mine: boolean) => (
+  const card = (playlist: PlaylistSummary, mine: boolean) => (
     <article className="collection" key={playlist.id}>
       <header className="collection-header">
         <div>
-          <h3>{playlist.name}</h3>
+          <h3>
+            <Link
+              to="/playlists/$playlistId"
+              params={{ playlistId: playlist.id }}
+            >
+              {playlist.name}
+            </Link>
+          </h3>
           <span className="muted">
-            {t("common.tracks", { count: playlist.songs.length })}
+            {t("common.tracks", { count: playlist.song_count })}
+            {playlist.duration_ms
+              ? ` · ${setLength(playlist.duration_ms, t)}`
+              : ""}
             {mine
               ? null
               : ` · ${t("playlists.by", { owner: playlist.owner_username })}`}
           </span>
         </div>
         <div className="actions">
+          <Link
+            to="/playlists/$playlistId"
+            params={{ playlistId: playlist.id }}
+            className="collection-open"
+            aria-label={t("playlists.open", { name: playlist.name })}
+          >
+            {t("playlists.openShort")}
+          </Link>
           <button
             type="button"
-            onClick={() => player.play(playlist.songs, 0)}
-            disabled={!playlist.songs.length}
+            onClick={() => void play(playlist)}
+            disabled={!playlist.song_count}
           >
             {t("playlists.play")}
           </button>
@@ -218,7 +176,7 @@ export function PlaylistsPage() {
           <button
             type="button"
             onClick={() => void save(playlist)}
-            disabled={!playlist.songs.length}
+            disabled={!playlist.song_count}
           >
             {t("playlists.export")}
           </button>
@@ -245,12 +203,7 @@ export function PlaylistsPage() {
           ) : null}
         </div>
       </header>
-      {playlist.songs.length ? (
-        <SongTable
-          songs={playlist.songs}
-          rowActions={mine ? entryActions(playlist) : undefined}
-        />
-      ) : (
+      {playlist.song_count ? null : (
         <p className="muted">{t("playlists.emptyOne")}</p>
       )}
     </article>
@@ -292,7 +245,7 @@ export function PlaylistsPage() {
         </section>
       ) : null}
       {/* Rules rather than a track list, beside the ordinary ones (RFC-025). */}
-      <SmartPlaylistsSection />
+      <SmartPlaylistsSection latestPlay={latestPlay} />
     </section>
   );
 }

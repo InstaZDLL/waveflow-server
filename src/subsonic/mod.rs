@@ -18,8 +18,8 @@ use crate::{
     auth::security,
     media::{MediaError, OutputFormat, StreamQuery},
     services::{
-        AlbumItem, AlbumListQuery, AlbumOrder, ArtistItem, ArtistSummary, BrowsePage, PlaylistItem,
-        ServiceError, SongItem,
+        AlbumItem, AlbumListQuery, AlbumOrder, ArtistItem, ArtistSummary, BrowsePage,
+        PlaylistSummary, ServiceError, SongItem,
     },
     storage::database::AccountRole,
     AppState,

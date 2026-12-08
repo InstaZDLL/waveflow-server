@@ -32,6 +32,10 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.moveError":
     "Dieser Eintrag konnte nicht verschoben werden. Die Playlist wurde vielleicht anderswo geändert; sie wurde neu geladen.",
   "playlists.removeEntryError": "Dieser Eintrag konnte nicht entfernt werden.",
+  "playlists.back": "Alle Playlists",
+  "playlists.loadError": "Diese Playlist konnte nicht geöffnet werden.",
+  "playlists.open": "{name} öffnen",
+  "playlists.openShort": "Öffnen",
   "import.title": "Playlists aus einem anderen Player übernehmen",
   "import.detail":
     "Eine .m3u- oder .m3u8-Datei. Es wird nichts erstellt, bevor du gesehen hast, was dabei verloren ginge.",

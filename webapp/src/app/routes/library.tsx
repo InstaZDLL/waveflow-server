@@ -10,6 +10,7 @@ import { GenrePage } from "../../pages/library/genre-page";
 import { GenresPage } from "../../pages/library/genres-page";
 import { HistoryPage } from "../../pages/library/history-page";
 import { MixPage } from "../../pages/library/mix-page";
+import { PlaylistPage } from "../../pages/library/playlist-page";
 import { PlaylistsPage } from "../../pages/library/playlists-page";
 import { SearchPage } from "../../pages/library/search-page";
 import { SongsPage } from "../../pages/library/songs-page";
@@ -106,6 +107,15 @@ export const playlistsRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/playlists",
   component: PlaylistsPage,
+});
+
+export const playlistRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/playlists/$playlistId",
+  component: function PlaylistRoute() {
+    const { playlistId } = playlistRoute.useParams();
+    return <PlaylistPage playlistId={playlistId} />;
+  },
 });
 
 // The folder is a search parameter rather than a path segment: a folder's

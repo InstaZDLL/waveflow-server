@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import type { MixSummary } from "../api";
 import { loadLocale, translate } from "../state/i18n";
-import { barShares, listeningTime, mixTitle } from "./mixes";
+import { barShares, listeningTime, mixTitle, setLength } from "./mixes";
 
 const mix = (overrides: Partial<MixSummary>): MixSummary => ({
   id: "most-played",
@@ -63,6 +63,14 @@ describe("listening time", () => {
     expect(listeningTime(0, en)).toBe("0 minutes");
     expect(listeningTime(60_000, en)).toBe("1 minute");
     expect(listeningTime(3_725_000, en)).toBe("1 h 2 min");
+  });
+
+  it("writes a set under an hour as a track is, and past one as time", () => {
+    expect(setLength(300_000, en)).toBe("5:00");
+    expect(setLength(3_599_000, en)).toBe("59:59");
+    expect(setLength(3_600_000, en)).toBe("1 h 0 min");
+    // A 900-track playlist, as the list of playlists showed it: "1661:11".
+    expect(setLength(99_671_000, en)).toBe("27 h 41 min");
   });
 });
 

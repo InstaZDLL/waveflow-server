@@ -35,7 +35,7 @@ pub(super) async fn playlists(
         None => (
             state
                 .services
-                .visible_playlists(principal.id)
+                .visible_playlist_summaries(principal.id)
                 .await
                 .map_err(internal)?,
             smart_playlist_nodes(state, principal).await?,
@@ -44,7 +44,7 @@ pub(super) async fn playlists(
         Some(name) => (
             state
                 .services
-                .administered_playlists(principal.id, name)
+                .administered_playlist_summaries(principal.id, name)
                 .await
                 .map_err(service_protocol)?,
             // That account's smart playlists the administrator may read: its
@@ -79,7 +79,7 @@ pub(super) async fn get_playlist(
         Err(ServiceError::NotFound) => return get_smart_playlist(state, principal, id).await,
         other => other.map_err(service_protocol)?,
     };
-    Ok(playlist_node(&playlist).children(
+    Ok(playlist_node(&playlist.summary()).children(
         playlist
             .songs
             .iter()
@@ -129,7 +129,7 @@ pub(super) async fn create_playlist(
             .await
             .map_err(service_protocol)?
     };
-    Ok(playlist_node(&playlist).children(
+    Ok(playlist_node(&playlist.summary()).children(
         playlist
             .songs
             .iter()
@@ -156,7 +156,7 @@ pub(super) async fn update_playlist(
         )
         .await
         .map_err(service_protocol)?;
-    Ok(playlist_node(&playlist))
+    Ok(playlist_node(&playlist.summary()))
 }
 
 pub(super) async fn delete_playlist(

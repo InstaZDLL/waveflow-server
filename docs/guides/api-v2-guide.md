@@ -946,6 +946,18 @@ and `owner_username`. `GET /api/v2/playlists` lists the caller's own;
 after them. `GET /api/v2/playlists/{id}` and its export answer a public playlist
 to any account.
 
+**Counted listings.** Every listing carries each playlist's tracks, which for
+an account with long playlists is megabytes to learn their names. Add
+`summary=true` to either form and each playlist comes without `songs`, with
+`song_count` and `duration_ms` instead: the entries the caller can play,
+counted by the rule that resolves them, so a summary agrees with the playlist
+it opens onto. A track listed twice counts twice. Read the tracks of the one
+the reader opens with `GET /api/v2/playlists/{id}`.
+
+```bash
+curl "https://music.example.com/api/v2/playlists?include_public=true&summary=true"   -H "Authorization: Bearer ACCESS_TOKEN"
+```
+
 ### Playlists from another player
 
 `POST /api/v2/playlists/import` takes **the file itself as the body** — not

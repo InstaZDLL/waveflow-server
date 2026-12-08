@@ -30,6 +30,10 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.moveError":
     "無法移動這個項目。播放清單可能已在其他地方變更，現已重新讀取。",
   "playlists.removeEntryError": "無法移除這個項目。",
+  "playlists.back": "所有播放清單",
+  "playlists.loadError": "無法開啟這個播放清單。",
+  "playlists.open": "開啟{name}",
+  "playlists.openShort": "開啟",
   "import.title": "從其他播放器匯入播放清單",
   "import.detail":
     "支援 .m3u 或 .m3u8 檔案。你看過哪些曲目無法匯入後，才會建立播放清單。",

@@ -24,6 +24,60 @@ pub struct PlaylistItem {
     pub songs: Vec<SongItem>,
 }
 
+impl PlaylistItem {
+    /// What a listing says of this playlist, counted from the songs it holds.
+    ///
+    /// The same numbers a [`PlaylistSummary`] read straight from the database
+    /// carries: a client shown one in a listing and the other on opening sees
+    /// the count and the duration agree.
+    pub fn summary(&self) -> PlaylistSummary {
+        PlaylistSummary {
+            id: self.id,
+            owner_id: self.owner_id,
+            owner_username: self.owner_username.clone(),
+            name: self.name.clone(),
+            comment: self.comment.clone(),
+            public: self.public,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            song_count: self.songs.len() as i64,
+            duration_ms: self.songs.iter().map(|song| song.duration_ms).sum(),
+            duration_seconds: self.songs.iter().map(|song| song.duration_ms / 1000).sum(),
+        }
+    }
+}
+
+/// A playlist as a listing shows it: counted, not loaded.
+///
+/// A listing of every playlist with every track in it costs the reader the
+/// whole of every list to learn how long each one is — 2.6 MB of JSON and
+/// some 100,000 elements in the web client for an account with a few large
+/// ones. A summary carries the count and the duration of the tracks **this
+/// reader** can see, the rule [`PlaylistItem`] applies when it resolves them,
+/// and the tracks are asked for when one playlist is opened.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlaylistSummary {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub owner_username: String,
+    pub name: String,
+    pub comment: Option<String>,
+    pub public: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// Entries this reader can play: a track in a library it cannot reach,
+    /// or one whose file is gone, is not counted. A track listed twice counts
+    /// twice.
+    pub song_count: i64,
+    /// The total length of those entries.
+    pub duration_ms: i64,
+    /// The same total as Subsonic counts it, each entry's length in whole
+    /// seconds and then summed, so `getPlaylists` answers exactly what it did
+    /// when it added up the songs itself.
+    #[serde(skip)]
+    pub duration_seconds: i64,
+}
+
 /// What an import made of a playlist file, and what it could not.
 ///
 /// The unresolved list is the point of this type. An import that silently

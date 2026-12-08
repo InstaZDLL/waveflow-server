@@ -10,6 +10,24 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+**One request grows one parameter.** `GET /api/v2/playlists?summary=true`
+answers each playlist without `songs`, with `song_count` and `duration_ms`.
+Without it the listing is what it was.
+
+### Changed
+
+- **Playlists open without freezing the web player.** The list of playlists
+  showed every playlist with every track: some 100,000 elements and 2.6 MB of
+  JSON for an account with a few long ones, and the page froze for up to
+  12 seconds each time it was opened, a second for each star clicked. Each
+  playlist is now a card with its count and length, opening onto a page of its
+  own, and a long list of tracks is drawn 200 rows at a time as it is
+  scrolled, wherever one is shown.
+- **`getPlaylists` counts instead of loading.** Subsonic clients list
+  playlists by name, count and length, and the server resolved every track of
+  every playlist to answer them. It counts them in one query now; the answer
+  is unchanged.
+
 ## [2.5.0] — 2026-12-05
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so
