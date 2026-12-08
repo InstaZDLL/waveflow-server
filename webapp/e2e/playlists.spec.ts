@@ -458,7 +458,7 @@ test("plays a smart playlist pressed after an ordinary one that answers late", a
     song_count: null,
     duration_ms: null,
   };
-  await page.route("**/api/v2/smart-playlists", (route) =>
+  await page.route("**/api/v2/smart-playlists?*", (route) =>
     route.fulfill({ json: [fresh] }),
   );
   await page.route("**/api/v2/smart-playlists/smart-1", (route) =>
