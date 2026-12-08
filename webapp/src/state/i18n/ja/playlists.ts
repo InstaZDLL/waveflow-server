@@ -33,6 +33,8 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.removeEntryError": "この項目を削除できませんでした。",
   "playlists.back": "すべてのプレイリスト",
   "playlists.loadError": "このプレイリストを開けませんでした。",
+  "playlists.open": "{name}を開く",
+  "playlists.openShort": "開く",
   "import.title": "ほかのプレーヤーからプレイリストを取り込む",
   "import.detail":
     ".m3u または .m3u8 ファイルです。取り込めない項目を確認するまで、何も作成されません。",

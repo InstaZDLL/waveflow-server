@@ -31,6 +31,8 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.removeEntryError": "无法移除这一项。",
   "playlists.back": "全部歌单",
   "playlists.loadError": "无法打开这个歌单。",
+  "playlists.open": "打开{name}",
+  "playlists.openShort": "打开",
   "import.title": "从其他播放器导入歌单",
   "import.detail":
     "支持 .m3u 或 .m3u8 文件。你查看过哪些曲目无法导入后，才会创建歌单。",

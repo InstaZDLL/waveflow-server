@@ -339,7 +339,11 @@ test("lists playlists counted, and opens one onto its own page", async ({
   expect(asked).toContain("/api/v2/playlists?include_public=true&summary=true");
   expect(asked).not.toContain("/api/v2/playlists/playlist-1");
 
-  await card.getByRole("link", { name: "Evening" }).click();
+  // Opened by its name, or by the link beside its buttons: both go there.
+  await expect(
+    card.getByRole("link", { name: "Open Evening" }),
+  ).toHaveAttribute("href", "/playlists/playlist-1");
+  await card.getByRole("link", { name: "Evening", exact: true }).click();
   await expect(page).toHaveURL(/\/playlists\/playlist-1$/);
   await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
   await expect(page.locator(".songs tbody tr")).toHaveCount(1);

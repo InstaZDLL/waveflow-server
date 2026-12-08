@@ -514,3 +514,24 @@ button[aria-pressed="true"].star {
 button.danger {
   color: var(--danger);
 }
+
+/* A card's way onto its own page: a link, so it opens in a new tab like any
+   other, drawn as the buttons beside it are. */
+.collection-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.55rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.collection-open:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}

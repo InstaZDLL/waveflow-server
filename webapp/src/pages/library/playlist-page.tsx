@@ -4,7 +4,6 @@ import { useState } from "react";
 
 import {
   currentUser,
-  formatDuration,
   movePlaylistEntry,
   type Playlist,
   removePlaylistEntry,
@@ -15,6 +14,7 @@ import { PlaySetActions } from "../../components/catalog/play-set-actions";
 import { SongTable } from "../../components/catalog/song-table";
 import { Icon } from "../../components/layout/icons";
 import { Loading, PageHeader } from "../../components/layout/page-shell";
+import { setLength } from "../../lib/mixes";
 import { useI18n } from "../../state/i18n";
 
 /**
@@ -134,7 +134,7 @@ export function PlaylistPage({ playlistId }: { playlistId: string }) {
         title={playlist.name}
         detail={[
           t("common.tracks", { count: playlist.songs.length }),
-          length ? formatDuration(length) : null,
+          length ? setLength(length, t) : null,
           mine ? null : t("playlists.by", { owner: playlist.owner_username }),
         ]
           .filter(Boolean)

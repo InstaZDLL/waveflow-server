@@ -7,7 +7,6 @@ import {
   createPlaylist,
   currentUser,
   deletePlaylist,
-  formatDuration,
   type PlaylistSummary,
   setPlaylistPublic,
 } from "../../api";
@@ -23,6 +22,7 @@ import {
   PlaylistImportPanel,
 } from "../../components/playlists/playlist-import";
 import { SmartPlaylistsSection } from "../../components/playlists/smart-playlists";
+import { setLength } from "../../lib/mixes";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
 
@@ -139,7 +139,7 @@ export function PlaylistsPage() {
           <span className="muted">
             {t("common.tracks", { count: playlist.song_count })}
             {playlist.duration_ms
-              ? ` · ${formatDuration(playlist.duration_ms)}`
+              ? ` · ${setLength(playlist.duration_ms, t)}`
               : ""}
             {mine
               ? null
@@ -147,6 +147,14 @@ export function PlaylistsPage() {
           </span>
         </div>
         <div className="actions">
+          <Link
+            to="/playlists/$playlistId"
+            params={{ playlistId: playlist.id }}
+            className="collection-open"
+            aria-label={t("playlists.open", { name: playlist.name })}
+          >
+            {t("playlists.openShort")}
+          </Link>
           <button
             type="button"
             onClick={() => void play(playlist)}
