@@ -426,3 +426,78 @@ test("plays the playlist pressed last when an earlier one answers late", async (
   await page.waitForTimeout(500);
   await expect(page.locator(".player-track strong")).toHaveText("Cocoon");
 });
+
+/**
+ * The same race across the page's two sections: a smart playlist pressed after
+ * an ordinary one is the later press, so the ordinary one's late answer does
+ * not take the queue back from it either.
+ */
+test("plays a smart playlist pressed after an ordinary one that answers late", async ({
+  page,
+}) => {
+  await page.route("**/api/v2/playlists?*", (route) =>
+    route.fulfill({ json: [summaryOf(playlists[0])] }),
+  );
+  const fresh = {
+    id: "smart-1",
+    owner_id: "user-1",
+    owner_username: "admin",
+    name: "Fresh",
+    comment: null,
+    public: false,
+    rules: {
+      match: "all",
+      conditions: [],
+      sort: "title",
+      order: "asc",
+      limit: null,
+    },
+    created_at: 0,
+    updated_at: 0,
+    evaluated_at: null,
+    song_count: null,
+    duration_ms: null,
+  };
+  await page.route("**/api/v2/smart-playlists", (route) =>
+    route.fulfill({ json: [fresh] }),
+  );
+  await page.route("**/api/v2/smart-playlists/smart-1", (route) =>
+    route.fulfill({
+      json: {
+        ...fresh,
+        evaluated_at: 1,
+        song_count: 1,
+        duration_ms: 1000,
+        songs: [song(2, "Cocoon", 0, false)],
+      },
+    }),
+  );
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let evening = 0;
+  await page.route("**/api/v2/playlists/playlist-1", async (route) => {
+    evening += 1;
+    await held;
+    await route.fulfill({ json: playlists[0] });
+  });
+  await page.goto("/playlists");
+  await page
+    .locator("article.collection", {
+      has: page.getByRole("heading", { name: "Evening" }),
+    })
+    .getByRole("button", { name: "Play" })
+    .click();
+  await expect.poll(() => evening).toBe(1);
+  await page
+    .locator(".smart-playlist", { hasText: "Fresh" })
+    .getByRole("button", { name: "Play" })
+    .click();
+  await expect(page.locator(".player-track strong")).toHaveText("Cocoon");
+
+  answer();
+  // Long enough for the held answer to be applied if anything would apply it.
+  await page.waitForTimeout(500);
+  await expect(page.locator(".player-track strong")).toHaveText("Cocoon");
+});

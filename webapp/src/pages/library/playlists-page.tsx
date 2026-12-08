@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 
 import {
   appendToPlaylist,
@@ -23,6 +23,7 @@ import {
 } from "../../components/playlists/playlist-import";
 import { SmartPlaylistsSection } from "../../components/playlists/smart-playlists";
 import { setLength } from "../../lib/mixes";
+import { useLatestPress } from "../../player/latest-press";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
 
@@ -41,17 +42,9 @@ export function PlaylistsPage() {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [mutationError, setMutationError] = useState<string | null>(null);
-  // The latest Play pressed: a card's tracks are read first, and a slower
-  // answer for an earlier press must not replace the queue a later one set.
-  // Leaving the page drops a press still waiting, for the same reason: the
-  // listener may have started something else by the time it answers.
-  const latestPlay = useRef(0);
-  useEffect(
-    () => () => {
-      latestPlay.current += 1;
-    },
-    [],
-  );
+  // Shared with the smart playlists below: the last Play pressed on this
+  // page wins, whichever section its card sits in.
+  const latestPlay = useLatestPress();
   const { data: value, error } = useQuery(playlistsQuery());
 
   async function create(event: FormEvent) {
@@ -69,14 +62,14 @@ export function PlaylistsPage() {
   /** Reads the playlist's tracks, which a card does not hold, and plays them. */
   async function play(playlist: PlaylistSummary) {
     setMutationError(null);
-    const press = ++latestPlay.current;
+    const isLatest = latestPlay.press();
     player.prime();
     try {
       const full = await client.fetchQuery(playlistQuery(playlist.id));
-      if (press !== latestPlay.current) return;
+      if (!isLatest()) return;
       if (full.songs.length) player.play(full.songs, 0);
     } catch {
-      if (press === latestPlay.current) {
+      if (isLatest()) {
         setMutationError(t("playlists.loadError"));
       }
     }
@@ -252,7 +245,7 @@ export function PlaylistsPage() {
         </section>
       ) : null}
       {/* Rules rather than a track list, beside the ordinary ones (RFC-025). */}
-      <SmartPlaylistsSection />
+      <SmartPlaylistsSection latestPlay={latestPlay} />
     </section>
   );
 }
