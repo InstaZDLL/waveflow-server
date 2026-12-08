@@ -5,8 +5,7 @@
  * words are the client's, in the listener's language (RFC-024 decision 7).
  */
 
-import type { MixSummary } from "../api";
-import { formatDuration } from "../api/catalog";
+import { formatDuration, type MixSummary } from "../api";
 import type { TranslationKey } from "../state/i18n";
 
 type Translate = (
