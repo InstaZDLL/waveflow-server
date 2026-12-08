@@ -30,6 +30,8 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.moveError":
     "항목을 이동할 수 없어요. 다른 곳에서 플레이리스트가 바뀌었을 수 있어서 다시 불러왔어요.",
   "playlists.removeEntryError": "항목을 삭제할 수 없어요.",
+  "playlists.back": "모든 플레이리스트",
+  "playlists.loadError": "플레이리스트를 열 수 없어요.",
   "import.title": "다른 플레이어에서 플레이리스트 가져오기",
   "import.detail":
     ".m3u 또는 .m3u8 파일을 가져와요. 가져올 수 없는 항목을 확인하기 전에는 플레이리스트가 만들어지지 않아요.",

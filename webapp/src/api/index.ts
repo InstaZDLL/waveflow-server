@@ -198,15 +198,21 @@ export {
   saveQueue,
   setBookmark,
 } from "./playback";
-export type { Playlist, PlaylistImport, UnresolvedEntry } from "./playlists";
+export type {
+  Playlist,
+  PlaylistImport,
+  PlaylistSummary,
+  UnresolvedEntry,
+} from "./playlists";
 export {
   appendToPlaylist,
   createPlaylist,
   deletePlaylist,
   exportPlaylist,
+  getPlaylist,
   importPlaylist,
+  listPlaylistSummaries,
   listPlaylists,
-  listVisiblePlaylists,
   movePlaylistEntry,
   removePlaylistEntry,
   setPlaylistPublic,

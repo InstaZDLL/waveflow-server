@@ -40,6 +40,7 @@ export {
 } from "./catalog";
 export {
   bookmarksQuery,
+  playlistQuery,
   playlistsQuery,
   podcastChannelQuery,
   podcastsQuery,

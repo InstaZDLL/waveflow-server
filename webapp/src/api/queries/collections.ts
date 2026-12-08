@@ -2,18 +2,33 @@
 
 import { queryOptions } from "@tanstack/react-query";
 import {
+  getPlaylist,
   getPodcastChannel,
   getPodcastOverview,
   getSmartPlaylist,
   listBookmarks,
+  listPlaylistSummaries,
   listRadioStations,
   listShares,
   listSmartPlaylists,
-  listVisiblePlaylists,
 } from "../index";
 
+/**
+ * This account's playlists and the public ones of others, counted but not
+ * loaded: what the list of playlists and the playlist picker show.
+ */
 export const playlistsQuery = () =>
-  queryOptions({ queryKey: ["playlists"], queryFn: listVisiblePlaylists });
+  queryOptions({ queryKey: ["playlists"], queryFn: listPlaylistSummaries });
+
+/**
+ * One playlist with its tracks, opened from the list. Under the listing's key,
+ * so that everything invalidating the listing reads the open one again too.
+ */
+export const playlistQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["playlists", id],
+    queryFn: () => getPlaylist(id),
+  });
 
 export const sharesQuery = () =>
   queryOptions({ queryKey: ["shares"], queryFn: listShares });

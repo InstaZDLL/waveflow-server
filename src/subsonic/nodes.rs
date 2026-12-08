@@ -283,22 +283,18 @@ pub(super) fn bookmark_node(bookmark: &crate::services::BookmarkItem, owner: &st
         )
 }
 
-pub(super) fn playlist_node(playlist: &PlaylistItem) -> Node {
+/// A playlist's own attributes, from its summary: `getPlaylists` reads one
+/// straight from the database and `getPlaylist` makes one from the songs it
+/// resolved, so the count and the duration agree between the two.
+pub(super) fn playlist_node(playlist: &PlaylistSummary) -> Node {
     Node::new("playlist")
         .attr("id", playlist.id.to_string())
         .attr("name", playlist.name.clone())
         .maybe_attr("comment", playlist.comment.clone())
         .attr("owner", playlist.owner_username.clone())
         .attr("public", playlist.public)
-        .attr("songCount", playlist.songs.len() as i64)
-        .attr(
-            "duration",
-            playlist
-                .songs
-                .iter()
-                .map(|song| song.duration_ms / 1000)
-                .sum::<i64>(),
-        )
+        .attr("songCount", playlist.song_count)
+        .attr("duration", playlist.duration_seconds)
         .attr("created", iso_time(playlist.created_at))
         .attr("changed", iso_time(playlist.updated_at))
 }

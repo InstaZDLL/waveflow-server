@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
-import { playlists, song } from "./fixtures/catalogue";
+import { playlists, song, summaryOf } from "./fixtures/catalogue";
 import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
@@ -120,23 +120,19 @@ test("saves a playlist as an .m3u8 the next player can read", async ({
 test("shows the same track twice in a playlist, each with its rating", async ({
   page,
 }) => {
-  // `?*`: the page asks for the public playlists of other accounts too
-  // (RFC-020), and a pattern without it matches no address with a query.
-  await page.route("**/api/v2/playlists?*", (route) =>
+  await page.route("**/api/v2/playlists/playlist-1", (route) =>
     route.fulfill({
-      json: [
-        {
-          ...playlists[0],
-          songs: [
-            song(1, "Hidden Place", 5, true),
-            song(2, "Cocoon", 0, false),
-            song(1, "Hidden Place", 5, true),
-          ],
-        },
-      ],
+      json: {
+        ...playlists[0],
+        songs: [
+          song(1, "Hidden Place", 5, true),
+          song(2, "Cocoon", 0, false),
+          song(1, "Hidden Place", 5, true),
+        ],
+      },
     }),
   );
-  await page.goto("/playlists");
+  await page.goto("/playlists/playlist-1");
   await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
 
   const copies = page.getByRole("group", { name: "Rating: Hidden Place" });
@@ -157,18 +153,20 @@ test("shows the same track twice in a playlist, each with its rating", async ({
 test("lists another account's public playlist apart, and read-only", async ({
   page,
 }) => {
+  // `?*`: the page asks for the public playlists of other accounts too
+  // (RFC-020), and a pattern without it matches no address with a query.
   await page.route("**/api/v2/playlists?*", (route) =>
     route.fulfill({
       json: [
-        playlists[0],
-        {
+        summaryOf(playlists[0]),
+        summaryOf({
           ...playlists[0],
           id: "playlist-2",
           owner_id: "user-2",
           owner_username: "guest",
           name: "Guest picks",
           public: true,
-        },
+        }),
       ],
     }),
   );
@@ -204,9 +202,6 @@ test("moves and removes a playlist entry by the position it is shown at", async 
       song(3, "Aurora", 0, false),
     ],
   };
-  await page.route("**/api/v2/playlists?*", (route) =>
-    route.fulfill({ json: [listed] }),
-  );
   await page.route("**/api/v2/playlists/playlist-1/move", async (route) => {
     asks.push(["move", route.request().postDataJSON()]);
     await route.fulfill({ json: listed });
@@ -215,11 +210,15 @@ test("moves and removes a playlist entry by the position it is shown at", async 
     asks.push(["remove", route.request().postDataJSON()]);
     await route.fulfill({ json: listed });
   });
+  // Read when the page opens, and again after each edit; anything else sent
+  // here would be an edit this test did not make.
   await page.route("**/api/v2/playlists/playlist-1", async (route) => {
-    asks.push([route.request().method(), route.request().postDataJSON()]);
+    if (route.request().method() !== "GET") {
+      asks.push([route.request().method(), route.request().postDataJSON()]);
+    }
     await route.fulfill({ json: listed });
   });
-  await page.goto("/playlists");
+  await page.goto("/playlists/playlist-1");
   await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Move Hidden Place up" }),
@@ -244,28 +243,25 @@ test("moves and removes a playlist entry by the position it is shown at", async 
 test("offers no move or removal on another account's playlist", async ({
   page,
 }) => {
-  await page.route("**/api/v2/playlists?*", (route) =>
+  await page.route("**/api/v2/playlists/playlist-2", (route) =>
     route.fulfill({
-      json: [
-        {
-          ...playlists[0],
-          id: "playlist-2",
-          owner_id: "user-2",
-          owner_username: "guest",
-          name: "Guest picks",
-          public: true,
-          songs: [
-            song(1, "Hidden Place", 5, true),
-            song(2, "Cocoon", 0, false),
-          ],
-        },
-      ],
+      json: {
+        ...playlists[0],
+        id: "playlist-2",
+        owner_id: "user-2",
+        owner_username: "guest",
+        name: "Guest picks",
+        public: true,
+        songs: [song(1, "Hidden Place", 5, true), song(2, "Cocoon", 0, false)],
+      },
     }),
   );
-  await page.goto("/playlists");
+  await page.goto("/playlists/playlist-2");
   await expect(
     page.getByRole("heading", { name: "Guest picks" }),
   ).toBeVisible();
+  await expect(page.getByText("By guest")).toBeVisible();
+  await expect(page.locator(".songs tbody tr")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Move / })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: /from this playlist$/ }),
@@ -288,8 +284,8 @@ test("holds a playlist's entry controls until the edited list is read again", as
       song(3, "Aurora", 0, false),
     ],
   };
-  await page.route("**/api/v2/playlists?*", (route) =>
-    route.fulfill({ json: [listed] }),
+  await page.route("**/api/v2/playlists/playlist-1", (route) =>
+    route.fulfill({ json: listed }),
   );
   let answer: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
@@ -301,7 +297,7 @@ test("holds a playlist's entry controls until the edited list is read again", as
     await held;
     await route.fulfill({ json: listed });
   });
-  await page.goto("/playlists");
+  await page.goto("/playlists/playlist-1");
   await page.getByRole("button", { name: "Move Cocoon down" }).click();
   await expect.poll(() => moves).toBe(1);
   for (const name of [
@@ -316,4 +312,67 @@ test("holds a playlist's entry controls until the edited list is read again", as
     page.getByRole("button", { name: "Move Cocoon up" }),
   ).toBeEnabled();
   expect(moves).toBe(1);
+});
+
+/**
+ * The list of playlists is counted, not loaded: each card says how many
+ * tracks and how long, draws none of them, and opens onto the playlist's own
+ * page. Every playlist drawn in full was some 100,000 elements for an account
+ * with a few long ones, and the page froze for seconds each time it opened.
+ */
+test("lists playlists counted, and opens one onto its own page", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/v2/playlists")) {
+      asked.push(`${url.pathname}${url.search}`);
+    }
+  });
+  await page.goto("/playlists");
+  const card = page.locator("article.collection", {
+    has: page.getByRole("heading", { name: "Evening" }),
+  });
+  await expect(card).toContainText("1 track · 5:00");
+  await expect(page.locator(".songs tbody tr")).toHaveCount(0);
+  expect(asked).toContain("/api/v2/playlists?include_public=true&summary=true");
+  expect(asked).not.toContain("/api/v2/playlists/playlist-1");
+
+  await card.getByRole("link", { name: "Evening" }).click();
+  await expect(page).toHaveURL(/\/playlists\/playlist-1$/);
+  await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
+  await expect(page.locator(".songs tbody tr")).toHaveCount(1);
+  await expect(page.locator(".songs tbody tr").first()).toContainText(
+    "Hidden Place",
+  );
+  await expectNoWcagViolations(page);
+
+  await page.getByRole("link", { name: "All playlists" }).click();
+  await expect(page).toHaveURL(/\/playlists$/);
+});
+
+/**
+ * A long playlist is drawn in batches as it is scrolled, not whole: the first
+ * rows at once, the next ones when the end of the drawn rows comes near.
+ */
+test("draws a long playlist in batches as it is scrolled", async ({ page }) => {
+  const long = Array.from({ length: 450 }, (_, index) =>
+    song(index + 1, `Track ${index + 1}`, 0, false),
+  );
+  await page.route("**/api/v2/playlists/playlist-1", (route) =>
+    route.fulfill({ json: { ...playlists[0], songs: long } }),
+  );
+  await page.goto("/playlists/playlist-1");
+  const rows = page.locator(".songs tbody tr");
+  await expect(rows).toHaveCount(200);
+  await expect(page.getByText("450 tracks")).toBeVisible();
+
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows).toHaveCount(400);
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows).toHaveCount(450);
+  await expect(page.locator(".songs-more")).toHaveCount(0);
+  // Numbered by their place in the whole list, not in the batch.
+  await expect(rows.last().locator("td.index")).toHaveText("450");
 });

@@ -55,6 +55,73 @@ pub(super) fn playlist_from_row(
     })
 }
 
+/// Playlists read through `playlist_columns!`, counted for `reader_id`.
+///
+/// One aggregate over every listed playlist at once, rather than resolving
+/// their songs: an entry counts when its track is available and sits in a
+/// library the reader is a member of — the rule `song_select!` applies, so a
+/// summary agrees with the playlist it opens onto. A track listed twice counts
+/// twice, as it plays twice. The rows are the reach already, so the ids need
+/// no second visibility check: they name nothing a caller chose.
+pub(super) async fn summaries_from_rows_on(
+    connection: &mut SqliteConnection,
+    reader_id: Uuid,
+    rows: Vec<sqlx::sqlite::SqliteRow>,
+) -> Result<Vec<PlaylistSummary>, ServiceError> {
+    let ids = rows
+        .iter()
+        .map(|row| parse_uuid(row.try_get("id")?))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut counts: HashMap<Uuid, (i64, i64, i64)> = HashMap::new();
+    if !ids.is_empty() {
+        let ids_json = serde_json::to_string(&ids).map_err(|_| ServiceError::Invalid)?;
+        for row in sqlx::query(
+            "SELECT pt.playlist_id, COUNT(*) AS song_count, \
+                    COALESCE(SUM(t.duration_ms), 0) AS duration_ms, \
+                    COALESCE(SUM(t.duration_ms / 1000), 0) AS duration_seconds \
+             FROM playlist_track pt \
+             JOIN track t ON t.id=pt.track_id AND t.is_available=1 \
+             JOIN library_member m ON m.library_id=t.library_id AND m.user_id=? \
+             WHERE pt.playlist_id IN (SELECT value FROM json_each(?)) \
+             GROUP BY pt.playlist_id",
+        )
+        .bind(reader_id.to_string())
+        .bind(ids_json)
+        .fetch_all(&mut *connection)
+        .await?
+        {
+            counts.insert(
+                parse_uuid(row.try_get("playlist_id")?)?,
+                (
+                    row.try_get("song_count")?,
+                    row.try_get("duration_ms")?,
+                    row.try_get("duration_seconds")?,
+                ),
+            );
+        }
+    }
+    rows.iter()
+        .zip(ids)
+        .map(|(row, id)| {
+            let (song_count, duration_ms, duration_seconds) =
+                counts.get(&id).copied().unwrap_or_default();
+            Ok(PlaylistSummary {
+                id,
+                owner_id: parse_uuid(row.try_get("owner_user_id")?)?,
+                owner_username: row.try_get("owner_username")?,
+                name: row.try_get("name")?,
+                comment: row.try_get("comment")?,
+                public: row.try_get::<i64, _>("public")? != 0,
+                created_at: row.try_get("created_at")?,
+                updated_at: row.try_get("updated_at")?,
+                song_count,
+                duration_ms,
+                duration_seconds,
+            })
+        })
+        .collect()
+}
+
 /// Every track a playlist holds, hidden ones included, in its order.
 ///
 /// Behind the same reach as a read, the wider of the two: a writer has already

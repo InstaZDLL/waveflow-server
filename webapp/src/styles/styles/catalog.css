@@ -341,6 +341,12 @@
   overflow-x: auto;
 }
 
+/* The marker past a long list's last drawn row: given a height so that it
+   has an area to come into view with. */
+.songs-more {
+  height: 1px;
+}
+
 .songs {
   width: 100%;
   border-collapse: collapse;

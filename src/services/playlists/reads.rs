@@ -34,35 +34,35 @@ impl DomainServices {
             .await
     }
 
+    /// This account's own playlists, counted rather than loaded.
+    pub async fn playlist_summaries(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<PlaylistSummary>, ServiceError> {
+        let mut connection = self.db.pool().acquire().await?;
+        let rows = playlist_rows_on(&mut connection, user_id, Reach::Owned).await?;
+        summaries_from_rows_on(&mut connection, user_id, rows).await
+    }
+
+    /// What [`Self::visible_playlists`] lists, counted rather than loaded:
+    /// `getPlaylists`, and the web client's list of playlists, need a name,
+    /// a count and a duration per playlist and none of the tracks.
+    pub async fn visible_playlist_summaries(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<PlaylistSummary>, ServiceError> {
+        let mut connection = self.db.pool().acquire().await?;
+        let rows = playlist_rows_on(&mut connection, user_id, Reach::Visible).await?;
+        summaries_from_rows_on(&mut connection, user_id, rows).await
+    }
+
     async fn read_playlists_on(
         &self,
         connection: &mut SqliteConnection,
         user_id: Uuid,
         reach: Reach,
     ) -> Result<Vec<PlaylistItem>, ServiceError> {
-        let rows = match reach {
-            Reach::Owned => {
-                sqlx::query(concat!(
-                    playlist_columns!(),
-                    "WHERE p.owner_user_id=? ORDER BY p.updated_at DESC, p.id"
-                ))
-                .bind(user_id.to_string())
-                .fetch_all(&mut *connection)
-                .await?
-            }
-            // The reader's own first, as before, then the others newest first.
-            Reach::Visible => {
-                sqlx::query(concat!(
-                    playlist_columns!(),
-                    "WHERE p.owner_user_id=? OR (p.public=1 AND a.disabled=0) \
-                     ORDER BY p.owner_user_id<>?, p.updated_at DESC, p.id"
-                ))
-                .bind(user_id.to_string())
-                .bind(user_id.to_string())
-                .fetch_all(&mut *connection)
-                .await?
-            }
-        };
+        let rows = playlist_rows_on(connection, user_id, reach).await?;
         // One query for every playlist's track list and one for the songs they
         // name, rather than two per playlist: an account with fifty playlists
         // was costing a hundred round trips to answer `getPlaylists`.
@@ -164,4 +164,36 @@ impl DomainServices {
             .await?;
         playlist_from_row(&row, id, songs)
     }
+}
+
+/// The playlists a reach covers, in the order every listing answers them:
+/// the reader's own first, newest first, then the others newest first.
+async fn playlist_rows_on(
+    connection: &mut SqliteConnection,
+    user_id: Uuid,
+    reach: Reach,
+) -> Result<Vec<sqlx::sqlite::SqliteRow>, ServiceError> {
+    Ok(match reach {
+        Reach::Owned => {
+            sqlx::query(concat!(
+                playlist_columns!(),
+                "WHERE p.owner_user_id=? ORDER BY p.updated_at DESC, p.id"
+            ))
+            .bind(user_id.to_string())
+            .fetch_all(&mut *connection)
+            .await?
+        }
+        // The reader's own first, as before, then the others newest first.
+        Reach::Visible => {
+            sqlx::query(concat!(
+                playlist_columns!(),
+                "WHERE p.owner_user_id=? OR (p.public=1 AND a.disabled=0) \
+                     ORDER BY p.owner_user_id<>?, p.updated_at DESC, p.id"
+            ))
+            .bind(user_id.to_string())
+            .bind(user_id.to_string())
+            .fetch_all(&mut *connection)
+            .await?
+        }
+    })
 }

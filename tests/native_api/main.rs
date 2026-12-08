@@ -36,6 +36,7 @@ mod folders;
 mod libraries;
 mod lyrics;
 mod m3u_import;
+mod playlist_summaries;
 mod playlists;
 mod radio;
 mod scrobbling;

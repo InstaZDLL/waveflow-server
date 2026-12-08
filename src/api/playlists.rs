@@ -39,20 +39,50 @@ pub struct PlaylistListQuery {
     /// someone else's would offer an edit that answers 404.
     #[serde(default)]
     pub include_public: bool,
+    /// Counts each playlist instead of loading it: a [`PlaylistSummary`]
+    /// with `song_count` and `duration_ms` in place of `songs`. Off by
+    /// default, so a client that reads the tracks from the listing keeps them.
+    ///
+    /// [`PlaylistSummary`]: crate::services::PlaylistSummary
+    #[serde(default)]
+    pub summary: bool,
 }
 
-#[utoipa::path(get, path = "/api/v2/playlists", tag = "user-data", params(("include_public" = Option<bool>, Query, description = "Also list other accounts' public playlists, read through this account's libraries")), responses((status = 200, body = [crate::services::PlaylistItem]), (status = 401, body = ErrorResponse)))]
+/// The listing, whole or counted, as `summary` asked.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum PlaylistListing {
+    Whole(Vec<crate::services::PlaylistItem>),
+    Counted(Vec<crate::services::PlaylistSummary>),
+}
+
+#[utoipa::path(get, path = "/api/v2/playlists", tag = "user-data", params(("include_public" = Option<bool>, Query, description = "Also list other accounts' public playlists, read through this account's libraries"), ("summary" = Option<bool>, Query, description = "Answer each playlist's track count and duration instead of its tracks")), responses((status = 200, body = PlaylistListing), (status = 401, body = ErrorResponse)))]
 pub async fn list_playlists(
     State(state): State<AppState>,
     Query(query): Query<PlaylistListQuery>,
     headers: HeaderMap,
-) -> Result<Json<Vec<crate::services::PlaylistItem>>, ApiError> {
+) -> Result<Json<PlaylistListing>, ApiError> {
     let user = authenticated(&state, &headers, Access::Read).await?;
-    let playlists = match query.include_public {
-        true => state.services.visible_playlists(user.id).await,
-        false => state.services.playlists(user.id).await,
+    let services = &state.services;
+    let listing = match (query.summary, query.include_public) {
+        (false, true) => services
+            .visible_playlists(user.id)
+            .await
+            .map(PlaylistListing::Whole),
+        (false, false) => services
+            .playlists(user.id)
+            .await
+            .map(PlaylistListing::Whole),
+        (true, true) => services
+            .visible_playlist_summaries(user.id)
+            .await
+            .map(PlaylistListing::Counted),
+        (true, false) => services
+            .playlist_summaries(user.id)
+            .await
+            .map(PlaylistListing::Counted),
     };
-    playlists.map(Json).map_err(service_error)
+    listing.map(Json).map_err(service_error)
 }
 
 #[utoipa::path(post, path = "/api/v2/playlists", tag = "user-data", request_body = CreatePlaylistRequest, responses((status = 201, body = crate::services::PlaylistItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]

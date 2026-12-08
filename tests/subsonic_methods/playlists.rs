@@ -644,3 +644,69 @@ async fn subsonic_reorders_a_playlist_by_sending_it_again() {
         vec![ids[2].to_string(), ids[0].to_string(), ids[1].to_string()]
     );
 }
+
+/// `getPlaylists` counts each playlist without loading it, and says what
+/// `getPlaylist` would: the entries this account can play, and their length
+/// added up the way Subsonic always added it here, one whole second per entry
+/// at a time. Two entries of 61.5 and 62.7 seconds and a copy of the first are
+/// 184 that way and 185 summed in milliseconds, so the totals tell the two
+/// apart; a track whose file has gone is counted by neither.
+#[tokio::test]
+async fn subsonic_lists_a_playlist_with_the_count_and_length_it_opens_with() {
+    let (_temp, config, state) = test_app().await;
+    let (owner, api_key) = subsonic_account(&state, "count-subsonic").await;
+    let (_library, ids) = seed_titles(
+        &state,
+        &config,
+        owner,
+        "count-sub",
+        4_600,
+        &["First", "Second", "Gone"],
+    )
+    .await;
+    for (track, length) in [(ids[0], 61_500), (ids[1], 62_700), (ids[2], 30_000)] {
+        sqlx::query("UPDATE track SET duration_ms=? WHERE id=?")
+            .bind(length)
+            .bind(track.to_string())
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+    }
+    let router = waveflow_server::app(&config, state.clone());
+    let created = subsonic_json(
+        &router,
+        "createPlaylist",
+        &api_key,
+        &format!(
+            "&name=Counted&songId={}&songId={}&songId={}&songId={}",
+            ids[0], ids[1], ids[0], ids[2]
+        ),
+    )
+    .await;
+    let id = created["subsonic-response"]["playlist"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Its file goes once it is on the list.
+    sqlx::query("UPDATE track SET is_available=0 WHERE id=?")
+        .bind(ids[2].to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+
+    let listed = subsonic_json(&router, "getPlaylists", &api_key, "").await;
+    let listed = &listed["subsonic-response"]["playlists"]["playlist"][0];
+    assert_eq!(listed["id"], id.as_str());
+    assert_eq!(listed["songCount"], 3);
+    assert_eq!(listed["duration"], 184);
+    assert!(
+        omits(listed, "entry"),
+        "a listing carried entries: {listed}"
+    );
+
+    let opened = subsonic_json(&router, "getPlaylist", &api_key, &format!("&id={id}")).await;
+    let opened = &opened["subsonic-response"]["playlist"];
+    assert_eq!(opened["songCount"], listed["songCount"]);
+    assert_eq!(opened["duration"], listed["duration"]);
+    assert_eq!(opened["entry"].as_array().unwrap().len(), 3);
+}

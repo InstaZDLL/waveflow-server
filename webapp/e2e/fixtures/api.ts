@@ -28,6 +28,7 @@ import {
   session,
   song,
   statsFor,
+  summaryOf,
   track,
 } from "./catalogue";
 import { freshTranscodeStatus, freshTranscodingProfiles, mock } from "./state";
@@ -770,7 +771,27 @@ async function mockAuthenticatedApi(page: Page) {
       return;
     }
     if (url.pathname === "/api/v2/playlists") {
-      await route.fulfill({ json: playlists });
+      await route.fulfill({
+        json:
+          url.searchParams.get("summary") === "true"
+            ? playlists.map(summaryOf)
+            : playlists,
+      });
+      return;
+    }
+    // One playlist, opened from the list, with its tracks.
+    if (
+      /^\/api\/v2\/playlists\/playlist-[^/]+$/.test(url.pathname) &&
+      route.request().method() === "GET"
+    ) {
+      const opened = playlists.find(
+        (playlist) => `/api/v2/playlists/${playlist.id}` === url.pathname,
+      );
+      await route.fulfill(
+        opened
+          ? { json: opened }
+          : { status: 404, json: { error: "not found" } },
+      );
       return;
     }
     // RFC-025, answered as a server with none of either: the screens these
