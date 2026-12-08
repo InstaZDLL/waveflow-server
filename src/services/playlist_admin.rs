@@ -53,9 +53,12 @@ impl DomainServices {
         admin_id: Uuid,
         username: &str,
     ) -> Result<Vec<PlaylistSummary>, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
-        let rows = administered_rows_on(&mut connection, admin_id, username).await?;
-        summaries_from_rows_on(&mut connection, admin_id, rows).await
+        // One snapshot for the rows and their counts, as for any listing.
+        let mut read = self.db.pool().begin().await?;
+        let rows = administered_rows_on(&mut read, admin_id, username).await?;
+        let summaries = summaries_from_rows_on(&mut read, admin_id, rows).await?;
+        read.commit().await?;
+        Ok(summaries)
     }
 
     /// One playlist of any account, for an active administrator: the playlist

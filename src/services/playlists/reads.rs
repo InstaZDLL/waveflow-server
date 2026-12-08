@@ -39,9 +39,11 @@ impl DomainServices {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<PlaylistSummary>, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
-        let rows = playlist_rows_on(&mut connection, user_id, Reach::Owned).await?;
-        summaries_from_rows_on(&mut connection, user_id, rows).await
+        let mut read = self.db.pool().begin().await?;
+        let rows = playlist_rows_on(&mut read, user_id, Reach::Owned).await?;
+        let summaries = summaries_from_rows_on(&mut read, user_id, rows).await?;
+        read.commit().await?;
+        Ok(summaries)
     }
 
     /// What [`Self::visible_playlists`] lists, counted rather than loaded:
@@ -51,9 +53,14 @@ impl DomainServices {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<PlaylistSummary>, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
-        let rows = playlist_rows_on(&mut connection, user_id, Reach::Visible).await?;
-        summaries_from_rows_on(&mut connection, user_id, rows).await
+        // One snapshot for the rows and their counts. Read apart, an owner
+        // could make a listed playlist private and add to it in between, and
+        // the count would disclose what was added after it was hidden.
+        let mut read = self.db.pool().begin().await?;
+        let rows = playlist_rows_on(&mut read, user_id, Reach::Visible).await?;
+        let summaries = summaries_from_rows_on(&mut read, user_id, rows).await?;
+        read.commit().await?;
+        Ok(summaries)
     }
 
     async fn read_playlists_on(

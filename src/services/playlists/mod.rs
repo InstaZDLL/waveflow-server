@@ -62,7 +62,9 @@ pub(super) fn playlist_from_row(
 /// library the reader is a member of — the rule `song_select!` applies, so a
 /// summary agrees with the playlist it opens onto. A track listed twice counts
 /// twice, as it plays twice. The rows are the reach already, so the ids need
-/// no second visibility check: they name nothing a caller chose.
+/// no second visibility check: they name nothing a caller chose. That holds
+/// only when the rows were read in the same transaction as this aggregate, so
+/// every caller opens one around both.
 pub(super) async fn summaries_from_rows_on(
     connection: &mut SqliteConnection,
     reader_id: Uuid,
