@@ -119,9 +119,11 @@ export function MixShelves() {
                   className="card-action"
                   disabled={pending.has(mix.id)}
                   aria-label={`${t("card.play")}: ${title}`}
-                  onClick={() =>
-                    void withSongs(mix, (songs) => player.play(songs, 0))
-                  }
+                  onClick={() => {
+                    // Inside the click, before the mix is read (see `prime`).
+                    player.prime();
+                    void withSongs(mix, (songs) => player.play(songs, 0));
+                  }}
                 >
                   <Icon name="play" size={16} />
                 </button>

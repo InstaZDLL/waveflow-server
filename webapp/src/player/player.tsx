@@ -418,6 +418,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       playing,
       error: playbackError,
       play,
+      prime: prepareGraph,
       // Appending to an empty queue selects the first song but does not start
       // it: `autoplay` stays false, so the source effect loads the track and
       // leaves it paused. "Add to queue" that began playing would be a
@@ -493,6 +494,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       playing,
       playbackError,
       play,
+      prepareGraph,
       toggle,
       next,
       previous,

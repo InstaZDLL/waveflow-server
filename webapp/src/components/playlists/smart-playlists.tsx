@@ -72,6 +72,8 @@ export function SmartPlaylistsSection() {
 
   async function play(playlist: SmartPlaylist) {
     setMessage(null);
+    // Inside the click, before the rules are evaluated (see `prime`).
+    player.prime();
     try {
       // Evaluated now, by the server: a listing evaluates nothing. Asking
       // again afterwards shows the count this evaluation found.

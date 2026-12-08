@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import {
   appendToPlaylist,
@@ -43,7 +43,15 @@ export function PlaylistsPage() {
   const [mutationError, setMutationError] = useState<string | null>(null);
   // The latest Play pressed: a card's tracks are read first, and a slower
   // answer for an earlier press must not replace the queue a later one set.
+  // Leaving the page drops a press still waiting, for the same reason: the
+  // listener may have started something else by the time it answers.
   const latestPlay = useRef(0);
+  useEffect(
+    () => () => {
+      latestPlay.current += 1;
+    },
+    [],
+  );
   const { data: value, error } = useQuery(playlistsQuery());
 
   async function create(event: FormEvent) {
@@ -62,6 +70,7 @@ export function PlaylistsPage() {
   async function play(playlist: PlaylistSummary) {
     setMutationError(null);
     const press = ++latestPlay.current;
+    player.prime();
     try {
       const full = await client.fetchQuery(playlistQuery(playlist.id));
       if (press !== latestPlay.current) return;

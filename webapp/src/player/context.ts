@@ -12,6 +12,13 @@ export type PlayerState = {
   playing: boolean;
   error: boolean;
   play: (queue: Song[], index: number) => void;
+  /**
+   * Readies the audio path inside the gesture that asked for playback, for a
+   * caller that must read its tracks before it can `play` them: a browser
+   * starts audio processing only during a click, and once a network read has
+   * come back the click is over, so ReplayGain would stay off for that track.
+   */
+  prime: () => void;
   /** Appends to the end of the queue without disturbing what is playing. */
   enqueue: (songs: Song[]) => void;
   shuffle: boolean;
