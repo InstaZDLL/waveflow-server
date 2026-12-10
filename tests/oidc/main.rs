@@ -107,7 +107,7 @@ async fn plain_account(state: &waveflow_server::AppState, username: &str) -> Uui
 async fn session(state: &waveflow_server::AppState, user: Uuid, origin: SessionOrigin) -> String {
     state
         .auth
-        .issue_session_for_account(user, "Test device", &[], origin, None)
+        .issue_session_for_account(user, "Test device", &[], origin, None, None)
         .await
         .unwrap()
         .access_token

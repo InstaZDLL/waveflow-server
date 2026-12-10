@@ -92,6 +92,21 @@ pub struct AuthUser {
     /// decision 5). `None` for an API token.
     #[serde(skip)]
     pub session_id: Option<Uuid>,
+    /// The API token this request's authority descends from: the token
+    /// itself, when the request arrived on one, or the token that authorized
+    /// the session it arrived on, through the native consent.
+    ///
+    /// The third thing a credential hands on, after its scopes and its
+    /// deadline. A session paired or a token minted by this request is
+    /// recorded under it, and revoking the token revokes them: without it, a
+    /// token revoked because it leaked left behind the phone it had paired
+    /// and the token it had minted, both still working.
+    ///
+    /// `None` for a session a person opened, which is the account itself, and
+    /// for one made before the lineage was recorded. Never serialised, for the
+    /// same reason as the expiry above.
+    #[serde(skip)]
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -175,6 +190,7 @@ impl AuthService {
                 scopes: &[],
                 origin: SessionOrigin::Password,
                 credential_expires_at: None,
+                authorizing_token_id: None,
             },
         )
         .await
@@ -277,7 +293,10 @@ impl AuthService {
     ///
     /// `origin` is how that identity was established — for a redeemed code,
     /// the origin of the consent it carries (RFC-031 decision 7) — and is
-    /// recorded on the session as it is.
+    /// recorded on the session as it is. `credential_expires_at` and
+    /// `authorizing_token_id` are what the consenting credential hands on: the
+    /// deadline the session cannot outlive, and the API token whose
+    /// revocation ends it.
     pub async fn issue_session_for_account(
         &self,
         user_id: Uuid,
@@ -285,6 +304,7 @@ impl AuthService {
         scopes: &[String],
         origin: SessionOrigin,
         credential_expires_at: Option<i64>,
+        authorizing_token_id: Option<Uuid>,
     ) -> Result<AuthTokens, AuthError> {
         let device_name = device_name.trim();
         if device_name.is_empty() || device_name.len() > 120 {
@@ -323,6 +343,7 @@ impl AuthService {
                 scopes,
                 origin,
                 credential_expires_at,
+                authorizing_token_id,
             },
         )
         .await
@@ -362,6 +383,15 @@ impl AuthService {
         if !rotated {
             return Err(AuthError::InvalidRefreshToken);
         }
+        // Asked again now that the rotation is written: the deadlines were
+        // computed before waiting for the writer gate, and near an inherited
+        // deadline that wait can be longer than what was left. The refresh
+        // token presented is spent either way, but it was within the same
+        // milliseconds of its end; answering with tokens already dead would
+        // only defer the refusal to the next request.
+        if access_expires_at <= self::now_ms() {
+            return Err(AuthError::InvalidRefreshToken);
+        }
 
         Ok(AuthTokens {
             access_token,
@@ -380,6 +410,7 @@ impl AuthService {
                 // a delegated or `legacy` session into an interactive one.
                 credential: CredentialKind::Session(session.origin),
                 session_id: Some(session.id),
+                authorizing_token_id: session.authorizing_token_id,
             },
             device_id: session.device_id,
         })
@@ -421,6 +452,7 @@ impl AuthService {
             credential_expires_at: account.credential_expires_at,
             credential: account.credential,
             session_id: account.session_id,
+            authorizing_token_id: account.authorizing_token_id,
         })
     }
 
@@ -437,6 +469,7 @@ impl AuthService {
             scopes,
             origin,
             credential_expires_at,
+            authorizing_token_id,
         } = grant;
         let access_token = security::generate_token("wfa_");
         let refresh_token = security::generate_token("wfr_");
@@ -446,7 +479,8 @@ impl AuthService {
             .session_deadlines(now_ms, credential_expires_at)
             .ok_or(AuthError::InvalidCredentials)?;
         let session_id = Uuid::new_v4();
-        self.db
+        let created = self
+            .db
             .create_session(NewSession {
                 id: session_id,
                 user_id,
@@ -459,9 +493,16 @@ impl AuthService {
                 now_ms,
                 scopes,
                 origin,
+                authorizing_token_id,
             })
             .await
             .map_err(db_unavailable)?;
+        // Refused by the insert when the token it descends from was revoked
+        // after the consent; and asked again afterwards for the same reason as
+        // in `refresh`, the wait for the writer gate.
+        if !created || access_expires_at <= self::now_ms() {
+            return Err(AuthError::InvalidCredentials);
+        }
 
         Ok(AuthTokens {
             access_token,
@@ -478,6 +519,7 @@ impl AuthService {
                 credential_expires_at,
                 credential: CredentialKind::Session(origin),
                 session_id: Some(session_id),
+                authorizing_token_id,
             },
             device_id,
         })
@@ -525,11 +567,13 @@ fn session_deadlines(
 }
 
 /// What a new session is issued under: the scopes that bound it, how it
-/// began, and the deadline of the credential that authorized it, if any.
+/// began, and the deadline and the API token of the credential that
+/// authorized it, if any.
 struct SessionGrant<'a> {
     scopes: &'a [String],
     origin: SessionOrigin,
     credential_expires_at: Option<i64>,
+    authorizing_token_id: Option<Uuid>,
 }
 
 pub fn now_ms() -> i64 {

@@ -231,7 +231,13 @@ async fn a_notice_after_revocation_is_not_sent() {
     // is the account's own, made by a script the revocation did not touch.
     let (_second, other) = state
         .services
-        .create_api_token(owner, &[], "socket-notice", "still valid", &[])
+        .create_api_token(
+            owner,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "socket-notice",
+            "still valid",
+            &[],
+        )
         .await
         .unwrap();
     let mut socket = open(address, &token).await;

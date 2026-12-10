@@ -93,10 +93,7 @@ pub(super) async fn create_token(state: &AppState, args: CreateTokenArgs) -> any
         .services
         .create_api_token(
             actor.id,
-            // The command line holds the whole account authority: it is a
-            // shell on the host, not a credential that could have been
-            // narrowed.
-            &[],
+            crate::services::MintingCredential::OPERATOR,
             &args.username,
             &args.name,
             &args.scopes,

@@ -32,6 +32,10 @@ pub struct NewApiToken<'a> {
     pub token_hash: &'a [u8],
     pub scopes: &'a [String],
     pub expires_at: Option<i64>,
+    /// The API token the request minting this one descends from, if any. See
+    /// [`AccessRecord::authorizing_token_id`]: revoking that token revokes
+    /// this one.
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 impl Database {
@@ -41,8 +45,8 @@ impl Database {
         now_ms: i64,
     ) -> Result<Option<AccessRecord>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT a.id, a.username, a.role, t.scopes_json, t.last_used_at, \
-                    t.expires_at FROM api_token t \
+            "SELECT a.id, a.username, a.role, t.id AS token_id, t.scopes_json, \
+                    t.last_used_at, t.expires_at FROM api_token t \
              JOIN account a ON a.id = t.user_id \
              WHERE t.token_hash = ? AND t.revoked_at IS NULL \
                AND (t.expires_at IS NULL OR t.expires_at > ?) AND a.disabled = 0",
@@ -63,6 +67,9 @@ impl Database {
             credential_expires_at: row.try_get("expires_at")?,
             credential: CredentialKind::ApiToken,
             session_id: None,
+            // The token itself: whatever this request authorizes descends
+            // from it.
+            authorizing_token_id: Some(parse_uuid(row.try_get("token_id")?)?),
         };
         if last_used_at.is_none_or(|last_used| last_used <= now_ms.saturating_sub(60_000)) {
             let _writer = self.writer_guard().await;
@@ -79,7 +86,8 @@ impl Database {
         Ok(Some(account))
     }
 
-    /// Issues a token and returns its record.
+    /// Issues a token and returns its record, or `None` when the token it
+    /// descends from was revoked in the meantime.
     ///
     /// `RETURNING` rather than an insert followed by a read: the caller wants
     /// the row it just wrote, and looking it up afterwards meant listing every
@@ -88,7 +96,7 @@ impl Database {
         &self,
         token: NewApiToken<'_>,
         now_ms: i64,
-    ) -> Result<ApiTokenRecord, sqlx::Error> {
+    ) -> Result<Option<ApiTokenRecord>, sqlx::Error> {
         let NewApiToken {
             actor_id,
             user_id,
@@ -96,6 +104,7 @@ impl Database {
             token_hash,
             scopes,
             expires_at,
+            authorizing_token_id,
         } = token;
         let _writer = self.writer_guard().await;
         let id = Uuid::new_v4();
@@ -103,10 +112,18 @@ impl Database {
         // the table existed — and never written. Nothing minted a bounded
         // token, so every one of them outlived whatever asked for it.
         let mut tx = self.begin_write(&_writer).await?;
-        let row = sqlx::query(
+        // The lineage is checked by the insert itself, under the writer gate
+        // the revocation takes too: the request minting this one was
+        // authenticated before the gate, and its token may have been revoked
+        // since. Checked beforehand, that window would hand out a token the
+        // revocation had already swept past.
+        let authorizing = authorizing_token_id.map(|id| id.to_string());
+        let Some(row) = sqlx::query(
             "INSERT INTO api_token \
-               (id, user_id, name, token_hash, scopes_json, expires_at, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?) \
+               (id, user_id, name, token_hash, scopes_json, expires_at, created_at, \
+                authorizing_token_id) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS \
+               (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL) \
              RETURNING id, name, scopes_json, expires_at, created_at, last_used_at, revoked_at",
         )
         .bind(id.to_string())
@@ -116,8 +133,14 @@ impl Database {
         .bind(encode_scopes(scopes)?)
         .bind(expires_at)
         .bind(now_ms)
-        .fetch_one(&mut *tx)
-        .await?;
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
         // In the same transaction as the row it describes, the way the
         // revocation beside it already is. Revoking a credential left an audit
         // entry and registering one left none, which is the wrong half to
@@ -133,7 +156,7 @@ impl Database {
         )
         .await?;
         tx.commit().await?;
-        api_token_from_row(row)
+        api_token_from_row(row).map(Some)
     }
 
     pub async fn revoke_api_token_by_hash(
@@ -142,15 +165,20 @@ impl Database {
         now_ms: i64,
     ) -> Result<bool, sqlx::Error> {
         let _writer = self.writer_guard().await;
-        let result = sqlx::query(
+        let mut tx = self.begin_write(&_writer).await?;
+        let revoked: Option<String> = sqlx::query_scalar(
             "UPDATE api_token SET revoked_at = ? \
-             WHERE token_hash = ? AND revoked_at IS NULL",
+             WHERE token_hash = ? AND revoked_at IS NULL RETURNING id",
         )
         .bind(now_ms)
         .bind(token_hash)
-        .execute(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
-        Ok(result.rows_affected() == 1)
+        if let Some(id) = &revoked {
+            revoke_descendants(&mut tx, id, now_ms).await?;
+        }
+        tx.commit().await?;
+        Ok(revoked.is_some())
     }
 
     /// The tokens issued to one account, newest first, secrets excluded.
@@ -180,6 +208,9 @@ impl Database {
     /// an administrator cannot revoke a token by naming the wrong owner, and a
     /// token already revoked answers the same as one that never existed: the
     /// caller asked for it to stop working, and it does not.
+    ///
+    /// What the token authorized goes with it, in the same transaction: see
+    /// [`revoke_descendants`].
     pub async fn revoke_api_token(
         &self,
         actor_id: Uuid,
@@ -200,6 +231,7 @@ impl Database {
         .await?;
         let revoked = result.rows_affected() == 1;
         if revoked {
+            revoke_descendants(&mut tx, &token_id.to_string(), now_ms).await?;
             insert_audit(
                 &mut tx,
                 Some(actor_id),
@@ -212,6 +244,64 @@ impl Database {
         tx.commit().await?;
         Ok(revoked)
     }
+}
+
+/// Ends what a revoked token authorized: the tokens minted from it, in turn,
+/// and every session and unspent authorization code descending from any of
+/// them.
+///
+/// A token hands on its scopes and its deadline to what it authorizes, and
+/// this is the third thing: a credential cannot outlive the revocation of the
+/// one it came from. Without it, revoking a token that had paired a phone or
+/// minted another left both working, and the revocation an account made to
+/// stop a leaked token stopped only that token.
+///
+/// A code is marked spent rather than deleted, as the provider-only mode does,
+/// so its presentation answers the way any spent code does. Rows written
+/// before the lineage was recorded name no token and are not reached.
+async fn revoke_descendants(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    token_id: &str,
+    now_ms: i64,
+) -> Result<(), sqlx::Error> {
+    // `UNION`, not `UNION ALL`: a token cannot be its own ancestor, since it
+    // names one that existed before it, but the walk must not depend on that.
+    let lineage: Vec<String> = sqlx::query_scalar(
+        "WITH RECURSIVE lineage(id) AS ( \
+           SELECT ? UNION \
+           SELECT t.id FROM api_token t JOIN lineage l ON t.authorizing_token_id = l.id) \
+         SELECT id FROM lineage",
+    )
+    .bind(token_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let lineage =
+        serde_json::to_string(&lineage).map_err(|error| sqlx::Error::Encode(error.into()))?;
+    sqlx::query(
+        "UPDATE api_token SET revoked_at = ? \
+         WHERE revoked_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(now_ms)
+    .bind(&lineage)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE session SET revoked_at = ? \
+         WHERE revoked_at IS NULL AND authorizing_token_id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(now_ms)
+    .bind(&lineage)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE oauth_authorization SET redeemed_at = ? \
+         WHERE redeemed_at IS NULL AND authorizing_token_id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(now_ms)
+    .bind(&lineage)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 fn api_token_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ApiTokenRecord, sqlx::Error> {

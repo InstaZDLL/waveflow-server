@@ -169,17 +169,35 @@ async fn an_artists_most_played_comes_from_local_history_on_both_surfaces() {
     let bells = artist("Harbour Bells");
     let (_record, owner_token) = state
         .services
-        .create_api_token(owner, &[], "lamp-owner", "owner reader", &[])
+        .create_api_token(
+            owner,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "lamp-owner",
+            "owner reader",
+            &[],
+        )
         .await
         .unwrap();
     let (_record, listener_token) = state
         .services
-        .create_api_token(listener, &[], "lamp-listener", "listener reader", &[])
+        .create_api_token(
+            listener,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "lamp-listener",
+            "listener reader",
+            &[],
+        )
         .await
         .unwrap();
     let (_record, stranger_token) = state
         .services
-        .create_api_token(stranger, &[], "lamp-stranger", "stranger reader", &[])
+        .create_api_token(
+            stranger,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "lamp-stranger",
+            "stranger reader",
+            &[],
+        )
         .await
         .unwrap();
     let router = waveflow_server::app(&config, state);

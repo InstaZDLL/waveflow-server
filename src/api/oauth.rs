@@ -68,6 +68,7 @@ pub async fn oauth_authorize(
                 // A session hands on how it began; an API token's consent is
                 // delegated, since no person signed in to give it.
                 origin: user.credential.consent_origin(),
+                authorizing_token_id: user.authorizing_token_id,
             },
         )
         .await
@@ -105,6 +106,7 @@ pub async fn oauth_token(
             &grant.scopes,
             grant.origin,
             grant.credential_expires_at,
+            grant.authorizing_token_id,
         )
         .await
         .map(Json)

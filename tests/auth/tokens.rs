@@ -26,6 +26,7 @@ async fn long_lived_native_api_tokens_authenticate_and_honor_revocation() {
                 token_hash: &security::token_hash(&token),
                 scopes: &[],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -111,11 +112,13 @@ async fn an_account_manages_its_own_clients_and_cannot_widen_one() {
                 token_hash: &security::token_hash(&security::generate_token("wfapi_")),
                 scopes: &[],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .expect("no lineage to refuse it");
     // A deliberately narrowed credential of this account own, which is what
     // the widening rule is about.
     let narrowed = security::generate_token("wfapi_");
@@ -130,6 +133,7 @@ async fn an_account_manages_its_own_clients_and_cannot_widen_one() {
                 token_hash: &security::token_hash(&narrowed),
                 scopes: &["write".to_owned()],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -313,6 +317,7 @@ async fn a_self_minted_credential_expires_and_the_admin_path_is_bounded_too() {
                 token_hash: &security::token_hash(&narrow_admin),
                 scopes: &["admin".to_owned()],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -413,6 +418,7 @@ async fn a_self_minted_credential_expires_and_the_admin_path_is_bounded_too() {
                 token_hash: &security::token_hash(&short_lived),
                 scopes: &[],
                 expires_at: Some(tomorrow),
+                authorizing_token_id: None,
             },
             now,
         )

@@ -114,6 +114,7 @@ impl DomainServices {
                 credential_expires_at: request.credential_expires_at,
                 scopes: request.scopes,
                 origin: request.origin,
+                authorizing_token_id: request.authorizing_token_id,
             })
             .await?;
         Ok(crate::auth::oauth::redirect_with_code(

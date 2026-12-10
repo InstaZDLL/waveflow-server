@@ -138,7 +138,13 @@ async fn an_m3u_import_places_what_it_can_and_reports_the_rest() {
     let router = waveflow_server::app(&config, state.clone());
     let (_record, token) = state
         .services
-        .create_api_token(owner, &[], "import-owner", "importer", &[])
+        .create_api_token(
+            owner,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "import-owner",
+            "importer",
+            &[],
+        )
         .await
         .unwrap();
     let import = |uri: String, body: Vec<u8>, token: String| {
@@ -527,7 +533,13 @@ async fn an_m3u_import_places_what_it_can_and_reports_the_rest() {
     // refusal is the same 404 a missing one would answer.
     let (_record, foreign_token) = state
         .services
-        .create_api_token(stranger, &[], "import-stranger", "intruder", &[])
+        .create_api_token(
+            stranger,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "import-stranger",
+            "intruder",
+            &[],
+        )
         .await
         .unwrap();
     let refused = router

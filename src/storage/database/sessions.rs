@@ -33,6 +33,9 @@ pub struct SessionRecord {
     pub scopes: Vec<String>,
     /// How the session began; a refresh keeps it, since it rotates this row.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 pub struct AccessRecord {
@@ -53,6 +56,14 @@ pub struct AccessRecord {
     pub credential: CredentialKind,
     /// The session's id, when the request arrived on one.
     pub session_id: Option<Uuid>,
+    /// The API token this request's authority descends from: the token
+    /// itself, when the request arrived on one, or the token that authorized
+    /// the session it arrived on. `None` for a session a person opened, and
+    /// for one made before the lineage was recorded.
+    ///
+    /// Whatever this request authorizes or mints is recorded under it, so that
+    /// revoking the token revokes that too.
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +83,9 @@ pub struct NewSession<'a> {
     /// How it began. Always named: the column's default, `legacy`, is for the
     /// rows that predate it.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +104,9 @@ pub struct NewAuthorization<'a> {
     /// The origin of the credential that consented, handed to the session
     /// this grant is redeemed for.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -105,6 +122,9 @@ pub struct AuthorizationRecord {
     /// Handed on likewise, so a session is never more interactive than the
     /// consent that made it.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 /// What switching the provider-only mode on ended, at one boot.
@@ -169,8 +189,9 @@ impl Database {
         sqlx::query(
             "INSERT INTO oauth_authorization \
                (code_hash, user_id, client_id, redirect_uri, code_challenge, device_name, \
-                created_at, expires_at, scopes_json, origin, credential_expires_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                created_at, expires_at, scopes_json, origin, credential_expires_at, \
+                authorizing_token_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(grant.code_hash.as_slice())
         .bind(grant.user_id.to_string())
@@ -183,6 +204,7 @@ impl Database {
         .bind(encode_scopes(grant.scopes)?)
         .bind(grant.origin.as_str())
         .bind(grant.credential_expires_at)
+        .bind(grant.authorizing_token_id.map(|id| id.to_string()))
         .execute(&mut *tx)
         .await?;
         // Delegating access to another application is exactly the kind of event
@@ -220,7 +242,7 @@ impl Database {
             "UPDATE oauth_authorization SET redeemed_at = ? \
              WHERE code_hash = ? AND redeemed_at IS NULL AND expires_at > ? \
              RETURNING user_id, client_id, redirect_uri, code_challenge, device_name, \
-                       scopes_json, origin, credential_expires_at",
+                       scopes_json, origin, credential_expires_at, authorizing_token_id",
         )
         .bind(now_ms)
         .bind(code_hash)
@@ -237,6 +259,7 @@ impl Database {
                 credential_expires_at: row.try_get("credential_expires_at")?,
                 scopes: decode_scopes(row.try_get("scopes_json")?)?,
                 origin: SessionOrigin::parse(row.try_get("origin")?)?,
+                authorizing_token_id: parse_optional_uuid(row.try_get("authorizing_token_id")?)?,
             })
         })
         .transpose()
@@ -298,13 +321,24 @@ impl Database {
         Ok(id)
     }
 
-    pub async fn create_session(&self, session: NewSession<'_>) -> Result<(), sqlx::Error> {
+    /// Records a session, or answers `false` without writing when the API
+    /// token it descends from has been revoked.
+    ///
+    /// The check is part of the insert, under the writer gate the revocation
+    /// takes too: a code redeemed before the revocation, or a request
+    /// authenticated before it, reaches here afterwards, and a check made
+    /// before the gate would let it open a session the revocation had already
+    /// swept past.
+    pub async fn create_session(&self, session: NewSession<'_>) -> Result<bool, sqlx::Error> {
         let _writer = self.writer_guard().await;
-        sqlx::query(
+        let authorizing = session.authorizing_token_id.map(|id| id.to_string());
+        let result = sqlx::query(
             "INSERT INTO session \
              (id, user_id, device_id, access_token_hash, refresh_token_hash, access_expires_at, \
-              refresh_expires_at, created_at, last_used_at, scopes_json, origin, credential_expires_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              refresh_expires_at, created_at, last_used_at, scopes_json, origin, \
+              credential_expires_at, authorizing_token_id) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS \
+               (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL)",
         )
         .bind(session.id.to_string())
         .bind(session.user_id.to_string())
@@ -318,9 +352,12 @@ impl Database {
         .bind(encode_scopes(session.scopes)?)
         .bind(session.origin.as_str())
         .bind(session.credential_expires_at)
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .bind(&authorizing)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(result.rows_affected() == 1)
     }
 
     pub async fn session_by_refresh_hash(
@@ -330,7 +367,7 @@ impl Database {
     ) -> Result<Option<SessionRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT s.id, s.user_id, s.device_id, a.username, a.role, s.refresh_expires_at, \
-                    s.scopes_json, s.origin, s.credential_expires_at \
+                    s.scopes_json, s.origin, s.credential_expires_at, s.authorizing_token_id \
              FROM session s JOIN account a ON a.id = s.user_id \
              WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL \
                AND s.refresh_expires_at > ? AND a.disabled = 0",
@@ -349,7 +386,7 @@ impl Database {
     ) -> Result<Option<AccessRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT a.id, a.username, a.role, s.scopes_json, s.origin, s.id AS session_id, \
-                    s.credential_expires_at \
+                    s.credential_expires_at, s.authorizing_token_id \
              FROM session s \
              JOIN account a ON a.id = s.user_id \
              JOIN device d ON d.id = s.device_id \
@@ -369,6 +406,7 @@ impl Database {
                 credential_expires_at: row.try_get("credential_expires_at")?,
                 credential: CredentialKind::Session(SessionOrigin::parse(row.try_get("origin")?)?),
                 session_id: Some(parse_uuid(row.try_get("session_id")?)?),
+                authorizing_token_id: parse_optional_uuid(row.try_get("authorizing_token_id")?)?,
             })
         })
         .transpose()
@@ -501,7 +539,12 @@ fn session_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SessionRecord, sqlx:
         credential_expires_at: row.try_get("credential_expires_at")?,
         scopes: decode_scopes(row.try_get("scopes_json")?)?,
         origin: SessionOrigin::parse(row.try_get("origin")?)?,
+        authorizing_token_id: parse_optional_uuid(row.try_get("authorizing_token_id")?)?,
     })
+}
+
+fn parse_optional_uuid(value: Option<String>) -> Result<Option<Uuid>, sqlx::Error> {
+    value.map(parse_uuid).transpose()
 }
 
 /// Scopes are stored as a JSON array so a credential's limit travels as one

@@ -144,6 +144,7 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
                 token_hash: &security::token_hash(&bounded),
                 scopes: &bounded_scopes,
                 expires_at: Some(deadline),
+                authorizing_token_id: None,
             },
             issued_at,
         )
@@ -418,6 +419,7 @@ async fn a_paired_session_hands_its_tokens_deadline_on() {
                 token_hash: &security::token_hash(&parent),
                 scopes: &[],
                 expires_at: Some(deadline),
+                authorizing_token_id: None,
             },
             issued_at,
         )
