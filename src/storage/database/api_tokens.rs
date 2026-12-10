@@ -87,7 +87,8 @@ impl Database {
     }
 
     /// Issues a token and returns its record, or `None` when the token it
-    /// descends from was revoked in the meantime.
+    /// descends from was revoked in the meantime, or when its deadline had
+    /// passed by the time the writer gate was taken.
     ///
     /// `RETURNING` rather than an insert followed by a read: the caller wants
     /// the row it just wrote, and looking it up afterwards meant listing every
@@ -117,13 +118,21 @@ impl Database {
         // authenticated before the gate, and its token may have been revoked
         // since. Checked beforehand, that window would hand out a token the
         // revocation had already swept past.
+        //
+        // The deadline likewise, against a clock read once the gate is held:
+        // one inherited from the caller can pass during the wait, and a token
+        // dead on arrival would be answered as created and refused at its
+        // first use.
         let authorizing = authorizing_token_id.map(|id| id.to_string());
+        let gate_taken_at = crate::auth::authentication::now_ms();
         let Some(row) = sqlx::query(
             "INSERT INTO api_token \
                (id, user_id, name, token_hash, scopes_json, expires_at, created_at, \
                 authorizing_token_id) \
-             SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS \
-               (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ? \
+             WHERE (? IS NULL OR ? > ?) \
+               AND (? IS NULL OR EXISTS \
+                 (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL)) \
              RETURNING id, name, scopes_json, expires_at, created_at, last_used_at, revoked_at",
         )
         .bind(id.to_string())
@@ -134,6 +143,9 @@ impl Database {
         .bind(expires_at)
         .bind(now_ms)
         .bind(&authorizing)
+        .bind(expires_at)
+        .bind(expires_at)
+        .bind(gate_taken_at)
         .bind(&authorizing)
         .bind(&authorizing)
         .fetch_optional(&mut *tx)
@@ -264,15 +276,32 @@ pub(crate) async fn revoke_descendants(
     token_id: &str,
     now_ms: i64,
 ) -> Result<(), sqlx::Error> {
-    // `UNION`, not `UNION ALL`: a token cannot be its own ancestor, since it
-    // names one that existed before it, but the walk must not depend on that.
+    revoke_lineage(tx, &[token_id.to_owned()], now_ms).await
+}
+
+/// [`revoke_descendants`] for several tokens at once, in one walk: the
+/// lineages of two roots can share descendants, and a walk per root visited
+/// those again for every root above them.
+async fn revoke_lineage(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    roots: &[String],
+    now_ms: i64,
+) -> Result<(), sqlx::Error> {
+    if roots.is_empty() {
+        return Ok(());
+    }
+    let roots = serde_json::to_string(roots).map_err(|error| sqlx::Error::Encode(error.into()))?;
+    // `UNION`, not `UNION ALL`: it drops an id already reached, whether from
+    // another root or, were the lineage ever to loop, from the token itself.
+    // A token cannot be its own ancestor, since it names one that existed
+    // before it, but the walk must not depend on that.
     let lineage: Vec<String> = sqlx::query_scalar(
         "WITH RECURSIVE lineage(id) AS ( \
-           SELECT ? UNION \
+           SELECT value FROM json_each(?) UNION \
            SELECT t.id FROM api_token t JOIN lineage l ON t.authorizing_token_id = l.id) \
          SELECT id FROM lineage",
     )
-    .bind(token_id)
+    .bind(&roots)
     .fetch_all(&mut **tx)
     .await?;
     let lineage =
@@ -321,10 +350,7 @@ pub(crate) async fn revoke_lineage_of_account(
         .bind(account_id)
         .fetch_all(&mut **tx)
         .await?;
-    for token in tokens {
-        revoke_descendants(tx, &token, now_ms).await?;
-    }
-    Ok(())
+    revoke_lineage(tx, &tokens, now_ms).await
 }
 
 fn api_token_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ApiTokenRecord, sqlx::Error> {

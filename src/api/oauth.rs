@@ -72,7 +72,13 @@ pub async fn oauth_authorize(
             },
         )
         .await
-        .map_err(service_error)?;
+        .map_err(|error| match error {
+            // The token the caller authenticated with was revoked while this
+            // request waited for the writer gate: answered as that token now
+            // is, rather than as a missing resource.
+            crate::services::ServiceError::Forbidden => ApiError::Unauthorized,
+            other => service_error(other),
+        })?;
     Ok(Json(AuthorizeResponse { redirect_to }))
 }
 

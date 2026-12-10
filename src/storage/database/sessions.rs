@@ -70,13 +70,13 @@ pub struct AccessRecord {
 pub struct NewSession<'a> {
     pub id: Uuid,
     pub user_id: Uuid,
+    /// The device the session is opened for, recorded with it under this id
+    /// and this name.
     pub device_id: Uuid,
+    pub device_name: &'a str,
     pub access_token_hash: &'a [u8],
     pub refresh_token_hash: &'a [u8],
-    pub access_expires_at: i64,
-    pub refresh_expires_at: i64,
     pub credential_expires_at: Option<i64>,
-    pub now_ms: i64,
     /// Carried from the credential that issued this session, so it can never
     /// be broader than what asked for it.
     pub scopes: &'a [String],
@@ -86,6 +86,19 @@ pub struct NewSession<'a> {
     /// The API token this credential descends from, if any; see
     /// [`AccessRecord::authorizing_token_id`].
     pub authorizing_token_id: Option<Uuid>,
+}
+
+/// When a session is written and the two deadlines it is written with.
+///
+/// Computed under the writer gate, by the closure the issuer hands to
+/// [`Database::create_device_session`] and [`Database::rotate_session`]:
+/// computed before it, the wait for the gate came out of the access token's
+/// lifetime, and near an inherited deadline could leave it none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionTimes {
+    pub now_ms: i64,
+    pub access_expires_at: i64,
+    pub refresh_expires_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -335,16 +348,37 @@ impl Database {
         Ok(id)
     }
 
-    /// Records a session, or answers `false` without writing when the API
-    /// token it descends from has been revoked.
+    /// Records a device and the session opened for it, together or not at
+    /// all, and answers the times they were written with; `None`, having
+    /// written nothing, when `times` finds no time left or the API token the
+    /// session descends from has been revoked.
     ///
-    /// The check is part of the insert, under the writer gate the revocation
-    /// takes too: a code redeemed before the revocation, or a request
-    /// authenticated before it, reaches here afterwards, and a check made
-    /// before the gate would let it open a session the revocation had already
-    /// swept past.
-    pub async fn create_session(&self, session: NewSession<'_>) -> Result<bool, sqlx::Error> {
-        let _writer = self.writer_guard().await;
+    /// Both are asked under the writer gate the revocation takes too. A code
+    /// redeemed before the revocation, or a request authenticated before it,
+    /// reaches here afterwards, and a check made before the gate would let it
+    /// open a session the revocation had already swept past; the deadlines,
+    /// computed before it, would have lost the wait. One transaction, so a
+    /// refused session leaves no device behind it.
+    pub async fn create_device_session(
+        &self,
+        session: NewSession<'_>,
+        times: impl FnOnce() -> Option<SessionTimes>,
+    ) -> Result<Option<SessionTimes>, sqlx::Error> {
+        let writer = self.writer_guard().await;
+        let Some(times) = times() else {
+            return Ok(None);
+        };
+        let mut tx = self.begin_write(&writer).await?;
+        sqlx::query(
+            "INSERT INTO device (id, user_id, name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(session.device_id.to_string())
+        .bind(session.user_id.to_string())
+        .bind(session.device_name.trim())
+        .bind(times.now_ms)
+        .bind(times.now_ms)
+        .execute(&mut *tx)
+        .await?;
         let authorizing = session.authorizing_token_id.map(|id| id.to_string());
         let result = sqlx::query(
             "INSERT INTO session \
@@ -359,19 +393,24 @@ impl Database {
         .bind(session.device_id.to_string())
         .bind(session.access_token_hash)
         .bind(session.refresh_token_hash)
-        .bind(session.access_expires_at)
-        .bind(session.refresh_expires_at)
-        .bind(session.now_ms)
-        .bind(session.now_ms)
+        .bind(times.access_expires_at)
+        .bind(times.refresh_expires_at)
+        .bind(times.now_ms)
+        .bind(times.now_ms)
         .bind(encode_scopes(session.scopes)?)
         .bind(session.origin.as_str())
         .bind(session.credential_expires_at)
         .bind(&authorizing)
         .bind(&authorizing)
         .bind(&authorizing)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(result.rows_affected() == 1)
+        if result.rows_affected() != 1 {
+            // Dropped uncommitted: the device goes with the session.
+            return Ok(None);
+        }
+        tx.commit().await?;
+        Ok(Some(times))
     }
 
     pub async fn session_by_refresh_hash(
@@ -476,18 +515,25 @@ impl Database {
         Ok(row.is_some())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Replaces a session's token pair, if `expected_refresh_hash` is still
+    /// its live refresh token, and answers the times it was written with.
+    ///
+    /// `None`, having written nothing, when the session moved on or `times`
+    /// finds no time left: asked under the writer gate, so the refresh token
+    /// presented is spent only on a rotation that hands back an access token
+    /// still alive.
     pub async fn rotate_session(
         &self,
         session_id: Uuid,
         expected_refresh_hash: &[u8],
         access_hash: &[u8],
         refresh_hash: &[u8],
-        access_expires_at: i64,
-        refresh_expires_at: i64,
-        now_ms: i64,
-    ) -> Result<bool, sqlx::Error> {
+        times: impl FnOnce() -> Option<SessionTimes>,
+    ) -> Result<Option<SessionTimes>, sqlx::Error> {
         let _writer = self.writer_guard().await;
+        let Some(times) = times() else {
+            return Ok(None);
+        };
         let result = sqlx::query(
             "UPDATE session SET access_token_hash = ?, refresh_token_hash = ?, \
                 access_expires_at = ?, refresh_expires_at = ?, last_used_at = ? \
@@ -496,15 +542,15 @@ impl Database {
         )
         .bind(access_hash)
         .bind(refresh_hash)
-        .bind(access_expires_at)
-        .bind(refresh_expires_at)
-        .bind(now_ms)
+        .bind(times.access_expires_at)
+        .bind(times.refresh_expires_at)
+        .bind(times.now_ms)
         .bind(session_id.to_string())
         .bind(expected_refresh_hash)
-        .bind(now_ms)
+        .bind(times.now_ms)
         .execute(&self.pool)
         .await?;
-        Ok(result.rows_affected() == 1)
+        Ok((result.rows_affected() == 1).then_some(times))
     }
 
     pub async fn revoke_session_by_access_hash(

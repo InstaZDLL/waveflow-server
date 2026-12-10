@@ -8,7 +8,9 @@ use crate::{
     auth::security,
     auth::sign_in::{self, Refusal, SignInGuard, Surface},
     config::Config,
-    storage::database::{AccountRole, CredentialKind, Database, NewSession, SessionOrigin},
+    storage::database::{
+        AccountRole, CredentialKind, Database, NewSession, SessionOrigin, SessionTimes,
+    },
 };
 
 #[derive(Clone)]
@@ -173,18 +175,11 @@ impl AuthService {
         }
         let account = self.checked_password(username, password, client).await?;
 
-        let now_ms = now_ms();
-        let device_id = self
-            .db
-            .create_device(account.id, device_name, now_ms)
-            .await
-            .map_err(db_unavailable)?;
         self.issue_new_session(
             account.id,
             account.username,
             account.role,
-            device_id,
-            now_ms,
+            device_name,
             SessionGrant {
                 // A password login is the account itself: nothing narrows it.
                 scopes: &[],
@@ -319,26 +314,13 @@ impl AuthService {
         if account.disabled {
             return Err(AuthError::InvalidCredentials);
         }
-        let now_ms = now_ms();
-        // Asked before the device is recorded: a grant whose deadline leaves
-        // the session no time pairs nothing.
-        if self
-            .session_deadlines(now_ms, credential_expires_at)
-            .is_none()
-        {
-            return Err(AuthError::InvalidCredentials);
-        }
-        let device_id = self
-            .db
-            .create_device(account.id, device_name, now_ms)
-            .await
-            .map_err(db_unavailable)?;
+        // A grant whose deadline leaves the session no time pairs nothing:
+        // the device is recorded with the session or not at all.
         self.issue_new_session(
             account.id,
             account.username,
             account.role,
-            device_id,
-            now_ms,
+            device_name,
             SessionGrant {
                 scopes,
                 origin,
@@ -351,53 +333,40 @@ impl AuthService {
 
     pub async fn refresh(&self, refresh_token: &str) -> Result<AuthTokens, AuthError> {
         let expected_hash = security::token_hash(refresh_token);
-        let now_ms = now_ms();
         let session = self
             .db
-            .session_by_refresh_hash(&expected_hash, now_ms)
+            .session_by_refresh_hash(&expected_hash, now_ms())
             .await
             .map_err(db_unavailable)?
-            .ok_or(AuthError::InvalidRefreshToken)?;
-        // Before the rotation, which would spend the refresh token presented.
-        let (access_expires_at, refresh_expires_at) = self
-            .session_deadlines(now_ms, session.credential_expires_at)
             .ok_or(AuthError::InvalidRefreshToken)?;
 
         let access_token = security::generate_token("wfa_");
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
         let refresh_hash = security::token_hash(&refresh_token);
-        let rotated = self
+        // The deadlines are computed under the writer gate, after the wait for
+        // it, and checked before the refresh token presented is spent: a
+        // rotation that would hand back an access token already dead writes
+        // nothing, and that refresh token can still be presented.
+        let credential_expires_at = session.credential_expires_at;
+        let times = self
             .db
             .rotate_session(
                 session.id,
                 &expected_hash,
                 &access_hash,
                 &refresh_hash,
-                access_expires_at,
-                refresh_expires_at,
-                now_ms,
+                || self.session_times(credential_expires_at),
             )
             .await
-            .map_err(db_unavailable)?;
-        if !rotated {
-            return Err(AuthError::InvalidRefreshToken);
-        }
-        // Asked again now that the rotation is written: the deadlines were
-        // computed before waiting for the writer gate, and near an inherited
-        // deadline that wait can be longer than what was left. The refresh
-        // token presented is spent either way, but it was within the same
-        // milliseconds of its end; answering with tokens already dead would
-        // only defer the refusal to the next request.
-        if access_expires_at <= self::now_ms() {
-            return Err(AuthError::InvalidRefreshToken);
-        }
+            .map_err(db_unavailable)?
+            .ok_or(AuthError::InvalidRefreshToken)?;
 
         Ok(AuthTokens {
             access_token,
             refresh_token,
             token_type: "Bearer",
-            expires_in: ((access_expires_at - now_ms) / 1_000) as u64,
+            expires_in: ((times.access_expires_at - times.now_ms) / 1_000) as u64,
             user: AuthUser {
                 id: session.user_id,
                 username: session.username,
@@ -461,8 +430,7 @@ impl AuthService {
         user_id: Uuid,
         username: String,
         role: AccountRole,
-        device_id: Uuid,
-        now_ms: i64,
+        device_name: &str,
         grant: SessionGrant<'_>,
     ) -> Result<AuthTokens, AuthError> {
         let SessionGrant {
@@ -475,40 +443,37 @@ impl AuthService {
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
         let refresh_hash = security::token_hash(&refresh_token);
-        let (access_expires_at, refresh_expires_at) = self
-            .session_deadlines(now_ms, credential_expires_at)
-            .ok_or(AuthError::InvalidCredentials)?;
         let session_id = Uuid::new_v4();
-        let created = self
+        let device_id = Uuid::new_v4();
+        // Refused, with nothing written, when the token it descends from was
+        // revoked after the consent or the deadline it inherits leaves it no
+        // time once the writer gate is taken.
+        let times = self
             .db
-            .create_session(NewSession {
-                id: session_id,
-                user_id,
-                device_id,
-                access_token_hash: &access_hash,
-                refresh_token_hash: &refresh_hash,
-                access_expires_at,
-                refresh_expires_at,
-                credential_expires_at,
-                now_ms,
-                scopes,
-                origin,
-                authorizing_token_id,
-            })
+            .create_device_session(
+                NewSession {
+                    id: session_id,
+                    user_id,
+                    device_id,
+                    device_name,
+                    access_token_hash: &access_hash,
+                    refresh_token_hash: &refresh_hash,
+                    credential_expires_at,
+                    scopes,
+                    origin,
+                    authorizing_token_id,
+                },
+                || self.session_times(credential_expires_at),
+            )
             .await
-            .map_err(db_unavailable)?;
-        // Refused by the insert when the token it descends from was revoked
-        // after the consent; and asked again afterwards for the same reason as
-        // in `refresh`, the wait for the writer gate.
-        if !created || access_expires_at <= self::now_ms() {
-            return Err(AuthError::InvalidCredentials);
-        }
+            .map_err(db_unavailable)?
+            .ok_or(AuthError::InvalidCredentials)?;
 
         Ok(AuthTokens {
             access_token,
             refresh_token,
             token_type: "Bearer",
-            expires_in: ((access_expires_at - now_ms) / 1_000) as u64,
+            expires_in: ((times.access_expires_at - times.now_ms) / 1_000) as u64,
             user: AuthUser {
                 id: user_id,
                 username,
@@ -525,17 +490,21 @@ impl AuthService {
         })
     }
 
-    fn session_deadlines(
-        &self,
-        now_ms: i64,
-        credential_expires_at: Option<i64>,
-    ) -> Option<(i64, i64)> {
+    /// A session's times, read from the clock when it is called: handed to
+    /// the database, which calls it under the writer gate.
+    fn session_times(&self, credential_expires_at: Option<i64>) -> Option<SessionTimes> {
+        let now_ms = now_ms();
         session_deadlines(
             now_ms,
             credential_expires_at,
             self.access_ttl_ms,
             self.refresh_ttl_ms,
         )
+        .map(|(access_expires_at, refresh_expires_at)| SessionTimes {
+            now_ms,
+            access_expires_at,
+            refresh_expires_at,
+        })
     }
 }
 

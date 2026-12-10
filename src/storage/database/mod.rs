@@ -33,7 +33,7 @@ pub use session_id_tokens::EndedSession;
 pub use session_origin::{CredentialKind, SessionOrigin};
 pub use sessions::{
     AccessRecord, AuthorizationRecord, LiveCredential, NewAuthorization, NewSession,
-    ProviderOnlyEnforced, SessionRecord,
+    ProviderOnlyEnforced, SessionRecord, SessionTimes,
 };
 pub use subsonic_credentials::SubsonicCredentialStatus;
 pub(crate) use sync_operations::SyncOperationReservation;
