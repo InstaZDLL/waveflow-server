@@ -180,18 +180,25 @@ impl Database {
         })
     }
 
+    /// Records a consent, or answers `false` without writing when the API
+    /// token it descends from has been revoked: the revocation spent the
+    /// codes it found, and one written after it would be handed to a client
+    /// that could never redeem it. Checked by the insert, as in
+    /// `create_session`.
     pub async fn create_authorization(
         &self,
         grant: NewAuthorization<'_>,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<bool, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
-        sqlx::query(
+        let authorizing = grant.authorizing_token_id.map(|id| id.to_string());
+        let inserted = sqlx::query(
             "INSERT INTO oauth_authorization \
                (code_hash, user_id, client_id, redirect_uri, code_challenge, device_name, \
                 created_at, expires_at, scopes_json, origin, credential_expires_at, \
                 authorizing_token_id) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS \
+               (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL)",
         )
         .bind(grant.code_hash.as_slice())
         .bind(grant.user_id.to_string())
@@ -204,9 +211,16 @@ impl Database {
         .bind(encode_scopes(grant.scopes)?)
         .bind(grant.origin.as_str())
         .bind(grant.credential_expires_at)
-        .bind(grant.authorizing_token_id.map(|id| id.to_string()))
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .bind(&authorizing)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected()
+            == 1;
+        if !inserted {
+            return Ok(false);
+        }
         // Delegating access to another application is exactly the kind of event
         // the audit trail exists for, alongside account and credential changes.
         insert_audit(
@@ -218,7 +232,7 @@ impl Database {
         )
         .await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     /// Claims a grant for redemption, atomically marking it used.

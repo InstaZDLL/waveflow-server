@@ -29,8 +29,10 @@ Without it the listing is what it was.
   after it was revoked, since nothing recorded where they came from. Each now
   names the token it descends from, and a revocation reaches all of them at
   once, along with any consent the token gave that was not yet redeemed.
-  Credentials made before the upgrade carry no such record and are not
-  reached.
+  Deleting an account does the same for every token it held, so what an
+  administrator's token minted for another account ends with the
+  administrator's account. Credentials made before the upgrade carry no such
+  record and are not reached.
 - **The administration route no longer mints a token past its caller's
   deadline.** `POST /api/v2/admin/users/{username}/tokens` gave a token without
   an expiry whatever asked for it, so an administrator signed in with an

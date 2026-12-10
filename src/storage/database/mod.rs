@@ -25,6 +25,7 @@ mod subsonic_credentials;
 mod sync_operations;
 
 pub use accounts::{AccountRecord, AccountRole};
+pub(crate) use api_tokens::revoke_lineage_of_account;
 pub use api_tokens::{ApiTokenRecord, NewApiToken};
 pub use keys::{KeyMaterial, Rekey};
 pub use libraries::{LibraryRole, LibraryVisibility};

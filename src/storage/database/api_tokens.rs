@@ -210,7 +210,7 @@ impl Database {
     /// caller asked for it to stop working, and it does not.
     ///
     /// What the token authorized goes with it, in the same transaction: see
-    /// [`revoke_descendants`].
+    /// `revoke_descendants`.
     pub async fn revoke_api_token(
         &self,
         actor_id: Uuid,
@@ -259,7 +259,7 @@ impl Database {
 /// A code is marked spent rather than deleted, as the provider-only mode does,
 /// so its presentation answers the way any spent code does. Rows written
 /// before the lineage was recorded name no token and are not reached.
-async fn revoke_descendants(
+pub(crate) async fn revoke_descendants(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     token_id: &str,
     now_ms: i64,
@@ -301,6 +301,29 @@ async fn revoke_descendants(
     .bind(&lineage)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// Ends what an account's tokens authorized beyond the account itself, before
+/// it is deleted.
+///
+/// Its own tokens and sessions go with it by cascade, but a token its
+/// administrator minted for another account, and what that one paired, belong
+/// to that account and would outlive the credential that authorized them;
+/// the lineage's foreign keys only clear the link. Deleting the account is the
+/// end of every credential it held, so it ends theirs too.
+pub(crate) async fn revoke_lineage_of_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    account_id: &str,
+    now_ms: i64,
+) -> Result<(), sqlx::Error> {
+    let tokens: Vec<String> = sqlx::query_scalar("SELECT id FROM api_token WHERE user_id = ?")
+        .bind(account_id)
+        .fetch_all(&mut **tx)
+        .await?;
+    for token in tokens {
+        revoke_descendants(tx, &token, now_ms).await?;
+    }
     Ok(())
 }
 

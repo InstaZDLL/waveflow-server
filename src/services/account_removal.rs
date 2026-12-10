@@ -37,6 +37,7 @@ impl DomainServices {
         if owned > 0 {
             return Err(ServiceError::Conflict);
         }
+        crate::storage::database::revoke_lineage_of_account(&mut tx, &id, now_ms()).await?;
         sqlx::query("DELETE FROM account WHERE id=?")
             .bind(&id)
             .execute(&mut *tx)

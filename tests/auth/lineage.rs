@@ -308,3 +308,103 @@ async fn the_administration_route_hands_on_the_callers_deadline_and_lineage() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+/// A consent recorded under a token already revoked is refused too: the
+/// revocation spent the codes it found, and one written after it would be
+/// handed to a client that could never redeem it.
+#[tokio::test]
+async fn a_consent_under_a_revoked_token_is_not_recorded() {
+    let (_temp, _config, state) = test_app().await;
+    let (user, parent_id, parent) =
+        account_with_token(&state, "late-consent", None, AccountRole::User).await;
+    assert!(state
+        .db
+        .revoke_api_token_by_hash(&security::token_hash(&parent), now_ms())
+        .await
+        .unwrap());
+    let now = now_ms();
+    let recorded = state
+        .db
+        .create_authorization(waveflow_server::storage::database::NewAuthorization {
+            code_hash: security::token_hash(&security::generate_token("wfc_")),
+            user_id: user,
+            client_id: "com.waveflow.desktop",
+            redirect_uri: REDIRECT_URI,
+            code_challenge: &waveflow_server::auth::oauth::challenge_for(VERIFIER),
+            device_name: "Too late",
+            now_ms: now,
+            expires_at: now + 60_000,
+            credential_expires_at: None,
+            scopes: &[],
+            origin: waveflow_server::storage::database::SessionOrigin::Delegated,
+            authorizing_token_id: Some(parent_id),
+        })
+        .await
+        .unwrap();
+    assert!(!recorded, "a consent descended from a revoked token");
+}
+
+/// Revoking a token in the middle of a lineage ends what descends from it and
+/// nothing above it: the token it was minted from goes on working.
+#[tokio::test]
+async fn revoking_a_minted_token_spares_the_one_it_came_from() {
+    let (_temp, config, state) = test_app().await;
+    let (_, _, root) = account_with_token(&state, "middle-user", None, AccountRole::User).await;
+    let router = waveflow_server::app(&config, state.clone());
+    let middle = mint_over_http(&router, &root, "/api/v2/api-tokens").await;
+    let leaf = mint_over_http(&router, &text(&middle, "secret"), "/api/v2/api-tokens").await;
+
+    let revoked = router
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/v2/api-tokens/{}", text(&middle, "id")))
+                .header("authorization", format!("Bearer {root}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
+
+    assert_eq!(
+        status_of(&router, &text(&leaf, "secret")).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(status_of(&router, &root).await, StatusCode::OK);
+}
+
+/// Deleting an administrator's account ends the tokens their own tokens
+/// minted for other accounts. Those belong to the other account and survive
+/// the cascade, but the credential that authorized them is gone.
+#[tokio::test]
+async fn deleting_an_account_ends_what_its_tokens_minted_elsewhere() {
+    let (_temp, config, state) = test_app().await;
+    let (_, _, departing) =
+        account_with_token(&state, "departing-admin", None, AccountRole::Admin).await;
+    let (remaining, _, _) =
+        account_with_token(&state, "remaining-admin", None, AccountRole::Admin).await;
+    state
+        .db
+        .create_account("service-account", "unused", AccountRole::User, now_ms())
+        .await
+        .unwrap();
+    let router = waveflow_server::app(&config, state.clone());
+    let provisioned = mint_over_http(
+        &router,
+        &departing,
+        "/api/v2/admin/users/service-account/tokens",
+    )
+    .await;
+    let provisioned = text(&provisioned, "secret");
+    assert_eq!(status_of(&router, &provisioned).await, StatusCode::OK);
+
+    state
+        .services
+        .delete_user(remaining, "departing-admin")
+        .await
+        .unwrap();
+    assert_eq!(
+        status_of(&router, &provisioned).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
