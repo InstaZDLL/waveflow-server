@@ -300,7 +300,12 @@ impl AuthService {
             return Err(AuthError::InvalidCredentials);
         }
         let now_ms = now_ms();
-        if credential_expires_at.is_some_and(|deadline| deadline <= now_ms) {
+        // Asked before the device is recorded: a grant whose deadline leaves
+        // the session no time pairs nothing.
+        if self
+            .session_deadlines(now_ms, credential_expires_at)
+            .is_none()
+        {
             return Err(AuthError::InvalidCredentials);
         }
         let device_id = self
@@ -332,13 +337,15 @@ impl AuthService {
             .await
             .map_err(db_unavailable)?
             .ok_or(AuthError::InvalidRefreshToken)?;
+        // Before the rotation, which would spend the refresh token presented.
+        let (access_expires_at, refresh_expires_at) = self
+            .session_deadlines(now_ms, session.credential_expires_at)
+            .ok_or(AuthError::InvalidRefreshToken)?;
 
         let access_token = security::generate_token("wfa_");
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
         let refresh_hash = security::token_hash(&refresh_token);
-        let (access_expires_at, refresh_expires_at) =
-            self.session_deadlines(now_ms, session.credential_expires_at);
         let rotated = self
             .db
             .rotate_session(
@@ -435,8 +442,9 @@ impl AuthService {
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
         let refresh_hash = security::token_hash(&refresh_token);
-        let (access_expires_at, refresh_expires_at) =
-            self.session_deadlines(now_ms, credential_expires_at);
+        let (access_expires_at, refresh_expires_at) = self
+            .session_deadlines(now_ms, credential_expires_at)
+            .ok_or(AuthError::InvalidCredentials)?;
         let session_id = Uuid::new_v4();
         self.db
             .create_session(NewSession {
@@ -475,21 +483,45 @@ impl AuthService {
         })
     }
 
-    /// A session's two deadlines, from now: each its own lifetime, and neither
-    /// past the deadline it inherited, if it has one. Called on issue and on
-    /// every refresh, so the refresh that would carry a delegated session past
-    /// its token's deadline is the one that cannot.
-    fn session_deadlines(&self, now_ms: i64, credential_expires_at: Option<i64>) -> (i64, i64) {
-        let cap = |ttl| {
-            let expires_at = now_ms + ttl;
-            credential_expires_at.map_or(expires_at, |deadline| deadline.min(expires_at))
-        };
-        let refresh_expires_at = cap(self.refresh_ttl_ms);
-        // The session table requires the refresh deadline to come after the
-        // access one, and near the cap both would land on the same instant.
-        let access_expires_at = cap(self.access_ttl_ms).min(refresh_expires_at - 1);
-        (access_expires_at, refresh_expires_at)
+    fn session_deadlines(
+        &self,
+        now_ms: i64,
+        credential_expires_at: Option<i64>,
+    ) -> Option<(i64, i64)> {
+        session_deadlines(
+            now_ms,
+            credential_expires_at,
+            self.access_ttl_ms,
+            self.refresh_ttl_ms,
+        )
     }
+}
+
+/// A session's two deadlines, from now: each its own lifetime, and neither
+/// past the deadline it inherited, if it has one. Called on issue and on every
+/// refresh, so the refresh that would carry a delegated session past its
+/// token's deadline is the one that cannot.
+///
+/// `None` when the access token would already be expired: a millisecond short
+/// of the deadline, the cap leaves it nothing. Issuing it would hand back a
+/// token every request refuses — and, on a refresh, spend the refresh token
+/// that could still have been presented — so the caller refuses instead,
+/// without moving the inherited deadline.
+fn session_deadlines(
+    now_ms: i64,
+    credential_expires_at: Option<i64>,
+    access_ttl_ms: i64,
+    refresh_ttl_ms: i64,
+) -> Option<(i64, i64)> {
+    let cap = |ttl| {
+        let expires_at = now_ms + ttl;
+        credential_expires_at.map_or(expires_at, |deadline| deadline.min(expires_at))
+    };
+    let refresh_expires_at = cap(refresh_ttl_ms);
+    // The session table requires the refresh deadline to come after the
+    // access one, and near the cap both would land on the same instant.
+    let access_expires_at = cap(access_ttl_ms).min(refresh_expires_at - 1);
+    (access_expires_at > now_ms).then_some((access_expires_at, refresh_expires_at))
 }
 
 /// What a new session is issued under: the scopes that bound it, how it
@@ -512,3 +544,6 @@ fn db_unavailable(error: sqlx::Error) -> AuthError {
     tracing::error!(error = %error, "authentication database operation failed");
     AuthError::Unavailable
 }
+
+#[cfg(test)]
+mod tests;
