@@ -1584,10 +1584,17 @@ gets the earlier of the policy and the caller's own expiry — the scope rule
 applied to time, since a credential hands on no more than it holds in either
 currency.
 
-A **session** carries no such cap, deliberately: it is short-lived and
-refreshes, and authorising something longer-lived than itself is part of what it
-is for. Capping by it would make every client a person registers die in fifteen
-minutes.
+A **session a person opened** carries no such cap, deliberately: it is
+short-lived and refreshes, and authorising something longer-lived than itself is
+part of what it is for. Capping by it would make every client a person registers
+die in fifteen minutes.
+
+A session an expiring API token authorized through the native consent is not
+one a person opened, and it **inherits the token's deadline**. Its access and
+refresh tokens never outlive that deadline, however often it refreshes, so
+`expires_in` may answer less than the usual lifetime as the deadline nears;
+after it, the refresh is refused and the client must be authorized again. What
+such a session authorizes or mints in turn carries the same deadline.
 
 The administrative route is deliberately **not** bounded by that setting. An
 operator provisioning a service account is a different act from a person

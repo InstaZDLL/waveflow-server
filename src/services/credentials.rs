@@ -97,6 +97,10 @@ impl DomainServices {
 
         let code = security::generate_token("wfc_");
         let now = now_ms();
+        let code_expires_at = now + crate::auth::oauth::AUTHORIZATION_CODE_TTL_MS;
+        let expires_at = request
+            .credential_expires_at
+            .map_or(code_expires_at, |deadline| deadline.min(code_expires_at));
         self.db
             .create_authorization(crate::storage::database::NewAuthorization {
                 code_hash: security::token_hash(&code),
@@ -106,7 +110,8 @@ impl DomainServices {
                 code_challenge: request.code_challenge,
                 device_name,
                 now_ms: now,
-                expires_at: now + crate::auth::oauth::AUTHORIZATION_CODE_TTL_MS,
+                expires_at,
+                credential_expires_at: request.credential_expires_at,
                 scopes: request.scopes,
                 origin: request.origin,
             })

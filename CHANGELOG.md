@@ -14,6 +14,17 @@ out first, whether or not it breaks a compile.
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
 
+### Security
+
+- **A session an expiring API token authorized expires with it.** An API
+  token with a deadline could pair a device through the native consent, and
+  the session that came of it refreshed on its own deadlines: it outlived the
+  token for as long as it was used. The grant and the session now carry the
+  token's deadline, every refresh is capped by it, and what the session
+  authorizes or mints in turn inherits it. Sessions paired this way before
+  the upgrade keep no record of their token and are not capped; an
+  administrator setting the account's password ends every session it holds.
+
 ### Changed
 
 - **Playlists open without freezing the web player.** The list of playlists

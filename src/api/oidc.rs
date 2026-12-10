@@ -336,6 +336,7 @@ pub async fn oidc_complete(
             &completed.device_name,
             &[],
             crate::storage::database::SessionOrigin::Oidc,
+            None,
         )
         .await
         .map_err(|error| match error {

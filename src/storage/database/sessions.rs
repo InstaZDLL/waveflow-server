@@ -38,6 +38,7 @@ pub struct SessionRecord {
     pub username: String,
     pub role: AccountRole,
     pub refresh_expires_at: i64,
+    pub credential_expires_at: Option<i64>,
     /// The scopes this session was issued under. Empty for a password login
     /// and for a grant made by an unscoped credential; a narrowed token that
     /// authorized a device leaves its narrowing here.
@@ -65,17 +66,14 @@ pub struct AccessRecord {
     pub user_id: Uuid,
     pub username: String,
     pub role: AccountRole,
-    /// The scopes of the API token this request arrived on. Empty for a
-    /// session or an OAuth grant, which carry the account's full authority,
-    /// and for a token issued without any.
+    /// The scopes of the credential this request arrived on: an API token's,
+    /// or those a session was issued under. Empty for a password login, and
+    /// for a credential issued without any.
     pub scopes: Vec<String>,
-    /// When the API token this request arrived on stops working, if it is one
-    /// and if it has a deadline.
-    ///
-    /// `None` for a session, which is a different kind of credential: it is
-    /// short-lived and refreshes, and authorising something longer-lived than
-    /// itself is part of what it is for. `None` for a token issued without an
-    /// expiry too — there is simply nothing to bound by.
+    /// When the credential this request arrived on stops working for good: an
+    /// API token's deadline, or the one a session inherited from the token
+    /// that authorized it. `None` for a session a person opened, which is
+    /// short-lived and refreshes, and for a token issued without an expiry.
     pub credential_expires_at: Option<i64>,
     /// What the request arrived on: a session and how it began, or an API
     /// token.
@@ -93,6 +91,7 @@ pub struct NewSession<'a> {
     pub refresh_token_hash: &'a [u8],
     pub access_expires_at: i64,
     pub refresh_expires_at: i64,
+    pub credential_expires_at: Option<i64>,
     pub now_ms: i64,
     /// Carried from the credential that issued this session, so it can never
     /// be broader than what asked for it.
@@ -112,6 +111,7 @@ pub struct NewAuthorization<'a> {
     pub device_name: &'a str,
     pub now_ms: i64,
     pub expires_at: i64,
+    pub credential_expires_at: Option<i64>,
     /// The scopes of the credential that authorized this grant.
     pub scopes: &'a [String],
     /// The origin of the credential that consented, handed to the session
@@ -126,6 +126,7 @@ pub struct AuthorizationRecord {
     pub redirect_uri: String,
     pub code_challenge: String,
     pub device_name: String,
+    pub credential_expires_at: Option<i64>,
     /// Handed to the session this grant is redeemed for.
     pub scopes: Vec<String>,
     /// Handed on likewise, so a session is never more interactive than the
@@ -195,8 +196,8 @@ impl Database {
         sqlx::query(
             "INSERT INTO oauth_authorization \
                (code_hash, user_id, client_id, redirect_uri, code_challenge, device_name, \
-                created_at, expires_at, scopes_json, origin) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                created_at, expires_at, scopes_json, origin, credential_expires_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(grant.code_hash.as_slice())
         .bind(grant.user_id.to_string())
@@ -208,6 +209,7 @@ impl Database {
         .bind(grant.expires_at)
         .bind(encode_scopes(grant.scopes)?)
         .bind(grant.origin.as_str())
+        .bind(grant.credential_expires_at)
         .execute(&mut *tx)
         .await?;
         // Delegating access to another application is exactly the kind of event
@@ -245,7 +247,7 @@ impl Database {
             "UPDATE oauth_authorization SET redeemed_at = ? \
              WHERE code_hash = ? AND redeemed_at IS NULL AND expires_at > ? \
              RETURNING user_id, client_id, redirect_uri, code_challenge, device_name, \
-                       scopes_json, origin",
+                       scopes_json, origin, credential_expires_at",
         )
         .bind(now_ms)
         .bind(code_hash)
@@ -259,6 +261,7 @@ impl Database {
                 redirect_uri: row.try_get("redirect_uri")?,
                 code_challenge: row.try_get("code_challenge")?,
                 device_name: row.try_get("device_name")?,
+                credential_expires_at: row.try_get("credential_expires_at")?,
                 scopes: decode_scopes(row.try_get("scopes_json")?)?,
                 origin: SessionOrigin::parse(row.try_get("origin")?)?,
             })
@@ -327,8 +330,8 @@ impl Database {
         sqlx::query(
             "INSERT INTO session \
              (id, user_id, device_id, access_token_hash, refresh_token_hash, access_expires_at, \
-              refresh_expires_at, created_at, last_used_at, scopes_json, origin) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              refresh_expires_at, created_at, last_used_at, scopes_json, origin, credential_expires_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(session.id.to_string())
         .bind(session.user_id.to_string())
@@ -341,6 +344,7 @@ impl Database {
         .bind(session.now_ms)
         .bind(encode_scopes(session.scopes)?)
         .bind(session.origin.as_str())
+        .bind(session.credential_expires_at)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -353,7 +357,7 @@ impl Database {
     ) -> Result<Option<SessionRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT s.id, s.user_id, s.device_id, a.username, a.role, s.refresh_expires_at, \
-                    s.scopes_json, s.origin \
+                    s.scopes_json, s.origin, s.credential_expires_at \
              FROM session s JOIN account a ON a.id = s.user_id \
              WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL \
                AND s.refresh_expires_at > ? AND a.disabled = 0",
@@ -371,7 +375,8 @@ impl Database {
         now_ms: i64,
     ) -> Result<Option<AccessRecord>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT a.id, a.username, a.role, s.scopes_json, s.origin, s.id AS session_id \
+            "SELECT a.id, a.username, a.role, s.scopes_json, s.origin, s.id AS session_id, \
+                    s.credential_expires_at \
              FROM session s \
              JOIN account a ON a.id = s.user_id \
              JOIN device d ON d.id = s.device_id \
@@ -388,8 +393,7 @@ impl Database {
                 username: row.try_get("username")?,
                 role: parse_role(row.try_get("role")?)?,
                 scopes: decode_scopes(row.try_get("scopes_json")?)?,
-                // A session, not an API token: see the field.
-                credential_expires_at: None,
+                credential_expires_at: row.try_get("credential_expires_at")?,
                 credential: CredentialKind::Session(SessionOrigin::parse(row.try_get("origin")?)?),
                 session_id: Some(parse_uuid(row.try_get("session_id")?)?),
             })
@@ -699,6 +703,7 @@ fn session_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SessionRecord, sqlx:
         username: row.try_get("username")?,
         role: parse_role(row.try_get("role")?)?,
         refresh_expires_at: row.try_get("refresh_expires_at")?,
+        credential_expires_at: row.try_get("credential_expires_at")?,
         scopes: decode_scopes(row.try_get("scopes_json")?)?,
         origin: SessionOrigin::parse(row.try_get("origin")?)?,
     })

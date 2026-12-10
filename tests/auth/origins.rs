@@ -117,7 +117,7 @@ async fn a_consent_hands_its_origin_to_the_session_it_makes() {
     for origin in [SessionOrigin::Password, SessionOrigin::Oidc] {
         let person = state
             .auth
-            .issue_session_for_account(account, "Signed in", &[], origin)
+            .issue_session_for_account(account, "Signed in", &[], origin, None)
             .await
             .unwrap();
         let credential = credential_of(&state, &person.access_token).await;

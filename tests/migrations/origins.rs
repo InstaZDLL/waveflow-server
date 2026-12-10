@@ -229,7 +229,13 @@ async fn what_predates_origins_keeps_working_as_legacy() {
     let account: uuid::Uuid = ACCOUNT.parse().unwrap();
     let signed_in = state
         .auth
-        .issue_session_for_account(account, "Signed in again", &[], SessionOrigin::Password)
+        .issue_session_for_account(
+            account,
+            "Signed in again",
+            &[],
+            SessionOrigin::Password,
+            None,
+        )
         .await
         .unwrap();
     let signed_in = state

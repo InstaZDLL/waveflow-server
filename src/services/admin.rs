@@ -391,9 +391,11 @@ impl DomainServices {
         // scope rule applied to time — a credential hands on no more than it
         // holds, in either currency.
         //
-        // A session carries no deadline here, deliberately: it is short-lived
-        // and refreshes, and authorising something longer-lived than itself is
-        // part of what it is for. See `AuthUser::credential_expires_at`.
+        // A session a person opened carries no deadline here, deliberately: it
+        // is short-lived and refreshes, and authorising something longer-lived
+        // than itself is part of what it is for. A session an expiring token
+        // authorized carries that token's deadline, and hands it on like the
+        // token would. See `AuthUser::credential_expires_at`.
         let expires_at = match (from_policy, actor_expires_at) {
             (Some(policy), Some(caller)) => Some(policy.min(caller)),
             (Some(only), None) | (None, Some(only)) => Some(only),
