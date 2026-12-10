@@ -28,6 +28,8 @@ pub struct AuthorizationRequest<'a> {
     /// grant so the session redeemed from it inherits them, which is what
     /// keeps a session from ever being broader than what asked for it.
     pub scopes: &'a [String],
+    /// Absolute deadline inherited from the authorizing credential, if any.
+    pub credential_expires_at: Option<i64>,
     /// How the consenting credential began, recorded on the grant for the
     /// same reason: a session redeemed from it is never more interactive
     /// than the consent (RFC-031 decision 7).

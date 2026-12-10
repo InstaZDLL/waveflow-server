@@ -59,19 +59,22 @@ pub struct AuthUser {
     /// scopes on it is that they hold.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<String>,
-    /// When the credential this request arrived on stops working, if it is an
-    /// API token with a deadline.
+    /// When the credential this request arrived on stops working for good: an
+    /// API token with a deadline, or a session such a token authorized through
+    /// the native consent, which inherits it.
     ///
     /// It exists so that **a credential cannot hand on a longer life than it
     /// has**. A token expiring tomorrow could mint one expiring in a year, and
     /// that one another, so the expiry a self-minted token carries was
     /// defeatable by the very credential it bounded — the deadline was
-    /// decorative after one hop.
+    /// decorative after one hop. A session the token authorized was the same
+    /// hop by another road: it refreshes, so without the deadline it outlived
+    /// the token indefinitely.
     ///
-    /// `None` for a session, deliberately. A session is short-lived and
-    /// refreshes, and authorising something longer-lived than itself is part
-    /// of what it is for; capping by it would make every token a person
-    /// registers die in fifteen minutes.
+    /// `None` for a session a person opened, deliberately. It is short-lived
+    /// and refreshes, and authorising something longer-lived than itself is
+    /// part of what it is for; capping by its access token would make every
+    /// token a person registers die in fifteen minutes.
     ///
     /// Never serialised: it describes the credential, not the account, and the
     /// shape this type has on the wire is the account.
@@ -171,6 +174,7 @@ impl AuthService {
                 // A password login is the account itself: nothing narrows it.
                 scopes: &[],
                 origin: SessionOrigin::Password,
+                credential_expires_at: None,
             },
         )
         .await
@@ -280,6 +284,7 @@ impl AuthService {
         device_name: &str,
         scopes: &[String],
         origin: SessionOrigin,
+        credential_expires_at: Option<i64>,
     ) -> Result<AuthTokens, AuthError> {
         let device_name = device_name.trim();
         if device_name.is_empty() || device_name.len() > 120 {
@@ -295,6 +300,9 @@ impl AuthService {
             return Err(AuthError::InvalidCredentials);
         }
         let now_ms = now_ms();
+        if credential_expires_at.is_some_and(|deadline| deadline <= now_ms) {
+            return Err(AuthError::InvalidCredentials);
+        }
         let device_id = self
             .db
             .create_device(account.id, device_name, now_ms)
@@ -306,7 +314,11 @@ impl AuthService {
             account.role,
             device_id,
             now_ms,
-            SessionGrant { scopes, origin },
+            SessionGrant {
+                scopes,
+                origin,
+                credential_expires_at,
+            },
         )
         .await
     }
@@ -325,8 +337,8 @@ impl AuthService {
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
         let refresh_hash = security::token_hash(&refresh_token);
-        let access_expires_at = now_ms + self.access_ttl_ms;
-        let refresh_expires_at = now_ms + self.refresh_ttl_ms;
+        let (access_expires_at, refresh_expires_at) =
+            self.session_deadlines(now_ms, session.credential_expires_at);
         let rotated = self
             .db
             .rotate_session(
@@ -348,7 +360,7 @@ impl AuthService {
             access_token,
             refresh_token,
             token_type: "Bearer",
-            expires_in: (self.access_ttl_ms / 1_000) as u64,
+            expires_in: ((access_expires_at - now_ms) / 1_000) as u64,
             user: AuthUser {
                 id: session.user_id,
                 username: session.username,
@@ -356,9 +368,7 @@ impl AuthService {
                 // Rotation must not widen: the refreshed session answers to
                 // exactly the scopes the original was issued under.
                 scopes: session.scopes,
-                // A session, so nothing to bound a minted token by. See the
-                // field.
-                credential_expires_at: None,
+                credential_expires_at: session.credential_expires_at,
                 // The same row, so the same origin: a refresh never upgrades
                 // a delegated or `legacy` session into an interactive one.
                 credential: CredentialKind::Session(session.origin),
@@ -416,13 +426,17 @@ impl AuthService {
         now_ms: i64,
         grant: SessionGrant<'_>,
     ) -> Result<AuthTokens, AuthError> {
-        let SessionGrant { scopes, origin } = grant;
+        let SessionGrant {
+            scopes,
+            origin,
+            credential_expires_at,
+        } = grant;
         let access_token = security::generate_token("wfa_");
         let refresh_token = security::generate_token("wfr_");
         let access_hash = security::token_hash(&access_token);
         let refresh_hash = security::token_hash(&refresh_token);
-        let access_expires_at = now_ms + self.access_ttl_ms;
-        let refresh_expires_at = now_ms + self.refresh_ttl_ms;
+        let (access_expires_at, refresh_expires_at) =
+            self.session_deadlines(now_ms, credential_expires_at);
         let session_id = Uuid::new_v4();
         self.db
             .create_session(NewSession {
@@ -433,6 +447,7 @@ impl AuthService {
                 refresh_token_hash: &refresh_hash,
                 access_expires_at,
                 refresh_expires_at,
+                credential_expires_at,
                 now_ms,
                 scopes,
                 origin,
@@ -444,7 +459,7 @@ impl AuthService {
             access_token,
             refresh_token,
             token_type: "Bearer",
-            expires_in: (self.access_ttl_ms / 1_000) as u64,
+            expires_in: ((access_expires_at - now_ms) / 1_000) as u64,
             user: AuthUser {
                 id: user_id,
                 username,
@@ -452,21 +467,37 @@ impl AuthService {
                 // Whatever the credential that issued it carried — empty for a
                 // password login, narrowed for a grant made by a scoped token.
                 scopes: scopes.to_vec(),
-                // A session: see the field.
-                credential_expires_at: None,
+                credential_expires_at,
                 credential: CredentialKind::Session(origin),
                 session_id: Some(session_id),
             },
             device_id,
         })
     }
+
+    /// A session's two deadlines, from now: each its own lifetime, and neither
+    /// past the deadline it inherited, if it has one. Called on issue and on
+    /// every refresh, so the refresh that would carry a delegated session past
+    /// its token's deadline is the one that cannot.
+    fn session_deadlines(&self, now_ms: i64, credential_expires_at: Option<i64>) -> (i64, i64) {
+        let cap = |ttl| {
+            let expires_at = now_ms + ttl;
+            credential_expires_at.map_or(expires_at, |deadline| deadline.min(expires_at))
+        };
+        let refresh_expires_at = cap(self.refresh_ttl_ms);
+        // The session table requires the refresh deadline to come after the
+        // access one, and near the cap both would land on the same instant.
+        let access_expires_at = cap(self.access_ttl_ms).min(refresh_expires_at - 1);
+        (access_expires_at, refresh_expires_at)
+    }
 }
 
-/// What a new session is issued under: the scopes that bound it and how it
-/// began.
+/// What a new session is issued under: the scopes that bound it, how it
+/// began, and the deadline of the credential that authorized it, if any.
 struct SessionGrant<'a> {
     scopes: &'a [String],
     origin: SessionOrigin,
+    credential_expires_at: Option<i64>,
 }
 
 pub fn now_ms() -> i64 {

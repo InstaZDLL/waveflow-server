@@ -130,27 +130,58 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
     )
     .await;
     let scoped = scoped["secret"].as_str().expect("the secret").to_owned();
+    let bounded = security::generate_token("wfapi_");
+    let issued_at = now_ms();
+    let deadline = issued_at + 300_000;
+    let bounded_scopes = vec!["write".to_owned()];
+    state
+        .db
+        .create_api_token(
+            waveflow_server::storage::database::NewApiToken {
+                actor_id: user,
+                user_id: user,
+                name: "Temporary agent",
+                token_hash: &security::token_hash(&bounded),
+                scopes: &bounded_scopes,
+                expires_at: Some(deadline),
+            },
+            issued_at,
+        )
+        .await
+        .unwrap();
+    let late_grant = authorize(grant.clone(), Some(bounded.clone())).await;
+    assert_eq!(late_grant.status(), StatusCode::OK);
+    let late_code = code_from(json_body(late_grant).await["redirect_to"].as_str().unwrap());
+    assert!(state
+        .db
+        .redeem_authorization(&security::token_hash(&late_code), deadline)
+        .await
+        .unwrap()
+        .is_none());
+
     let mut narrowed = grant.clone();
     narrowed["device_name"] = "Scoped Agent".into();
-    let granted_narrow = authorize(narrowed, Some(scoped.clone())).await;
+    let granted_narrow = authorize(narrowed, Some(bounded)).await;
     assert_eq!(granted_narrow.status(), StatusCode::OK);
     let narrow_code = code_from(
         json_body(granted_narrow).await["redirect_to"]
             .as_str()
             .unwrap(),
     );
-    let narrow_session = json_body(
-        exchange(serde_json::json!({
-            "code": narrow_code,
-            "code_verifier": verifier,
-            "client_id": "com.waveflow.desktop",
-            "redirect_uri": redirect_uri
-        }))
-        .await,
-    )
+    let narrow_session = exchange(serde_json::json!({
+        "code": narrow_code,
+        "code_verifier": verifier,
+        "client_id": "com.waveflow.desktop",
+        "redirect_uri": redirect_uri
+    }))
     .await;
+    assert_eq!(narrow_session.status(), StatusCode::OK);
+    let narrow_session = json_body(narrow_session).await;
     let narrow_access = narrow_session["access_token"].as_str().unwrap().to_owned();
     let narrow_refresh = narrow_session["refresh_token"].as_str().unwrap().to_owned();
+    assert!(narrow_session["expires_in"].as_u64().unwrap() <= 300);
+    let authenticated = state.auth.authenticate(&narrow_access).await.unwrap();
+    assert_eq!(authenticated.credential_expires_at, Some(deadline));
     // The client is told what it holds, rather than having to discover the
     // limit by being refused.
     assert_eq!(
@@ -222,7 +253,36 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
     )
     .await;
     assert_eq!(rotated["user"]["scopes"], serde_json::json!(["write"]));
+    assert!(rotated["expires_in"].as_u64().unwrap() <= 300);
+    let rotated_refresh_hash = security::token_hash(rotated["refresh_token"].as_str().unwrap());
     let rotated = rotated["access_token"].as_str().unwrap().to_owned();
+    let rotated_access_hash = security::token_hash(&rotated);
+    // Check both sides of the expiry boundary using the database's explicit
+    // time parameter so the test does not depend on a clock delay.
+    for (now, access_live, refresh_live) in [
+        (deadline - 2, true, true),
+        (deadline - 1, false, true),
+        (deadline, false, false),
+    ] {
+        assert_eq!(
+            state
+                .db
+                .account_by_access_hash(&rotated_access_hash, now)
+                .await
+                .unwrap()
+                .is_some(),
+            access_live
+        );
+        assert_eq!(
+            state
+                .db
+                .session_by_refresh_hash(&rotated_refresh_hash, now)
+                .await
+                .unwrap()
+                .is_some(),
+            refresh_live
+        );
+    }
     assert_eq!(
         admin_route(rotated).await,
         StatusCode::FORBIDDEN,
@@ -280,7 +340,7 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
     );
 
     // A fresh grant completes normally.
-    let granted = authorize(grant.clone(), Some(token.clone())).await;
+    let granted = authorize(grant.clone(), Some(scoped)).await;
     assert_eq!(granted.status(), StatusCode::OK);
     let redirect_to = json_body(granted).await["redirect_to"]
         .as_str()
@@ -299,6 +359,10 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
     let tokens = json_body(exchanged).await;
     let access = tokens["access_token"].as_str().unwrap().to_owned();
     assert_eq!(tokens["user"]["username"], "pkce-user");
+    assert_eq!(
+        tokens["expires_in"].as_u64(),
+        Some(config.access_token_ttl.as_secs())
+    );
 
     // The issued session is a real one.
     let albums = router
@@ -325,5 +389,142 @@ async fn pkce_authorization_grants_a_native_session_exactly_once() {
         replay.status(),
         StatusCode::UNAUTHORIZED,
         "an authorization code is single use"
+    );
+}
+
+/// A session an expiring token paired hands the token's deadline on, after a
+/// refresh as before it: to the device it pairs in turn, and to the token it
+/// mints. Either hop dropping the deadline would reopen what the cap closes —
+/// a token expiring tomorrow leaving behind a credential that never does.
+#[tokio::test]
+async fn a_paired_session_hands_its_tokens_deadline_on() {
+    let (_temp, config, state) = test_app().await;
+    // No password: this account only ever signs in through its token.
+    let user = state
+        .db
+        .create_account("paired-user", "unused", AccountRole::User, now_ms())
+        .await
+        .unwrap();
+    let parent = security::generate_token("wfapi_");
+    let issued_at = now_ms();
+    let deadline = issued_at + 300_000;
+    state
+        .db
+        .create_api_token(
+            waveflow_server::storage::database::NewApiToken {
+                actor_id: user,
+                user_id: user,
+                name: "Expiring agent",
+                token_hash: &security::token_hash(&parent),
+                scopes: &[],
+                expires_at: Some(deadline),
+            },
+            issued_at,
+        )
+        .await
+        .unwrap();
+    let router = waveflow_server::app(&config, state.clone());
+
+    let verifier = "Q7wE2rT9yU4iO1pA6sD3fG8hJ5kL0zX2cV7bN4mQ9wE";
+    let redirect_uri = "http://127.0.0.1:49153/callback";
+    // Pairs a device on `bearer`'s consent and answers the session it got.
+    let pair = |bearer: String, device: &'static str| {
+        let router = router.clone();
+        async move {
+            let consent = router
+                .clone()
+                .oneshot(
+                    Request::post("/api/v2/oauth/authorize")
+                        .header("content-type", "application/json")
+                        .header("authorization", format!("Bearer {bearer}"))
+                        .body(Body::from(
+                            serde_json::json!({
+                                "client_id": "com.waveflow.desktop",
+                                "redirect_uri": redirect_uri,
+                                "code_challenge":
+                                    waveflow_server::auth::oauth::challenge_for(verifier),
+                                "code_challenge_method": "S256",
+                                "device_name": device
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(consent.status(), StatusCode::OK);
+            let code = code_from(json_body(consent).await["redirect_to"].as_str().unwrap());
+            let session = router
+                .oneshot(json_request(
+                    "/api/v2/oauth/token",
+                    serde_json::json!({
+                        "code": code,
+                        "code_verifier": verifier,
+                        "client_id": "com.waveflow.desktop",
+                        "redirect_uri": redirect_uri
+                    }),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(session.status(), StatusCode::OK);
+            json_body(session).await
+        }
+    };
+    let deadline_of = |credential: String| {
+        let state = state.clone();
+        async move {
+            state
+                .auth
+                .authenticate(&credential)
+                .await
+                .unwrap()
+                .credential_expires_at
+        }
+    };
+
+    // Paired, then refreshed: the refresh is where the deadline used to go.
+    let first = pair(parent, "First device").await;
+    let refreshed = json_body(
+        router
+            .clone()
+            .oneshot(json_request(
+                "/api/v2/auth/refresh",
+                serde_json::json!({"refresh_token": first["refresh_token"]}),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let refreshed = refreshed["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(deadline_of(refreshed.clone()).await, Some(deadline));
+
+    // The device it pairs in turn inherits the same deadline.
+    let second = pair(refreshed.clone(), "Second device").await;
+    assert!(second["expires_in"].as_u64().unwrap() <= 300);
+    assert_eq!(
+        deadline_of(second["access_token"].as_str().unwrap().to_owned()).await,
+        Some(deadline)
+    );
+
+    // So does the token it mints, which would otherwise never expire.
+    let minted = router
+        .clone()
+        .oneshot(
+            Request::post("/api/v2/api-tokens")
+                .header("authorization", format!("Bearer {refreshed}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({"name": "minted", "scopes": []}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(minted.status(), StatusCode::CREATED);
+    let minted = json_body(minted).await;
+    assert_eq!(minted["expires_at"], serde_json::json!(deadline));
+    assert_eq!(
+        deadline_of(minted["secret"].as_str().unwrap().to_owned()).await,
+        Some(deadline)
     );
 }
