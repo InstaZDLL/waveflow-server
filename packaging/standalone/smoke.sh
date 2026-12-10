@@ -147,9 +147,12 @@ esac
 
 # --- Laptop mode --------------------------------------------------------------
 
-# For a subshell, so the empty PATH is the server's alone. Only WAVEFLOW_BIND,
-# for SMOKE_PORT, and the browser's switch come from outside; laptop mode itself
-# comes from the file in the archive.
+# Stop dotenvy's parent search at the private working directory for both
+# startup and CLI commands. Laptop mode still comes from the archive.
+: > "$work/cwd/.env"
+
+# For a subshell, so the empty PATH is the server's alone. Clear overrides for
+# the data directory and media tools so the smoke test exercises the defaults.
 native_home=$(native "$work/home")
 server_environment() {
     PATH=/nonexistent
@@ -160,6 +163,7 @@ server_environment() {
     RUST_LOG=info
     export PATH HOME LOCALAPPDATA WAVEFLOW_BIND WAVEFLOW_LAPTOP_OPEN_BROWSER RUST_LOG
     unset XDG_DATA_HOME WAVEFLOW_LAPTOP
+    unset WAVEFLOW_DATA_DIR WAVEFLOW_FFMPEG_PATH WAVEFLOW_FFPROBE_PATH
     cd "$work/cwd"
 }
 run_server() (
