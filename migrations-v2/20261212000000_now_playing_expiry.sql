@@ -1,0 +1,15 @@
+-- When a now-playing stops being answered.
+--
+-- A listen used to delete the account's now-playing, whatever track it was
+-- for, and that was its only end: it cleared the track still playing twenty
+-- seconds in, and an entry no listen followed stayed for ever. A listen leaves
+-- it alone now, so it needs an end of its own: its track's duration and a
+-- margin from when the server received it, computed then and kept here.
+--
+-- Kept rather than computed where it is read: computed from the track's
+-- current duration, an entry already ended came back when a scan lengthened
+-- the track. Once written, nothing but the next now-playing moves it.
+--
+-- 0 for the rows already there: each is an announcement of unknown age, and
+-- a player still playing announces its next track soon enough.
+ALTER TABLE now_playing ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0;

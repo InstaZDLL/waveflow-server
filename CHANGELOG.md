@@ -10,6 +10,11 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+The schema gains columns: `credential_expires_at` on `session` and
+`oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
+and `expires_at` on `now_playing`. Going back to 2.5.0 requires restoring a
+backup.
+
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
@@ -72,7 +77,8 @@ artists by id, up to 500 of each, in the shapes of the browse routes.
   and `getNowPlaying` after twenty seconds, and a listen delivered late from a
   client's queue cleared the one playing then. A listen leaves it alone now,
   and an entry ends by itself with its track's duration and a minute's margin,
-  so a player that stopped is not listed for ever.
+  counted from when the server received it and fixed then, so a player that
+  stopped is not listed for ever.
 
 ## [2.5.0] — 2026-12-05
 
