@@ -60,6 +60,39 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "Tutti i brani che non sono ancora in nessuna cartella. È WaveFlow a gestire questo elenco: un brano ne esce appena viene sistemato, e l’elenco non si può rinominare né eliminare. Per sistemare un brano, apri il suo menu e scegli «Sposta in una cartella…».",
   "filed.unfiledNoteReader":
     "Tutti i brani che non sono ancora in nessuna cartella. È WaveFlow a gestire questo elenco: un brano ne esce appena viene sistemato.",
+  "fromDisk.action": "Sistema secondo le cartelle del disco",
+  "fromDisk.explain":
+    "WaveFlow ricreerà le cartelle in cui si trova la tua musica sul disco e vi sistemerà i brani di «Da sistemare».",
+  "fromDisk.noFile": "Nessun file sul disco viene modificato.",
+  "fromDisk.kept": "I brani già in una cartella restano dove sono.",
+  "fromDisk.again":
+    "Avvialo di nuovo più tardi per sistemare i brani nuovi: le cartelle create vengono riutilizzate, anche se rinominate o spostate.",
+  "fromDisk.confirm": "Sistema i brani",
+  "fromDisk.close": "Chiudi",
+  "fromDisk.running": "Sistemazione…",
+  "fromDisk.filed": {
+    one: "{count} brano sistemato.",
+    other: "{count} brani sistemati.",
+  },
+  "fromDisk.created": {
+    one: "{count} cartella creata.",
+    other: "{count} cartelle create.",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "{count} brano nella radice della libreria resta in «Da sistemare».",
+    other:
+      "{count} brani nella radice della libreria restano in «Da sistemare».",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} brano in una cartella Clips o file ricevuto resta in «Da sistemare».",
+    other:
+      "{count} brani in cartelle Clips o file ricevuti restano in «Da sistemare».",
+  },
+  "fromDisk.leftByLimit": {
+    one: "{count} brano resta in «Da sistemare»: è stato raggiunto il limite di numero o di profondità delle cartelle.",
+    other:
+      "{count} brani restano in «Da sistemare»: è stato raggiunto il limite di numero o di profondità delle cartelle.",
+  },
   "upload.into": "I file ricevuti finiscono nella cartella {folder}.",
   "upload.doneUnfiled": "Aggiunto alla libreria, in «Da sistemare»",
   "upload.folderMissing":

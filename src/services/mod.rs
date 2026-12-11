@@ -303,8 +303,8 @@ pub use lastfm::{
     LASTFM_JOURNEY_COOKIE,
 };
 pub use library_folders::{
-    FiledFolder, FiledTree, FolderPatch, FolderRemoved, Placed, MAX_FOLDERS_PER_LIBRARY,
-    MAX_FOLDER_DEPTH, MAX_PLACEMENTS,
+    FiledFolder, FiledFromDisk, FiledTree, FolderPatch, FolderRemoved, Placed,
+    MAX_FOLDERS_PER_LIBRARY, MAX_FOLDER_DEPTH, MAX_PLACEMENTS,
 };
 pub use library_lifecycle::{
     LibraryActor, LibraryDeleted, LibrarySettings, LibraryUpdate, LibraryUpdated, PurgeOutcome,

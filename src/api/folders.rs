@@ -142,3 +142,22 @@ pub async fn place_tracks(
         .map(Json)
         .map_err(service_error)
 }
+
+/// Files the library's unfiled tracks into filed folders that mirror their
+/// folders on disk, making the ones missing (#496). Nothing on disk changes,
+/// and a track already filed stays where it is. Run again, it reuses the
+/// folders it made. Owner and manager, like any filing.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/folders/from-disk", tag = "catalog", params(("library_id" = Uuid, Path)), responses((status = 200, body = crate::services::FiledFromDisk), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+pub async fn file_by_disk_folders(
+    State(state): State<AppState>,
+    Path(library_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<crate::services::FiledFromDisk>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    state
+        .services
+        .file_by_disk_folders(user.id, library_id)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}

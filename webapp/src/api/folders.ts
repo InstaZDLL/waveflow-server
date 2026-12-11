@@ -163,3 +163,27 @@ export function isWithin(
     (folder) => folder.id === folderId,
   );
 }
+
+/**
+ * What filing by disk folders did (#496). The four track counts add up to the
+ * tracks that were in To sort.
+ */
+export type FiledFromDisk = {
+  folders_created: number;
+  tracks_filed: number;
+  /** Directly at the library's root: no disk folder to mirror. */
+  left_at_root: number;
+  /** In a `Clips` folder, whatever the file, or among the received files. */
+  left_excluded: number;
+  /** Past the library's folder cap, or the depth cap. */
+  left_by_limit: number;
+};
+
+/**
+ * Files the tracks in To sort into folders that mirror their folders on disk,
+ * making the ones missing. No file moves, and a filed track stays put.
+ */
+export const fileByDiskFolders = (libraryId: string) =>
+  call<FiledFromDisk>(`/api/v2/libraries/${libraryId}/folders/from-disk`, {
+    method: "POST",
+  });

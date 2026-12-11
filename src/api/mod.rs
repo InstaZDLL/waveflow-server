@@ -168,6 +168,10 @@ pub fn router(state: AppState) -> Router {
             get(list_folders).post(create_folder),
         )
         .route(
+            "/api/v2/libraries/{library_id}/folders/from-disk",
+            post(file_by_disk_folders),
+        )
+        .route(
             "/api/v2/libraries/{library_id}/folders/{folder}/tracks",
             get(folder_tracks),
         )

@@ -353,12 +353,50 @@ library or a track the caller may not see.
 | `DELETE /folders/{id}` | Delete with its sub-folders; returns the number of tracks unfiled. |
 | `GET /libraries/{id}/folders/{folder}/tracks` | The tracks filed directly in a folder. Paged. `unfiled` in place of a folder id stands for the root's unfiled entry, which is why the library is in the path: unfiled names no folder to find it by. |
 | `PUT /libraries/{id}/placements` | File up to 500 tracks into one folder, or unfile them (`folder_id: null`). **All or nothing**: the folder and every track are checked before anything is written, in one transaction under the writer gate; any track the caller may not see, or outside the library, answers `404`, a folder outside it `404`, more than 500 `422`, and no placement changes. |
+| `POST /libraries/{id}/folders/from-disk` | File every unfiled track into a filed folder that mirrors the folder it sits in on disk, making the folders missing ([#496](https://github.com/InstaZDLL/waveflow-server/issues/496), added after this RFC). Owner and manager. See below. |
 | `PUT /tracks/{id}/lyrics/{format}` | Upload `lrc`, `txt` or `ttml`. |
 | `DELETE /tracks/{id}/lyrics/{format}` | Remove an upload. |
 | `GET /tracks/{id}/lyrics/file?format=` | Download the sheet decision 6's order selects, or with `format`, one upload by name. |
 | `GET /stream/{ticket}?download=1` | Download the audio (decision 5). |
 
 `GET /tracks/{id}` gains `relative_path`. Nothing else changes shape.
+
+**Filing by disk folders** ([#496](https://github.com/InstaZDLL/waveflow-server/issues/496))
+answers the library whose music is already sorted on disk and opens with
+every track in To sort. It reads `track.relative_path` and nothing else: no
+disk is walked and no file moves. It runs on request only, never with a scan,
+and it files unfiled tracks only: a track filed by anyone, by hand or by an
+earlier run, stays where it is. What it holds to:
+
+- **Each filed folder it makes is recorded against the disk folder it
+  mirrors** (`library_folder_disk_source`), so a second run finds it again and
+  makes nothing, and a new file in that disk folder is filed into it, even
+  after its owner renamed or moved it. Deleted, it takes the record with it,
+  and the next run makes it again.
+- **Names that collide are told apart, never merged.** Two disk folders that
+  differ only by case (`TWICE`, `Twice`), or whose names are the same once cut
+  to 120 characters, are distinct folders; the second gets ` (2)`, the third
+  ` (3)`, inside the 120 characters. A folder made by hand is a sibling like
+  any other: a disk folder of the same name gets a suffix rather than its
+  place.
+- **The order is the paths'.** Disk folders are taken path by path, compared
+  component by component in byte order, so a folder comes before its
+  sub-folders and they before its next sibling. Which name keeps its own, and
+  which folders are made when the 5,000-folder cap is reached, do not depend
+  on the order the tracks were read in. A track whose folder could not be made stays in To sort, and
+  is counted.
+- **Past 16 levels**, a track is filed in its folder's ancestor at the
+  sixteenth. The depth counted is the filed tree's as it stands: a mirrored
+  folder its owner moved to the sixteenth level takes no new sub-folder, and
+  the tracks that would go into one stay in To sort, counted with those past
+  the folder cap.
+- **Left out**: tracks directly at the root, which have no folder to mirror,
+  and tracks in a `Clips` folder or in `.waveflow-managed`.
+
+It runs in one transaction under the writer gate, in three statements
+whatever the size of the tree, and answers what it did: `folders_created`,
+`tracks_filed`, and the tracks left in To sort by reason, `left_at_root`,
+`left_excluded` and `left_by_limit`.
 
 Every write goes through `DomainServices`, so a future façade or the desktop
 reaches the same rules (CLAUDE.md, "One set of domain services").

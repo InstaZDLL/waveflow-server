@@ -40,17 +40,21 @@ import {
   mayUploadTo,
   useLibraryScope,
 } from "../../../state/library-scope";
+import { FolderCrumbs, folderLink } from "./crumbs";
+import { FileFromDisk } from "./from-disk";
 import { SelectionBar } from "./selection-bar";
 
 /** What a dragged folder card carries: its id. */
 const FOLDER_DRAG_TYPE = "application/x-waveflow-folder";
 
 /**
- * What a write said, and the folder it is said in. The router keeps this page
- * mounted when only `?folder=` changes, so state that belongs to one folder
- * names it, and another folder does not show it.
+ * What a write said, and where: the library and the folder it is said in.
+ * The router keeps this page mounted when only `?folder=` or the library
+ * changes, so state that belongs to one folder names it, and another folder
+ * does not show it — nor the same folder of another library, the root of
+ * every library being `""`.
  */
-type Notice = { tone: "status" | "error"; text: string; folder: string } | null;
+type Notice = { tone: "status" | "error"; text: string; place: string } | null;
 
 /**
  * The library as its owner and managers sort it (RFC-012 decision 2): folders
@@ -103,7 +107,8 @@ export function FoldersPage({ folder }: { folder: string }) {
     folder: string;
   } | null>(null);
   const formMode = form?.folder === folder ? form.mode : null;
-  const shown = notice?.folder === folder ? notice : null;
+  const placeOf = (target: string) => `${libraryId}/${target}`;
+  const shown = notice?.place === placeOf(folder) ? notice : null;
   const [moving, setMoving] = useState(false);
   // The rows picked to act on together, for one folder only, like the notice:
   // carried to another, they would name tracks no longer on screen.
@@ -149,14 +154,14 @@ export function FoldersPage({ folder }: { folder: string }) {
     try {
       const said = await write();
       await refresh();
-      setNotice({ tone: "status", text: said, folder: then });
+      setNotice({ tone: "status", text: said, place: placeOf(then) });
       return true;
     } catch (error) {
       // A failed move past 500 tracks may follow batches that were filed.
       await refresh();
       const text =
         (error instanceof ApiError && refused?.(error)) || t("filed.failed");
-      setNotice({ tone: "error", text, folder });
+      setNotice({ tone: "error", text, place: placeOf(folder) });
       return false;
     }
   }
@@ -262,11 +267,6 @@ export function FoldersPage({ folder }: { folder: string }) {
     }
   }
 
-  const link = (target: string) => ({
-    to: "/folders" as const,
-    search: { folder: target },
-  });
-
   const controls = (
     <>
       {songs.length ? (
@@ -301,6 +301,15 @@ export function FoldersPage({ folder }: { folder: string }) {
         >
           {t("filed.newFolder")}
         </button>
+      ) : null}
+      {may && folder === "" && tree.data ? (
+        // Keyed by the library: a switch while it asks closes the question
+        // rather than carrying a yes over to a library nobody was asked about.
+        <FileFromDisk
+          key={libraryId}
+          libraryId={libraryId}
+          attempt={(write) => attempt(write)}
+        />
       ) : null}
       {may && here ? (
         <>
@@ -351,34 +360,7 @@ export function FoldersPage({ folder }: { folder: string }) {
     </PageHeader>
   );
 
-  const crumbs = (
-    <nav className="folder-crumbs" aria-label={t("folders.where")}>
-      <ol>
-        <li>
-          <Link {...link("")} aria-current={folder === "" ? "page" : undefined}>
-            {t("nav.folders")}
-          </Link>
-        </li>
-        {folder === UNFILED ? (
-          <li>
-            <Link {...link(UNFILED)} aria-current="page">
-              {t("filed.unfiled")}
-            </Link>
-          </li>
-        ) : null}
-        {trail.map((entry, index) => (
-          <li key={entry.id}>
-            <Link
-              {...link(entry.id)}
-              aria-current={index === trail.length - 1 ? "page" : undefined}
-            >
-              {entry.name}
-            </Link>
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
+  const crumbs = <FolderCrumbs folder={folder} trail={trail} />;
 
   if (ready && !active) {
     return (
@@ -397,7 +379,7 @@ export function FoldersPage({ folder }: { folder: string }) {
   ) => (
     <li key={to}>
       <Link
-        {...link(to)}
+        {...folderLink(to)}
         className={`folder-row${target ? "" : " system"}${dropTarget === (target?.id ?? UNFILED) ? " drop-target" : ""}`}
         draggable={may && target !== null ? true : undefined}
         onDragStart={
@@ -523,7 +505,11 @@ export function FoldersPage({ folder }: { folder: string }) {
                     mayFile={may}
                     folder={folder === UNFILED ? null : folder}
                     onDone={(text) =>
-                      setNotice({ tone: "status", text, folder })
+                      setNotice({
+                        tone: "status",
+                        text,
+                        place: placeOf(folder),
+                      })
                     }
                     onMoved={(moved) =>
                       // Only in the folder the move left: a track picked
@@ -557,7 +543,7 @@ export function FoldersPage({ folder }: { folder: string }) {
             ) : null
           ) : null}
           {morePages ? (
-            <div className="actions">
+            <div className="actions list-more">
               <button
                 type="button"
                 onClick={() => tracks.fetchNextPage()}
@@ -589,7 +575,7 @@ export function FoldersPage({ folder }: { folder: string }) {
             setNotice({
               tone: "status",
               text: t("filed.folderMoved", { name: here.name }),
-              folder,
+              place: placeOf(folder),
             });
           }}
           onClose={() => setMoving(false)}
