@@ -6,6 +6,10 @@
 CREATE TABLE worker (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 64),
+    -- What keeps names unique: the name folded by the server, NFKC and lower
+    -- case over all of Unicode. Not `lower(name)`, which SQLite folds over
+    -- ASCII alone, so `Élodie` and `élodie` were two names.
+    name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) BETWEEN 1 AND 256),
     description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 500),
     token_hash BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
     -- How many jobs it may hold at once (RFC-033 decision 5).
@@ -24,5 +28,3 @@ CREATE TABLE worker (
     token_issued_at INTEGER NOT NULL,
     last_seen_at INTEGER
 ) STRICT;
-
-CREATE UNIQUE INDEX worker_name_idx ON worker (lower(trim(name)));

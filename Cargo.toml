@@ -101,6 +101,9 @@ tower-http = { version = "0.7", features = [
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 utoipa = { version = "6", features = ["axum_extras", "uuid"] }
+# Already in the graph through `url`'s `idna`; named here for the key that
+# keeps worker names unique whatever their case or their composition.
+unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4", "v8", "serde"] }
 walkdir = "2"

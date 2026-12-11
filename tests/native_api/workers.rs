@@ -13,6 +13,26 @@ fn with_workers(
     waveflow_server::app(&config, state.clone())
 }
 
+/// An administrator and a session a person opened for it, which is what
+/// minting a worker token asks for. Opened directly, without a password, so
+/// no test fixture holds a literal one.
+async fn admin_session(state: &waveflow_server::AppState, username: &str) -> (uuid::Uuid, String) {
+    let (id, _api_token) = admin_with_api_token(state, username).await;
+    let session = state
+        .auth
+        .issue_session_for_account(
+            id,
+            "Workers test",
+            &[],
+            waveflow_server::storage::database::SessionOrigin::Password,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    (id, session.access_token)
+}
+
 /// An ordinary account's API token, the row inserted as SQL so no password is
 /// hashed for an account that never signs in.
 async fn listener_token(state: &waveflow_server::AppState, admin: uuid::Uuid) -> String {
@@ -84,7 +104,7 @@ async fn audit_kinds(state: &waveflow_server::AppState, worker_id: &str) -> Vec<
 #[tokio::test]
 async fn the_worker_routes_are_not_there_until_the_operator_turns_them_on() {
     let (_temp, config, state) = test_app().await;
-    let (_admin, admin_token) = admin_with_api_token(&state, "workers-off-admin").await;
+    let (_admin, admin_token) = admin_session(&state, "workers-off-admin").await;
     let router = waveflow_server::app(&config, state.clone());
 
     let registry = send_json(&router, "GET", "/api/v2/admin/workers", &admin_token, None).await;
@@ -119,7 +139,7 @@ async fn the_worker_routes_are_not_there_until_the_operator_turns_them_on() {
 #[tokio::test]
 async fn a_registered_worker_says_hello_and_the_registry_records_it() {
     let (_temp, config, state) = test_app().await;
-    let (_admin, admin_token) = admin_with_api_token(&state, "workers-hello-admin").await;
+    let (_admin, admin_token) = admin_session(&state, "workers-hello-admin").await;
     let router = with_workers(&config, &state);
 
     let worker = register(
@@ -226,7 +246,7 @@ async fn a_registered_worker_says_hello_and_the_registry_records_it() {
 #[tokio::test]
 async fn a_worker_token_opens_the_worker_routes_and_nothing_else() {
     let (_temp, config, state) = test_app().await;
-    let (_admin, admin_token) = admin_with_api_token(&state, "workers-shape-admin").await;
+    let (_admin, admin_token) = admin_session(&state, "workers-shape-admin").await;
     let router = with_workers(&config, &state);
     let worker = register(&router, &admin_token, serde_json::json!({"name": "shaped"})).await;
     let secret = worker["secret"].as_str().unwrap();
@@ -266,7 +286,7 @@ async fn a_worker_token_opens_the_worker_routes_and_nothing_else() {
 #[tokio::test]
 async fn disabling_rotating_and_deleting_stop_the_token_at_once() {
     let (_temp, config, state) = test_app().await;
-    let (_admin, admin_token) = admin_with_api_token(&state, "workers-life-admin").await;
+    let (_admin, admin_token) = admin_session(&state, "workers-life-admin").await;
     let router = with_workers(&config, &state);
     let worker = register(
         &router,
@@ -351,13 +371,98 @@ async fn disabling_rotating_and_deleting_stop_the_token_at_once() {
     );
 }
 
+/// A worker token is minted only on a session a person opened: an API token,
+/// or a session an API token authorized, would hand on neither its deadline
+/// nor its revocation, so they are refused. What mints nothing stays open to
+/// them.
+#[tokio::test]
+async fn only_a_person_mints_a_worker_token() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, api_token) = admin_with_api_token(&state, "workers-delegated-admin").await;
+    let router = with_workers(&config, &state);
+    let delegated = state
+        .auth
+        .issue_session_for_account(
+            admin,
+            "Paired by a token",
+            &[],
+            waveflow_server::storage::database::SessionOrigin::Delegated,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .access_token;
+    let session = state
+        .auth
+        .issue_session_for_account(
+            admin,
+            "Signed in",
+            &[],
+            waveflow_server::storage::database::SessionOrigin::Password,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .access_token;
+    let worker = register(&router, &session, serde_json::json!({"name": "minted"})).await;
+    let path = format!("/api/v2/admin/workers/{}", worker["id"].as_str().unwrap());
+
+    for credential in [&api_token, &delegated] {
+        let registered = send_json(
+            &router,
+            "POST",
+            "/api/v2/admin/workers",
+            credential,
+            Some(serde_json::json!({"name": "refused"})),
+        )
+        .await;
+        assert_eq!(registered.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            json_body(registered).await["code"],
+            "interactive_session_required"
+        );
+        let rotated = send_json(&router, "POST", &format!("{path}/token"), credential, None).await;
+        assert_eq!(rotated.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            json_body(rotated).await["code"],
+            "interactive_session_required"
+        );
+    }
+    // Nothing was minted, and the token issued by the person still works.
+    assert_eq!(
+        hello_status(&router, worker["secret"].as_str().unwrap()).await,
+        StatusCode::OK
+    );
+
+    // Reading, disabling and deleting mint nothing, and stay open to a token.
+    let listed = send_json(&router, "GET", "/api/v2/admin/workers", &api_token, None).await;
+    assert_eq!(listed.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(listed).await["workers"].as_array().unwrap().len(),
+        1
+    );
+    let disabled = send_json(
+        &router,
+        "PATCH",
+        &path,
+        &api_token,
+        Some(serde_json::json!({"disabled": true})),
+    )
+    .await;
+    assert_eq!(disabled.status(), StatusCode::OK);
+    let deleted = send_json(&router, "DELETE", &path, &api_token, None).await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+}
+
 /// A `hello` checked against a token that is replaced before it is recorded
 /// records nothing: the write is bound to the token that was checked, not
 /// only to the worker.
 #[tokio::test]
 async fn a_hello_checked_before_a_rotation_records_nothing() {
     let (_temp, config, state) = test_app().await;
-    let (_admin, admin_token) = admin_with_api_token(&state, "workers-race-admin").await;
+    let (_admin, admin_token) = admin_session(&state, "workers-race-admin").await;
     let router = with_workers(&config, &state);
     let worker = register(&router, &admin_token, serde_json::json!({"name": "raced"})).await;
     let id = worker["id"].as_str().unwrap().to_owned();
@@ -413,7 +518,7 @@ async fn a_hello_checked_before_a_rotation_records_nothing() {
 #[tokio::test]
 async fn the_registry_is_an_administrators_and_holds_its_bounds() {
     let (_temp, config, state) = test_app().await;
-    let (admin, admin_token) = admin_with_api_token(&state, "workers-bounds-admin").await;
+    let (admin, admin_token) = admin_session(&state, "workers-bounds-admin").await;
     let listener = listener_token(&state, admin).await;
     let router = with_workers(&config, &state);
 
@@ -458,6 +563,31 @@ async fn the_registry_is_an_administrators_and_holds_its_bounds() {
     )
     .await;
     assert_eq!(renamed.status(), StatusCode::CONFLICT);
+
+    // Unique whatever the case or the composition, over all of Unicode and
+    // not only ASCII.
+    let accented = register(&router, &admin_token, serde_json::json!({"name": "Élodie"})).await;
+    for name in ["élodie", "E\u{301}lodie", " ÉLODIE "] {
+        let taken = send_json(
+            &router,
+            "POST",
+            "/api/v2/admin/workers",
+            &admin_token,
+            Some(serde_json::json!({"name": name})),
+        )
+        .await;
+        assert_eq!(taken.status(), StatusCode::CONFLICT, "{name}");
+    }
+    let renamed = send_json(
+        &router,
+        "PATCH",
+        &format!("/api/v2/admin/workers/{}", other["id"].as_str().unwrap()),
+        &admin_token,
+        Some(serde_json::json!({"name": "ÉLODIE"})),
+    )
+    .await;
+    assert_eq!(renamed.status(), StatusCode::CONFLICT);
+    assert_eq!(accented["name"], "Élodie");
 
     for body in [
         serde_json::json!({"name": "   "}),

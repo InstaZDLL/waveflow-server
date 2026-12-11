@@ -105,9 +105,11 @@ pub async fn list_workers(
 
 /// Registers a worker and hands back its token, once.
 ///
-/// A credential minted, so it asks what minting an API token asks: in the
-/// provider-only mode, a session the provider opened (RFC-031 decision 7).
-#[utoipa::path(post, path = "/api/v2/admin/workers", tag = "workers", request_body = RegisterWorkerRequest, responses((status = 201, body = WorkerWithSecret), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 409, body = ErrorResponse, description = "Another worker already has that name"), (status = 422, body = ErrorResponse)))]
+/// A credential minted, so it asks what minting an API token asks — in the
+/// provider-only mode, a session the provider opened (RFC-031 decision 7) —
+/// and more: a session a person opened, never an API token or a session one
+/// authorized (see [`require_person`]).
+#[utoipa::path(post, path = "/api/v2/admin/workers", tag = "workers", request_body = RegisterWorkerRequest, responses((status = 201, body = WorkerWithSecret), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; `interactive_session_required` on an API token, or on a session an API token authorized; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 409, body = ErrorResponse, description = "Another worker already has that name"), (status = 422, body = ErrorResponse)))]
 pub async fn register_worker(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -115,6 +117,7 @@ pub async fn register_worker(
 ) -> Result<(StatusCode, Json<WorkerWithSecret>), ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
     require_provider_session(&state, &actor)?;
+    require_person(&actor)?;
     let (worker, secret) = state
         .services
         .register_worker(
@@ -157,7 +160,7 @@ pub async fn update_worker(
 }
 
 /// Gives a worker a new token, once; the old one stops working at once.
-#[utoipa::path(post, path = "/api/v2/admin/workers/{worker_id}/token", tag = "workers", params(("worker_id" = Uuid, Path)), responses((status = 200, body = WorkerWithSecret), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7)"), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/admin/workers/{worker_id}/token", tag = "workers", params(("worker_id" = Uuid, Path)), responses((status = 200, body = WorkerWithSecret), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; `interactive_session_required` on an API token, or on a session an API token authorized; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7)"), (status = 404, body = ErrorResponse)))]
 pub async fn rotate_worker_token(
     State(state): State<AppState>,
     Path(worker_id): Path<Uuid>,
@@ -165,6 +168,7 @@ pub async fn rotate_worker_token(
 ) -> Result<Json<WorkerWithSecret>, ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
     require_provider_session(&state, &actor)?;
+    require_person(&actor)?;
     let (worker, secret) = state
         .services
         .rotate_worker_token(actor.id, worker_id)
@@ -235,6 +239,27 @@ async fn authenticated_worker(
         .await
         .map_err(service_error)?
         .ok_or(ApiError::Unauthorized)
+}
+
+/// Refuses to mint a worker token on a credential no person opened.
+///
+/// What an API token mints inherits its deadline and dies with its
+/// revocation; a worker token would inherit neither, so a token revoked
+/// because it leaked would leave the worker it registered still working, and
+/// one revoked while its request waited for the writer gate could still
+/// register one. Rather than carry that lineage into the registry, the
+/// registry is kept to a session a person opened, with a password or through
+/// the provider: not an API token, not a session an API token authorized, not
+/// a `legacy` one that may have been either.
+fn require_person(actor: &crate::auth::authentication::AuthUser) -> Result<(), ApiError> {
+    if actor.credential.is_interactive()
+        && actor.authorizing_token_id.is_none()
+        && actor.credential_expires_at.is_none()
+    {
+        Ok(())
+    } else {
+        Err(ApiError::InteractiveSessionRequired)
+    }
 }
 
 fn owned(values: &[&str]) -> Vec<String> {

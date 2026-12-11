@@ -27,6 +27,8 @@ export const workers = {
   issued: 0,
   /** Every write, as `METHOD path`, so one click can be told from two. */
   writes: [] as string[],
+  /** Every reading of the registry fails while this is set. */
+  listFails: false,
 };
 
 export function resetWorkers() {
@@ -34,6 +36,7 @@ export function resetWorkers() {
   workers.list = [];
   workers.issued = 0;
   workers.writes = [];
+  workers.listFails = false;
 }
 
 /** A worker that has said hello, as the registry shows one. */
@@ -100,6 +103,10 @@ export async function workerRoutes(route: Route, url: URL): Promise<boolean> {
         status: 201,
         json: { ...created, secret: secret() },
       });
+      return true;
+    }
+    if (workers.listFails) {
+      await route.fulfill({ status: 500, json: { error: "boom" } });
       return true;
     }
     await route.fulfill({

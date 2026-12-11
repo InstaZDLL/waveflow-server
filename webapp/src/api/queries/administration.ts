@@ -85,11 +85,20 @@ export const librarySettingsQuery = (libraryId: string, open: boolean) =>
     enabled: open,
   });
 
-/** The registry of external workers (RFC-033); administrators only. */
+/**
+ * The registry of external workers (RFC-033); administrators only.
+ *
+ * Asked again every half minute while it is on screen: a worker registered
+ * here is started elsewhere, and its first `hello` is what the administrator
+ * is waiting to see.
+ */
+export const WORKERS_REFRESH_MS = 30_000;
+
 export const workersQuery = () =>
   queryOptions({
     queryKey: ["workers"],
     queryFn: listWorkers,
+    refetchInterval: WORKERS_REFRESH_MS,
   });
 
 export const administrationQuery = () =>

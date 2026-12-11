@@ -2,7 +2,7 @@
 // (RFC-033). Registering one hands it a token of its own and grants it nothing
 // else; what it may do in a library is granted later, by the people concerned.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
 import {
@@ -12,6 +12,7 @@ import {
   rotateWorkerToken,
   updateWorker,
   type Worker,
+  type WorkerRegistry,
 } from "../../../api";
 import { workersQuery } from "../../../api/queries";
 import { useReload } from "../../../components/layout/page-shell";
@@ -23,6 +24,7 @@ type Issued = { name: string; secret: string };
 export function WorkersPanel() {
   const { t } = useI18n();
   const reload = useReload(workersQuery().queryKey);
+  const queryClient = useQueryClient();
   const { data: registry, error } = useQuery(workersQuery());
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -123,6 +125,19 @@ export function WorkersPanel() {
                 onDelete={() =>
                   void act(async () => {
                     await deleteWorker(worker.id);
+                    // Gone from what is shown at once, so a reading that then
+                    // fails cannot bring it back, and a second click cannot
+                    // ask for a worker that no longer exists.
+                    queryClient.setQueryData<WorkerRegistry>(
+                      workersQuery().queryKey,
+                      (registry) =>
+                        registry && {
+                          ...registry,
+                          workers: registry.workers.filter(
+                            (candidate) => candidate.id !== worker.id,
+                          ),
+                        },
+                    );
                     if (issued?.name === worker.name) setIssued(null);
                   })
                 }

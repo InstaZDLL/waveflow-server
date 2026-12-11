@@ -84,3 +84,30 @@ test("disables, rotates and deletes a worker", async ({ page }) => {
     "DELETE /api/v2/admin/workers/worker-clips",
   ]);
 });
+
+/**
+ * A worker deleted is gone from the panel at once, even when the reading that
+ * follows fails: the panel would otherwise keep showing the registry it had,
+ * and a second click would ask for a worker that no longer exists.
+ */
+test("keeps a deleted worker gone when the registry cannot be read again", async ({
+  page,
+}) => {
+  workers.enabled = true;
+  workers.list = [seenWorker("clips"), seenWorker("radar")];
+  await page.goto("/admin");
+  const panel = page.locator(".workers-panel");
+  const row = panel.getByRole("listitem").filter({ hasText: "clips" });
+  await expect(row).toBeVisible();
+
+  workers.listFails = true;
+  await row.getByRole("button", { name: "Delete: clips" }).click();
+  await row.getByRole("button", { name: "Delete clips for good" }).click();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "clips" }),
+  ).toHaveCount(0);
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "radar" }),
+  ).toBeVisible();
+  expect(workers.writes).toEqual(["DELETE /api/v2/admin/workers/worker-clips"]);
+});

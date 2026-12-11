@@ -87,15 +87,15 @@ impl Database {
         let rows = sqlx::query(concat!(
             "SELECT ",
             worker_columns!(),
-            " FROM worker ORDER BY lower(trim(name)), id"
+            " FROM worker ORDER BY name_key, id"
         ))
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter().map(worker_from_row).collect()
     }
 
-    /// Registers a worker. A name already taken, compared without case or
-    /// surrounding spaces, is the unique violation the caller turns into a
+    /// Registers a worker. A name already taken, compared by
+    /// [`worker_name_key`], is the unique violation the caller turns into a
     /// conflict.
     pub async fn create_worker(
         &self,
@@ -107,14 +107,15 @@ impl Database {
         let id = Uuid::new_v4();
         let row = sqlx::query(concat!(
             "INSERT INTO worker \
-               (id, name, description, token_hash, max_jobs, created_by, created_at, \
-                updated_at, token_issued_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
+               (id, name, name_key, description, token_hash, max_jobs, created_by, \
+                created_at, updated_at, token_issued_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              RETURNING ",
             worker_columns!()
         ))
         .bind(id.to_string())
         .bind(worker.name.trim())
+        .bind(worker_name_key(worker.name))
         .bind(worker.description.trim())
         .bind(worker.token_hash)
         .bind(worker.max_jobs)
@@ -153,6 +154,7 @@ impl Database {
         let Some(row) = sqlx::query(concat!(
             "UPDATE worker SET \
                name = COALESCE(?, name), \
+               name_key = COALESCE(?, name_key), \
                description = COALESCE(?, description), \
                max_jobs = COALESCE(?, max_jobs), \
                disabled = COALESCE(?, disabled), \
@@ -162,6 +164,7 @@ impl Database {
             worker_columns!()
         ))
         .bind(change.name.map(str::trim))
+        .bind(change.name.map(worker_name_key))
         .bind(change.description.map(str::trim))
         .bind(change.max_jobs)
         .bind(change.disabled.map(i64::from))
@@ -312,6 +315,19 @@ impl Database {
         .await?;
         row.map(worker_from_row).transpose()
     }
+}
+
+/// What two worker names are compared by: trimmed, then NFKC, lower case and
+/// NFKC again, over all of Unicode. `Élodie`, `élodie` and an `e` followed by a
+/// combining accent are one name; SQLite's own `lower` folds ASCII alone.
+pub fn worker_name_key(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.trim()
+        .nfkc()
+        .collect::<String>()
+        .to_lowercase()
+        .nfkc()
+        .collect()
 }
 
 fn worker_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkerRecord, sqlx::Error> {
