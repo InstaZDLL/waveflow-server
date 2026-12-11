@@ -14,7 +14,7 @@ macro_rules! worker_columns {
     () => {
         "id, name, description, max_jobs, disabled, protocol, software_name, \
          software_version, capabilities_json, created_at, updated_at, token_issued_at, \
-         last_seen_at"
+         last_seen_at, token_greeted"
     };
 }
 
@@ -39,8 +39,12 @@ pub struct WorkerRecord {
     /// When its current token was issued: at registration, or at the last
     /// rotation.
     pub token_issued_at: i64,
-    /// When it last said `hello`; `null` if it never has.
+    /// When it last said `hello`; `null` if it never has. A rotation keeps
+    /// it: it is history until the new token says hello.
     pub last_seen_at: Option<i64>,
+    /// Whether it has said `hello` with its current token since that token
+    /// was issued.
+    pub greeted_with_current_token: bool,
 }
 
 /// The worker a token belongs to, as a worker route needs it.
@@ -78,7 +82,19 @@ pub enum WorkerWrite<T> {
     /// No worker has that id.
     Missing,
     /// The actor no longer holds the authority the write needs.
-    Refused,
+    Refused(WorkerRefusal),
+}
+
+/// Which authority went while the write waited, since the two are answered
+/// differently: an account that is no longer an administrator is refused the
+/// act, a session that is gone is no longer a credential.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkerRefusal {
+    /// The account was demoted or disabled.
+    NotAdmin,
+    /// The session the request arrived on was signed out, its device revoked
+    /// or its access expired — or it came on no session where one is needed.
+    SessionGone,
 }
 
 /// A worker to register.
@@ -130,8 +146,8 @@ impl Database {
     ) -> Result<WorkerWrite<WorkerRecord>, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
-        if !still_entitled(&mut tx, actor, true).await? {
-            return Ok(WorkerWrite::Refused);
+        if let Some(refusal) = still_entitled(&mut tx, actor, true).await? {
+            return Ok(WorkerWrite::Refused(refusal));
         }
         let id = Uuid::new_v4();
         let row = sqlx::query(concat!(
@@ -182,8 +198,10 @@ impl Database {
         let actor_id = actor.id;
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
-        if !still_entitled(&mut tx, actor, change.disabled == Some(false)).await? {
-            return Ok(WorkerWrite::Refused);
+        if let Some(refusal) =
+            still_entitled(&mut tx, actor, change.disabled == Some(false)).await?
+        {
+            return Ok(WorkerWrite::Refused(refusal));
         }
         let Some(row) = sqlx::query(concat!(
             "UPDATE worker SET \
@@ -242,11 +260,12 @@ impl Database {
     ) -> Result<WorkerWrite<WorkerRecord>, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
-        if !still_entitled(&mut tx, actor, true).await? {
-            return Ok(WorkerWrite::Refused);
+        if let Some(refusal) = still_entitled(&mut tx, actor, true).await? {
+            return Ok(WorkerWrite::Refused(refusal));
         }
         let Some(row) = sqlx::query(concat!(
-            "UPDATE worker SET token_hash = ?, token_issued_at = ?, updated_at = ? \
+            "UPDATE worker SET token_hash = ?, token_issued_at = ?, updated_at = ?, \
+               token_greeted = 0 \
              WHERE id = ? \
              RETURNING ",
             worker_columns!()
@@ -281,8 +300,8 @@ impl Database {
     ) -> Result<WorkerWrite<()>, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
-        if !still_entitled(&mut tx, actor, false).await? {
-            return Ok(WorkerWrite::Refused);
+        if let Some(refusal) = still_entitled(&mut tx, actor, false).await? {
+            return Ok(WorkerWrite::Refused(refusal));
         }
         let deleted = sqlx::query("DELETE FROM worker WHERE id = ?")
             .bind(worker_id.to_string())
@@ -340,7 +359,7 @@ impl Database {
         let _writer = self.writer_guard().await;
         let row = sqlx::query(concat!(
             "UPDATE worker SET protocol = ?, software_name = ?, software_version = ?, \
-               capabilities_json = ?, last_seen_at = ? \
+               capabilities_json = ?, last_seen_at = ?, token_greeted = 1 \
              WHERE id = ? AND disabled = 0 AND token_hash = ? \
              RETURNING ",
             worker_columns!()
@@ -368,26 +387,33 @@ async fn still_entitled(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     actor: WorkerActor,
     needs_session: bool,
-) -> Result<bool, sqlx::Error> {
-    if needs_session && actor.session_id.is_none() {
-        return Ok(false);
-    }
-    let session = actor.session_id.map(|id| id.to_string());
-    let entitled: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM account a \
-         WHERE a.id = ? AND a.role = 'admin' AND a.disabled = 0 \
-           AND (? IS NULL OR EXISTS ( \
-             SELECT 1 FROM session s JOIN device d ON d.id = s.device_id \
-             WHERE s.id = ? AND s.user_id = a.id AND s.revoked_at IS NULL \
-               AND d.revoked_at IS NULL AND s.access_expires_at > ?))",
+) -> Result<Option<WorkerRefusal>, sqlx::Error> {
+    let admin: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM account WHERE id = ? AND role = 'admin' AND disabled = 0",
     )
     .bind(actor.id.to_string())
-    .bind(&session)
-    .bind(&session)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if admin.is_none() {
+        return Ok(Some(WorkerRefusal::NotAdmin));
+    }
+    if !needs_session {
+        return Ok(None);
+    }
+    let Some(session_id) = actor.session_id else {
+        return Ok(Some(WorkerRefusal::SessionGone));
+    };
+    let live: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM session s JOIN device d ON d.id = s.device_id \
+         WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL \
+           AND d.revoked_at IS NULL AND s.access_expires_at > ?",
+    )
+    .bind(session_id.to_string())
+    .bind(actor.id.to_string())
     .bind(crate::auth::authentication::now_ms())
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(entitled.is_some())
+    Ok(live.is_none().then_some(WorkerRefusal::SessionGone))
 }
 
 /// What two worker names are compared by: trimmed, NFKC, then folded — upper
@@ -423,5 +449,6 @@ fn worker_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkerRecord, sqlx::E
         updated_at: row.try_get("updated_at")?,
         token_issued_at: row.try_get("token_issued_at")?,
         last_seen_at: row.try_get("last_seen_at")?,
+        greeted_with_current_token: row.try_get::<i64, _>("token_greeted")? != 0,
     })
 }

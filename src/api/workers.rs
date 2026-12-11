@@ -278,12 +278,13 @@ fn worker_actor(actor: &crate::auth::authentication::AuthUser) -> crate::service
 }
 
 /// A registry write's failure on the wire. The route already required an
-/// administrator, so `Forbidden` here means the authority went while the
-/// request waited for the writer gate — the account demoted or disabled, the
-/// session signed out — and is answered as the credential now would be.
+/// administrator, so `Forbidden` here means the account lost that role while
+/// the request waited for the writer gate: `403`, as the same change made
+/// before the request would have answered, and not the `404` other surfaces
+/// blur it into. A session signed out meanwhile is `CredentialGone`, a `401`.
 fn registry_error(error: crate::services::ServiceError) -> ApiError {
     match error {
-        crate::services::ServiceError::Forbidden => ApiError::Unauthorized,
+        crate::services::ServiceError::Forbidden => ApiError::Forbidden,
         other => service_error(other),
     }
 }

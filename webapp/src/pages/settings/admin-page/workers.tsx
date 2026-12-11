@@ -70,11 +70,23 @@ export function WorkersPanel() {
 
   function rotate(worker: Worker) {
     void act(async () => {
-      const rotated = await rotateWorkerToken(worker.id);
+      const { secret, ...rotated } = await rotateWorkerToken(worker.id);
+      // The row takes the new token's state at once: a list that fails to
+      // reload must not keep showing the old token's hello as current.
+      queryClient.setQueryData<WorkerRegistry>(
+        workersQuery().queryKey,
+        (registry) =>
+          registry && {
+            ...registry,
+            workers: registry.workers.map((candidate) =>
+              candidate.id === rotated.id ? rotated : candidate,
+            ),
+          },
+      );
       setIssued({
         id: rotated.id,
         name: rotated.name,
-        secret: rotated.secret,
+        secret,
       });
     });
   }
@@ -220,8 +232,7 @@ function WorkerRow({
           {
             // A rotation keeps what the old token last said; until the new
             // one says hello, that is history, not a reconnection.
-            worker.last_seen_at !== null &&
-            worker.last_seen_at < worker.token_issued_at
+            worker.last_seen_at !== null && !worker.greeted_with_current_token
               ? ` · ${t("workers.notSinceToken")}`
               : ""
           }

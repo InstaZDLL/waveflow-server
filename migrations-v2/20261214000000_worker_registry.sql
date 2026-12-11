@@ -6,8 +6,8 @@
 CREATE TABLE worker (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 64),
-    -- What keeps names unique: the name folded by the server, NFKC and lower
-    -- case over all of Unicode. Not `lower(name)`, which SQLite folds over
+    -- What keeps names unique: the name folded by the server, NFKC and case
+    -- folded over all of Unicode. Not `lower(name)`, which SQLite folds over
     -- ASCII alone, so `Élodie` and `élodie` were two names. No upper bound:
     -- the name is bounded, and NFKC can make a key of a valid name many times
     -- longer (U+FDFA alone becomes eighteen characters).
@@ -28,5 +28,10 @@ CREATE TABLE worker (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     token_issued_at INTEGER NOT NULL,
-    last_seen_at INTEGER
+    last_seen_at INTEGER,
+    -- Whether a `hello` has been recorded under the current token. A rotation
+    -- keeps what the old token last said but clears this, so a reconnection
+    -- is told from history by the token it came with, not by comparing two
+    -- clocks that can read the same millisecond.
+    token_greeted INTEGER NOT NULL DEFAULT 0 CHECK (token_greeted IN (0, 1))
 ) STRICT;

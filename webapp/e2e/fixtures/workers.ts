@@ -17,6 +17,7 @@ export type MockWorker = {
   updated_at: number;
   token_issued_at: number;
   last_seen_at: number | null;
+  greeted_with_current_token: boolean;
 };
 
 /** The registry's state, put back by `resetWorkers` before every test. */
@@ -55,6 +56,7 @@ export function seenWorker(name: string): MockWorker {
     updated_at: 1_700_000_000_000,
     token_issued_at: 1_700_000_000_000,
     last_seen_at: 1_700_000_100_000,
+    greeted_with_current_token: true,
   };
 }
 
@@ -97,6 +99,7 @@ export async function workerRoutes(route: Route, url: URL): Promise<boolean> {
         software_version: null,
         capabilities: [],
         last_seen_at: null,
+        greeted_with_current_token: false,
       };
       workers.list.push(created);
       await route.fulfill({
@@ -126,7 +129,10 @@ export async function workerRoutes(route: Route, url: URL): Promise<boolean> {
     return true;
   }
   if (rest === "token" && method === "POST") {
-    worker.token_issued_at = (worker.last_seen_at ?? 0) + 1;
+    // The same millisecond as the last hello: the panel must not read the
+    // dates, only whether the new token has said hello.
+    worker.token_issued_at = worker.last_seen_at ?? 0;
+    worker.greeted_with_current_token = false;
     await route.fulfill({ json: { ...worker, secret: secret() } });
     return true;
   }

@@ -65,6 +65,9 @@ test("disables, rotates and deletes a worker", async ({ page }) => {
     row.getByRole("button", { name: "Enable: clips" }),
   ).toBeVisible();
 
+  // The list fails to reload after the rotation: the row must take the new
+  // token's state from the rotation's own answer.
+  workers.listFails = true;
   await row.getByRole("button", { name: "New token: clips" }).click();
   await expect(panel.locator(".secret-output")).toHaveText(
     "wfw_fixture-token-1",
@@ -73,6 +76,7 @@ test("disables, rotates and deletes a worker", async ({ page }) => {
   await expect(
     row.getByText("not connected since its new token"),
   ).toBeVisible();
+  workers.listFails = false;
 
   await row.getByRole("button", { name: "Delete: clips" }).click();
   expect(workers.writes.filter((write) => write.startsWith("DELETE"))).toEqual(

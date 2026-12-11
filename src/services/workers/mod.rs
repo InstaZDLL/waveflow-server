@@ -13,7 +13,8 @@
 
 use super::*;
 use crate::storage::database::{
-    NewWorker, WorkerActor, WorkerChange, WorkerGreeting, WorkerIdentity, WorkerRecord, WorkerWrite,
+    NewWorker, WorkerActor, WorkerChange, WorkerGreeting, WorkerIdentity, WorkerRecord,
+    WorkerRefusal, WorkerWrite,
 };
 
 pub use crate::auth::security::WORKER_TOKEN_PREFIX;
@@ -109,9 +110,9 @@ impl DomainServices {
     /// token is: an administrator who loses it rotates it rather than reading
     /// it back.
     ///
-    /// The actor's authority is asked again inside the write, where a session
-    /// signed out or an account demoted while the request waited mints
-    /// nothing: `Forbidden`.
+    /// The actor's authority is asked again inside the write, where an account
+    /// demoted while the request waited mints nothing (`Forbidden`), nor does
+    /// a session signed out (`CredentialGone`).
     pub async fn register_worker(
         &self,
         actor: WorkerActor,
@@ -264,12 +265,14 @@ impl DomainServices {
 }
 
 /// A registry write as the service answers it: a worker that is not there is
-/// `NotFound`, an actor whose authority went while it waited `Forbidden`.
+/// `NotFound`; an account demoted while the write waited `Forbidden`, a
+/// session gone `CredentialGone`.
 fn written<T>(write: WorkerWrite<T>) -> Result<T, ServiceError> {
     match write {
         WorkerWrite::Done(value) => Ok(value),
         WorkerWrite::Missing => Err(ServiceError::NotFound),
-        WorkerWrite::Refused => Err(ServiceError::Forbidden),
+        WorkerWrite::Refused(WorkerRefusal::NotAdmin) => Err(ServiceError::Forbidden),
+        WorkerWrite::Refused(WorkerRefusal::SessionGone) => Err(ServiceError::CredentialGone),
     }
 }
 

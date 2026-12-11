@@ -17,6 +17,8 @@ export type Worker = {
   updated_at: number;
   token_issued_at: number;
   last_seen_at: number | null;
+  /** Whether it has said hello with its current token. */
+  greeted_with_current_token: boolean;
 };
 
 /**

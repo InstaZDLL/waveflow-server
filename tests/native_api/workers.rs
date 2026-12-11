@@ -332,16 +332,23 @@ async fn disabling_rotating_and_deleting_stop_the_token_at_once() {
     )
     .await;
     assert_eq!(rotated.status(), StatusCode::OK);
-    let second = json_body(rotated).await["secret"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let rotated = json_body(rotated).await;
+    let second = rotated["secret"].as_str().unwrap().to_owned();
     assert_ne!(first, second);
+    // The old token's last hello stays as history, but is not taken for a
+    // hello under the new one — whatever the two clocks read.
+    assert!(rotated["last_seen_at"].is_i64());
+    assert_eq!(rotated["greeted_with_current_token"], false);
     assert_eq!(
         hello_status(&router, &first).await,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(hello_status(&router, &second).await, StatusCode::OK);
+    let listed = send_json(&router, "GET", "/api/v2/admin/workers", &admin_token, None).await;
+    assert_eq!(
+        json_body(listed).await["workers"][0]["greeted_with_current_token"],
+        true
+    );
 
     let deleted = send_json(&router, "DELETE", &path, &admin_token, None).await;
     assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
@@ -520,12 +527,12 @@ async fn a_session_signed_out_before_the_write_mints_nothing() {
         .await;
     assert!(matches!(
         registered,
-        Err(waveflow_server::services::ServiceError::Forbidden)
+        Err(waveflow_server::services::ServiceError::CredentialGone)
     ));
     let rotated = state.services.rotate_worker_token(actor, worker_id).await;
     assert!(matches!(
         rotated,
-        Err(waveflow_server::services::ServiceError::Forbidden)
+        Err(waveflow_server::services::ServiceError::CredentialGone)
     ));
 
     // Nothing written: no new worker, and the token in service still works.
@@ -538,6 +545,38 @@ async fn a_session_signed_out_before_the_write_mints_nothing() {
         hello_status(&router, worker["secret"].as_str().unwrap()).await,
         StatusCode::OK
     );
+
+    // An account demoted while its write waited is a refusal of the act, not
+    // a credential gone: the two are answered apart (403 and 401), so the web
+    // client does not sign out an administrator who is merely no longer one.
+    // Driven at the registry, past the service's own early check, so only the
+    // check inside the write can tell them.
+    sqlx::query("UPDATE account SET role = 'user' WHERE id = ?")
+        .bind(admin.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let hash = [7u8; 32];
+    let demoted = state
+        .db
+        .create_worker(
+            actor,
+            waveflow_server::storage::database::NewWorker {
+                name: "demoted",
+                description: "",
+                max_jobs: 1,
+                token_hash: &hash,
+            },
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        demoted,
+        waveflow_server::storage::database::WorkerWrite::Refused(
+            waveflow_server::storage::database::WorkerRefusal::NotAdmin
+        )
+    ));
 }
 
 /// A `hello` checked against a token that is replaced before it is recorded

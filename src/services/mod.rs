@@ -148,6 +148,11 @@ pub enum ServiceError {
     NotFound,
     #[error("operation is forbidden")]
     Forbidden,
+    /// The credential that authorized the call stopped being one while the
+    /// call waited — its session signed out, its device revoked: answered as
+    /// the credential now would be, not as a refusal of the act.
+    #[error("the credential is no longer valid")]
+    CredentialGone,
     #[error("invalid input")]
     Invalid,
     #[error("conflict")]
