@@ -87,7 +87,8 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   },
   "fromDisk.leftByLimit": {
     one: "폴더 개수 또는 깊이 한도에 도달해 곡 {count}개가 '미분류'에 남아요.",
-    other: "폴더 개수 또는 깊이 한도에 도달해 곡 {count}개가 '미분류'에 남아요.",
+    other:
+      "폴더 개수 또는 깊이 한도에 도달해 곡 {count}개가 '미분류'에 남아요.",
   },
   "upload.into": "받은 파일은 {folder} 폴더에 들어가요.",
   "upload.doneUnfiled": "보관함의 미분류에 추가됨",
