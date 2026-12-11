@@ -14,6 +14,9 @@ out first, whether or not it breaks a compile.
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
 
+**One route is new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
+artists by id, up to 500 of each, in the shapes of the browse routes.
+
 ### Security
 
 - **A session an expiring API token authorized expires with it.** An API
@@ -39,6 +42,14 @@ Without it the listing is what it was.
   expiring token could name their own account there and get one that never
   expired. It is bounded by the caller now, as `POST /api/v2/api-tokens` was.
 
+### Added
+
+- **Tracks, albums and artists by id, in one request.** The sync journal names
+  favourites, ratings and history by id alone, and a native client had to read
+  each one by its own request to show it: three hundred favourites, three
+  hundred requests. `POST /api/v2/catalog/lookup` answers up to 500 ids of each
+  kind at once, leaving out the ones the account cannot see.
+
 ### Changed
 
 - **Playlists open without freezing the web player.** The list of playlists
@@ -52,6 +63,16 @@ Without it the listing is what it was.
   playlists by name, count and length, and the server resolved every track of
   every playlist to answer them. It counts them in one query now; the answer
   is unchanged.
+
+### Fixed
+
+- **A listen no longer clears what is playing.** A listen counts some twenty
+  seconds into a track, and it cleared the account's now-playing whatever
+  track it was for: the track still playing left `GET /api/v2/now-playing`
+  and `getNowPlaying` after twenty seconds, and a listen delivered late from a
+  client's queue cleared the one playing then. A listen leaves it alone now,
+  and an entry ends by itself with its track's duration and a minute's margin,
+  so a player that stopped is not listed for ever.
 
 ## [2.5.0] — 2026-12-05
 

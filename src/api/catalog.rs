@@ -128,6 +128,37 @@ pub async fn list_genres(
         .map_err(service_error)
 }
 
+/// The ids `POST /api/v2/catalog/lookup` reads, by kind. Each list is
+/// optional and holds at most 500 ids.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct CatalogLookupRequest {
+    #[serde(default)]
+    pub tracks: Vec<Uuid>,
+    #[serde(default)]
+    pub albums: Vec<Uuid>,
+    #[serde(default)]
+    pub artists: Vec<Uuid>,
+}
+
+/// Tracks, albums and artists by id, in one request: the read a client needs
+/// to show what the sync journal names by id alone (favourites, ratings,
+/// history). Items take the shapes of `/songs`, `/albums` and `/artists`; an
+/// id the account cannot see is left out rather than failing the batch.
+#[utoipa::path(post, path = "/api/v2/catalog/lookup", tag = "catalog", request_body = CatalogLookupRequest, responses((status = 200, body = crate::services::CatalogLookupResult), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse, description = "more than 500 ids of one kind")))]
+pub async fn lookup_catalog(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CatalogLookupRequest>,
+) -> Result<Json<crate::services::CatalogLookupResult>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .lookup_catalog(user.id, &request.tracks, &request.albums, &request.artists)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
 #[utoipa::path(get, path = "/api/v2/albums/{album_id}", tag = "catalog", params(("album_id" = Uuid, Path)), responses((status = 200, body = crate::services::AlbumDetail), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
 pub async fn get_album(
     State(state): State<AppState>,

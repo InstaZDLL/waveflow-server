@@ -282,6 +282,22 @@ curl "https://music.example.com/api/v2/artists/ARTIST_UUID/top-songs?limit=10" \
   -H "Authorization: Bearer ACCESS_TOKEN"
 ```
 
+`POST /api/v2/catalog/lookup` reads tracks, albums and artists by id in one
+request, for a client that holds ids — the sync journal names favourites,
+ratings and history by id alone — and needs what to show for them. The body is
+`{"tracks": [...], "albums": [...], "artists": [...]}`, every list optional and
+at most 500 ids long (`422` past that). The answer has the same three keys, in
+the shapes of `/songs`, `/albums` and `/artists`: each list in the order its
+ids were asked, each id once. An id the account cannot see, an entity deleted
+or a track whose file has gone is left out; it fails nothing else in the batch.
+
+```bash
+curl -X POST https://music.example.com/api/v2/catalog/lookup \
+  -H "Authorization: Bearer ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"tracks":["TRACK_UUID"],"albums":["ALBUM_UUID"],"artists":["ARTIST_UUID"]}'
+```
+
 `GET /api/v2/songs/by-genre` takes a required `genre` and pages through it; `GET
 /api/v2/songs/random` draws a selection in SQL, with optional `genre`,
 `from_year` and `to_year`. Both match the genre on its canonical name like
@@ -1064,6 +1080,15 @@ Other user-data routes:
 | Playback activity | `POST /api/v2/scrobbles`, `GET /api/v2/history`, `GET /api/v2/now-playing` |
 | Queue | `GET/PUT /api/v2/queue` (`track_ids` allows repeated tracks; maximum 400) |
 | Shares | `GET/POST /api/v2/shares`, `PATCH/DELETE /api/v2/shares/{id}` (1–400 tracks, repeats allowed; optional `max_visits` ≥ 1) |
+
+`POST /api/v2/scrobbles` takes `submission: false` for a track that starts
+playing, and `submission: true` for a listen that counts. The first makes the
+track the account's entry in `GET /api/v2/now-playing` (and Subsonic
+`getNowPlaying`), replacing the one before; a listen leaves it as it is, for
+the track still playing or for one delivered late. An entry is answered for
+the track's duration and a minute's margin from the last `submission: false`
+received, ten minutes when the duration is not known: a client paused for
+longer announces the track again when it resumes.
 
 A track whose file is gone is not found to a write any more than to a read: a
 favourite, a rating, a bookmark or a scrobble on it answers `404` and writes

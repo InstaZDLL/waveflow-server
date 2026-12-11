@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// How long past its track's end a now-playing is still answered: a client
+/// reports a track as it starts, and a few seconds of buffering or a short
+/// pause should not drop it from the list before it ends.
+const NOW_PLAYING_MARGIN_MS: i64 = 60_000;
+/// The length a now-playing is answered for when its track's duration is not
+/// known.
+const NOW_PLAYING_UNKNOWN_DURATION_MS: i64 = 600_000;
+
 impl DomainServices {
     pub async fn scrobble(
         &self,
@@ -145,10 +153,12 @@ impl DomainServices {
                 now,
             )
             .await?;
-            sqlx::query("DELETE FROM now_playing WHERE user_id=?")
-                .bind(user_id.to_string())
-                .execute(&mut *tx)
-                .await?;
+            // The now-playing is left as it is. A listen counts twenty
+            // seconds into a track that is still playing, and a client's
+            // queue may deliver one late, for a track it left long ago: the
+            // delete this replaced cleared the account's now-playing either
+            // way, whatever it named. It now ends by itself, at the end of
+            // its track, or is replaced by the next one.
         } else {
             sqlx::query("INSERT INTO now_playing (user_id, track_id, started_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET track_id=excluded.track_id, started_at=excluded.started_at, updated_at=excluded.updated_at")
                 .bind(user_id.to_string()).bind(track_id.to_string()).bind(now).bind(now_ms()).execute(&mut *tx).await?;
@@ -177,10 +187,19 @@ impl DomainServices {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<(String, SongItem, i64)>, ServiceError> {
+        // Answered while its track can still be playing: from the last
+        // now-playing received, its duration and a margin. A client paused for
+        // longer than that announces the track again when it resumes.
         let rows = sqlx::query(
             "SELECT a.username, n.track_id, n.started_at FROM now_playing n \
-             JOIN account a ON a.id=n.user_id WHERE a.disabled=0 ORDER BY n.started_at DESC",
+             JOIN account a ON a.id=n.user_id JOIN track t ON t.id=n.track_id \
+             WHERE a.disabled=0 \
+               AND n.updated_at + COALESCE(NULLIF(t.duration_ms, 0), ?) + ? > ? \
+             ORDER BY n.started_at DESC",
         )
+        .bind(NOW_PLAYING_UNKNOWN_DURATION_MS)
+        .bind(NOW_PLAYING_MARGIN_MS)
+        .bind(now_ms())
         .fetch_all(self.db.pool())
         .await?;
         // One lookup for every listener at once. Resolving them one by one cost

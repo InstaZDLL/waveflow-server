@@ -298,6 +298,20 @@ pub struct StarredCatalog {
     pub songs: Vec<SongItem>,
 }
 
+/// Tracks, albums and artists read by id, in the shapes the browse routes
+/// answer: what `POST /api/v2/catalog/lookup` returns.
+///
+/// Each list follows the order its ids were asked in, once per id. An id the
+/// account cannot see — another library's, a deleted entity's, a track whose
+/// file has gone — is absent, as it would be from a browse; it is not an
+/// error for the rest of the batch.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct CatalogLookupResult {
+    pub tracks: Vec<SongItem>,
+    pub albums: Vec<AlbumItem>,
+    pub artists: Vec<ArtistSummary>,
+}
+
 /// Result of a Subsonic `search3`, backed by the FTS5 index.
 #[derive(Debug, Clone)]
 pub struct CatalogSearch {
