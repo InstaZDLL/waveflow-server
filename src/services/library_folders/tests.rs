@@ -97,6 +97,13 @@ fn a_colliding_name_takes_the_next_free_suffix() {
     assert_eq!(names.len(), 2_500);
     assert!(names.iter().all(|name| folder_name(name).is_some()));
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // Names whose suffixed candidates differ share no progress: each gets
+    // the lowest number free for it, whatever another reached.
+    for tail in ["x", "y"] {
+        let name = format!("{}{tail}", "c".repeat(112));
+        tree.add(&format!("hand-{tail}"), None, name.to_lowercase());
+        assert_eq!(take(&mut tree, &name), format!("{name} (2)"));
+    }
     // A long name no sibling holds keeps its own, unsuffixed.
     let alone = format!("{head}alone");
     assert_eq!(take(&mut tree, &alone), alone);

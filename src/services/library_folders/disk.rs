@@ -84,35 +84,40 @@ pub(super) fn mirrored_name(component: &str) -> String {
         .to_owned()
 }
 
+/// What a suffix of `digits` digits leaves of `base`: cut to fit beside it
+/// inside the 120 characters a name may hold, trailing spaces dropped.
+fn suffix_head(base: &str, digits: usize) -> String {
+    let room = MAX_NAME_CHARS - digits - " ()".len();
+    base.chars()
+        .take(room)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
 /// `base`, or `base (n)` from the second on, the suffix inside the 120
 /// characters a name may hold.
 pub(super) fn numbered(base: &str, n: usize) -> String {
     if n < 2 {
         return base.to_owned();
     }
-    let suffix = format!(" ({n})");
-    let room = MAX_NAME_CHARS - suffix.chars().count();
-    let head: String = base.chars().take(room).collect();
-    format!("{}{suffix}", head.trim_end())
+    format!("{} ({n})", suffix_head(base, n.to_string().len()))
 }
-
-/// The characters of a name no suffix ever cuts: 120 less the longest suffix
-/// a library's 5,000 folders can need, ` (5000)` and some room.
-const SHARED_HEAD: usize = MAX_NAME_CHARS - 8;
 
 /// The filed tree as it stands, enough to name a new folder and to know how
 /// deep it would sit.
 pub(super) struct Tree {
     pub(super) parent_of: HashMap<String, Option<String>>,
     pub(super) keys_under: HashMap<Option<String>, HashSet<String>>,
-    /// Under a parent, for the head of a base name case folded, the first
-    /// suffix not yet tried: every one below it was found taken, and stays
-    /// taken, so the next search starts there. Without it, 5,000 sibling
-    /// folders sharing their first 120 characters cost some twelve million
-    /// tries under the writer gate. Keyed by the head that survives the
-    /// longest suffix rather than the whole name: two names that differ only
-    /// past it are cut to the same candidates, and must share their progress.
-    pub(super) next_suffix: HashMap<(Option<String>, String), usize>,
+    /// The first suffix not yet tried, per run of candidates: a parent, a
+    /// number of digits, and what a suffix of that width leaves of the name,
+    /// case folded. Two names with the same key try exactly the same
+    /// candidates, `head (n)`, and every one below the mark was found taken
+    /// and stays taken, so the next search starts there. Names whose heads
+    /// differ share nothing, and each still gets the lowest number free for
+    /// it. Without it, 5,000 sibling folders sharing their first 120
+    /// characters cost some twelve million tries under the writer gate.
+    pub(super) next_suffix: HashMap<(Option<String>, usize, String), usize>,
 }
 
 impl Tree {
@@ -143,19 +148,24 @@ impl Tree {
         if free(&key) {
             return (base.to_owned(), key);
         }
-        let head: String = key.chars().take(SHARED_HEAD).collect();
-        let start = (parent.clone(), head);
-        let first = self.next_suffix.get(&start).copied().unwrap_or(2);
-        let (n, name, key) = (first..)
-            .map(|n| {
-                let name = numbered(base, n);
+        let mut digits = 1;
+        loop {
+            let low = 10usize.pow(digits as u32 - 1).max(2);
+            let high = 10usize.pow(digits as u32) - 1;
+            let head = suffix_head(base, digits);
+            let run = (parent.clone(), digits, head.to_lowercase());
+            let first = self.next_suffix.get(&run).copied().unwrap_or(low).max(low);
+            for n in first..=high {
+                let name = format!("{head} ({n})");
                 let key = name.to_lowercase();
-                (n, name, key)
-            })
-            .find(|(_, _, key)| free(key))
-            .expect("a free name among unbounded suffixes");
-        self.next_suffix.insert(start, n + 1);
-        (name, key)
+                if free(&key) {
+                    self.next_suffix.insert(run, n + 1);
+                    return (name, key);
+                }
+            }
+            self.next_suffix.insert(run, high + 1);
+            digits += 1;
+        }
     }
 
     pub(super) fn add(&mut self, id: &str, parent: Option<String>, key: String) {
