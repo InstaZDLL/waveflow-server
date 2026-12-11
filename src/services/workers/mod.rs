@@ -234,7 +234,7 @@ impl DomainServices {
         let record = self
             .db
             .record_worker_greeting(
-                worker.id,
+                worker,
                 WorkerGreeting {
                     protocol,
                     software_name: hello.software_name.trim(),
@@ -244,8 +244,8 @@ impl DomainServices {
                 now_ms(),
             )
             .await?
-            // Disabled or deleted since its token was checked: answered as the
-            // token itself would now be.
+            // Disabled, deleted or given a new token since its token was
+            // checked: answered as the token itself would now be.
             .ok_or(ServiceError::NotFound)?;
         Ok(WorkerHelloAnswer {
             worker_id: record.id,

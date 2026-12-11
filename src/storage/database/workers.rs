@@ -48,6 +48,10 @@ pub struct WorkerRecord {
 pub struct WorkerIdentity {
     pub id: Uuid,
     pub name: String,
+    /// The hash of the token that was checked. A write made on the strength
+    /// of that check matches on it, so a token replaced in between writes
+    /// nothing.
+    pub token_hash: [u8; 32],
 }
 
 /// A worker to register.
@@ -261,16 +265,17 @@ impl Database {
     /// finds nothing, exactly as an unknown one.
     pub async fn worker_by_token_hash(
         &self,
-        token_hash: &[u8],
+        token_hash: &[u8; 32],
     ) -> Result<Option<WorkerIdentity>, sqlx::Error> {
         let row = sqlx::query("SELECT id, name FROM worker WHERE token_hash = ? AND disabled = 0")
-            .bind(token_hash)
+            .bind(token_hash.as_slice())
             .fetch_optional(&self.pool)
             .await?;
         row.map(|row| {
             Ok(WorkerIdentity {
                 id: parse_uuid(row.try_get("id")?)?,
                 name: row.try_get("name")?,
+                token_hash: *token_hash,
             })
         })
         .transpose()
@@ -278,13 +283,13 @@ impl Database {
 
     /// Records what a worker's `hello` said, and that it was seen now.
     ///
-    /// `None` when the worker was disabled or deleted after its token was
-    /// checked: the write matches on both, under the writer gate an
-    /// administrator's change takes too, so a worker turned away in between
-    /// records nothing.
+    /// `None` when the worker was disabled, deleted or given a new token after
+    /// its token was checked: the write matches on the id, the switch and the
+    /// token's hash, under the writer gate an administrator's change takes
+    /// too, so a worker turned away in between records nothing.
     pub async fn record_worker_greeting(
         &self,
-        worker_id: Uuid,
+        worker: &WorkerIdentity,
         greeting: WorkerGreeting<'_>,
         now_ms: i64,
     ) -> Result<Option<WorkerRecord>, sqlx::Error> {
@@ -292,7 +297,7 @@ impl Database {
         let row = sqlx::query(concat!(
             "UPDATE worker SET protocol = ?, software_name = ?, software_version = ?, \
                capabilities_json = ?, last_seen_at = ? \
-             WHERE id = ? AND disabled = 0 \
+             WHERE id = ? AND disabled = 0 AND token_hash = ? \
              RETURNING ",
             worker_columns!()
         ))
@@ -301,7 +306,8 @@ impl Database {
         .bind(greeting.software_version)
         .bind(encode_scopes(greeting.capabilities)?)
         .bind(now_ms)
-        .bind(worker_id.to_string())
+        .bind(worker.id.to_string())
+        .bind(worker.token_hash.as_slice())
         .fetch_optional(&self.pool)
         .await?;
         row.map(worker_from_row).transpose()

@@ -7,7 +7,7 @@ export const workers: Record<keyof typeof en, TranslationValue> = {
   "workers.detail":
     "Des programmes que vous faites tourner à côté du serveur, chacun avec son propre jeton. En enregistrer un lui permet de se présenter, rien de plus : ce qu’il peut faire dans une bibliothèque, ce sont les propriétaires de celle-ci qui l’accordent.",
   "workers.off":
-    "WAVEFLOW_WORKERS est désactivé : on peut enregistrer des workers, mais aucun ne peut se connecter tant qu’il ne l’est pas.",
+    "WAVEFLOW_WORKERS est désactivé : on peut enregistrer des workers, mais aucun ne peut se connecter tant que WAVEFLOW_WORKERS n’est pas activé.",
   "workers.name": "Nom du worker",
   "workers.description": "À quoi il sert (facultatif)",
   "workers.register": "Enregistrer",

@@ -351,6 +351,63 @@ async fn disabling_rotating_and_deleting_stop_the_token_at_once() {
     );
 }
 
+/// A `hello` checked against a token that is replaced before it is recorded
+/// records nothing: the write is bound to the token that was checked, not
+/// only to the worker.
+#[tokio::test]
+async fn a_hello_checked_before_a_rotation_records_nothing() {
+    let (_temp, config, state) = test_app().await;
+    let (_admin, admin_token) = admin_with_api_token(&state, "workers-race-admin").await;
+    let router = with_workers(&config, &state);
+    let worker = register(&router, &admin_token, serde_json::json!({"name": "raced"})).await;
+    let id = worker["id"].as_str().unwrap().to_owned();
+    let old = worker["secret"].as_str().unwrap().to_owned();
+
+    // The check, as the route makes it, then a rotation before the write.
+    let checked = state
+        .services
+        .authenticate_worker(&old)
+        .await
+        .unwrap()
+        .expect("the token names the worker");
+    let rotated = send_json(
+        &router,
+        "POST",
+        &format!("/api/v2/admin/workers/{id}/token"),
+        &admin_token,
+        None,
+    )
+    .await;
+    assert_eq!(rotated.status(), StatusCode::OK);
+
+    let late = state
+        .services
+        .worker_hello(
+            &checked,
+            waveflow_server::services::WorkerHello {
+                protocols: vec!["1-draft".into()],
+                software_name: "stale-worker".into(),
+                software_version: "0.0.1".into(),
+                capabilities: vec!["library:deliver".into()],
+            },
+        )
+        .await;
+    assert!(matches!(
+        late,
+        Err(waveflow_server::services::ServiceError::NotFound)
+    ));
+
+    let listing =
+        json_body(send_json(&router, "GET", "/api/v2/admin/workers", &admin_token, None).await)
+            .await;
+    let seen = &listing["workers"][0];
+    assert!(
+        seen["last_seen_at"].is_null(),
+        "nothing recorded under the old token"
+    );
+    assert!(seen["software_name"].is_null());
+}
+
 /// The registry is an administrator's, its names are unique however they are
 /// spelled, and what it stores is bounded.
 #[tokio::test]

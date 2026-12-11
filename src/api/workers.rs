@@ -213,8 +213,8 @@ pub async fn worker_hello(
         .await
         .map(Json)
         .map_err(|error| match error {
-            // Disabled or deleted between the token's check and the write:
-            // answered as the token now would be.
+            // Disabled, deleted or given a new token between the token's check
+            // and the write: answered as the token now would be.
             crate::services::ServiceError::NotFound => ApiError::Unauthorized,
             other => service_error(other),
         })
