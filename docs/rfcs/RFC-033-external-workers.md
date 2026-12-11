@@ -1,10 +1,13 @@
 # RFC-033 — External workers: one contract for the work the server does not do itself
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The pull requests are listed here as they
-  land, in [the order of the work](#the-order-of-the-work). The *Status* field
-  above never flips in this project; this line is the one that says what is
-  running.
+- **Implemented by**: the pull requests are listed here as they land, in
+  [the order of the work](#the-order-of-the-work).
+  [#514](https://github.com/InstaZDLL/waveflow-server/pull/514) is step 1: the
+  registry, the worker token and `hello` (decisions 2 and 9, and the operator's
+  switch of decision 10), with the administration panel. Nothing is granted
+  yet: steps 2 onwards are still to come. The *Status* field above never flips
+  in this project; this line is the one that says what is running.
 - **Date**: 2026-12-11
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-002](RFC-002-waveflow-server-v2.md) (one binary, one
