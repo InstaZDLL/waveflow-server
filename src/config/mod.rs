@@ -18,6 +18,7 @@ mod radio;
 mod scrobbling;
 mod tools;
 mod update_check;
+mod workers;
 
 pub use access::SETUP_TOKEN_MIN_CHARS;
 pub use ingress::{IngressSettings, DEFAULT_INGRESS_PEER};
@@ -32,6 +33,7 @@ pub use scrobbling::{
     DEFAULT_SCROBBLE_MAX_ATTEMPTS,
 };
 pub use update_check::{UpdateCheckPolicy, UpdateCheckSettings, DEFAULT_UPDATE_URL};
+pub use workers::WorkerSettings;
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
@@ -306,6 +308,8 @@ pub struct Config {
     /// Telling an administrator a new version is out — RFC-028. See
     /// [`UpdateCheckSettings`].
     pub update_check: UpdateCheckSettings,
+    /// External workers — RFC-033. See [`WorkerSettings`].
+    pub workers: WorkerSettings,
     pub allowed_origins: Vec<axum::http::HeaderValue>,
     /// `WAVEFLOW_TRUSTED_PROXIES`: the reverse proxies whose
     /// `X-Forwarded-For` is believed when telling one client from another
@@ -404,6 +408,7 @@ impl std::fmt::Debug for Config {
             .field("remote_artwork", &self.remote_artwork)
             .field("radio_directory", &self.radio_directory)
             .field("update_check", &self.update_check)
+            .field("workers", &self.workers)
             .field("allowed_origins", &self.allowed_origins)
             .field("trusted_proxies", &self.trusted_proxies)
             .field("ingress", &self.ingress)

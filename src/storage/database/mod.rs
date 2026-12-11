@@ -23,6 +23,7 @@ mod session_origin;
 mod sessions;
 mod subsonic_credentials;
 mod sync_operations;
+mod workers;
 
 pub use accounts::{AccountRecord, AccountRole};
 pub(crate) use api_tokens::revoke_lineage_of_account;
@@ -37,6 +38,7 @@ pub use sessions::{
 };
 pub use subsonic_credentials::SubsonicCredentialStatus;
 pub(crate) use sync_operations::SyncOperationReservation;
+pub use workers::{NewWorker, WorkerChange, WorkerGreeting, WorkerIdentity, WorkerRecord};
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations-v2");
 

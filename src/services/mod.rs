@@ -230,6 +230,7 @@ mod track_metadata;
 mod transcoding_profiles;
 mod update_check;
 pub(crate) mod uploads;
+mod workers;
 
 mod access;
 mod model;
@@ -344,6 +345,10 @@ pub use statistics::{
 };
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
+pub use workers::{
+    WorkerHello, WorkerHelloAnswer, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS, MAX_WORKER_MAX_JOBS,
+    WORKER_CAPABILITIES, WORKER_PROTOCOLS, WORKER_TOKEN_PREFIX,
+};
 
 impl DomainServices {
     pub fn new(

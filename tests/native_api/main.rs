@@ -48,3 +48,4 @@ mod server_update;
 mod tokens;
 mod transcoding_profiles;
 mod user_data;
+mod workers;

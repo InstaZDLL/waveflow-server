@@ -21,6 +21,7 @@ export {
   ownOidcLinkQuery,
   ownSubsonicCredentialQuery,
   signInMethodsQuery,
+  workersQuery,
 } from "./administration";
 export {
   albumQuery,

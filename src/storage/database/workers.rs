@@ -1,0 +1,328 @@
+//! The registry of external workers (RFC-033 decision 2): who may knock on
+//! the worker routes, with which credential, and what each said of itself the
+//! last time it did.
+
+use sqlx::Row;
+use uuid::Uuid;
+
+use super::sessions::{decode_scopes, encode_scopes};
+use super::{insert_audit, parse_uuid, Database};
+
+/// What a listing or an answer reads of every row. A macro rather than a
+/// constant so it can be `concat!`ed into the static SQL sqlx accepts.
+macro_rules! worker_columns {
+    () => {
+        "id, name, description, max_jobs, disabled, protocol, software_name, \
+         software_version, capabilities_json, created_at, updated_at, token_issued_at, \
+         last_seen_at"
+    };
+}
+
+/// One registered worker, without its credential.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+pub struct WorkerRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    /// How many jobs it may hold at once.
+    pub max_jobs: i64,
+    pub disabled: bool,
+    /// The protocol its last `hello` agreed on; `null` before its first one,
+    /// or when that `hello` offered none this server speaks.
+    pub protocol: Option<String>,
+    pub software_name: Option<String>,
+    pub software_version: Option<String>,
+    /// The capabilities its last `hello` declared that this server recognises.
+    pub capabilities: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// When its current token was issued: at registration, or at the last
+    /// rotation.
+    pub token_issued_at: i64,
+    /// When it last said `hello`; `null` if it never has.
+    pub last_seen_at: Option<i64>,
+}
+
+/// The worker a token belongs to, as a worker route needs it.
+#[derive(Debug, Clone)]
+pub struct WorkerIdentity {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// A worker to register.
+pub struct NewWorker<'a> {
+    /// The administrator registering it, for the audit trail.
+    pub actor_id: Uuid,
+    pub name: &'a str,
+    pub description: &'a str,
+    pub max_jobs: i64,
+    pub token_hash: &'a [u8],
+}
+
+/// What an administrator changes on a worker; `None` leaves a field as it is.
+#[derive(Default)]
+pub struct WorkerChange<'a> {
+    pub name: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub max_jobs: Option<i64>,
+    pub disabled: Option<bool>,
+}
+
+/// What a worker's `hello` records about it.
+pub struct WorkerGreeting<'a> {
+    pub protocol: Option<&'a str>,
+    pub software_name: &'a str,
+    pub software_version: &'a str,
+    pub capabilities: &'a [String],
+}
+
+impl Database {
+    /// Every registered worker, by name.
+    pub async fn list_workers(&self) -> Result<Vec<WorkerRecord>, sqlx::Error> {
+        let rows = sqlx::query(concat!(
+            "SELECT ",
+            worker_columns!(),
+            " FROM worker ORDER BY lower(trim(name)), id"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(worker_from_row).collect()
+    }
+
+    /// Registers a worker. A name already taken, compared without case or
+    /// surrounding spaces, is the unique violation the caller turns into a
+    /// conflict.
+    pub async fn create_worker(
+        &self,
+        worker: NewWorker<'_>,
+        now_ms: i64,
+    ) -> Result<WorkerRecord, sqlx::Error> {
+        let _writer = self.writer_guard().await;
+        let mut tx = self.begin_write(&_writer).await?;
+        let id = Uuid::new_v4();
+        let row = sqlx::query(concat!(
+            "INSERT INTO worker \
+               (id, name, description, token_hash, max_jobs, created_by, created_at, \
+                updated_at, token_issued_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
+             RETURNING ",
+            worker_columns!()
+        ))
+        .bind(id.to_string())
+        .bind(worker.name.trim())
+        .bind(worker.description.trim())
+        .bind(worker.token_hash)
+        .bind(worker.max_jobs)
+        .bind(worker.actor_id.to_string())
+        .bind(now_ms)
+        .bind(now_ms)
+        .bind(now_ms)
+        .fetch_one(&mut *tx)
+        .await?;
+        insert_audit(
+            &mut tx,
+            Some(worker.actor_id),
+            "worker.registered",
+            Some(id),
+            now_ms,
+        )
+        .await?;
+        tx.commit().await?;
+        worker_from_row(row)
+    }
+
+    /// Changes a worker; `None` when there is none with that id.
+    ///
+    /// Disabling one is audited apart from the other changes, because it is
+    /// the one an operator looks for afterwards: the moment a worker stopped
+    /// being let in.
+    pub async fn update_worker(
+        &self,
+        actor_id: Uuid,
+        worker_id: Uuid,
+        change: WorkerChange<'_>,
+        now_ms: i64,
+    ) -> Result<Option<WorkerRecord>, sqlx::Error> {
+        let _writer = self.writer_guard().await;
+        let mut tx = self.begin_write(&_writer).await?;
+        let Some(row) = sqlx::query(concat!(
+            "UPDATE worker SET \
+               name = COALESCE(?, name), \
+               description = COALESCE(?, description), \
+               max_jobs = COALESCE(?, max_jobs), \
+               disabled = COALESCE(?, disabled), \
+               updated_at = ? \
+             WHERE id = ? \
+             RETURNING ",
+            worker_columns!()
+        ))
+        .bind(change.name.map(str::trim))
+        .bind(change.description.map(str::trim))
+        .bind(change.max_jobs)
+        .bind(change.disabled.map(i64::from))
+        .bind(now_ms)
+        .bind(worker_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        if change.name.is_some() || change.description.is_some() || change.max_jobs.is_some() {
+            insert_audit(
+                &mut tx,
+                Some(actor_id),
+                "worker.updated",
+                Some(worker_id),
+                now_ms,
+            )
+            .await?;
+        }
+        if let Some(disabled) = change.disabled {
+            let kind = if disabled {
+                "worker.disabled"
+            } else {
+                "worker.enabled"
+            };
+            insert_audit(&mut tx, Some(actor_id), kind, Some(worker_id), now_ms).await?;
+        }
+        tx.commit().await?;
+        worker_from_row(row).map(Some)
+    }
+
+    /// Replaces a worker's token; `None` when there is none with that id. The
+    /// old token stops working with this statement.
+    pub async fn rotate_worker_token(
+        &self,
+        actor_id: Uuid,
+        worker_id: Uuid,
+        token_hash: &[u8],
+        now_ms: i64,
+    ) -> Result<Option<WorkerRecord>, sqlx::Error> {
+        let _writer = self.writer_guard().await;
+        let mut tx = self.begin_write(&_writer).await?;
+        let Some(row) = sqlx::query(concat!(
+            "UPDATE worker SET token_hash = ?, token_issued_at = ?, updated_at = ? \
+             WHERE id = ? \
+             RETURNING ",
+            worker_columns!()
+        ))
+        .bind(token_hash)
+        .bind(now_ms)
+        .bind(now_ms)
+        .bind(worker_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        insert_audit(
+            &mut tx,
+            Some(actor_id),
+            "worker.token_rotated",
+            Some(worker_id),
+            now_ms,
+        )
+        .await?;
+        tx.commit().await?;
+        worker_from_row(row).map(Some)
+    }
+
+    /// Deletes a worker; `false` when there was none with that id.
+    pub async fn delete_worker(
+        &self,
+        actor_id: Uuid,
+        worker_id: Uuid,
+        now_ms: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let _writer = self.writer_guard().await;
+        let mut tx = self.begin_write(&_writer).await?;
+        let deleted = sqlx::query("DELETE FROM worker WHERE id = ?")
+            .bind(worker_id.to_string())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 1;
+        if deleted {
+            insert_audit(
+                &mut tx,
+                Some(actor_id),
+                "worker.deleted",
+                Some(worker_id),
+                now_ms,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(deleted)
+    }
+
+    /// The enabled worker a token hash belongs to. A disabled worker's token
+    /// finds nothing, exactly as an unknown one.
+    pub async fn worker_by_token_hash(
+        &self,
+        token_hash: &[u8],
+    ) -> Result<Option<WorkerIdentity>, sqlx::Error> {
+        let row = sqlx::query("SELECT id, name FROM worker WHERE token_hash = ? AND disabled = 0")
+            .bind(token_hash)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(|row| {
+            Ok(WorkerIdentity {
+                id: parse_uuid(row.try_get("id")?)?,
+                name: row.try_get("name")?,
+            })
+        })
+        .transpose()
+    }
+
+    /// Records what a worker's `hello` said, and that it was seen now.
+    ///
+    /// `None` when the worker was disabled or deleted after its token was
+    /// checked: the write matches on both, under the writer gate an
+    /// administrator's change takes too, so a worker turned away in between
+    /// records nothing.
+    pub async fn record_worker_greeting(
+        &self,
+        worker_id: Uuid,
+        greeting: WorkerGreeting<'_>,
+        now_ms: i64,
+    ) -> Result<Option<WorkerRecord>, sqlx::Error> {
+        let _writer = self.writer_guard().await;
+        let row = sqlx::query(concat!(
+            "UPDATE worker SET protocol = ?, software_name = ?, software_version = ?, \
+               capabilities_json = ?, last_seen_at = ? \
+             WHERE id = ? AND disabled = 0 \
+             RETURNING ",
+            worker_columns!()
+        ))
+        .bind(greeting.protocol)
+        .bind(greeting.software_name)
+        .bind(greeting.software_version)
+        .bind(encode_scopes(greeting.capabilities)?)
+        .bind(now_ms)
+        .bind(worker_id.to_string())
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(worker_from_row).transpose()
+    }
+}
+
+fn worker_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkerRecord, sqlx::Error> {
+    let disabled: i64 = row.try_get("disabled")?;
+    Ok(WorkerRecord {
+        id: parse_uuid(row.try_get("id")?)?,
+        name: row.try_get("name")?,
+        description: row.try_get("description")?,
+        max_jobs: row.try_get("max_jobs")?,
+        disabled: disabled != 0,
+        protocol: row.try_get("protocol")?,
+        software_name: row.try_get("software_name")?,
+        software_version: row.try_get("software_version")?,
+        capabilities: decode_scopes(row.try_get("capabilities_json")?)?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+        token_issued_at: row.try_get("token_issued_at")?,
+        last_seen_at: row.try_get("last_seen_at")?,
+    })
+}

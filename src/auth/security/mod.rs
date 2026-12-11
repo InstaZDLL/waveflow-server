@@ -163,6 +163,14 @@ pub fn verify_password(password: &str, encoded_hash: &str) -> Result<bool, Secur
         .is_ok())
 }
 
+/// What every worker token starts with, and no other credential does (RFC-033
+/// decision 2).
+///
+/// It lets a token be refused by its shape before it is looked up: a worker
+/// token presented to a user route, or an API token presented to a worker
+/// route, never reaches the database.
+pub const WORKER_TOKEN_PREFIX: &str = "wfw_";
+
 pub fn generate_token(prefix: &str) -> String {
     format!("{prefix}{}", random_token())
 }

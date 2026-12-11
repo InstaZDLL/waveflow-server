@@ -32,6 +32,7 @@ import {
   track,
 } from "./catalogue";
 import { freshTranscodeStatus, freshTranscodingProfiles, mock } from "./state";
+import { resetWorkers, workerRoutes } from "./workers";
 
 /** The bit rate the server stores for a format saved without one. */
 const FORMAT_DEFAULTS: Record<string, number> = {
@@ -446,6 +447,7 @@ async function mockAuthenticatedApi(page: Page) {
       await transcodingProfiles(route, url);
       return;
     }
+    if (await workerRoutes(route, url)) return;
     if (url.pathname === "/api/v2/server/update") {
       if (!mock.updateStatus) {
         await route.fulfill({ status: 404, json: { error: "not found" } });
@@ -915,6 +917,7 @@ export const resetAndMockApi = async ({ page }: { page: Page }) => {
   mock.transcodingProfilesGate = Promise.resolve();
   mock.updateStatus = null;
   mock.updateWrites = [];
+  resetWorkers();
   mock.ownClients = freshClients();
   mock.bookmarks = [];
   mock.importAsks = [];

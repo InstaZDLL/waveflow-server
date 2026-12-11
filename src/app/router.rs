@@ -79,6 +79,9 @@ pub fn app(config: &Config, state: AppState) -> Router {
 
     let ordinary = Router::new()
         .merge(api::router(state.clone()))
+        // The worker registry, and the routes a worker calls when
+        // `WAVEFLOW_WORKERS` is on (RFC-033).
+        .merge(api::workers_router(state.clone(), config.workers))
         .route(
             OPENAPI_JSON_PATH,
             axum::routing::get(move || openapi_response(openapi_for_route.clone())),

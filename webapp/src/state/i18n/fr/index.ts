@@ -18,6 +18,7 @@ import { scrobbling } from "./scrobbling";
 import { smart } from "./smart";
 import { stats } from "./stats";
 import { track } from "./track";
+import { workers } from "./workers";
 
 export const fr: Record<TranslationKey, TranslationValue> = {
   ...nav,
@@ -38,4 +39,5 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   ...stats,
   ...smart,
   ...podcasts,
+  ...workers,
 };

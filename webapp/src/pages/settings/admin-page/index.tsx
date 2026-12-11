@@ -25,6 +25,7 @@ import { ApiTokensPanel, CredentialForm } from "./credentials";
 import { IdentityLinkPanel } from "./identity";
 import { LibraryMembersPanel, LibrarySettingsPanel } from "./libraries";
 import { UpdatesPanel } from "./updates";
+import { WorkersPanel } from "./workers";
 
 export function AdminPage() {
   const signedInUser = currentUser();
@@ -317,6 +318,7 @@ export function AdminPage() {
       <NowPlayingPanel />
       <TranscodingPanel />
       <UpdatesPanel />
+      <WorkersPanel />
     </section>
   );
 }

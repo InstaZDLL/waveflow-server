@@ -1,0 +1,422 @@
+//! The registry of external workers and a worker's `hello` (RFC-033, step 1).
+
+use super::*;
+
+/// The router with the worker contract turned on, as `WAVEFLOW_WORKERS=true`
+/// would mount it.
+fn with_workers(
+    config: &waveflow_server::config::Config,
+    state: &waveflow_server::AppState,
+) -> axum::Router {
+    let mut config = config.clone();
+    config.workers.enabled = true;
+    waveflow_server::app(&config, state.clone())
+}
+
+/// An ordinary account's API token, the row inserted as SQL so no password is
+/// hashed for an account that never signs in.
+async fn listener_token(state: &waveflow_server::AppState, admin: uuid::Uuid) -> String {
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO account (id, username, password_hash, role, disabled, created_at, updated_at) \
+         VALUES (?, 'worker-listener', 'this-account-never-authenticates', 'user', 0, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(now)
+    .bind(now)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    state
+        .services
+        .create_api_token(
+            admin,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "worker-listener",
+            "test fixture",
+            &[],
+        )
+        .await
+        .unwrap()
+        .1
+}
+
+async fn register(
+    router: &axum::Router,
+    admin: &str,
+    body: serde_json::Value,
+) -> serde_json::Value {
+    let response = send_json(router, "POST", "/api/v2/admin/workers", admin, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    json_body(response).await
+}
+
+fn hello_body(protocols: &[&str], capabilities: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "protocols": protocols,
+        "software": {"name": "fixture-worker", "version": "0.1.0"},
+        "capabilities": capabilities,
+    })
+}
+
+async fn hello_status(router: &axum::Router, token: &str) -> StatusCode {
+    send_json(
+        router,
+        "POST",
+        "/api/v2/worker/hello",
+        token,
+        Some(hello_body(&["1-draft"], &[])),
+    )
+    .await
+    .status()
+}
+
+async fn audit_kinds(state: &waveflow_server::AppState, worker_id: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT kind FROM audit_event WHERE subject_id = ? ORDER BY id")
+        .bind(worker_id)
+        .fetch_all(state.db.pool())
+        .await
+        .unwrap()
+}
+
+/// Off, as an upgraded server runs it: the registry is kept, and a registered
+/// worker still cannot say `hello`, because the route is not there.
+#[tokio::test]
+async fn the_worker_routes_are_not_there_until_the_operator_turns_them_on() {
+    let (_temp, config, state) = test_app().await;
+    let (_admin, admin_token) = admin_with_api_token(&state, "workers-off-admin").await;
+    let router = waveflow_server::app(&config, state.clone());
+
+    let registry = send_json(&router, "GET", "/api/v2/admin/workers", &admin_token, None).await;
+    assert_eq!(registry.status(), StatusCode::OK);
+    let registry = json_body(registry).await;
+    assert_eq!(registry["enabled"], false);
+    assert_eq!(registry["protocols"], serde_json::json!(["1-draft"]));
+
+    let worker = register(
+        &router,
+        &admin_token,
+        serde_json::json!({"name": "prepared"}),
+    )
+    .await;
+    let secret = worker["secret"].as_str().unwrap();
+    assert!(
+        secret.starts_with("wfw_"),
+        "a worker token carries its prefix"
+    );
+    assert_eq!(hello_status(&router, secret).await, StatusCode::NOT_FOUND);
+
+    // The same worker, the same token, once the contract is on.
+    assert_eq!(
+        hello_status(&with_workers(&config, &state), secret).await,
+        StatusCode::OK
+    );
+}
+
+/// A registered worker says `hello`: the server agrees on a protocol, sorts
+/// what it declared into recognised and unknown, and the administrator sees
+/// what it said and when.
+#[tokio::test]
+async fn a_registered_worker_says_hello_and_the_registry_records_it() {
+    let (_temp, config, state) = test_app().await;
+    let (_admin, admin_token) = admin_with_api_token(&state, "workers-hello-admin").await;
+    let router = with_workers(&config, &state);
+
+    let worker = register(
+        &router,
+        &admin_token,
+        serde_json::json!({"name": "acquisition", "description": "Finds records", "max_jobs": 2}),
+    )
+    .await;
+    let secret = worker["secret"].as_str().unwrap().to_owned();
+    assert_eq!(worker["max_jobs"], 2);
+    assert!(worker["last_seen_at"].is_null());
+
+    let answer = send_json(
+        &router,
+        "POST",
+        "/api/v2/worker/hello",
+        &secret,
+        Some(hello_body(
+            &["2", "1-draft"],
+            &[
+                "library:deliver",
+                "account:queue",
+                "job:acquire.release",
+                "library:deliver",
+            ],
+        )),
+    )
+    .await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let answer = json_body(answer).await;
+    assert_eq!(answer["protocol"], "1-draft");
+    assert_eq!(answer["worker_name"], "acquisition");
+    assert_eq!(answer["max_jobs"], 2);
+    assert_eq!(
+        answer["recognised"],
+        serde_json::json!(["job:acquire.release", "library:deliver"])
+    );
+    // The account capabilities belong to an extension this server does not
+    // speak yet: unknown, never an error.
+    assert_eq!(answer["unknown"], serde_json::json!(["account:queue"]));
+
+    let listing = send_json(&router, "GET", "/api/v2/admin/workers", &admin_token, None).await;
+    let text = body_text(listing).await;
+    assert!(
+        !text.contains(&secret),
+        "the registry never shows a token again"
+    );
+    let listing: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let seen = &listing["workers"][0];
+    assert_eq!(seen["protocol"], "1-draft");
+    assert_eq!(seen["software_name"], "fixture-worker");
+    assert_eq!(seen["software_version"], "0.1.0");
+    assert_eq!(
+        seen["capabilities"],
+        serde_json::json!(["job:acquire.release", "library:deliver"])
+    );
+    assert!(seen["last_seen_at"].as_i64().is_some());
+    assert!(omits(seen, "secret"));
+
+    // No protocol in common: nothing it declares means anything here.
+    let stranger = send_json(
+        &router,
+        "POST",
+        "/api/v2/worker/hello",
+        &secret,
+        Some(hello_body(&["9"], &["library:deliver"])),
+    )
+    .await;
+    assert_eq!(stranger.status(), StatusCode::OK);
+    let stranger = json_body(stranger).await;
+    assert!(stranger["protocol"].is_null());
+    assert_eq!(stranger["protocols"], serde_json::json!(["1-draft"]));
+    assert_eq!(stranger["recognised"], serde_json::json!([]));
+    assert_eq!(stranger["unknown"], serde_json::json!(["library:deliver"]));
+
+    // Outside the vocabulary, or past its bounds, is a malformed hello.
+    for body in [
+        hello_body(&["1-draft"], &["Library:Deliver"]),
+        hello_body(&[], &[]),
+        serde_json::json!({"protocols": ["1-draft"], "software": {"name": "", "version": "1"}}),
+    ] {
+        let refused = send_json(&router, "POST", "/api/v2/worker/hello", &secret, Some(body)).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    // The document names the worker's own credential on its route, and no
+    // scope refusal it could never meet.
+    let document = json_body(
+        router
+            .clone()
+            .oneshot(Request::get("/openapi.json").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+    let hello = &document["paths"]["/api/v2/worker/hello"]["post"];
+    assert_eq!(hello["security"], serde_json::json!([{"worker": []}]));
+    assert!(hello["responses"]["403"].is_null());
+    assert!(document["components"]["securitySchemes"]["worker"].is_object());
+}
+
+/// A worker token opens the worker routes and nothing else, and nothing else
+/// opens them.
+#[tokio::test]
+async fn a_worker_token_opens_the_worker_routes_and_nothing_else() {
+    let (_temp, config, state) = test_app().await;
+    let (_admin, admin_token) = admin_with_api_token(&state, "workers-shape-admin").await;
+    let router = with_workers(&config, &state);
+    let worker = register(&router, &admin_token, serde_json::json!({"name": "shaped"})).await;
+    let secret = worker["secret"].as_str().unwrap();
+
+    for (method, uri) in [
+        ("GET", "/api/v2/admin/workers"),
+        ("GET", "/api/v2/libraries"),
+    ] {
+        let refused = send_json(&router, method, uri, secret, None).await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    // An administrator's API token is not a worker's.
+    assert_eq!(
+        hello_status(&router, &admin_token).await,
+        StatusCode::UNAUTHORIZED
+    );
+    // A token of the right shape that names no worker.
+    let forged = format!("wfw_{}", "A".repeat(43));
+    assert_eq!(
+        hello_status(&router, &forged).await,
+        StatusCode::UNAUTHORIZED
+    );
+    // No credential at all.
+    let bare = router
+        .clone()
+        .oneshot(json_request(
+            "/api/v2/worker/hello",
+            hello_body(&["1-draft"], &[]),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bare.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Disabling, rotating and deleting each stop the token at the next call, and
+/// each is in the audit trail.
+#[tokio::test]
+async fn disabling_rotating_and_deleting_stop_the_token_at_once() {
+    let (_temp, config, state) = test_app().await;
+    let (_admin, admin_token) = admin_with_api_token(&state, "workers-life-admin").await;
+    let router = with_workers(&config, &state);
+    let worker = register(
+        &router,
+        &admin_token,
+        serde_json::json!({"name": "lifecycle"}),
+    )
+    .await;
+    let id = worker["id"].as_str().unwrap().to_owned();
+    let first = worker["secret"].as_str().unwrap().to_owned();
+    let path = format!("/api/v2/admin/workers/{id}");
+
+    let disabled = send_json(
+        &router,
+        "PATCH",
+        &path,
+        &admin_token,
+        Some(serde_json::json!({"disabled": true})),
+    )
+    .await;
+    assert_eq!(disabled.status(), StatusCode::OK);
+    assert_eq!(json_body(disabled).await["disabled"], true);
+    assert_eq!(
+        hello_status(&router, &first).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let enabled = send_json(
+        &router,
+        "PATCH",
+        &path,
+        &admin_token,
+        Some(serde_json::json!({"disabled": false})),
+    )
+    .await;
+    assert_eq!(enabled.status(), StatusCode::OK);
+    assert_eq!(hello_status(&router, &first).await, StatusCode::OK);
+
+    let rotated = send_json(
+        &router,
+        "POST",
+        &format!("{path}/token"),
+        &admin_token,
+        None,
+    )
+    .await;
+    assert_eq!(rotated.status(), StatusCode::OK);
+    let second = json_body(rotated).await["secret"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(first, second);
+    assert_eq!(
+        hello_status(&router, &first).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(hello_status(&router, &second).await, StatusCode::OK);
+
+    let deleted = send_json(&router, "DELETE", &path, &admin_token, None).await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        hello_status(&router, &second).await,
+        StatusCode::UNAUTHORIZED
+    );
+    for (method, uri) in [
+        ("DELETE", path.clone()),
+        ("PATCH", path.clone()),
+        ("POST", format!("{path}/token")),
+    ] {
+        let body = (method == "PATCH").then(|| serde_json::json!({"disabled": true}));
+        let missing = send_json(&router, method, &uri, &admin_token, body).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+
+    assert_eq!(
+        audit_kinds(&state, &id).await,
+        [
+            "worker.registered",
+            "worker.disabled",
+            "worker.enabled",
+            "worker.token_rotated",
+            "worker.deleted",
+        ]
+    );
+}
+
+/// The registry is an administrator's, its names are unique however they are
+/// spelled, and what it stores is bounded.
+#[tokio::test]
+async fn the_registry_is_an_administrators_and_holds_its_bounds() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, admin_token) = admin_with_api_token(&state, "workers-bounds-admin").await;
+    let listener = listener_token(&state, admin).await;
+    let router = with_workers(&config, &state);
+
+    let listed = send_json(&router, "GET", "/api/v2/admin/workers", &listener, None).await;
+    assert_eq!(listed.status(), StatusCode::FORBIDDEN);
+    let registered = send_json(
+        &router,
+        "POST",
+        "/api/v2/admin/workers",
+        &listener,
+        Some(serde_json::json!({"name": "sneaky"})),
+    )
+    .await;
+    assert_eq!(registered.status(), StatusCode::FORBIDDEN);
+
+    let worker = register(
+        &router,
+        &admin_token,
+        serde_json::json!({"name": "Acquisition"}),
+    )
+    .await;
+    assert_eq!(
+        worker["max_jobs"], 4,
+        "four jobs at once unless told otherwise"
+    );
+    let taken = send_json(
+        &router,
+        "POST",
+        "/api/v2/admin/workers",
+        &admin_token,
+        Some(serde_json::json!({"name": "  acquisition "})),
+    )
+    .await;
+    assert_eq!(taken.status(), StatusCode::CONFLICT);
+    let other = register(&router, &admin_token, serde_json::json!({"name": "clips"})).await;
+    let renamed = send_json(
+        &router,
+        "PATCH",
+        &format!("/api/v2/admin/workers/{}", other["id"].as_str().unwrap()),
+        &admin_token,
+        Some(serde_json::json!({"name": "ACQUISITION"})),
+    )
+    .await;
+    assert_eq!(renamed.status(), StatusCode::CONFLICT);
+
+    for body in [
+        serde_json::json!({"name": "   "}),
+        serde_json::json!({"name": "n".repeat(65)}),
+        serde_json::json!({"name": "zero", "max_jobs": 0}),
+        serde_json::json!({"name": "many", "max_jobs": 65}),
+        serde_json::json!({"name": "long", "description": "d".repeat(501)}),
+    ] {
+        let refused = send_json(
+            &router,
+            "POST",
+            "/api/v2/admin/workers",
+            &admin_token,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+}

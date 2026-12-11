@@ -404,6 +404,11 @@ impl AuthService {
     }
 
     pub async fn authenticate(&self, access_token: &str) -> Result<AuthUser, AuthError> {
+        // A worker's token opens the worker routes and nothing else (RFC-033
+        // decision 2), and is refused here by its shape, before any lookup.
+        if access_token.starts_with(security::WORKER_TOKEN_PREFIX) {
+            return Err(AuthError::InvalidCredentials);
+        }
         let hash = security::token_hash(access_token);
         let now = now_ms();
         let account = if access_token.starts_with("wfapi_") {

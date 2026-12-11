@@ -59,6 +59,8 @@ services:
       WAVEFLOW_PODCASTS: ${WAVEFLOW_PODCASTS:-}
       # Internet radio stations found on radio-browser.info: true.
       WAVEFLOW_RADIO_DIRECTORY: ${WAVEFLOW_RADIO_DIRECTORY:-}
+      # External workers ("External workers"): true lets registered ones connect.
+      WAVEFLOW_WORKERS: ${WAVEFLOW_WORKERS:-}
       # Scrobbling ("Switching scrobbling on"). ListenBrainz needs nothing
       # here: each account pastes its own user token in Settings. Maloja needs
       # your instance's address. Last.fm needs an application of your own,

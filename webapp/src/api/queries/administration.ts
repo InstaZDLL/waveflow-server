@@ -8,6 +8,7 @@ import {
   listLibraryMembers,
   listOwnApiTokens,
   listUsers,
+  listWorkers,
   ownOidcLink,
   readOwnSubsonicCredential,
   signInMethods,
@@ -82,6 +83,13 @@ export const librarySettingsQuery = (libraryId: string, open: boolean) =>
     queryKey: ["library-settings", libraryId],
     queryFn: () => getLibrarySettings(libraryId),
     enabled: open,
+  });
+
+/** The registry of external workers (RFC-033); administrators only. */
+export const workersQuery = () =>
+  queryOptions({
+    queryKey: ["workers"],
+    queryFn: listWorkers,
   });
 
 export const administrationQuery = () =>

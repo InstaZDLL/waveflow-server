@@ -12,7 +12,8 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-and `expires_at` on `now_playing`, and a table, `library_folder_disk_source`.
+and `expires_at` on `now_playing`, and two tables, `library_folder_disk_source`
+and `worker`.
 Going back to 2.5.0 requires restoring a backup.
 
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
@@ -28,8 +29,17 @@ unfiled tracks into folders that mirror their folders on disk. Under
 `POST /stations/{directory_id}` adds one of its stations to the account's
 list. The Subsonic API is unchanged.
 
-**One setting is new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
-server browse radio-browser.info for its members.
+**Six routes serve external workers** (RFC-033, its first step). Under
+`/api/v2/admin/workers` an administrator lists, registers, changes, disables
+and deletes the programs that run beside the server, and gives one a new
+token. A worker authenticates with a `wfw_` token of its own, which opens
+nothing but `POST /api/v2/worker/hello`, the call that agrees on a protocol
+version and records the capabilities it implements. Registering grants
+nothing yet: no worker can reach a library or an account in this release.
+
+**Two settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
+server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by
+default, mounts the routes a worker calls; the registry is kept either way.
 
 ### Security
 

@@ -45,6 +45,7 @@ services:
       WAVEFLOW_LYRICS_PROVIDERS: ${WAVEFLOW_LYRICS_PROVIDERS:-}
       WAVEFLOW_PODCASTS: ${WAVEFLOW_PODCASTS:-}
       WAVEFLOW_RADIO_DIRECTORY: ${WAVEFLOW_RADIO_DIRECTORY:-}
+      WAVEFLOW_WORKERS: ${WAVEFLOW_WORKERS:-}
       # ListenBrainz needs nothing here. Last.fm needs both lines, and finds
       # the https address it also needs above.
       WAVEFLOW_SCROBBLE_MALOJA_URL: ${WAVEFLOW_SCROBBLE_MALOJA_URL:-}

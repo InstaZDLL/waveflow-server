@@ -1,0 +1,86 @@
+// The registry of external workers on the administration page (RFC-033).
+
+import { expect, test } from "@playwright/test";
+
+import { resetAndMockApi } from "./fixtures/api";
+import { seenWorker, workers } from "./fixtures/workers";
+
+test.beforeEach(resetAndMockApi);
+
+/**
+ * Registering hands the token over once, beside the name it belongs to, and
+ * a name already taken says so rather than failing in general. Off, the panel
+ * says that no worker can connect yet.
+ */
+test("registers a worker and shows its token once", async ({ page }) => {
+  await page.goto("/admin");
+  const panel = page.locator(".workers-panel");
+  await expect(panel.getByText("WAVEFLOW_WORKERS is off")).toBeVisible();
+  await expect(panel.getByText("No worker registered.")).toBeVisible();
+
+  await panel.getByRole("textbox", { name: "Worker name" }).fill("acquisition");
+  await panel
+    .getByRole("textbox", { name: "What it is for (optional)" })
+    .fill("Finds records");
+  await panel.getByRole("button", { name: "Register", exact: true }).click();
+
+  await expect(
+    panel.getByText("Copy the token of acquisition now"),
+  ).toBeVisible();
+  await expect(panel.locator(".secret-output")).toHaveText(
+    "wfw_fixture-token-1",
+  );
+  const row = panel.getByRole("listitem").filter({ hasText: "acquisition" });
+  await expect(row.getByText("Finds records")).toBeVisible();
+  await expect(row.getByText("Never connected")).toBeVisible();
+
+  await panel.getByRole("textbox", { name: "Worker name" }).fill("ACQUISITION");
+  await panel.getByRole("button", { name: "Register", exact: true }).click();
+  await expect(panel.getByRole("alert")).toHaveText(
+    "Another worker already has that name.",
+  );
+  expect(workers.list).toHaveLength(1);
+});
+
+/**
+ * A worker that has said hello shows what it runs and what the server
+ * recognised; disabling, a new token and deleting each reach the server once,
+ * and deleting asks first.
+ */
+test("disables, rotates and deletes a worker", async ({ page }) => {
+  workers.enabled = true;
+  workers.list = [seenWorker("clips")];
+  await page.goto("/admin");
+  const panel = page.locator(".workers-panel");
+  await expect(panel.getByText("WAVEFLOW_WORKERS is off")).toHaveCount(0);
+  const row = panel.getByRole("listitem").filter({ hasText: "clips" });
+  await expect(row.getByText("fixture-worker 0.1.0")).toBeVisible();
+  await expect(
+    row.getByText("Recognised: job:acquire.release, library:deliver"),
+  ).toBeVisible();
+
+  await row.getByRole("button", { name: "Disable: clips" }).click();
+  await expect(row.getByText("disabled")).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: "Enable: clips" }),
+  ).toBeVisible();
+
+  await row.getByRole("button", { name: "New token: clips" }).click();
+  await expect(panel.locator(".secret-output")).toHaveText(
+    "wfw_fixture-token-1",
+  );
+
+  await row.getByRole("button", { name: "Delete: clips" }).click();
+  expect(workers.writes.filter((write) => write.startsWith("DELETE"))).toEqual(
+    [],
+  );
+  await row.getByRole("button", { name: "Delete clips for good" }).click();
+  await expect(panel.getByText("No worker registered.")).toBeVisible();
+  // The token of a worker that no longer exists is not left on screen.
+  await expect(panel.locator(".secret-output")).toHaveCount(0);
+  expect(workers.writes).toEqual([
+    "PATCH /api/v2/admin/workers/worker-clips",
+    "POST /api/v2/admin/workers/worker-clips/token",
+    "DELETE /api/v2/admin/workers/worker-clips",
+  ]);
+});
