@@ -66,6 +66,17 @@ pub fn queue_body_limit() -> usize {
     MAX_QUEUE_TRACKS.saturating_mul(64).saturating_add(4096)
 }
 
+/// The body ceiling `POST /api/v2/catalog/lookup` carries: three lists of at
+/// most [`MAX_BROWSE_LIMIT`] ids each, sixty-four bytes an id as for the
+/// queue, and the envelope. The server-wide ceiling of 16 KiB holds about four
+/// hundred ids in all, less than one full list.
+pub fn lookup_body_limit() -> usize {
+    usize::try_from(MAX_BROWSE_LIMIT)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(3 * 64)
+        .saturating_add(4096)
+}
+
 /// Offset/limit pair validated once, at the HTTP boundary, so the SQL layer can
 /// bind it without re-checking bounds.
 #[derive(Debug, Clone, Copy)]

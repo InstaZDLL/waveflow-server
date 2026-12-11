@@ -280,4 +280,89 @@ impl DomainServices {
             .transpose()
             .map_err(Into::into)
     }
+
+    /// Tracks, albums and artists by id, for a client that holds ids — the
+    /// sync journal's favourites, ratings and history — and needs what to
+    /// show for them; see [`CatalogLookupResult`].
+    ///
+    /// One connection for every projection, as [`Self::starred`] reads, so
+    /// the three lists come from one snapshot. Each list is capped at
+    /// [`MAX_BROWSE_LIMIT`], a browse page: past it the request is
+    /// [`ServiceError::Invalid`].
+    pub async fn lookup_catalog(
+        &self,
+        user_id: Uuid,
+        tracks: &[Uuid],
+        albums: &[Uuid],
+        artists: &[Uuid],
+    ) -> Result<CatalogLookupResult, ServiceError> {
+        let cap = usize::try_from(MAX_BROWSE_LIMIT).unwrap_or(usize::MAX);
+        if [tracks, albums, artists].iter().any(|ids| ids.len() > cap) {
+            return Err(ServiceError::Invalid);
+        }
+        let (tracks, albums, artists) = (distinct(tracks), distinct(albums), distinct(artists));
+        let mut connection = self.db.pool().acquire().await?;
+        let tracks = self
+            .songs_by_ids_lenient_on(&mut connection, user_id, &tracks)
+            .await?;
+        let mut album_items = if albums.is_empty() {
+            Vec::new()
+        } else {
+            sqlx::query(concat!(
+                album_select!(),
+                " AND al.id IN (SELECT value FROM json_each(?))"
+            ))
+            .bind(user_id.to_string())
+            .bind(identifier_list(&albums)?)
+            .fetch_all(&mut *connection)
+            .await?
+            .into_iter()
+            .map(album_from_row)
+            .collect::<Result<Vec<_>, _>>()?
+        };
+        attach_album_relations(&mut connection, user_id, &mut album_items).await?;
+        let artist_items = if artists.is_empty() {
+            Vec::new()
+        } else {
+            sqlx::query(concat!(
+                artist_select!(album_count),
+                " AND ar.id IN (SELECT value FROM json_each(?))"
+            ))
+            .bind(user_id.to_string())
+            .bind(identifier_list(&artists)?)
+            .fetch_all(&mut *connection)
+            .await?
+            .into_iter()
+            .map(artist_summary_from_row)
+            .collect::<Result<Vec<_>, _>>()?
+        };
+        Ok(CatalogLookupResult {
+            tracks,
+            albums: in_asked_order(&albums, album_items, |album| album.id),
+            artists: in_asked_order(&artists, artist_items, |artist| artist.artist.id),
+        })
+    }
+}
+
+/// The ids in the order first asked, each once.
+fn distinct(ids: &[Uuid]) -> Vec<Uuid> {
+    let mut seen = std::collections::HashSet::with_capacity(ids.len());
+    ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+}
+
+fn identifier_list(ids: &[Uuid]) -> Result<String, ServiceError> {
+    serde_json::to_string(ids).map_err(|_| ServiceError::Invalid)
+}
+
+/// `found` reordered to follow `asked`, an id answered once even when a row
+/// came back for it twice.
+fn in_asked_order<T>(asked: &[Uuid], found: Vec<T>, id: impl Fn(&T) -> Uuid) -> Vec<T> {
+    let mut by_id = HashMap::with_capacity(found.len());
+    for item in found {
+        by_id.entry(id(&item)).or_insert(item);
+    }
+    asked
+        .iter()
+        .filter_map(|asked| by_id.remove(asked))
+        .collect()
 }

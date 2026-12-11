@@ -260,6 +260,12 @@ pub fn router(state: AppState) -> Router {
             get(get_track_overrides),
         )
         .route("/api/v2/albums", get(list_albums))
+        .route(
+            "/api/v2/catalog/lookup",
+            post(lookup_catalog).layer(axum::extract::DefaultBodyLimit::max(
+                crate::services::lookup_body_limit(),
+            )),
+        )
         .route("/api/v2/genres", get(list_genres))
         .route("/api/v2/albums/{album_id}", get(get_album))
         .route("/api/v2/artists", get(list_artists))
