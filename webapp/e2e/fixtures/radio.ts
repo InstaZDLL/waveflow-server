@@ -1,6 +1,6 @@
 // A station and a queue served together, and a live station's elements.
 
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import { silentWav } from "./media";
 import { onPhoneNavigation } from "./navigation";
@@ -142,6 +142,10 @@ export const FIP = "https://icecast.example.org/fip-hifi.aac";
  *
  * HLS is made unplayable here whatever the browser, so the test settles the
  * marking rather than which engine Playwright happens to run.
+ *
+ * `failOnce` names what the directory refuses the next time it is asked —
+ * `tags`, or `more` for the second page — with a 503, as a directory that did
+ * not answer is passed on; the time after, it answers.
  */
 export async function serveRadioDirectory(page: Page) {
   await page.addInitScript(() => {
@@ -154,6 +158,15 @@ export async function serveRadioDirectory(page: Page) {
   });
   const asked: string[] = [];
   const added: string[] = [];
+  const failOnce = new Set<"tags" | "more">();
+  const refused = async (route: Route, what: "tags" | "more") => {
+    if (!failOnce.delete(what)) return false;
+    await route.fulfill({
+      status: 503,
+      json: { error: "the radio directory did not answer" },
+    });
+    return true;
+  };
   const station = (id: string, name: string, stream: string, hls = false) => ({
     id,
     name,
@@ -177,6 +190,7 @@ export async function serveRadioDirectory(page: Page) {
     if (path === "") {
       await route.fulfill({ json: { enabled: true } });
     } else if (path === "/tags") {
+      if (await refused(route, "tags")) return;
       await route.fulfill({
         json: [
           { name: "jazz", station_count: 400 },
@@ -198,6 +212,7 @@ export async function serveRadioDirectory(page: Page) {
     } else if (path === "/stations") {
       asked.push(url.search);
       const more = url.searchParams.get("offset") === "50";
+      if (more && (await refused(route, "more"))) return;
       await route.fulfill({
         json: more
           ? { stations: [moreJazz], has_more: false }
@@ -225,5 +240,5 @@ export async function serveRadioDirectory(page: Page) {
       await route.fulfill({ status: 404, json: { error: "not found" } });
     }
   });
-  return { asked, added, fipId: FIP_ID };
+  return { asked, added, failOnce, fipId: FIP_ID };
 }

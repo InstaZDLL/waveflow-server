@@ -71,8 +71,8 @@ impl DomainServices {
             .await
             .map_err(directory_error)?;
         Ok(DirectoryStationPage {
-            stations: page.iter().filter_map(directory_station).collect(),
-            has_more: page.len() == PAGE_SIZE as usize && query.offset + PAGE_SIZE <= MAX_OFFSET,
+            stations: page.stations.iter().filter_map(directory_station).collect(),
+            has_more: page.full && query.offset + PAGE_SIZE <= MAX_OFFSET,
         })
     }
 

@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type FormEvent, useId, useRef, useState } from "react";
 
 import {
@@ -81,6 +85,7 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
   const enabled = status.data?.enabled === true;
   const tags = useQuery({ ...radioDirectoryTagsQuery(), enabled });
   const countries = useQuery({ ...radioDirectoryCountriesQuery(), enabled });
+  const queryClient = useQueryClient();
   const reloadKept = useReload(radioStationsQuery().queryKey);
   const [filter, setFilter] = useState<DirectoryFilter>({ order: "popular" });
   const [typed, setTyped] = useState("");
@@ -120,7 +125,14 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
     setAdding(station.id);
     setAddError(null);
     try {
-      await addDirectoryStation(station.id);
+      const created = await addDirectoryStation(station.id);
+      // Kept at once, before the buttons are given back: the list is read
+      // again below, and until it answers the station would look addable a
+      // second time.
+      queryClient.setQueryData<RadioStation[]>(
+        radioStationsQuery().queryKey,
+        (known) => [...(known ?? []), created],
+      );
       reloadKept();
     } catch (failure) {
       setAddError(
@@ -198,12 +210,26 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
         </label>
         <button type="submit">{t("radio.directory.find")}</button>
       </form>
+      {tags.isError || countries.isError ? (
+        <p className="muted" role="status">
+          {t("radio.directory.filtersUnreached")}{" "}
+          <button
+            type="button"
+            onClick={() => {
+              if (tags.isError) void tags.refetch();
+              if (countries.isError) void countries.refetch();
+            }}
+          >
+            {t("radio.directory.retry")}
+          </button>
+        </p>
+      ) : null}
       {addError ? (
         <p className="error" role="alert">
           {addError}
         </p>
       ) : null}
-      {results.isError ? (
+      {results.isError && stations.length === 0 ? (
         <p className="error" role="alert">
           {t("radio.directory.unreached")}
         </p>
@@ -288,6 +314,11 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
           })}
         </ul>
       )}
+      {results.isFetchNextPageError ? (
+        <p className="error" role="alert">
+          {t("radio.directory.unreached")}
+        </p>
+      ) : null}
       {results.hasNextPage ? (
         <div className="actions list-more">
           <button

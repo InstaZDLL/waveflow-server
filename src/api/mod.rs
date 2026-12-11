@@ -378,21 +378,10 @@ pub fn router(state: AppState) -> Router {
                 .delete(delete_radio_station),
         )
         // The radio-browser.info directory, asked by the server and off until
-        // an operator turns it on — see `src/remote/radio_browser/`.
+        // an operator turns it on — see `src/remote/radio_browser/`. Only
+        // whether it is on is answered here: the routes that ask it are in
+        // `radio_directory_router`, under a budget of their own.
         .route("/api/v2/radio/directory", get(radio_directory_status))
-        .route(
-            "/api/v2/radio/directory/stations",
-            get(radio_directory_stations),
-        )
-        .route(
-            "/api/v2/radio/directory/stations/{directory_id}",
-            post(add_radio_station_from_directory),
-        )
-        .route("/api/v2/radio/directory/tags", get(radio_directory_tags))
-        .route(
-            "/api/v2/radio/directory/countries",
-            get(radio_directory_countries),
-        )
         .route(
             "/api/v2/server/update",
             get(get_server_update).put(put_server_update),
@@ -550,6 +539,36 @@ pub fn router(state: AppState) -> Router {
 /// the ordinary API rather than inside it, as the media routes are, under a
 /// timeout of its own just past that deadline: the request answers what the
 /// task did.
+/// The routes that ask the radio-browser.info directory. Each may wait on it
+/// for `directory_budget` on top of `ordinary` — the ordinary budget, which an
+/// added station spends as a typed one does, fetching its image — so the last
+/// host asked is not cut off while it answers.
+pub fn radio_directory_router(
+    state: AppState,
+    ordinary: Duration,
+    directory_budget: Duration,
+) -> Router {
+    Router::new()
+        .route(
+            "/api/v2/radio/directory/stations",
+            get(radio_directory_stations),
+        )
+        .route(
+            "/api/v2/radio/directory/stations/{directory_id}",
+            post(add_radio_station_from_directory),
+        )
+        .route("/api/v2/radio/directory/tags", get(radio_directory_tags))
+        .route(
+            "/api/v2/radio/directory/countries",
+            get(radio_directory_countries),
+        )
+        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ordinary.saturating_add(directory_budget),
+        ))
+        .with_state(state)
+}
+
 pub fn search_router(state: AppState) -> Router {
     Router::new()
         .route(

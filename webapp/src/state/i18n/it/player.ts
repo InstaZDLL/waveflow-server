@@ -95,6 +95,9 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.kept": "Tra le tue stazioni",
   "radio.directory.addError": "Non è stato possibile aggiungere la stazione.",
   "radio.directory.more": "Carica altro",
+  "radio.directory.filtersUnreached":
+    "Non è stato possibile caricare generi e paesi.",
+  "radio.directory.retry": "Riprova",
   "offline.kicker": "In questo browser",
   "offline.title": "Disponibili offline",
   "offline.detail":

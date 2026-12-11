@@ -89,6 +89,9 @@ export const player = {
   "radio.directory.kept": "In your stations",
   "radio.directory.addError": "The station could not be added.",
   "radio.directory.more": "Load more",
+  "radio.directory.filtersUnreached":
+    "The genres and countries could not be listed.",
+  "radio.directory.retry": "Try again",
   "offline.kicker": "In this browser",
   "offline.title": "Kept for offline",
   "offline.detail":

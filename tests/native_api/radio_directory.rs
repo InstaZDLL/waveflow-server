@@ -64,7 +64,24 @@ async fn search(
     State(fake): State<Fake>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
+    let full = query
+        .as_deref()
+        .is_some_and(|query| query.contains("tag=full"));
     fake.record("/json/stations/search", query)?;
+    if full {
+        // A full page of fifty, one of which is not a station at all.
+        let mut rows: Vec<serde_json::Value> = (1..50)
+            .map(|n| {
+                station(
+                    &format!("{n:08x}-0000-4000-8000-000000000000"),
+                    &format!("Station {n}"),
+                    "https://radio.example.org/s",
+                )
+            })
+            .collect();
+        rows.push(serde_json::json!({ "stationuuid": 42 }));
+        return Ok(Json(serde_json::Value::Array(rows)));
+    }
     Ok(Json(serde_json::json!([
         station(LISTED, "FIP", "https://icecast.radiofrance.fr/fip-hifi.aac"),
         // Left out: an address no station could be saved with.
@@ -226,6 +243,29 @@ async fn the_directory_is_browsed_once_and_a_result_becomes_a_station() {
     assert_eq!(again, page);
     assert_eq!(fake.asked().len(), 1);
 
+    // A full page says another may follow, even with a row in it that is not
+    // a station: the rows are counted as the directory sent them.
+    let (status, full) = call(
+        &router,
+        "GET",
+        "/api/v2/radio/directory/stations?tag=full",
+        &token,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{full}");
+    assert_eq!(full["stations"].as_array().unwrap().len(), 49);
+    assert_eq!(full["has_more"], true);
+    // And the last page the directory may be asked for says none does.
+    let (_, last) = call(
+        &router,
+        "GET",
+        "/api/v2/radio/directory/stations?tag=full&offset=1000",
+        &token,
+    )
+    .await;
+    assert_eq!(last["has_more"], false);
+    assert_eq!(fake.asked().len(), 3);
+
     // A filter the directory would not understand is refused here.
     for refused in [
         "/api/v2/radio/directory/stations?order=newest",
@@ -235,7 +275,7 @@ async fn the_directory_is_browsed_once_and_a_result_becomes_a_station() {
         let (status, _) = call(&router, "GET", refused, &token).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     }
-    assert_eq!(fake.asked().len(), 1);
+    assert_eq!(fake.asked().len(), 3);
 
     let (status, tags) = call(&router, "GET", "/api/v2/radio/directory/tags", &token).await;
     assert_eq!(status, StatusCode::OK);

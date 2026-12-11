@@ -578,6 +578,8 @@ test("a long country name does not widen the page", async ({ page }) => {
 
 test("finds a station in the directory and keeps it", async ({ page }) => {
   const directory = await serveRadioDirectory(page);
+  // Before the page loads: the theme is read once, as it opens.
+  await chooseLightTheme(page);
   await page.goto("/radio");
   const section = page.getByRole("region", { name: "Find a station" });
   await expect(section).toBeVisible();
@@ -613,12 +615,18 @@ test("finds a station in the directory and keeps it", async ({ page }) => {
     0,
   );
 
-  // Adding makes an ordinary station, and the result says it is kept.
+  // Adding makes an ordinary station, and the result says it is kept — at
+  // once, not when the list of stations is read again, which is slow here:
+  // until then it would look addable a second time.
+  await page.route("**/api/v2/radio-stations", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.fallback();
+  });
   const fip = results.getByRole("listitem").filter({ hasText: "FIP" });
   await fip.getByRole("button", { name: "Add" }).click();
   await expect(
     fip.getByRole("button", { name: "In your stations" }),
-  ).toBeDisabled();
+  ).toBeDisabled({ timeout: 1_000 });
   expect(directory.added).toEqual([directory.fipId]);
   await expect(
     page
@@ -638,6 +646,39 @@ test("finds a station in the directory and keeps it", async ({ page }) => {
       .getByText("More Jazz", { exact: true }),
   ).toBeVisible();
 
-  await chooseLightTheme(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
   await expectNoWcagViolations(page);
+});
+
+test("a directory that fails a list keeps what it showed and asks again", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("tags");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  const results = section.getByRole("list", { name: "Directory stations" });
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+
+  // The genres did not come: that is said, and they are asked for again.
+  const unlisted = section.getByText(
+    "The genres and countries could not be listed.",
+  );
+  await expect(unlisted).toBeVisible();
+  await section.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    section.getByLabel("Genre").locator('option[value="jazz"]'),
+  ).toBeAttached();
+  await expect(unlisted).toHaveCount(0);
+
+  // A second page that fails leaves the first one in place.
+  directory.failOnce.add("more");
+  await section.getByRole("button", { name: "Load more" }).click();
+  await expect(section.getByRole("alert")).toHaveText(
+    "The directory did not answer. Try again in a moment.",
+  );
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+  await section.getByRole("button", { name: "Load more" }).click();
+  await expect(results.getByText("More Jazz")).toBeVisible();
+  await expect(section.getByRole("alert")).toHaveCount(0);
 });

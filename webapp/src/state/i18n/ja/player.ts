@@ -96,6 +96,8 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.kept": "登録済み",
   "radio.directory.addError": "ステーションを追加できませんでした。",
   "radio.directory.more": "さらに読み込む",
+  "radio.directory.filtersUnreached": "ジャンルと国を読み込めませんでした。",
+  "radio.directory.retry": "再試行",
   "offline.kicker": "このブラウザ内",
   "offline.title": "オフライン用に保存",
   "offline.detail":

@@ -108,3 +108,43 @@ async fn off_it_asks_nothing() {
         DirectoryError::Off
     );
 }
+
+/// A host that takes `wait` to send its headers and as long again to send its
+/// body, an empty list of tags.
+async fn slow_host(wait: Duration) -> String {
+    let router = axum::Router::new().route(
+        "/json/tags",
+        axum::routing::get(move || async move {
+            tokio::time::sleep(wait).await;
+            let body = async_stream::stream! {
+                tokio::time::sleep(wait).await;
+                yield Ok::<_, std::convert::Infallible>(bytes::Bytes::from_static(b"[]"));
+            };
+            axum::response::Response::new(axum::body::Body::from_stream(body))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{address}")
+}
+
+fn settings(request_timeout: Duration) -> RadioDirectorySettings {
+    RadioDirectorySettings {
+        enabled: true,
+        request_timeout,
+        ..RadioDirectorySettings::off()
+    }
+}
+
+#[tokio::test]
+async fn one_clock_runs_over_the_headers_and_the_body() {
+    // Each half fits in the time a request has; both together do not, and the
+    // answer is the request's, not each half's.
+    let host = slow_host(Duration::from_millis(600)).await;
+    let slow = RadioDirectory::with_host(&settings(Duration::from_secs(1)), host.clone()).unwrap();
+    assert_eq!(slow.tags().await.unwrap_err(), DirectoryError::Unreached);
+    // Given the time for both, the same host answers.
+    let patient = RadioDirectory::with_host(&settings(Duration::from_secs(3)), host).unwrap();
+    assert_eq!(patient.tags().await.unwrap().len(), 0);
+}

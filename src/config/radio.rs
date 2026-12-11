@@ -35,6 +35,14 @@ impl RadioDirectorySettings {
             request_timeout: Duration::from_secs(10),
         }
     }
+
+    /// The longest one question to the directory may take, every host tried
+    /// and the wait for a turn included: twice [`Self::request_timeout`]. A
+    /// route that asks the directory allows this much on top of its ordinary
+    /// budget, so the last host is not cut off while it answers.
+    pub fn ask_budget(&self) -> Duration {
+        self.request_timeout.saturating_mul(2)
+    }
 }
 
 /// Reads the directory's settings. A bound of zero refuses to start, as the

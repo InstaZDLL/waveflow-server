@@ -198,6 +198,16 @@ pub struct Country {
     pub station_count: u32,
 }
 
+/// One page of stations as the directory answered it.
+#[derive(Debug, Default)]
+pub struct StationPage {
+    /// The rows that read as stations.
+    pub stations: Vec<Station>,
+    /// Whether the directory sent a full page, counted before an unreadable
+    /// row is dropped: a full page says another may follow.
+    pub full: bool,
+}
+
 /// The directory, or nothing when it is off. Cheap to clone: everything is
 /// behind one `Arc`.
 #[derive(Clone, Default)]
@@ -208,13 +218,15 @@ pub struct RadioDirectory {
 struct Engine {
     http: reqwest::Client,
     request_timeout: Duration,
+    /// See [`RadioDirectorySettings::ask_budget`].
+    ask_budget: Duration,
     /// The one host asked, for the test suite's listener; `None` in
     /// production, where hosts come from the list of mirrors.
     fixed_host: Option<String>,
     /// The mirrors read last, and when.
     mirrors: Mutex<Option<(Instant, Arc<Vec<String>>)>>,
     permits: tokio::sync::Semaphore,
-    stations: Cache<Vec<Station>>,
+    stations: Cache<StationPage>,
     by_id: Cache<Station>,
     tags: Cache<Vec<Tag>>,
     countries: Cache<Vec<Country>>,
@@ -254,6 +266,7 @@ impl RadioDirectory {
             engine: Some(Arc::new(Engine {
                 http,
                 request_timeout: settings.request_timeout,
+                ask_budget: settings.ask_budget(),
                 fixed_host,
                 mirrors: Mutex::new(None),
                 permits: tokio::sync::Semaphore::new(MAX_IN_FLIGHT),
@@ -275,22 +288,23 @@ impl RadioDirectory {
 
     /// One page of stations. Each one is kept by id as well, so adding a
     /// station just listed asks nothing again.
-    pub async fn stations(
-        &self,
-        query: &StationQuery,
-    ) -> Result<Arc<Vec<Station>>, DirectoryError> {
+    pub async fn stations(&self, query: &StationQuery) -> Result<Arc<StationPage>, DirectoryError> {
         let engine = self.engine()?;
         let path = query.path();
         if let Some(hit) = engine.stations.get(&path) {
             return Ok(hit);
         }
-        let stations: Vec<Station> = engine.list(&path).await?;
+        let (stations, sent) = engine.list::<Station>(&path).await?;
         for station in &stations {
             engine
                 .by_id
                 .put(station.id.to_ascii_lowercase(), Arc::new(station.clone()));
         }
-        Ok(engine.stations.put(path, Arc::new(stations)))
+        let page = StationPage {
+            stations,
+            full: sent >= PAGE_SIZE as usize,
+        };
+        Ok(engine.stations.put(path, Arc::new(page)))
     }
 
     /// One station, by the directory's id; `None` when the directory has no
@@ -301,8 +315,8 @@ impl RadioDirectory {
         if let Some(hit) = engine.by_id.get(&key) {
             return Ok(Some(hit));
         }
-        let stations: Vec<Station> = engine
-            .list(&format!("/json/stations/byuuid?uuids={key}"))
+        let (stations, _) = engine
+            .list::<Station>(&format!("/json/stations/byuuid?uuids={key}"))
             .await?;
         Ok(stations
             .into_iter()
@@ -318,7 +332,7 @@ impl RadioDirectory {
         if let Some(hit) = engine.tags.get(&path) {
             return Ok(hit);
         }
-        let tags: Vec<Tag> = engine.list(&path).await?;
+        let (tags, _) = engine.list::<Tag>(&path).await?;
         Ok(engine.tags.put(path, Arc::new(tags)))
     }
 
@@ -329,23 +343,27 @@ impl RadioDirectory {
         if let Some(hit) = engine.countries.get(&path) {
             return Ok(hit);
         }
-        let countries: Vec<Country> = engine.list(&path).await?;
+        let (countries, _) = engine.list::<Country>(&path).await?;
         Ok(engine.countries.put(path, Arc::new(countries)))
     }
 }
 
 impl Engine {
-    /// A JSON array at `path`, from the first host that answers. A row that
-    /// does not read as `T` is dropped rather than failing the rest.
+    /// A JSON array at `path`, from the first host that answers, and how
+    /// many rows it held. A row that does not read as `T` is dropped rather
+    /// than failing the rest; the count is taken before, since a page that
+    /// was full says another may follow whatever it held.
     async fn list<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
-    ) -> Result<Vec<T>, DirectoryError> {
+    ) -> Result<(Vec<T>, usize), DirectoryError> {
         let rows = self.fetch(path).await?;
-        Ok(rows
+        let sent = rows.len();
+        let read = rows
             .into_iter()
             .filter_map(|row| serde_json::from_value(row).ok())
-            .collect())
+            .collect();
+        Ok((read, sent))
     }
 
     /// The JSON array at `path`, from the first host that answers one.
@@ -354,13 +372,20 @@ impl Engine {
     /// — a proxy's error page, a truncated body — is that host's state, so the
     /// next one is asked; any other status is the request's, and every host
     /// would answer it the same.
+    ///
+    /// The whole question, the wait for a turn and every host included, ends
+    /// at one deadline, [`Engine::ask_budget`] away.
     async fn fetch(&self, path: &str) -> Result<Vec<serde_json::Value>, DirectoryError> {
-        let _permit = tokio::time::timeout(self.request_timeout, self.permits.acquire())
+        let deadline = tokio::time::Instant::now() + self.ask_budget;
+        let _permit = tokio::time::timeout_at(deadline, self.permits.acquire())
             .await
             .map_err(|_| DirectoryError::Unreached)?
             .map_err(|_| DirectoryError::Unreached)?;
-        for host in self.hosts().await {
-            match self.get(&format!("{host}{path}")).await {
+        for host in self.hosts(deadline).await {
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            match self.get(&format!("{host}{path}"), deadline).await {
                 Ok(body) => match serde_json::from_slice(&body) {
                     Ok(rows) => return Ok(rows),
                     Err(_) => {
@@ -375,16 +400,24 @@ impl Engine {
         Err(DirectoryError::Unreached)
     }
 
-    async fn get(&self, url: &str) -> Result<Vec<u8>, Retry> {
-        let request = self
+    /// The body at `url`, within [`Engine::request_timeout`] and never past
+    /// `deadline`. One clock runs over the headers and the body both, so a
+    /// host slow at each does not get its time twice.
+    async fn get(&self, url: &str, deadline: tokio::time::Instant) -> Result<Vec<u8>, Retry> {
+        let deadline = deadline.min(tokio::time::Instant::now() + self.request_timeout);
+        tokio::time::timeout_at(deadline, self.ask(url))
+            .await
+            .unwrap_or(Err(Retry::Next))
+    }
+
+    async fn ask(&self, url: &str) -> Result<Vec<u8>, Retry> {
+        let response = self
             .http
             .get(url)
             .header(reqwest::header::ACCEPT, "application/json")
-            .send();
-        let response = match tokio::time::timeout(self.request_timeout, request).await {
-            Ok(Ok(response)) => response,
-            _ => return Err(Retry::Next),
-        };
+            .send()
+            .await
+            .map_err(|_| Retry::Next)?;
         let status = response.status();
         if !status.is_success() {
             tracing::warn!(
@@ -400,19 +433,17 @@ impl Engine {
                 },
             );
         }
-        let read = crate::remote::outbound::read_bounded_body(response, MAX_ANSWER_BYTES);
-        match tokio::time::timeout(self.request_timeout, read).await {
-            Ok(Ok(body)) => Ok(body),
-            _ => Err(Retry::Next),
-        }
+        crate::remote::outbound::read_bounded_body(response, MAX_ANSWER_BYTES)
+            .await
+            .map_err(|_| Retry::Next)
     }
 
     /// The hosts a request tries, in order.
-    async fn hosts(&self) -> Vec<String> {
+    async fn hosts(&self, deadline: tokio::time::Instant) -> Vec<String> {
         if let Some(host) = &self.fixed_host {
             return vec![host.clone()];
         }
-        let mirrors = self.mirrors().await;
+        let mirrors = self.mirrors(deadline).await;
         let mut hosts: Vec<String> = Vec::with_capacity(MIRRORS_TRIED + 1);
         if !mirrors.is_empty() {
             // A different starting point each time spreads requests over the
@@ -438,7 +469,7 @@ impl Engine {
     /// The mirrors, read again once [`MIRRORS_TTL`] has passed. A failed read
     /// keeps what was read before, and is tried again on the next request
     /// rather than after another six hours.
-    async fn mirrors(&self) -> Arc<Vec<String>> {
+    async fn mirrors(&self, deadline: tokio::time::Instant) -> Arc<Vec<String>> {
         let kept = self
             .mirrors
             .lock()
@@ -449,7 +480,10 @@ impl Engine {
                 return mirrors.clone();
             }
         }
-        let read = match self.get(&format!("{DIRECTORY_HOST}/json/servers")).await {
+        let read = match self
+            .get(&format!("{DIRECTORY_HOST}/json/servers"), deadline)
+            .await
+        {
             Ok(body) => mirror_names(&body),
             Err(_) => Vec::new(),
         };

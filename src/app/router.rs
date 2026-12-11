@@ -112,6 +112,12 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(ordinary)
         // A portrait search may take minutes; it keeps a timeout of its own.
         .merge(api::search_router(state.clone()))
+        // So does the radio directory, which may try three hosts in turn.
+        .merge(api::radio_directory_router(
+            state.clone(),
+            config.request_timeout,
+            config.radio_directory.ask_budget(),
+        ))
         // Anything no API route claimed is served by the embedded web client:
         // a built asset, or the shell for a client-side route. This is what
         // the layer is mostly for — the built client leaves raw at roughly

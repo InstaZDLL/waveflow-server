@@ -88,6 +88,8 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.kept": "已在你的电台中",
   "radio.directory.addError": "无法添加该电台。",
   "radio.directory.more": "加载更多",
+  "radio.directory.filtersUnreached": "无法加载流派和国家。",
+  "radio.directory.retry": "重试",
   "offline.kicker": "在此浏览器中",
   "offline.title": "离线保存",
   "offline.detail":

@@ -92,6 +92,8 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.kept": "내 방송국에 있음",
   "radio.directory.addError": "방송국을 추가하지 못했어요.",
   "radio.directory.more": "더 보기",
+  "radio.directory.filtersUnreached": "장르와 국가를 불러오지 못했어요.",
+  "radio.directory.retry": "다시 시도",
   "offline.kicker": "이 브라우저에서",
   "offline.title": "오프라인 저장",
   "offline.detail":
