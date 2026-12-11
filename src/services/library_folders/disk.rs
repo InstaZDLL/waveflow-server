@@ -156,7 +156,8 @@ impl Tree {
             let run = (parent.clone(), digits, head.to_lowercase());
             let first = self.next_suffix.get(&run).copied().unwrap_or(low).max(low);
             for n in first..=high {
-                let name = format!("{head} ({n})");
+                // `head (n)`: the same string for every name of this run.
+                let name = numbered(base, n);
                 let key = name.to_lowercase();
                 if free(&key) {
                     self.next_suffix.insert(run, n + 1);
