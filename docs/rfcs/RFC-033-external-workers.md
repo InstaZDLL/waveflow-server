@@ -283,6 +283,20 @@ RFC-008 decision 1 does at every step:
 - the library still grants `library:deliver` and the job's kind, and still
   accepts uploads.
 
+**The fragments travel under `/api/v2/worker/` too.** A worker token opens
+the worker routes and nothing else, and no other credential opens them
+(decision 2); RFC-008's member routes under `/api/v2/uploads/` refuse it
+before any lookup, as every other route does. So the session that
+`POST /api/v2/worker/jobs/{id}/uploads` opens is read, fed and ended through
+routes of the same shape as RFC-008's, under the worker prefix:
+`GET /api/v2/worker/uploads/{session_id}` for its state,
+`PUT …/{session_id}/chunks/{index}` for a fragment and
+`POST …/{session_id}/commit` for the end of the file. They answer only the
+worker the session is bound to — another worker's session, a member's, or
+one that is gone all answer `404` alike — and each call re-checks the list
+above. The machinery behind them is RFC-008's; only the door differs, so a
+credential never crosses from one surface to the other.
+
 Any of them failing refuses the call. And the event that makes one fail — a
 cancellation, a refusal, a grant withdrawn, a token rotated, a worker disabled,
 a lease lost to another attempt — closes that attempt's open sessions at once,
@@ -503,6 +517,8 @@ output and drives no device. It edits the queue a member's own client plays.
 - `POST /api/v2/worker/hello`
 - `POST /api/v2/worker/jobs/claim`
 - `POST /api/v2/worker/jobs/{id}/heartbeat`, `/report`, `/uploads`
+- `GET /api/v2/worker/uploads/{session_id}`, `PUT …/chunks/{index}`,
+  `POST …/commit` — a delivery session's state, fragments and end (decision 6)
 - `POST /api/v2/worker/jobs` — propose a job
 - `GET /api/v2/worker/libraries`, `/libraries/{id}/artists|albums|tracks`,
   `/libraries/{id}/events`, `/tracks/{id}/stream-ticket`
