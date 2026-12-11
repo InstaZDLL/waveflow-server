@@ -12,6 +12,7 @@ import {
   elements,
   NOVA,
   navigateWithin,
+  serveRadioDirectory,
   serveStationAndQueue,
 } from "./fixtures/radio";
 import { mock } from "./fixtures/state";
@@ -552,4 +553,91 @@ test("stops a live station when the listener signs out", async ({
   await expect
     .poll(async () => (await elements(page)).station?.paused)
     .toBe(true);
+});
+
+/**
+ * The radio directory: browsed through this server, filtered, paged, and a
+ * result added as an ordinary station — and one this browser cannot play
+ * marked rather than offered.
+ */
+test("a long country name does not widen the page", async ({ page }) => {
+  // A list is as wide as its longest option, and this one is wider than a
+  // phone.
+  await serveRadioDirectory(page);
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  await expect(
+    section.getByLabel("Country").locator('option[value="GB"]'),
+  ).toBeAttached();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBe(0);
+});
+
+test("finds a station in the directory and keeps it", async ({ page }) => {
+  const directory = await serveRadioDirectory(page);
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  await expect(section).toBeVisible();
+  const results = section.getByRole("list", { name: "Directory stations" });
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+  expect(directory.asked).toEqual(["?order=popular"]);
+  // The HLS station is marked, and neither played nor added from here.
+  const hls = results.getByRole("listitem").filter({ hasText: "Live HLS" });
+  await expect(
+    hls.getByText("HLS stream: this browser cannot play it."),
+  ).toBeVisible();
+  await expect(hls.getByRole("button", { name: "Add" })).toBeDisabled();
+  await expect(
+    hls.getByRole("button", { name: "Listen to Live HLS" }),
+  ).toBeDisabled();
+
+  // Filters reach the server as asked.
+  await section.getByLabel("Genre").selectOption("jazz");
+  await section.getByLabel("Country").selectOption("FR");
+  await section.getByLabel("Station name").fill("fip");
+  await section.getByRole("button", { name: "Find" }).click();
+  await expect
+    .poll(() => directory.asked.at(-1))
+    .toBe("?order=popular&tag=jazz&country=FR&q=fip");
+
+  // The next page is asked for by offset, and added below.
+  await section.getByRole("button", { name: "Load more" }).click();
+  await expect(results.getByText("More Jazz")).toBeVisible();
+  expect(directory.asked.at(-1)).toBe(
+    "?order=popular&tag=jazz&country=FR&q=fip&offset=50",
+  );
+  await expect(section.getByRole("button", { name: "Load more" })).toHaveCount(
+    0,
+  );
+
+  // Adding makes an ordinary station, and the result says it is kept.
+  const fip = results.getByRole("listitem").filter({ hasText: "FIP" });
+  await fip.getByRole("button", { name: "Add" }).click();
+  await expect(
+    fip.getByRole("button", { name: "In your stations" }),
+  ).toBeDisabled();
+  expect(directory.added).toEqual([directory.fipId]);
+  await expect(
+    page
+      .getByRole("list", { name: "Stations", exact: true })
+      .getByText("FIP", { exact: true }),
+  ).toBeVisible();
+
+  // A station from the second page is added as itself, not as the first's.
+  const more = results.getByRole("listitem").filter({ hasText: "More Jazz" });
+  await more.getByRole("button", { name: "Add" }).click();
+  await expect(
+    more.getByRole("button", { name: "In your stations" }),
+  ).toBeDisabled();
+  await expect(
+    page
+      .getByRole("list", { name: "Stations", exact: true })
+      .getByText("More Jazz", { exact: true }),
+  ).toBeVisible();
+
+  await chooseLightTheme(page);
+  await expectNoWcagViolations(page);
 });

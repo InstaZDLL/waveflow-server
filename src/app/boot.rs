@@ -193,6 +193,11 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
     // until somebody asks for the lyrics of a track that has none (RFC-024
     // decisions 1 and 3).
     services.use_lyrics_lookup(lrclib::LyricsLookup::new(db.clone(), &config.lyrics)?);
+    // Off unless the operator set `WAVEFLOW_RADIO_DIRECTORY`, and then it still
+    // asks nothing until a member browses it.
+    services.use_radio_directory(crate::remote::radio_browser::RadioDirectory::new(
+        &config.radio_directory,
+    )?);
     // Before anything reads `track_quality`: a measurement another analyser or
     // another FFmpeg made is deleted here, so every read can call a row current
     // on its content hash alone (RFC-016 decision 5).

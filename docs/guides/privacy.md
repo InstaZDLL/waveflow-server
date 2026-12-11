@@ -5,7 +5,8 @@ setting that stops it. This was written from the code (RFC-019 decision 4), and
 the code is the authority if the two ever disagree: `src/remote/outbound/`,
 `src/remote/enrichment/`, `src/remote/portrait/`, `src/remote/lrclib/`,
 `src/remote/podcast/`, `src/services/remote_artwork/`,
-`src/remote/scrobblers/` and `src/remote/update_check/`.
+`src/remote/radio_browser/`, `src/remote/scrobblers/` and
+`src/remote/update_check/`.
 
 **A server left at its defaults sends nothing on its own.** Booting makes no
 request, and no background task does unless an operator configured it *and*,
@@ -29,7 +30,8 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
 - **`HTTP_PROXY` and the other proxy variables are ignored.**
 - **The User-Agent is `WaveFlowServer/<version>`**, for example
   `WaveFlowServer/2.0.0-beta.1`. Nothing else in it identifies the instance.
-  The LRCLIB lookup appends the project's address, as LRCLIB asks; see below.
+  The LRCLIB lookup and the radio directory append the project's address,
+  as both ask; see below.
 - TLS is rustls; a connection attempt may take a third of the request's
   timeout.
 - No URL and no response body is written to the log.
@@ -40,11 +42,12 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
   verdict, never with its URL or its body.
 
 The server never turns a request it receives into a request of its own, with
-three exceptions: an administrator subscribing to a podcast, or asking for an
+four exceptions: an administrator subscribing to a podcast, or asking for an
 episode, which an operator switches on; an account setting a radio
-station's image, which an operator can switch off; and a sign-in through an
+station's image, which an operator can switch off; a member browsing the radio
+directory, which an operator switches on; and a sign-in through an
 identity provider, which an operator switches on, and which asks that
-provider to vouch for the person signing in — all three below (the last under
+provider to vouch for the person signing in — all four below (the last under
 [Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
 station stream URLs are stored and handed to clients, never fetched; remote entries in
 an imported playlist are dropped; FFmpeg and ffprobe are only ever given local
@@ -146,6 +149,45 @@ is kept for the next listen.
 **Kept.** In `waveflow.db`, keyed by a digest of what was sent: the synced and
 plain lyrics, or that LRCLIB had none, and when to ask again. Nothing records
 who asked.
+
+## Radio directory: radio-browser.info
+
+**Off by default.** On only when `WAVEFLOW_RADIO_DIRECTORY` is set. Off, the
+directory's routes answer that it is off and no request is made; stations
+already added from it are ordinary stations and stay.
+
+**When.** Only when a signed-in account browses the directory — the web
+client's Radio page, or the native `/api/v2/radio/directory` routes — or adds a
+station from it that was not just listed. Nothing runs at boot, at scan time
+or on a timer. **The server asks, never the browser**: the directory sees this
+server's address, not the listener's.
+
+**What.** Each request goes to one of radio-browser's mirrors, with no
+credential:
+
+| Host | Request | Sent |
+| --- | --- | --- |
+| `all.api.radio-browser.info` | `GET /json/servers` | Nothing: the list of mirrors, read once and kept six hours |
+| a mirror under `*.api.radio-browser.info`, then `all.api.radio-browser.info` | `GET /json/stations/search` | The order (most played or trending), the page's offset, and what the member filtered by: a genre tag, a country code, text searched for in station names |
+| the same | `GET /json/stations/byuuid` | The directory's id of a station being added, when it was not just listed |
+| the same | `GET /json/tags`, `GET /json/countries` | Nothing: the lists the filters offer |
+
+Only a mirror whose name ends in `.api.radio-browser.info` is taken from the
+list. The User-Agent is `WaveFlowServer/<version> (https://github.com/InstaZDLL/waveflow-server)`,
+as radio-browser asks; nothing in it names the instance or the person
+browsing. No click or vote is reported back to the directory.
+
+**Pacing.** At most two requests at once, whoever asked; each bounded by
+`WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS` (10); replies capped at
+1 MiB. An answer is kept in memory for
+`WAVEFLOW_RADIO_DIRECTORY_CACHE_MINUTES` (30), so a list paged back and forth
+asks nothing again.
+
+**Kept.** Nothing on disk until a station is added: then it is the same
+`radio_station` row a typed one is, its image fetched once under the rules of
+[Podcast covers and station images](#podcast-covers-and-station-images). The
+station's stream is still never fetched by the server. What was searched for
+is held in memory with the answer, and is not written to a log.
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 
@@ -251,7 +293,8 @@ shown.
   host, or another one the feed chose, such as a CDN — and every redirect it
   answers with, up to five. Only while `WAVEFLOW_PODCASTS` is on.
 - **A station image**: the host in the address an account typed as its
-  station's image, and its redirects, up to five. Nothing is fetched for a
+  station's image, or the one the radio directory gave for a station the
+  account added from it, and its redirects, up to five. Nothing is fetched for a
   station without one.
 
 Every address is held to the podcast fetcher's rules, above: http or https

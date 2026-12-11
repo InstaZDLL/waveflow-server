@@ -1247,6 +1247,39 @@ beside the API tokens and the scrobbling links and **do not appear in
 CHECK-constrained, and admitting a new one is a contract change the desktop
 client has to be ready for.
 
+### The radio directory
+
+With `WAVEFLOW_RADIO_DIRECTORY` on, stations can be found on
+[radio-browser.info](https://www.radio-browser.info) rather than typed. **The
+server asks the directory, never the client**, so the directory sees the
+server and the client needs no access to another host.
+
+- `GET /api/v2/radio/directory` answers `{"enabled": true}` or `false`, and
+  asks the directory nothing: read it to decide whether to show the directory
+  at all.
+- `GET /api/v2/radio/directory/stations` answers a page of 50,
+  `{"stations": [...], "has_more": true}`. Every parameter is optional and they
+  combine: `order` (`popular`, the default, or `trending`), `tag` (a genre,
+  matched exactly), `country` (ISO 3166-1 alpha-2), `q` (text in station
+  names, at most 100 characters) and `offset` (at most 1,000). A value the
+  directory would not understand answers `422` before it is asked anything.
+- `GET /api/v2/radio/directory/tags` and `/countries` list what the filters
+  take, most stations first.
+- `POST /api/v2/radio/directory/stations/{directory_id}` adds the directory's
+  station to the account's list and answers `201` with the station, exactly as
+  `POST /api/v2/radio-stations` would — the same ceiling, `409`, and the image
+  fetched once. `404` when the directory has no such station.
+
+A directory station carries the directory's `id`, `name`, `stream_url`,
+`homepage_url`, `image_url`, `country_code`, `tags`, `codec`, `bitrate` and
+`hls`. It is listed only if a station could be saved with its name and its
+address, so adding one does not fail on what it carries; `has_more` says the
+directory had more, not how many were shown. Its image is **not** fetched while
+browsing — a client shows its own symbol — and `hls: true` marks a stream not
+every browser plays: a client asks its own player before offering it. Off, or when the directory does not
+answer, every route but the first answers `503`. Answers are kept by the server
+for a while, so paging back and forth asks the directory nothing again.
+
 ## External scrobbling
 
 A listen recorded by `POST /api/v2/scrobbles` can also be forwarded to

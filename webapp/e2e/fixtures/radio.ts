@@ -129,3 +129,101 @@ export function elements(page: Page) {
     };
   }, NOVA);
 }
+
+const FIP_ID = "96062a7b-0601-11e8-ae97-52543be04c81";
+const LIVE_ID = "960c9e2f-0601-11e8-ae97-52543be04c81";
+const MORE_ID = "9617a958-0601-11e8-ae97-52543be04c81";
+export const FIP = "https://icecast.example.org/fip-hifi.aac";
+
+/**
+ * The radio directory, switched on: a first page that has more, a second one,
+ * two tags and a country. Every station request is recorded as it arrived,
+ * and an add makes the same station the list then holds.
+ *
+ * HLS is made unplayable here whatever the browser, so the test settles the
+ * marking rather than which engine Playwright happens to run.
+ */
+export async function serveRadioDirectory(page: Page) {
+  await page.addInitScript(() => {
+    const canPlay = HTMLMediaElement.prototype.canPlayType;
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      return type === "application/vnd.apple.mpegurl"
+        ? ""
+        : canPlay.call(this, type);
+    };
+  });
+  const asked: string[] = [];
+  const added: string[] = [];
+  const station = (id: string, name: string, stream: string, hls = false) => ({
+    id,
+    name,
+    stream_url: stream,
+    homepage_url: null,
+    image_url: null,
+    country_code: "FR",
+    tags: ["jazz", "eclectic"],
+    codec: "AAC",
+    bitrate: 192,
+    hls,
+  });
+  const first = [
+    station(FIP_ID, "FIP", FIP),
+    station(LIVE_ID, "Live HLS", "https://hls.example.org/live.m3u8", true),
+  ];
+  const moreJazz = station(MORE_ID, "More Jazz", "https://more.example.org/s");
+  await page.route("**/api/v2/radio/directory**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice("/api/v2/radio/directory".length);
+    if (path === "") {
+      await route.fulfill({ json: { enabled: true } });
+    } else if (path === "/tags") {
+      await route.fulfill({
+        json: [
+          { name: "jazz", station_count: 400 },
+          { name: "rock", station_count: 300 },
+        ],
+      });
+    } else if (path === "/countries") {
+      await route.fulfill({
+        json: [
+          { code: "FR", name: "France", station_count: 300 },
+          // The longest name the directory gives: wider than a phone.
+          {
+            code: "GB",
+            name: "The United Kingdom Of Great Britain And Northern Ireland",
+            station_count: 200,
+          },
+        ],
+      });
+    } else if (path === "/stations") {
+      asked.push(url.search);
+      const more = url.searchParams.get("offset") === "50";
+      await route.fulfill({
+        json: more
+          ? { stations: [moreJazz], has_more: false }
+          : { stations: first, has_more: true },
+      });
+    } else if (route.request().method() === "POST") {
+      const id = path.slice("/stations/".length);
+      added.push(id);
+      const found = [...first, moreJazz].find(
+        (candidate) => candidate.id === id,
+      );
+      const created = {
+        id: `station-${mock.stations.length + 1}`,
+        name: found?.name ?? "?",
+        stream_url: found?.stream_url ?? "",
+        homepage_url: null,
+        image_url: null,
+        artwork_hash: null,
+        created_at: 1_700_000_000_000,
+        updated_at: 1_700_000_000_000,
+      };
+      mock.stations = [...mock.stations, created];
+      await route.fulfill({ status: 201, json: created });
+    } else {
+      await route.fulfill({ status: 404, json: { error: "not found" } });
+    }
+  });
+  return { asked, added, fipId: FIP_ID };
+}

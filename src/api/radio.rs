@@ -138,3 +138,105 @@ pub async fn delete_radio_station(
         .map_err(service_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// What a reader filters the radio directory by. Every field is optional.
+#[derive(Debug, Deserialize)]
+pub struct RadioDirectoryQuery {
+    pub order: Option<String>,
+    pub tag: Option<String>,
+    pub country: Option<String>,
+    pub q: Option<String>,
+    pub offset: Option<u32>,
+}
+
+/// Whether the directory can be browsed here. Asks nothing of it, so a client
+/// can decide whether to show it at all.
+#[utoipa::path(get, path = "/api/v2/radio/directory", tag = "radio", responses((status = 200, body = crate::services::RadioDirectoryStatus), (status = 401, body = ErrorResponse)))]
+pub async fn radio_directory_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<crate::services::RadioDirectoryStatus>, ApiError> {
+    authenticated(&state, &headers, Access::Read).await?;
+    Ok(Json(state.services.radio_directory_status()))
+}
+
+/// A page of stations from radio-browser.info, asked by the server.
+///
+/// The filters combine. A station whose name or stream address could not be
+/// saved is left out of the page, so `has_more` says whether the directory
+/// had more, not how many are shown. 503 when the directory is off
+/// (`WAVEFLOW_RADIO_DIRECTORY`) or did not answer.
+#[utoipa::path(get, path = "/api/v2/radio/directory/stations", tag = "radio", params(
+    ("order" = Option<String>, Query, description = "`popular` (the default: most played) or `trending`"),
+    ("tag" = Option<String>, Query, description = "A genre tag, matched exactly"),
+    ("country" = Option<String>, Query, description = "An ISO 3166-1 alpha-2 code"),
+    ("q" = Option<String>, Query, description = "Text searched for in station names, at most 100 characters"),
+    ("offset" = Option<u32>, Query, description = "Stations to skip, at most 1000; a page holds 50"),
+), responses((status = 200, body = crate::services::DirectoryStationPage), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+pub async fn radio_directory_stations(
+    State(state): State<AppState>,
+    Query(query): Query<RadioDirectoryQuery>,
+    headers: HeaderMap,
+) -> Result<Json<crate::services::DirectoryStationPage>, ApiError> {
+    authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .radio_directory_stations(crate::services::DirectoryRequest {
+            order: query.order.as_deref(),
+            tag: query.tag.as_deref(),
+            country: query.country.as_deref(),
+            search: query.q.as_deref(),
+            offset: query.offset,
+        })
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
+/// The genre tags most of the directory's stations carry, most first.
+#[utoipa::path(get, path = "/api/v2/radio/directory/tags", tag = "radio", responses((status = 200, body = [crate::services::DirectoryTagItem]), (status = 401, body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+pub async fn radio_directory_tags(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::services::DirectoryTagItem>>, ApiError> {
+    authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .radio_directory_tags()
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
+/// Every country with stations in the directory, most stations first.
+#[utoipa::path(get, path = "/api/v2/radio/directory/countries", tag = "radio", responses((status = 200, body = [crate::services::DirectoryCountryItem]), (status = 401, body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+pub async fn radio_directory_countries(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::services::DirectoryCountryItem>>, ApiError> {
+    authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .radio_directory_countries()
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
+/// Adds the directory's station to the account's list: the same station a
+/// typed one is, within the same ceiling (409), its image fetched once.
+/// 404 when the directory has no such station.
+#[utoipa::path(post, path = "/api/v2/radio/directory/stations/{directory_id}", tag = "radio", params(("directory_id" = Uuid, Path, description = "The directory's own station id")), responses((status = 201, body = crate::services::RadioStationItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "The account already holds as many stations as it may", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+pub async fn add_radio_station_from_directory(
+    State(state): State<AppState>,
+    Path(directory_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<crate::services::RadioStationItem>), ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    let station = state
+        .services
+        .add_radio_station_from_directory(user.id, directory_id)
+        .await
+        .map_err(service_error)?;
+    Ok((StatusCode::CREATED, Json(station)))
+}

@@ -377,6 +377,22 @@ pub fn router(state: AppState) -> Router {
                 .put(replace_radio_station)
                 .delete(delete_radio_station),
         )
+        // The radio-browser.info directory, asked by the server and off until
+        // an operator turns it on — see `src/remote/radio_browser/`.
+        .route("/api/v2/radio/directory", get(radio_directory_status))
+        .route(
+            "/api/v2/radio/directory/stations",
+            get(radio_directory_stations),
+        )
+        .route(
+            "/api/v2/radio/directory/stations/{directory_id}",
+            post(add_radio_station_from_directory),
+        )
+        .route("/api/v2/radio/directory/tags", get(radio_directory_tags))
+        .route(
+            "/api/v2/radio/directory/countries",
+            get(radio_directory_countries),
+        )
         .route(
             "/api/v2/server/update",
             get(get_server_update).put(put_server_update),

@@ -6,7 +6,7 @@ use super::pid::default_pid_specs;
 use super::scrobbling::test_destinations;
 use super::{
     CanvasLimits, Config, LibraryEventRetention, LyricsSettings, MetadataSettings, PodcastSettings,
-    RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
+    RadioDirectorySettings, RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
 };
 
 impl Config {
@@ -159,6 +159,9 @@ impl Config {
                 timeout: Duration::from_secs(10),
                 addresses: crate::remote::portrait::AddressPolicy::AllowLoopback,
             },
+            // Off, as production defaults: the target that exercises the
+            // directory builds its own against a listener of its own.
+            radio_directory: RadioDirectorySettings::off(),
             // Asked, as production defaults, so nothing is sent until a test
             // answers; and pointed at a closed loopback port, so a test that
             // turns the check on without naming its own host reaches nothing.
