@@ -81,4 +81,23 @@ fn a_colliding_name_takes_the_next_free_suffix() {
     assert_eq!(names.len(), 5_000);
     assert!(names.iter().all(|name| folder_name(name).is_some()));
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
+
+    // 2,500 distinct names that differ only past what a suffix cuts, each
+    // already taken by a sibling made by hand: their suffixed candidates
+    // are the same, and one search covers them all.
+    let head = "b".repeat(116);
+    for n in 0..2_500 {
+        let name = format!("{head}{n:04}");
+        tree.add(&format!("hand-{n}"), None, name.to_lowercase());
+    }
+    let started = std::time::Instant::now();
+    let names: HashSet<String> = (0..2_500)
+        .map(|n| take(&mut tree, &format!("{head}{n:04}")))
+        .collect();
+    assert_eq!(names.len(), 2_500);
+    assert!(names.iter().all(|name| folder_name(name).is_some()));
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // A long name no sibling holds keeps its own, unsuffixed.
+    let alone = format!("{head}alone");
+    assert_eq!(take(&mut tree, &alone), alone);
 }

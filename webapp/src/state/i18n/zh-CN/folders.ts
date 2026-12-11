@@ -77,8 +77,8 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     other: "已创建 {count} 个文件夹。",
   },
   "fromDisk.leftAtRoot": {
-    one: "位于资料库根目录的 {count} 首曲目留在“待整理”中。",
-    other: "位于资料库根目录的 {count} 首曲目留在“待整理”中。",
+    one: "位于音乐库根目录的 {count} 首曲目留在“待整理”中。",
+    other: "位于音乐库根目录的 {count} 首曲目留在“待整理”中。",
   },
   "fromDisk.leftExcluded": {
     one: "{count} 个音乐视频或接收的文件留在“待整理”中。",

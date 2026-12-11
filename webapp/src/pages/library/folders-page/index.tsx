@@ -300,7 +300,10 @@ export function FoldersPage({ folder }: { folder: string }) {
         </button>
       ) : null}
       {may && folder === "" && tree.data ? (
+        // Keyed by the library: a switch while it asks closes the question
+        // rather than carrying a yes over to a library nobody was asked about.
         <FileFromDisk
+          key={libraryId}
           libraryId={libraryId}
           attempt={(write) => attempt(write)}
         />

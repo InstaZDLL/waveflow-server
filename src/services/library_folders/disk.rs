@@ -96,16 +96,22 @@ pub(super) fn numbered(base: &str, n: usize) -> String {
     format!("{}{suffix}", head.trim_end())
 }
 
+/// The characters of a name no suffix ever cuts: 120 less the longest suffix
+/// a library's 5,000 folders can need, ` (5000)` and some room.
+const SHARED_HEAD: usize = MAX_NAME_CHARS - 8;
+
 /// The filed tree as it stands, enough to name a new folder and to know how
 /// deep it would sit.
 pub(super) struct Tree {
     pub(super) parent_of: HashMap<String, Option<String>>,
     pub(super) keys_under: HashMap<Option<String>, HashSet<String>>,
-    /// Under a parent, for a base name case folded, the first suffix not yet
-    /// tried: every one below it was found taken, and stays taken, so the
-    /// next search starts there. Without it, 5,000 sibling folders sharing
-    /// their first 120 characters cost some twelve million tries under the
-    /// writer gate.
+    /// Under a parent, for the head of a base name case folded, the first
+    /// suffix not yet tried: every one below it was found taken, and stays
+    /// taken, so the next search starts there. Without it, 5,000 sibling
+    /// folders sharing their first 120 characters cost some twelve million
+    /// tries under the writer gate. Keyed by the head that survives the
+    /// longest suffix rather than the whole name: two names that differ only
+    /// past it are cut to the same candidates, and must share their progress.
     pub(super) next_suffix: HashMap<(Option<String>, String), usize>,
 }
 
@@ -130,15 +136,23 @@ impl Tree {
     /// made by hand is a sibling like any other, and is never taken over.
     pub(super) fn free_name(&mut self, parent: &Option<String>, base: &str) -> (String, String) {
         let taken = self.keys_under.get(parent);
-        let start = (parent.clone(), base.to_lowercase());
-        let first = self.next_suffix.get(&start).copied().unwrap_or(1);
+        let free = |key: &String| taken.is_none_or(|taken| !taken.contains(key));
+        // The name itself first, whatever the suffixes of names that share
+        // its head have reached: it is not one of their candidates.
+        let key = base.to_lowercase();
+        if free(&key) {
+            return (base.to_owned(), key);
+        }
+        let head: String = key.chars().take(SHARED_HEAD).collect();
+        let start = (parent.clone(), head);
+        let first = self.next_suffix.get(&start).copied().unwrap_or(2);
         let (n, name, key) = (first..)
             .map(|n| {
                 let name = numbered(base, n);
                 let key = name.to_lowercase();
                 (n, name, key)
             })
-            .find(|(_, _, key)| taken.is_none_or(|taken| !taken.contains(key)))
+            .find(|(_, _, key)| free(key))
             .expect("a free name among unbounded suffixes");
         self.next_suffix.insert(start, n + 1);
         (name, key)
