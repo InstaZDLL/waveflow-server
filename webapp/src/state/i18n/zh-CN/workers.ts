@@ -19,6 +19,7 @@ export const workers: Record<keyof typeof en, TranslationValue> = {
   "workers.neverSeen": "从未连接",
   "workers.lastSeen": "上次连接 {when}",
   "workers.noProtocol": "不使用本服务器支持的任何协议",
+  "workers.notSinceToken": "换新令牌后尚未连接",
   "workers.capabilities": "已识别:{list}",
   "workers.rotate": "新令牌",
   "workers.delete": "删除",

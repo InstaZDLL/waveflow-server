@@ -126,6 +126,7 @@ export async function workerRoutes(route: Route, url: URL): Promise<boolean> {
     return true;
   }
   if (rest === "token" && method === "POST") {
+    worker.token_issued_at = (worker.last_seen_at ?? 0) + 1;
     await route.fulfill({ json: { ...worker, secret: secret() } });
     return true;
   }

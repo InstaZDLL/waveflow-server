@@ -13,7 +13,7 @@
 
 use super::*;
 use crate::storage::database::{
-    NewWorker, WorkerChange, WorkerGreeting, WorkerIdentity, WorkerRecord,
+    NewWorker, WorkerActor, WorkerChange, WorkerGreeting, WorkerIdentity, WorkerRecord, WorkerWrite,
 };
 
 pub use crate::auth::security::WORKER_TOKEN_PREFIX;
@@ -108,14 +108,18 @@ impl DomainServices {
     /// The token is returned once and stored only as a SHA-256 hash, as an API
     /// token is: an administrator who loses it rotates it rather than reading
     /// it back.
+    ///
+    /// The actor's authority is asked again inside the write, where a session
+    /// signed out or an account demoted while the request waited mints
+    /// nothing: `Forbidden`.
     pub async fn register_worker(
         &self,
-        actor_id: Uuid,
+        actor: WorkerActor,
         name: &str,
         description: &str,
         max_jobs: Option<i64>,
     ) -> Result<(WorkerRecord, String), ServiceError> {
-        self.require_admin(actor_id).await?;
+        self.require_admin(actor.id).await?;
         let max_jobs = max_jobs.unwrap_or(DEFAULT_WORKER_MAX_JOBS);
         validate_worker_name(name)?;
         validate_description(description)?;
@@ -125,8 +129,8 @@ impl DomainServices {
         let record = self
             .db
             .create_worker(
+                actor,
                 NewWorker {
-                    actor_id,
                     name,
                     description,
                     max_jobs,
@@ -136,17 +140,18 @@ impl DomainServices {
             )
             .await
             .map_err(name_taken)?;
-        Ok((record, secret))
+        Ok((written(record)?, secret))
     }
 
-    /// Changes a worker. Disabling one stops its token at once.
+    /// Changes a worker. Disabling one stops its token at once; enabling one
+    /// puts it back in service, and asks the session minting would.
     pub async fn update_worker(
         &self,
-        actor_id: Uuid,
+        actor: WorkerActor,
         worker_id: Uuid,
         update: WorkerUpdate,
     ) -> Result<WorkerRecord, ServiceError> {
-        self.require_admin(actor_id).await?;
+        self.require_admin(actor.id).await?;
         if let Some(name) = &update.name {
             validate_worker_name(name)?;
         }
@@ -158,7 +163,7 @@ impl DomainServices {
         }
         self.db
             .update_worker(
-                actor_id,
+                actor,
                 worker_id,
                 WorkerChange {
                     name: update.name.as_deref(),
@@ -169,35 +174,34 @@ impl DomainServices {
                 now_ms(),
             )
             .await
-            .map_err(name_taken)?
-            .ok_or(ServiceError::NotFound)
+            .map_err(name_taken)
+            .and_then(written)
     }
 
     /// Gives a worker a new token. The old one stops working at once.
     pub async fn rotate_worker_token(
         &self,
-        actor_id: Uuid,
+        actor: WorkerActor,
         worker_id: Uuid,
     ) -> Result<(WorkerRecord, String), ServiceError> {
-        self.require_admin(actor_id).await?;
+        self.require_admin(actor.id).await?;
         let secret = security::generate_token(WORKER_TOKEN_PREFIX);
         let hash = security::token_hash(&secret);
         let record = self
             .db
-            .rotate_worker_token(actor_id, worker_id, &hash, now_ms())
-            .await?
-            .ok_or(ServiceError::NotFound)?;
-        Ok((record, secret))
+            .rotate_worker_token(actor, worker_id, &hash, now_ms())
+            .await?;
+        Ok((written(record)?, secret))
     }
 
     /// Deletes a worker. Its token stops working at once.
-    pub async fn delete_worker(&self, actor_id: Uuid, worker_id: Uuid) -> Result<(), ServiceError> {
-        self.require_admin(actor_id).await?;
-        if self.db.delete_worker(actor_id, worker_id, now_ms()).await? {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFound)
-        }
+    pub async fn delete_worker(
+        &self,
+        actor: WorkerActor,
+        worker_id: Uuid,
+    ) -> Result<(), ServiceError> {
+        self.require_admin(actor.id).await?;
+        written(self.db.delete_worker(actor, worker_id, now_ms()).await?)
     }
 
     /// The enabled worker a token belongs to.
@@ -256,6 +260,16 @@ impl DomainServices {
             unknown,
             max_jobs: record.max_jobs,
         })
+    }
+}
+
+/// A registry write as the service answers it: a worker that is not there is
+/// `NotFound`, an actor whose authority went while it waited `Forbidden`.
+fn written<T>(write: WorkerWrite<T>) -> Result<T, ServiceError> {
+    match write {
+        WorkerWrite::Done(value) => Ok(value),
+        WorkerWrite::Missing => Err(ServiceError::NotFound),
+        WorkerWrite::Refused => Err(ServiceError::Forbidden),
     }
 }
 

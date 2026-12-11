@@ -452,8 +452,92 @@ async fn only_a_person_mints_a_worker_token() {
     )
     .await;
     assert_eq!(disabled.status(), StatusCode::OK);
+    // Enabling puts the token back in service: a person's act, as minting is.
+    let restored = send_json(
+        &router,
+        "PATCH",
+        &path,
+        &api_token,
+        Some(serde_json::json!({"disabled": false})),
+    )
+    .await;
+    assert_eq!(restored.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        json_body(restored).await["code"],
+        "interactive_session_required"
+    );
+    assert_eq!(
+        hello_status(&router, worker["secret"].as_str().unwrap()).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let restored = send_json(
+        &router,
+        "PATCH",
+        &path,
+        &session,
+        Some(serde_json::json!({"disabled": false})),
+    )
+    .await;
+    assert_eq!(restored.status(), StatusCode::OK);
+    assert_eq!(
+        hello_status(&router, worker["secret"].as_str().unwrap()).await,
+        StatusCode::OK
+    );
     let deleted = send_json(&router, "DELETE", &path, &api_token, None).await;
     assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+}
+
+/// A session signed out while its request waited for the writer gate mints
+/// nothing: the registry asks again, inside its own write, whether the session
+/// is live. Driven through the service, where nothing else checks the session,
+/// so only that second check can refuse.
+#[tokio::test]
+async fn a_session_signed_out_before_the_write_mints_nothing() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, admin_token) = admin_session(&state, "workers-late-admin").await;
+    let router = with_workers(&config, &state);
+    let worker = register(&router, &admin_token, serde_json::json!({"name": "kept"})).await;
+    let worker_id: uuid::Uuid = worker["id"].as_str().unwrap().parse().unwrap();
+    let session_id: String = sqlx::query_scalar("SELECT id FROM session WHERE user_id = ?")
+        .bind(admin.to_string())
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE session SET revoked_at = ? WHERE id = ?")
+        .bind(now_ms())
+        .bind(&session_id)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let actor = waveflow_server::services::WorkerActor {
+        id: admin,
+        session_id: Some(session_id.parse().unwrap()),
+    };
+
+    let registered = state
+        .services
+        .register_worker(actor, "late", "", None)
+        .await;
+    assert!(matches!(
+        registered,
+        Err(waveflow_server::services::ServiceError::Forbidden)
+    ));
+    let rotated = state.services.rotate_worker_token(actor, worker_id).await;
+    assert!(matches!(
+        rotated,
+        Err(waveflow_server::services::ServiceError::Forbidden)
+    ));
+
+    // Nothing written: no new worker, and the token in service still works.
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM worker")
+        .fetch_all(state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(names, ["kept"]);
+    assert_eq!(
+        hello_status(&router, worker["secret"].as_str().unwrap()).await,
+        StatusCode::OK
+    );
 }
 
 /// A `hello` checked against a token that is replaced before it is recorded
@@ -567,7 +651,19 @@ async fn the_registry_is_an_administrators_and_holds_its_bounds() {
     // Unique whatever the case or the composition, over all of Unicode and
     // not only ASCII.
     let accented = register(&router, &admin_token, serde_json::json!({"name": "Élodie"})).await;
-    for name in ["élodie", "E\u{301}lodie", " ÉLODIE "] {
+    // Lower case alone keeps `ς` from `Σ` and `ß` from `SS`; the fold does
+    // not.
+    register(&router, &admin_token, serde_json::json!({"name": "Σ"})).await;
+    register(&router, &admin_token, serde_json::json!({"name": "Straße"})).await;
+    for name in [
+        "élodie",
+        "E\u{301}lodie",
+        " ÉLODIE ",
+        "ς",
+        "σ",
+        "Strasse",
+        "STRASSE",
+    ] {
         let taken = send_json(
             &router,
             "POST",

@@ -19,6 +19,7 @@ export const workers: Record<keyof typeof en, TranslationValue> = {
   "workers.neverSeen": "연결된 적 없음",
   "workers.lastSeen": "마지막 연결 {when}",
   "workers.noProtocol": "이 서버가 아는 프로토콜을 사용하지 않습니다",
+  "workers.notSinceToken": "새 토큰 이후 연결되지 않음",
   "workers.capabilities": "인식됨: {list}",
   "workers.rotate": "새 토큰",
   "workers.delete": "삭제",

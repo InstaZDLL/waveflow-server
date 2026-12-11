@@ -287,6 +287,7 @@ pub use model::{
 pub use provider_accounts::{ProviderAccountPolicy, ProviderRoles};
 pub use provider_links::{OidcInvitation, INVITATION_TTL_MS};
 
+pub use crate::storage::database::WorkerActor;
 pub use artist_image_search::{ArtistImageCandidate, ARTIST_IMAGE_SEARCH_DEADLINE};
 pub use artist_images::ArtistImageKind;
 pub use attention::{AttentionCategory, AttentionCount, AttentionTrack};

@@ -69,6 +69,10 @@ test("disables, rotates and deletes a worker", async ({ page }) => {
   await expect(panel.locator(".secret-output")).toHaveText(
     "wfw_fixture-token-1",
   );
+  // What the old token last said is history until the new one says hello.
+  await expect(
+    row.getByText("not connected since its new token"),
+  ).toBeVisible();
 
   await row.getByRole("button", { name: "Delete: clips" }).click();
   expect(workers.writes.filter((write) => write.startsWith("DELETE"))).toEqual(

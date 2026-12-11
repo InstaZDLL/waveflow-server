@@ -38,7 +38,10 @@ pub use sessions::{
 };
 pub use subsonic_credentials::SubsonicCredentialStatus;
 pub(crate) use sync_operations::SyncOperationReservation;
-pub use workers::{NewWorker, WorkerChange, WorkerGreeting, WorkerIdentity, WorkerRecord};
+pub use workers::{
+    worker_name_key, NewWorker, WorkerActor, WorkerChange, WorkerGreeting, WorkerIdentity,
+    WorkerRecord, WorkerWrite,
+};
 
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations-v2");
 

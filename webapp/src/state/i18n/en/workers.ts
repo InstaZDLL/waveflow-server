@@ -17,6 +17,7 @@ export const workers = {
   "workers.neverSeen": "Never connected",
   "workers.lastSeen": "Last connected {when}",
   "workers.noProtocol": "speaks no protocol this server knows",
+  "workers.notSinceToken": "not connected since its new token",
   "workers.capabilities": "Recognised: {list}",
   "workers.rotate": "New token",
   "workers.delete": "Delete",

@@ -20,6 +20,7 @@ export const workers: Record<keyof typeof en, TranslationValue> = {
   "workers.neverSeen": "Nie verbunden",
   "workers.lastSeen": "Zuletzt verbunden {when}",
   "workers.noProtocol": "spricht kein Protokoll, das dieser Server kennt",
+  "workers.notSinceToken": "seit dem neuen Token nicht verbunden",
   "workers.capabilities": "Erkannt: {list}",
   "workers.rotate": "Neues Token",
   "workers.delete": "Löschen",

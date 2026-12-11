@@ -54,10 +54,35 @@ pub struct WorkerIdentity {
     pub token_hash: [u8; 32],
 }
 
+/// Who changes the registry, as the write checks it again once it holds the
+/// writer gate (RFC-033 decision 2).
+///
+/// The request was authenticated before the gate, and the account may have
+/// been demoted or disabled since, or the session that asked revoked. Every
+/// write therefore asks again, in its own transaction, whether this account is
+/// still an enabled administrator; one that hands out or restores a token asks
+/// as well whether `session_id` is still live, so a session signed out while
+/// its request waited mints nothing.
+#[derive(Debug, Clone, Copy)]
+pub struct WorkerActor {
+    pub id: Uuid,
+    /// The session the request arrived on; `None` for an API token, which
+    /// may change the registry but never mint or restore a token in it.
+    pub session_id: Option<Uuid>,
+}
+
+/// What a write to the registry came to.
+#[derive(Debug)]
+pub enum WorkerWrite<T> {
+    Done(T),
+    /// No worker has that id.
+    Missing,
+    /// The actor no longer holds the authority the write needs.
+    Refused,
+}
+
 /// A worker to register.
 pub struct NewWorker<'a> {
-    /// The administrator registering it, for the audit trail.
-    pub actor_id: Uuid,
     pub name: &'a str,
     pub description: &'a str,
     pub max_jobs: i64,
@@ -99,11 +124,15 @@ impl Database {
     /// conflict.
     pub async fn create_worker(
         &self,
+        actor: WorkerActor,
         worker: NewWorker<'_>,
         now_ms: i64,
-    ) -> Result<WorkerRecord, sqlx::Error> {
+    ) -> Result<WorkerWrite<WorkerRecord>, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
+        if !still_entitled(&mut tx, actor, true).await? {
+            return Ok(WorkerWrite::Refused);
+        }
         let id = Uuid::new_v4();
         let row = sqlx::query(concat!(
             "INSERT INTO worker \
@@ -119,7 +148,7 @@ impl Database {
         .bind(worker.description.trim())
         .bind(worker.token_hash)
         .bind(worker.max_jobs)
-        .bind(worker.actor_id.to_string())
+        .bind(actor.id.to_string())
         .bind(now_ms)
         .bind(now_ms)
         .bind(now_ms)
@@ -127,30 +156,35 @@ impl Database {
         .await?;
         insert_audit(
             &mut tx,
-            Some(worker.actor_id),
+            Some(actor.id),
             "worker.registered",
             Some(id),
             now_ms,
         )
         .await?;
         tx.commit().await?;
-        worker_from_row(row)
+        worker_from_row(row).map(WorkerWrite::Done)
     }
 
-    /// Changes a worker; `None` when there is none with that id.
+    /// Changes a worker.
     ///
-    /// Disabling one is audited apart from the other changes, because it is
-    /// the one an operator looks for afterwards: the moment a worker stopped
-    /// being let in.
+    /// Enabling one puts its token back in service, so it asks what minting
+    /// one asks. Disabling one is audited apart from the other changes,
+    /// because it is the one an operator looks for afterwards: the moment a
+    /// worker stopped being let in.
     pub async fn update_worker(
         &self,
-        actor_id: Uuid,
+        actor: WorkerActor,
         worker_id: Uuid,
         change: WorkerChange<'_>,
         now_ms: i64,
-    ) -> Result<Option<WorkerRecord>, sqlx::Error> {
+    ) -> Result<WorkerWrite<WorkerRecord>, sqlx::Error> {
+        let actor_id = actor.id;
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
+        if !still_entitled(&mut tx, actor, change.disabled == Some(false)).await? {
+            return Ok(WorkerWrite::Refused);
+        }
         let Some(row) = sqlx::query(concat!(
             "UPDATE worker SET \
                name = COALESCE(?, name), \
@@ -173,7 +207,7 @@ impl Database {
         .fetch_optional(&mut *tx)
         .await?
         else {
-            return Ok(None);
+            return Ok(WorkerWrite::Missing);
         };
         if change.name.is_some() || change.description.is_some() || change.max_jobs.is_some() {
             insert_audit(
@@ -194,20 +228,23 @@ impl Database {
             insert_audit(&mut tx, Some(actor_id), kind, Some(worker_id), now_ms).await?;
         }
         tx.commit().await?;
-        worker_from_row(row).map(Some)
+        worker_from_row(row).map(WorkerWrite::Done)
     }
 
-    /// Replaces a worker's token; `None` when there is none with that id. The
-    /// old token stops working with this statement.
+    /// Replaces a worker's token. The old token stops working with this
+    /// statement.
     pub async fn rotate_worker_token(
         &self,
-        actor_id: Uuid,
+        actor: WorkerActor,
         worker_id: Uuid,
         token_hash: &[u8],
         now_ms: i64,
-    ) -> Result<Option<WorkerRecord>, sqlx::Error> {
+    ) -> Result<WorkerWrite<WorkerRecord>, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
+        if !still_entitled(&mut tx, actor, true).await? {
+            return Ok(WorkerWrite::Refused);
+        }
         let Some(row) = sqlx::query(concat!(
             "UPDATE worker SET token_hash = ?, token_issued_at = ?, updated_at = ? \
              WHERE id = ? \
@@ -221,47 +258,51 @@ impl Database {
         .fetch_optional(&mut *tx)
         .await?
         else {
-            return Ok(None);
+            return Ok(WorkerWrite::Missing);
         };
         insert_audit(
             &mut tx,
-            Some(actor_id),
+            Some(actor.id),
             "worker.token_rotated",
             Some(worker_id),
             now_ms,
         )
         .await?;
         tx.commit().await?;
-        worker_from_row(row).map(Some)
+        worker_from_row(row).map(WorkerWrite::Done)
     }
 
-    /// Deletes a worker; `false` when there was none with that id.
+    /// Deletes a worker.
     pub async fn delete_worker(
         &self,
-        actor_id: Uuid,
+        actor: WorkerActor,
         worker_id: Uuid,
         now_ms: i64,
-    ) -> Result<bool, sqlx::Error> {
+    ) -> Result<WorkerWrite<()>, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
+        if !still_entitled(&mut tx, actor, false).await? {
+            return Ok(WorkerWrite::Refused);
+        }
         let deleted = sqlx::query("DELETE FROM worker WHERE id = ?")
             .bind(worker_id.to_string())
             .execute(&mut *tx)
             .await?
             .rows_affected()
             == 1;
-        if deleted {
-            insert_audit(
-                &mut tx,
-                Some(actor_id),
-                "worker.deleted",
-                Some(worker_id),
-                now_ms,
-            )
-            .await?;
+        if !deleted {
+            return Ok(WorkerWrite::Missing);
         }
+        insert_audit(
+            &mut tx,
+            Some(actor.id),
+            "worker.deleted",
+            Some(worker_id),
+            now_ms,
+        )
+        .await?;
         tx.commit().await?;
-        Ok(deleted)
+        Ok(WorkerWrite::Done(()))
     }
 
     /// The enabled worker a token hash belongs to. A disabled worker's token
@@ -317,14 +358,50 @@ impl Database {
     }
 }
 
-/// What two worker names are compared by: trimmed, then NFKC, lower case and
-/// NFKC again, over all of Unicode. `Élodie`, `élodie` and an `e` followed by a
-/// combining accent are one name; SQLite's own `lower` folds ASCII alone.
+/// Whether `actor` still holds, inside this write's transaction, what the
+/// write needs: an enabled administrator, and when `needs_session`, the live
+/// session the request arrived on, on a device that is not revoked.
+///
+/// The clock is read here, under the gate, so a session whose access expired
+/// while its request waited counts as gone.
+async fn still_entitled(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    actor: WorkerActor,
+    needs_session: bool,
+) -> Result<bool, sqlx::Error> {
+    if needs_session && actor.session_id.is_none() {
+        return Ok(false);
+    }
+    let session = actor.session_id.map(|id| id.to_string());
+    let entitled: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM account a \
+         WHERE a.id = ? AND a.role = 'admin' AND a.disabled = 0 \
+           AND (? IS NULL OR EXISTS ( \
+             SELECT 1 FROM session s JOIN device d ON d.id = s.device_id \
+             WHERE s.id = ? AND s.user_id = a.id AND s.revoked_at IS NULL \
+               AND d.revoked_at IS NULL AND s.access_expires_at > ?))",
+    )
+    .bind(actor.id.to_string())
+    .bind(&session)
+    .bind(&session)
+    .bind(crate::auth::authentication::now_ms())
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(entitled.is_some())
+}
+
+/// What two worker names are compared by: trimmed, NFKC, then folded — upper
+/// case and back to lower — and NFKC again, over all of Unicode.
+///
+/// `Élodie`, `élodie` and an `e` followed by a combining accent are one name;
+/// so are `Σ`, `σ` and the final `ς`, and `Straße` and `STRASSE`, which lower
+/// case alone keeps apart. SQLite's own `lower` folds ASCII alone.
 pub fn worker_name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     name.trim()
         .nfkc()
         .collect::<String>()
+        .to_uppercase()
         .to_lowercase()
         .nfkc()
         .collect()

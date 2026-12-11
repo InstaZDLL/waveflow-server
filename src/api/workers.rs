@@ -121,20 +121,20 @@ pub async fn register_worker(
     let (worker, secret) = state
         .services
         .register_worker(
-            actor.id,
+            worker_actor(&actor),
             &request.name,
             &request.description,
             request.max_jobs,
         )
         .await
-        .map_err(service_error)?;
+        .map_err(registry_error)?;
     Ok((
         StatusCode::CREATED,
         Json(WorkerWithSecret { worker, secret }),
     ))
 }
 
-#[utoipa::path(patch, path = "/api/v2/admin/workers/{worker_id}", tag = "workers", params(("worker_id" = Uuid, Path)), request_body = UpdateWorkerRequest, responses((status = 200, body = WorkerRecord), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "Another worker already has that name"), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(patch, path = "/api/v2/admin/workers/{worker_id}", tag = "workers", params(("worker_id" = Uuid, Path)), request_body = UpdateWorkerRequest, responses((status = 200, body = WorkerRecord), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or, to put a disabled worker back in service with `disabled: false`, what registering asks: `interactive_session_required` on an API token or a session one authorized, `provider_sign_in_required` in the provider-only mode"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "Another worker already has that name"), (status = 422, body = ErrorResponse)))]
 pub async fn update_worker(
     State(state): State<AppState>,
     Path(worker_id): Path<Uuid>,
@@ -142,10 +142,17 @@ pub async fn update_worker(
     Json(request): Json<UpdateWorkerRequest>,
 ) -> Result<Json<WorkerRecord>, ApiError> {
     let actor = authenticated(&state, &headers, Access::Admin).await?;
+    // Enabling a worker puts its token back in service: the same act as
+    // handing one out, so it asks what registering asks. Disabling, renaming
+    // and deleting hand nothing out.
+    if request.disabled == Some(false) {
+        require_provider_session(&state, &actor)?;
+        require_person(&actor)?;
+    }
     state
         .services
         .update_worker(
-            actor.id,
+            worker_actor(&actor),
             worker_id,
             crate::services::WorkerUpdate {
                 name: request.name,
@@ -156,7 +163,7 @@ pub async fn update_worker(
         )
         .await
         .map(Json)
-        .map_err(service_error)
+        .map_err(registry_error)
 }
 
 /// Gives a worker a new token, once; the old one stops working at once.
@@ -171,9 +178,9 @@ pub async fn rotate_worker_token(
     require_person(&actor)?;
     let (worker, secret) = state
         .services
-        .rotate_worker_token(actor.id, worker_id)
+        .rotate_worker_token(worker_actor(&actor), worker_id)
         .await
-        .map_err(service_error)?;
+        .map_err(registry_error)?;
     Ok(Json(WorkerWithSecret { worker, secret }))
 }
 
@@ -186,9 +193,9 @@ pub async fn delete_worker(
     let actor = authenticated(&state, &headers, Access::Admin).await?;
     state
         .services
-        .delete_worker(actor.id, worker_id)
+        .delete_worker(worker_actor(&actor), worker_id)
         .await
-        .map_err(service_error)?;
+        .map_err(registry_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -259,6 +266,25 @@ fn require_person(actor: &crate::auth::authentication::AuthUser) -> Result<(), A
         Ok(())
     } else {
         Err(ApiError::InteractiveSessionRequired)
+    }
+}
+
+/// The actor as the registry checks it again inside its write.
+fn worker_actor(actor: &crate::auth::authentication::AuthUser) -> crate::services::WorkerActor {
+    crate::services::WorkerActor {
+        id: actor.id,
+        session_id: actor.session_id,
+    }
+}
+
+/// A registry write's failure on the wire. The route already required an
+/// administrator, so `Forbidden` here means the authority went while the
+/// request waited for the writer gate — the account demoted or disabled, the
+/// session signed out — and is answered as the credential now would be.
+fn registry_error(error: crate::services::ServiceError) -> ApiError {
+    match error {
+        crate::services::ServiceError::Forbidden => ApiError::Unauthorized,
+        other => service_error(other),
     }
 }
 

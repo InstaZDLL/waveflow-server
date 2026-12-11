@@ -18,8 +18,11 @@ import { workersQuery } from "../../../api/queries";
 import { useReload } from "../../../components/layout/page-shell";
 import { useI18n } from "../../../state/i18n";
 
-/** A token just issued, and the worker it belongs to. */
-type Issued = { name: string; secret: string };
+/**
+ * A token just issued, and the worker it belongs to — by id, since a name can
+ * pass from one worker to another while the token is still on screen.
+ */
+type Issued = { id: string; name: string; secret: string };
 
 export function WorkersPanel() {
   const { t } = useI18n();
@@ -57,14 +60,22 @@ export function WorkersPanel() {
       setName("");
       setDescription("");
       // Shown once and never again: only its SHA-256 hash is stored.
-      setIssued({ name: created.name, secret: created.secret });
+      setIssued({
+        id: created.id,
+        name: created.name,
+        secret: created.secret,
+      });
     });
   }
 
   function rotate(worker: Worker) {
     void act(async () => {
       const rotated = await rotateWorkerToken(worker.id);
-      setIssued({ name: rotated.name, secret: rotated.secret });
+      setIssued({
+        id: rotated.id,
+        name: rotated.name,
+        secret: rotated.secret,
+      });
     });
   }
 
@@ -102,7 +113,13 @@ export function WorkersPanel() {
       ) : null}
       {issued ? (
         <p className="notice">
-          {t("workers.tokenOnce", { name: issued.name })}{" "}
+          {t("workers.tokenOnce", {
+            // Named as the registry now names it, which a rename since does
+            // not leave behind.
+            name:
+              registry?.workers.find((worker) => worker.id === issued.id)
+                ?.name ?? issued.name,
+          })}{" "}
           <code className="secret-output">{issued.secret}</code>
         </p>
       ) : null}
@@ -138,7 +155,7 @@ export function WorkersPanel() {
                           ),
                         },
                     );
-                    if (issued?.name === worker.name) setIssued(null);
+                    if (issued?.id === worker.id) setIssued(null);
                   })
                 }
               />
@@ -200,6 +217,14 @@ function WorkerRow({
         <small className="muted">
           {software ? `${software} · ` : ""}
           {seen}
+          {
+            // A rotation keeps what the old token last said; until the new
+            // one says hello, that is history, not a reconnection.
+            worker.last_seen_at !== null &&
+            worker.last_seen_at < worker.token_issued_at
+              ? ` · ${t("workers.notSinceToken")}`
+              : ""
+          }
           {worker.last_seen_at !== null && worker.protocol === null
             ? ` · ${t("workers.noProtocol")}`
             : ""}
