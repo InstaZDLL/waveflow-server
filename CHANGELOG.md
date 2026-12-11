@@ -63,9 +63,11 @@ unfiled tracks into folders that mirror their folders on disk.
   what it will do. No file moves, and a track already filed stays where it
   is. Run again, it reuses the folders it made, even renamed, and files only
   what is new. Two disk folders whose names differ only by case get a folder
-  each, the second named with a suffix. Tracks at the library's root, music
-  videos, received files and anything past the folder limits stay in To sort,
-  and the report says how many and why.
+  each, the second named with a suffix. A track deeper than 16 levels is
+  filed in its folder's ancestor at the sixteenth. Tracks at the library's
+  root, tracks in a `Clips` folder, received files, and tracks whose folder
+  would pass the library's 5,000-folder cap stay in To sort, and the report
+  says how many and why.
 
 ### Changed
 

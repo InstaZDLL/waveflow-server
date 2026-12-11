@@ -61,9 +61,9 @@ export function FileFromDisk({
 /**
  * Closed through the dialog itself, whichever way it ends — Cancel, Escape,
  * or the run done — so the browser hands focus back to the button that
- * opened it; unmounted only once it has closed. While the run is under way,
- * Escape is held: the page would otherwise report an outcome nobody waited
- * for.
+ * opened it; unmounted only once it has closed. It can be closed while the
+ * run is under way, which only stops waiting for it: the request carries on,
+ * and the page reports its outcome when it comes.
  */
 function Confirm({
   onConfirm,
@@ -93,9 +93,6 @@ function Confirm({
       ref={dialog}
       className="disk-filing"
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        if (busy) event.preventDefault();
-      }}
       onClose={onClosed}
     >
       <h2 id={titleId}>{t("fromDisk.action")}</h2>
@@ -106,12 +103,8 @@ function Confirm({
         <li>{t("fromDisk.again")}</li>
       </ul>
       <div className="disk-filing-actions">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => dialog.current?.close()}
-        >
-          {t("filed.cancel")}
+        <button type="button" onClick={() => dialog.current?.close()}>
+          {busy ? t("fromDisk.close") : t("filed.cancel")}
         </button>
         <button
           type="button"

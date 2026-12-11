@@ -64,6 +64,7 @@ export const folders = {
   "fromDisk.again":
     "Run it again later to file new tracks: the folders it made are reused, even renamed or moved.",
   "fromDisk.confirm": "File the tracks",
+  "fromDisk.close": "Close",
   "fromDisk.running": "Filing…",
   "fromDisk.filed": {
     one: "{count} track filed.",
@@ -78,8 +79,9 @@ export const folders = {
     other: "{count} tracks at the library's root stay in To sort.",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} music video or received file stays in To sort.",
-    other: "{count} music videos or received files stay in To sort.",
+    one: "{count} track in a Clips folder or received file stays in To sort.",
+    other:
+      "{count} tracks in a Clips folder or received files stay in To sort.",
   },
   "fromDisk.leftByLimit": {
     one: "{count} track stays in To sort: the folder limit was reached.",

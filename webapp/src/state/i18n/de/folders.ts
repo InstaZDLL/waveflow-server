@@ -67,6 +67,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "Starte es später erneut, um neue Titel einzusortieren: Die angelegten Ordner werden wiederverwendet, auch umbenannt oder verschoben.",
   "fromDisk.confirm": "Titel einsortieren",
+  "fromDisk.close": "Schließen",
   "fromDisk.running": "Wird einsortiert…",
   "fromDisk.filed": {
     one: "{count} Titel einsortiert.",
@@ -82,9 +83,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} Titel im Stammordner der Bibliothek bleiben in „Unsortiert“.",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} Musikvideo oder empfangene Datei bleibt in „Unsortiert“.",
+    one: "{count} Titel in einem Clips-Ordner oder empfangene Datei bleibt in „Unsortiert“.",
     other:
-      "{count} Musikvideos oder empfangene Dateien bleiben in „Unsortiert“.",
+      "{count} Titel in Clips-Ordnern oder empfangene Dateien bleiben in „Unsortiert“.",
   },
   "fromDisk.leftByLimit": {
     one: "{count} Titel bleibt in „Unsortiert“: Die Ordnergrenze ist erreicht.",

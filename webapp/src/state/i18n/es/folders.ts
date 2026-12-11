@@ -68,6 +68,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "Vuelve a ejecutarlo más tarde para clasificar pistas nuevas: las carpetas creadas se reutilizan, aunque se hayan renombrado o movido.",
   "fromDisk.confirm": "Clasificar las pistas",
+  "fromDisk.close": "Cerrar",
   "fromDisk.running": "Clasificando…",
   "fromDisk.filed": {
     one: "{count} pista clasificada.",
@@ -83,9 +84,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} pistas en la raíz de la biblioteca se quedan en «Por clasificar».",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} videoclip o archivo recibido se queda en «Por clasificar».",
+    one: "{count} pista de una carpeta Clips o archivo recibido se queda en «Por clasificar».",
     other:
-      "{count} videoclips o archivos recibidos se quedan en «Por clasificar».",
+      "{count} pistas de carpetas Clips o archivos recibidos se quedan en «Por clasificar».",
   },
   "fromDisk.leftByLimit": {
     one: "{count} pista se queda en «Por clasificar»: se alcanzó el límite de carpetas.",

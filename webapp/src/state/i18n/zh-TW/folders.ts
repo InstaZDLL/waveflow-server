@@ -67,6 +67,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "之後再次執行即可歸類新曲目：已建立的資料夾會被重複使用，即使已重新命名或移動。",
   "fromDisk.confirm": "歸類曲目",
+  "fromDisk.close": "關閉",
   "fromDisk.running": "正在歸類…",
   "fromDisk.filed": {
     one: "已歸類 {count} 首曲目。",
@@ -81,8 +82,8 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     other: "位於音樂庫根目錄的 {count} 首曲目留在「待整理」中。",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} 個音樂影片或接收的檔案留在「待整理」中。",
-    other: "{count} 個音樂影片或接收的檔案留在「待整理」中。",
+    one: "{count} 首 Clips 資料夾中的曲目或接收的檔案留在「待整理」中。",
+    other: "{count} 首 Clips 資料夾中的曲目或接收的檔案留在「待整理」中。",
   },
   "fromDisk.leftByLimit": {
     one: "已達到資料夾上限，{count} 首曲目留在「待整理」中。",

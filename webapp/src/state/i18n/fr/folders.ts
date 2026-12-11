@@ -67,6 +67,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "Relancez-le plus tard pour classer les nouvelles pistes : les dossiers créés sont réutilisés, même renommés ou déplacés.",
   "fromDisk.confirm": "Classer les pistes",
+  "fromDisk.close": "Fermer",
   "fromDisk.running": "Classement…",
   "fromDisk.filed": {
     one: "{count} piste classée.",
@@ -82,8 +83,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} pistes à la racine de la bibliothèque restent dans « À ranger ».",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} clip ou fichier reçu reste dans « À ranger ».",
-    other: "{count} clips ou fichiers reçus restent dans « À ranger ».",
+    one: "{count} piste d’un dossier Clips ou fichier reçu reste dans « À ranger ».",
+    other:
+      "{count} pistes de dossiers Clips ou fichiers reçus restent dans « À ranger ».",
   },
   "fromDisk.leftByLimit": {
     one: "{count} piste reste dans « À ranger » : la limite de dossiers est atteinte.",

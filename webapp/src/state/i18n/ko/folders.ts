@@ -67,6 +67,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "새 곡을 분류하려면 나중에 다시 실행하세요. 만든 폴더는 이름을 바꾸거나 옮겨도 다시 쓰여요.",
   "fromDisk.confirm": "곡 분류",
+  "fromDisk.close": "닫기",
   "fromDisk.running": "분류 중…",
   "fromDisk.filed": {
     one: "곡 {count}개를 분류했어요.",
@@ -81,8 +82,8 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     other: "라이브러리 최상위에 있는 곡 {count}개는 '미분류'에 남아요.",
   },
   "fromDisk.leftExcluded": {
-    one: "뮤직비디오 또는 받은 파일 {count}개는 '미분류'에 남아요.",
-    other: "뮤직비디오 또는 받은 파일 {count}개는 '미분류'에 남아요.",
+    one: "Clips 폴더의 곡 또는 받은 파일 {count}개는 '미분류'에 남아요.",
+    other: "Clips 폴더의 곡 또는 받은 파일 {count}개는 '미분류'에 남아요.",
   },
   "fromDisk.leftByLimit": {
     one: "폴더 한도에 도달해 곡 {count}개가 '미분류'에 남아요.",

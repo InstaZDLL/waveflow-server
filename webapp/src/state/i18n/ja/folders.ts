@@ -67,6 +67,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "新しい曲を整理するには後でもう一度実行してください。作成したフォルダーは、名前を変えたり移動したりしても再利用されます。",
   "fromDisk.confirm": "曲を整理",
+  "fromDisk.close": "閉じる",
   "fromDisk.running": "整理中…",
   "fromDisk.filed": {
     one: "{count} 曲を整理しました。",
@@ -81,9 +82,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     other: "ライブラリのルートにある {count} 曲は「未整理」に残ります。",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} 件のミュージックビデオまたは受信ファイルは「未整理」に残ります。",
+    one: "Clips フォルダー内の曲または受信ファイル {count} 件は「未整理」に残ります。",
     other:
-      "{count} 件のミュージックビデオまたは受信ファイルは「未整理」に残ります。",
+      "Clips フォルダー内の曲または受信ファイル {count} 件は「未整理」に残ります。",
   },
   "fromDisk.leftByLimit": {
     one: "フォルダー数の上限に達したため、{count} 曲は「未整理」に残ります。",

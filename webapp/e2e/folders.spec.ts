@@ -561,3 +561,39 @@ test("files To sort by disk folders after asking", async ({ page }) => {
       .getByRole("link", { name: /To sort/ }),
   ).toContainText("1 track");
 });
+
+/**
+ * The dialog can be closed while a run is under way: closing only stops
+ * waiting, and the page still reports the outcome when it comes.
+ */
+test("closes the disk-folders dialog while it runs", async ({ page }) => {
+  const songs = [
+    song(1, "Hidden Place", 0, false),
+    song(2, "Cocoon", 0, false),
+  ];
+  await serveFiledFolders(page, songs);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Registered last, so it answers first: holds the run until released.
+  await page.route(
+    "**/api/v2/libraries/library-1/folders/from-disk",
+    async (route) => {
+      await held;
+      await route.fallback();
+    },
+  );
+
+  await page.goto("/folders");
+  await page.getByRole("button", { name: "File by disk folders" }).click();
+  const dialog = page.getByRole("dialog", { name: "File by disk folders" });
+  await dialog.getByRole("button", { name: "File the tracks" }).click();
+  await expect(dialog.getByRole("button", { name: "Filing…" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  release();
+  await expect(page.getByRole("status")).toHaveText(
+    "1 track filed. 1 folder created. 1 track at the library's root stays in To sort.",
+  );
+});

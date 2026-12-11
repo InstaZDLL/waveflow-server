@@ -173,7 +173,7 @@ export type FiledFromDisk = {
   tracks_filed: number;
   /** Directly at the library's root: no disk folder to mirror. */
   left_at_root: number;
-  /** In a `Clips` folder, or among the received files. */
+  /** In a `Clips` folder, whatever the file, or among the received files. */
   left_excluded: number;
   /** Past the library's folder cap, or the depth cap. */
   left_by_limit: number;

@@ -66,7 +66,12 @@ export async function serveFiledFolders(
   await page.route(
     "**/api/v2/libraries/library-1/folders/from-disk",
     async (route) => {
-      state.writes.push({ method: "POST", path: "from-disk", body: null });
+      const request = route.request();
+      state.writes.push({
+        method: request.method(),
+        path: "from-disk",
+        body: request.postData(),
+      });
       const unfiled = songs.filter((entry) => !state.placed.has(entry.id));
       const [atRoot, ...inFolder] = unfiled;
       let created = 0;

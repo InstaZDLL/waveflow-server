@@ -68,6 +68,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "fromDisk.again":
     "Avvialo di nuovo più tardi per sistemare i brani nuovi: le cartelle create vengono riutilizzate, anche se rinominate o spostate.",
   "fromDisk.confirm": "Sistema i brani",
+  "fromDisk.close": "Chiudi",
   "fromDisk.running": "Sistemazione…",
   "fromDisk.filed": {
     one: "{count} brano sistemato.",
@@ -83,8 +84,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} brani nella radice della libreria restano in «Da sistemare».",
   },
   "fromDisk.leftExcluded": {
-    one: "{count} video musicale o file ricevuto resta in «Da sistemare».",
-    other: "{count} video musicali o file ricevuti restano in «Da sistemare».",
+    one: "{count} brano in una cartella Clips o file ricevuto resta in «Da sistemare».",
+    other:
+      "{count} brani in cartelle Clips o file ricevuti restano in «Da sistemare».",
   },
   "fromDisk.leftByLimit": {
     one: "{count} brano resta in «Da sistemare»: è stato raggiunto il limite di cartelle.",
