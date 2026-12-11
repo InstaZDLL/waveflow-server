@@ -586,7 +586,13 @@ pub async fn admin_with_api_token(
     .unwrap();
     let (_record, secret) = state
         .services
-        .create_api_token(id, &[], username, "test fixture", &[])
+        .create_api_token(
+            id,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            username,
+            "test fixture",
+            &[],
+        )
         .await
         .unwrap();
     (id, secret)

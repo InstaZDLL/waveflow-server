@@ -1,5 +1,6 @@
 //! Accounts as the services hand them out: users, the stored Subsonic
-//! credential, and a native client's authorization request.
+//! credential, a native client's authorization request, and the credential
+//! asking for an API token.
 
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -34,6 +35,29 @@ pub struct AuthorizationRequest<'a> {
     /// same reason: a session redeemed from it is never more interactive
     /// than the consent (RFC-031 decision 7).
     pub origin: crate::storage::database::SessionOrigin,
+    /// The API token the consenting credential descends from, recorded on
+    /// the grant so that revoking it ends the session redeemed from it.
+    pub authorizing_token_id: Option<Uuid>,
+}
+
+/// The credential asking for an API token, and so what bounds the one it
+/// mints: no scope it does not hold, no deadline past its own, and a lineage
+/// that ends with its token's revocation.
+#[derive(Debug, Clone, Copy)]
+pub struct MintingCredential<'a> {
+    pub scopes: &'a [String],
+    pub expires_at: Option<i64>,
+    pub authorizing_token_id: Option<Uuid>,
+}
+
+impl MintingCredential<'static> {
+    /// The command line: a shell on the host, holding the whole account
+    /// authority, not a credential that could have been narrowed.
+    pub const OPERATOR: Self = Self {
+        scopes: &[],
+        expires_at: None,
+        authorizing_token_id: None,
+    };
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

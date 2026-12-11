@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::config::Config;
 
 mod accounts;
+mod api_tokens;
 mod keys;
 mod libraries;
 mod metadata;
@@ -24,13 +25,15 @@ mod subsonic_credentials;
 mod sync_operations;
 
 pub use accounts::{AccountRecord, AccountRole};
+pub(crate) use api_tokens::revoke_lineage_of_account;
+pub use api_tokens::{ApiTokenRecord, NewApiToken};
 pub use keys::{KeyMaterial, Rekey};
 pub use libraries::{LibraryRole, LibraryVisibility};
 pub use session_id_tokens::EndedSession;
 pub use session_origin::{CredentialKind, SessionOrigin};
 pub use sessions::{
-    AccessRecord, ApiTokenRecord, AuthorizationRecord, LiveCredential, NewApiToken,
-    NewAuthorization, NewSession, ProviderOnlyEnforced, SessionRecord,
+    AccessRecord, AuthorizationRecord, LiveCredential, NewAuthorization, NewSession,
+    ProviderOnlyEnforced, SessionRecord, SessionTimes,
 };
 pub use subsonic_credentials::SubsonicCredentialStatus;
 pub(crate) use sync_operations::SyncOperationReservation;

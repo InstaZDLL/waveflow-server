@@ -57,7 +57,7 @@ pub async fn create_api_token(
         .services
         .create_api_token(
             actor.id,
-            &actor.scopes,
+            minting_credential(&actor),
             &username,
             &request.name,
             &request.scopes,
@@ -137,8 +137,7 @@ pub async fn create_own_api_token(
         .services
         .create_own_api_token(
             user.id,
-            &user.scopes,
-            user.credential_expires_at,
+            minting_credential(&user),
             &request.name,
             &request.scopes,
         )
@@ -177,4 +176,16 @@ pub async fn revoke_own_api_token(
         .await
         .map_err(service_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the credential a request arrived on bounds a token it mints by: its
+/// scopes, its deadline, and the API token it descends from.
+fn minting_credential(
+    user: &crate::auth::authentication::AuthUser,
+) -> crate::services::MintingCredential<'_> {
+    crate::services::MintingCredential {
+        scopes: &user.scopes,
+        expires_at: user.credential_expires_at,
+        authorizing_token_id: user.authorizing_token_id,
+    }
 }

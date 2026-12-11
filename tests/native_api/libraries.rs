@@ -230,6 +230,7 @@ async fn account_with_token(
                 token_hash: &security::token_hash(&token),
                 scopes: &[],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now_ms(),
         )
@@ -488,6 +489,7 @@ async fn a_narrowed_admin_token_has_no_say_over_a_foreign_library() {
                 token_hash: &security::token_hash(&write_token),
                 scopes: &["write".to_owned()],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now_ms(),
         )

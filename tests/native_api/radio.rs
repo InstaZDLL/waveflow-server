@@ -37,12 +37,24 @@ async fn radio_stations_round_trip_and_stay_inside_one_account() {
     let router = waveflow_server::app(&config, state.clone());
     let (_record, token) = state
         .services
-        .create_api_token(owner, &[], "radio-native-owner", "radio", &[])
+        .create_api_token(
+            owner,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "radio-native-owner",
+            "radio",
+            &[],
+        )
         .await
         .unwrap();
     let (_record, other_token) = state
         .services
-        .create_api_token(stranger, &[], "radio-native-other", "radio", &[])
+        .create_api_token(
+            stranger,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "radio-native-other",
+            "radio",
+            &[],
+        )
         .await
         .unwrap();
 

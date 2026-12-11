@@ -296,7 +296,13 @@ async fn every_way_in_needs_a_session_the_provider_opened() {
     let (_record, kept_token) = harness
         .state
         .services
-        .create_api_token(boss, &[], "boss", "kept from before", &[])
+        .create_api_token(
+            boss,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "boss",
+            "kept from before",
+            &[],
+        )
         .await
         .unwrap();
     let from_password = session(&harness.state, boss, SessionOrigin::Password).await;
@@ -395,7 +401,13 @@ async fn what_is_not_a_new_way_in_stays_open_to_a_kept_token() {
     let (record, kept_token) = harness
         .state
         .services
-        .create_api_token(boss, &[], "boss", "kept from before", &[])
+        .create_api_token(
+            boss,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "boss",
+            "kept from before",
+            &[],
+        )
         .await
         .unwrap();
     let role = send_json(
@@ -529,7 +541,13 @@ async fn the_boot_ends_what_the_provider_did_not_open() {
     }
     let (token_record, kept_token) = state
         .services
-        .create_api_token(admin, &[], "first-admin", "kept", &["read".to_owned()])
+        .create_api_token(
+            admin,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            "first-admin",
+            "kept",
+            &["read".to_owned()],
+        )
         .await
         .unwrap();
     state.db.pool().close().await;

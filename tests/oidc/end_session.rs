@@ -143,7 +143,14 @@ async fn a_password_session_is_never_sent_to_the_provider() {
     let tokens = harness
         .state
         .auth
-        .issue_session_for_account(user, "Test browser", &[], SessionOrigin::Password, None)
+        .issue_session_for_account(
+            user,
+            "Test browser",
+            &[],
+            SessionOrigin::Password,
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(

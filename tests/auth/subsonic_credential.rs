@@ -82,6 +82,7 @@ async fn an_account_rotates_or_switches_off_its_own_subsonic_credential() {
                 token_hash: &security::token_hash(&scoped),
                 scopes: &["write".to_owned()],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -98,6 +99,7 @@ async fn an_account_rotates_or_switches_off_its_own_subsonic_credential() {
                 token_hash: &security::token_hash(&expiring),
                 scopes: &[],
                 expires_at: Some(now + 86_400_000),
+                authorizing_token_id: None,
             },
             now,
         )

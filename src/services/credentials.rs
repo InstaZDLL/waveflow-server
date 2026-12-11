@@ -101,7 +101,8 @@ impl DomainServices {
         let expires_at = request
             .credential_expires_at
             .map_or(code_expires_at, |deadline| deadline.min(code_expires_at));
-        self.db
+        let recorded = self
+            .db
             .create_authorization(crate::storage::database::NewAuthorization {
                 code_hash: security::token_hash(&code),
                 user_id,
@@ -114,8 +115,14 @@ impl DomainServices {
                 credential_expires_at: request.credential_expires_at,
                 scopes: request.scopes,
                 origin: request.origin,
+                authorizing_token_id: request.authorizing_token_id,
             })
             .await?;
+        // The token the consenting credential descends from was revoked while
+        // this request was in flight: refused as that credential now would be.
+        if !recorded {
+            return Err(ServiceError::Forbidden);
+        }
         Ok(crate::auth::oauth::redirect_with_code(
             request.redirect_uri,
             &code,

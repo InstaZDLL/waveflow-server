@@ -26,6 +26,7 @@ async fn long_lived_native_api_tokens_authenticate_and_honor_revocation() {
                 token_hash: &security::token_hash(&token),
                 scopes: &[],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -111,11 +112,13 @@ async fn an_account_manages_its_own_clients_and_cannot_widen_one() {
                 token_hash: &security::token_hash(&security::generate_token("wfapi_")),
                 scopes: &[],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .expect("no lineage to refuse it");
     // A deliberately narrowed credential of this account own, which is what
     // the widening rule is about.
     let narrowed = security::generate_token("wfapi_");
@@ -130,6 +133,7 @@ async fn an_account_manages_its_own_clients_and_cannot_widen_one() {
                 token_hash: &security::token_hash(&narrowed),
                 scopes: &["write".to_owned()],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -313,6 +317,7 @@ async fn a_self_minted_credential_expires_and_the_admin_path_is_bounded_too() {
                 token_hash: &security::token_hash(&narrow_admin),
                 scopes: &["admin".to_owned()],
                 expires_at: None,
+                authorizing_token_id: None,
             },
             now,
         )
@@ -413,6 +418,7 @@ async fn a_self_minted_credential_expires_and_the_admin_path_is_bounded_too() {
                 token_hash: &security::token_hash(&short_lived),
                 scopes: &[],
                 expires_at: Some(tomorrow),
+                authorizing_token_id: None,
             },
             now,
         )
@@ -479,4 +485,54 @@ async fn a_self_minted_credential_expires_and_the_admin_path_is_bounded_too() {
         .unwrap();
     assert!(tokens > 0, "no credential was registered at all");
     assert_eq!(entries, tokens, "a credential exists with no audit entry");
+}
+
+/// A deadline already behind the clock when the writer gate is taken mints
+/// nothing: answered as created, the token would be refused at its first use.
+/// The administration route reaches this when the deadline it inherits from
+/// its caller passes while the request waits for the gate.
+#[tokio::test]
+async fn a_token_whose_deadline_has_passed_is_not_minted() {
+    let (_temp, _config, state) = test_app().await;
+    // A row rather than an account created through the service: nothing here
+    // signs in.
+    let user = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO account (id, username, password_hash, role, disabled, created_at, updated_at) \
+         VALUES (?, 'late-minter', 'not a hash', 'user', 0, 0, 0)",
+    )
+    .bind(user.to_string())
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    let mint = |expires_at| {
+        let state = state.clone();
+        async move {
+            state
+                .db
+                .create_api_token(
+                    waveflow_server::storage::database::NewApiToken {
+                        actor_id: user,
+                        user_id: user,
+                        name: "late",
+                        token_hash: &security::token_hash(&security::generate_token("wfapi_")),
+                        scopes: &[],
+                        expires_at,
+                        authorizing_token_id: None,
+                    },
+                    now_ms(),
+                )
+                .await
+                .unwrap()
+        }
+    };
+    assert!(mint(Some(now_ms() - 1)).await.is_none());
+    assert!(mint(Some(now_ms() + 60_000)).await.is_some());
+    assert!(mint(None).await.is_some(), "no deadline, nothing to pass");
+    let minted: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM api_token WHERE user_id = ?")
+        .bind(user.to_string())
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(minted, 2);
 }

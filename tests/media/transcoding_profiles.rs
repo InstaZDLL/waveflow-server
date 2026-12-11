@@ -69,7 +69,13 @@ impl Listener {
         assert_eq!(tracks.len(), 2);
         let (_record, token) = state
             .services
-            .create_api_token(owner, &[], "profile-listener", "profiles", &[])
+            .create_api_token(
+                owner,
+                waveflow_server::services::MintingCredential::OPERATOR,
+                "profile-listener",
+                "profiles",
+                &[],
+            )
             .await
             .unwrap();
         let router = waveflow_server::app(&config, state.clone());

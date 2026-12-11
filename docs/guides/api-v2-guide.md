@@ -1600,7 +1600,11 @@ The administrative route is deliberately **not** bounded by that setting. An
 operator provisioning a service account is a different act from a person
 clicking a button in their settings: it carries an audit entry, it needs a role
 no stolen session can reach, and a token that quietly stops working in a year is
-an operational surprise an operator did not ask for.
+an operational surprise an operator did not ask for. It is bounded by the
+caller, though: a request arriving on an expiring credential gets a token that
+expires with it, on this route as on the account's own, or an administrator
+signed in with a token good until tomorrow could name their own account here and
+walk out with one that never stops.
 
 **Scopes are enforced on every route.** A token issued with a non-empty
 `scopes` list is restricted to it, whatever the account behind it may do. Two
@@ -1654,6 +1658,22 @@ seeing which devices read their own library.
 `DELETE` revokes one on either path; the token stops authenticating
 immediately, and revoking it again answers `404`, because it is already not
 working.
+
+**Revoking a token ends what it authorized.** A device it paired through the
+native consent, a token minted by a request arriving on it, and in turn
+whatever those paired or minted, are revoked in the same transaction, and a
+consent it gave that was not yet redeemed is spent. The token is the third
+thing a credential hands on, after its scopes and its deadline: without it, a
+token revoked because it leaked left behind the phone it had paired, still
+refreshing. A session a person opened, and the tokens and devices it
+registered, are not reached: they descend from the account, not from a token.
+Deleting an account does the same for every token it held, so a token an
+administrator minted for another account with one of their API tokens, or from
+a session that descends from one, ends when the administrator's account is
+deleted. One minted from a session the administrator opened with a password
+descends from no token and stays, as every credential that session made does.
+Credentials made before the lineage was recorded name no token and are not
+reached either.
 
 The `token create` CLI command remains, for bootstrapping an instance that
 has no administrator session yet. Both paths go through the same service.

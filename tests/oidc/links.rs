@@ -478,7 +478,7 @@ async fn an_owner_unlinks_with_their_password_and_nothing_else() {
         .services
         .create_api_token(
             admin_with_api_token(&harness.state, "minter").await.0,
-            &[],
+            waveflow_server::services::MintingCredential::OPERATOR,
             "ivy",
             "script",
             &[],

@@ -34,19 +34,31 @@ impl Accounts {
         }
         let (_record, token) = state
             .services
-            .create_api_token(owner, &[], "profile-owner", "profiles", &[])
+            .create_api_token(
+                owner,
+                waveflow_server::services::MintingCredential::OPERATOR,
+                "profile-owner",
+                "profiles",
+                &[],
+            )
             .await
             .unwrap();
         let (_record, stranger_token) = state
             .services
-            .create_api_token(stranger, &[], "profile-stranger", "profiles", &[])
+            .create_api_token(
+                stranger,
+                waveflow_server::services::MintingCredential::OPERATOR,
+                "profile-stranger",
+                "profiles",
+                &[],
+            )
             .await
             .unwrap();
         let (_record, read_only_token) = state
             .services
             .create_api_token(
                 owner,
-                &[],
+                waveflow_server::services::MintingCredential::OPERATOR,
                 "profile-owner",
                 "reader",
                 &["catalog:read".to_owned()],

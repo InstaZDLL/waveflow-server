@@ -235,6 +235,7 @@ async fn what_predates_origins_keeps_working_as_legacy() {
             &[],
             SessionOrigin::Password,
             None,
+            None,
         )
         .await
         .unwrap();

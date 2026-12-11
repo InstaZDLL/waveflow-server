@@ -131,13 +131,25 @@ impl Instance {
         }
         let (_record, admin_token) = state
             .services
-            .create_api_token(admin, &[], "update-admin", "updates", &[])
+            .create_api_token(
+                admin,
+                waveflow_server::services::MintingCredential::OPERATOR,
+                "update-admin",
+                "updates",
+                &[],
+            )
             .await
             .unwrap();
         let (_record, listener_token) = state
             .services
             // Minted by the administrator: only one mints a token here.
-            .create_api_token(admin, &[], "update-listener", "updates", &[])
+            .create_api_token(
+                admin,
+                waveflow_server::services::MintingCredential::OPERATOR,
+                "update-listener",
+                "updates",
+                &[],
+            )
             .await
             .unwrap();
         let router = waveflow_server::app(&config, state.clone());

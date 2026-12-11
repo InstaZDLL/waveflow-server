@@ -203,7 +203,13 @@ impl Shelf {
     async fn token(&self, user: Uuid, name: &str) -> String {
         self.state
             .services
-            .create_api_token(user, &[], name, "credit decisions", &[])
+            .create_api_token(
+                user,
+                waveflow_server::services::MintingCredential::OPERATOR,
+                name,
+                "credit decisions",
+                &[],
+            )
             .await
             .unwrap()
             .1

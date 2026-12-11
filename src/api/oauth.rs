@@ -68,10 +68,17 @@ pub async fn oauth_authorize(
                 // A session hands on how it began; an API token's consent is
                 // delegated, since no person signed in to give it.
                 origin: user.credential.consent_origin(),
+                authorizing_token_id: user.authorizing_token_id,
             },
         )
         .await
-        .map_err(service_error)?;
+        .map_err(|error| match error {
+            // The token the caller authenticated with was revoked while this
+            // request waited for the writer gate: answered as that token now
+            // is, rather than as a missing resource.
+            crate::services::ServiceError::Forbidden => ApiError::Unauthorized,
+            other => service_error(other),
+        })?;
     Ok(Json(AuthorizeResponse { redirect_to }))
 }
 
@@ -105,6 +112,7 @@ pub async fn oauth_token(
             &grant.scopes,
             grant.origin,
             grant.credential_expires_at,
+            grant.authorizing_token_id,
         )
         .await
         .map(Json)

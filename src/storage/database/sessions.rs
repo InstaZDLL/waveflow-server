@@ -18,18 +18,6 @@ pub enum LiveCredential {
     ApiToken([u8; 32]),
 }
 
-/// One issued API token, without its secret.
-#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
-pub struct ApiTokenRecord {
-    pub id: Uuid,
-    pub name: String,
-    pub scopes: Vec<String>,
-    pub expires_at: Option<i64>,
-    pub created_at: i64,
-    pub last_used_at: Option<i64>,
-    pub revoked_at: Option<i64>,
-}
-
 #[derive(Debug, Clone)]
 pub struct SessionRecord {
     pub id: Uuid,
@@ -45,21 +33,9 @@ pub struct SessionRecord {
     pub scopes: Vec<String>,
     /// How the session began; a refresh keeps it, since it rotates this row.
     pub origin: SessionOrigin,
-}
-
-#[derive(Debug, Clone)]
-/// One API token to write, gathered rather than passed as seven arguments.
-///
-/// `actor_id` is who registered it, which the audit entry records and which
-/// is not always the owner: an administrator provisioning a service account is
-/// the actor, and the account is the subject.
-pub struct NewApiToken<'a> {
-    pub actor_id: Uuid,
-    pub user_id: Uuid,
-    pub name: &'a str,
-    pub token_hash: &'a [u8],
-    pub scopes: &'a [String],
-    pub expires_at: Option<i64>,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 pub struct AccessRecord {
@@ -80,25 +56,49 @@ pub struct AccessRecord {
     pub credential: CredentialKind,
     /// The session's id, when the request arrived on one.
     pub session_id: Option<Uuid>,
+    /// The API token this request's authority descends from: the token
+    /// itself, when the request arrived on one, or the token that authorized
+    /// the session it arrived on. `None` for a session a person opened, and
+    /// for one made before the lineage was recorded.
+    ///
+    /// Whatever this request authorizes or mints is recorded under it, so that
+    /// revoking the token revokes that too.
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
 pub struct NewSession<'a> {
     pub id: Uuid,
     pub user_id: Uuid,
+    /// The device the session is opened for, recorded with it under this id
+    /// and this name.
     pub device_id: Uuid,
+    pub device_name: &'a str,
     pub access_token_hash: &'a [u8],
     pub refresh_token_hash: &'a [u8],
-    pub access_expires_at: i64,
-    pub refresh_expires_at: i64,
     pub credential_expires_at: Option<i64>,
-    pub now_ms: i64,
     /// Carried from the credential that issued this session, so it can never
     /// be broader than what asked for it.
     pub scopes: &'a [String],
     /// How it began. Always named: the column's default, `legacy`, is for the
     /// rows that predate it.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
+}
+
+/// When a session is written and the two deadlines it is written with.
+///
+/// Computed under the writer gate, by the closure the issuer hands to
+/// [`Database::create_device_session`] and [`Database::rotate_session`]:
+/// computed before it, the wait for the gate came out of the access token's
+/// lifetime, and near an inherited deadline could leave it none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionTimes {
+    pub now_ms: i64,
+    pub access_expires_at: i64,
+    pub refresh_expires_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +117,9 @@ pub struct NewAuthorization<'a> {
     /// The origin of the credential that consented, handed to the session
     /// this grant is redeemed for.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +135,9 @@ pub struct AuthorizationRecord {
     /// Handed on likewise, so a session is never more interactive than the
     /// consent that made it.
     pub origin: SessionOrigin,
+    /// The API token this credential descends from, if any; see
+    /// [`AccessRecord::authorizing_token_id`].
+    pub authorizing_token_id: Option<Uuid>,
 }
 
 /// What switching the provider-only mode on ended, at one boot.
@@ -187,17 +193,25 @@ impl Database {
         })
     }
 
+    /// Records a consent, or answers `false` without writing when the API
+    /// token it descends from has been revoked: the revocation spent the
+    /// codes it found, and one written after it would be handed to a client
+    /// that could never redeem it. Checked by the insert, as in
+    /// `create_session`.
     pub async fn create_authorization(
         &self,
         grant: NewAuthorization<'_>,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<bool, sqlx::Error> {
         let _writer = self.writer_guard().await;
         let mut tx = self.begin_write(&_writer).await?;
-        sqlx::query(
+        let authorizing = grant.authorizing_token_id.map(|id| id.to_string());
+        let inserted = sqlx::query(
             "INSERT INTO oauth_authorization \
                (code_hash, user_id, client_id, redirect_uri, code_challenge, device_name, \
-                created_at, expires_at, scopes_json, origin, credential_expires_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                created_at, expires_at, scopes_json, origin, credential_expires_at, \
+                authorizing_token_id) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS \
+               (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL)",
         )
         .bind(grant.code_hash.as_slice())
         .bind(grant.user_id.to_string())
@@ -210,8 +224,16 @@ impl Database {
         .bind(encode_scopes(grant.scopes)?)
         .bind(grant.origin.as_str())
         .bind(grant.credential_expires_at)
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .bind(&authorizing)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected()
+            == 1;
+        if !inserted {
+            return Ok(false);
+        }
         // Delegating access to another application is exactly the kind of event
         // the audit trail exists for, alongside account and credential changes.
         insert_audit(
@@ -223,7 +245,7 @@ impl Database {
         )
         .await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     /// Claims a grant for redemption, atomically marking it used.
@@ -247,7 +269,7 @@ impl Database {
             "UPDATE oauth_authorization SET redeemed_at = ? \
              WHERE code_hash = ? AND redeemed_at IS NULL AND expires_at > ? \
              RETURNING user_id, client_id, redirect_uri, code_challenge, device_name, \
-                       scopes_json, origin, credential_expires_at",
+                       scopes_json, origin, credential_expires_at, authorizing_token_id",
         )
         .bind(now_ms)
         .bind(code_hash)
@@ -264,6 +286,7 @@ impl Database {
                 credential_expires_at: row.try_get("credential_expires_at")?,
                 scopes: decode_scopes(row.try_get("scopes_json")?)?,
                 origin: SessionOrigin::parse(row.try_get("origin")?)?,
+                authorizing_token_id: parse_optional_uuid(row.try_get("authorizing_token_id")?)?,
             })
         })
         .transpose()
@@ -325,29 +348,69 @@ impl Database {
         Ok(id)
     }
 
-    pub async fn create_session(&self, session: NewSession<'_>) -> Result<(), sqlx::Error> {
-        let _writer = self.writer_guard().await;
+    /// Records a device and the session opened for it, together or not at
+    /// all, and answers the times they were written with; `None`, having
+    /// written nothing, when `times` finds no time left or the API token the
+    /// session descends from has been revoked.
+    ///
+    /// Both are asked under the writer gate the revocation takes too. A code
+    /// redeemed before the revocation, or a request authenticated before it,
+    /// reaches here afterwards, and a check made before the gate would let it
+    /// open a session the revocation had already swept past; the deadlines,
+    /// computed before it, would have lost the wait. One transaction, so a
+    /// refused session leaves no device behind it.
+    pub async fn create_device_session(
+        &self,
+        session: NewSession<'_>,
+        times: impl FnOnce() -> Option<SessionTimes>,
+    ) -> Result<Option<SessionTimes>, sqlx::Error> {
+        let writer = self.writer_guard().await;
+        let Some(times) = times() else {
+            return Ok(None);
+        };
+        let mut tx = self.begin_write(&writer).await?;
         sqlx::query(
+            "INSERT INTO device (id, user_id, name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(session.device_id.to_string())
+        .bind(session.user_id.to_string())
+        .bind(session.device_name.trim())
+        .bind(times.now_ms)
+        .bind(times.now_ms)
+        .execute(&mut *tx)
+        .await?;
+        let authorizing = session.authorizing_token_id.map(|id| id.to_string());
+        let result = sqlx::query(
             "INSERT INTO session \
              (id, user_id, device_id, access_token_hash, refresh_token_hash, access_expires_at, \
-              refresh_expires_at, created_at, last_used_at, scopes_json, origin, credential_expires_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              refresh_expires_at, created_at, last_used_at, scopes_json, origin, \
+              credential_expires_at, authorizing_token_id) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS \
+               (SELECT 1 FROM api_token WHERE id = ? AND revoked_at IS NULL)",
         )
         .bind(session.id.to_string())
         .bind(session.user_id.to_string())
         .bind(session.device_id.to_string())
         .bind(session.access_token_hash)
         .bind(session.refresh_token_hash)
-        .bind(session.access_expires_at)
-        .bind(session.refresh_expires_at)
-        .bind(session.now_ms)
-        .bind(session.now_ms)
+        .bind(times.access_expires_at)
+        .bind(times.refresh_expires_at)
+        .bind(times.now_ms)
+        .bind(times.now_ms)
         .bind(encode_scopes(session.scopes)?)
         .bind(session.origin.as_str())
         .bind(session.credential_expires_at)
-        .execute(&self.pool)
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .bind(&authorizing)
+        .execute(&mut *tx)
         .await?;
-        Ok(())
+        if result.rows_affected() != 1 {
+            // Dropped uncommitted: the device goes with the session.
+            return Ok(None);
+        }
+        tx.commit().await?;
+        Ok(Some(times))
     }
 
     pub async fn session_by_refresh_hash(
@@ -357,7 +420,7 @@ impl Database {
     ) -> Result<Option<SessionRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT s.id, s.user_id, s.device_id, a.username, a.role, s.refresh_expires_at, \
-                    s.scopes_json, s.origin, s.credential_expires_at \
+                    s.scopes_json, s.origin, s.credential_expires_at, s.authorizing_token_id \
              FROM session s JOIN account a ON a.id = s.user_id \
              WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL \
                AND s.refresh_expires_at > ? AND a.disabled = 0",
@@ -376,7 +439,7 @@ impl Database {
     ) -> Result<Option<AccessRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT a.id, a.username, a.role, s.scopes_json, s.origin, s.id AS session_id, \
-                    s.credential_expires_at \
+                    s.credential_expires_at, s.authorizing_token_id \
              FROM session s \
              JOIN account a ON a.id = s.user_id \
              JOIN device d ON d.id = s.device_id \
@@ -396,6 +459,7 @@ impl Database {
                 credential_expires_at: row.try_get("credential_expires_at")?,
                 credential: CredentialKind::Session(SessionOrigin::parse(row.try_get("origin")?)?),
                 session_id: Some(parse_uuid(row.try_get("session_id")?)?),
+                authorizing_token_id: parse_optional_uuid(row.try_get("authorizing_token_id")?)?,
             })
         })
         .transpose()
@@ -451,62 +515,25 @@ impl Database {
         Ok(row.is_some())
     }
 
-    pub async fn account_by_api_token_hash(
-        &self,
-        token_hash: &[u8],
-        now_ms: i64,
-    ) -> Result<Option<AccessRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT a.id, a.username, a.role, t.scopes_json, t.last_used_at, \
-                    t.expires_at FROM api_token t \
-             JOIN account a ON a.id = t.user_id \
-             WHERE t.token_hash = ? AND t.revoked_at IS NULL \
-               AND (t.expires_at IS NULL OR t.expires_at > ?) AND a.disabled = 0",
-        )
-        .bind(token_hash)
-        .bind(now_ms)
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let last_used_at: Option<i64> = row.try_get("last_used_at")?;
-        let account = AccessRecord {
-            user_id: parse_uuid(row.try_get("id")?)?,
-            username: row.try_get("username")?,
-            role: parse_role(row.try_get("role")?)?,
-            scopes: decode_scopes(row.try_get("scopes_json")?)?,
-            credential_expires_at: row.try_get("expires_at")?,
-            credential: CredentialKind::ApiToken,
-            session_id: None,
-        };
-        if last_used_at.is_none_or(|last_used| last_used <= now_ms.saturating_sub(60_000)) {
-            let _writer = self.writer_guard().await;
-            sqlx::query(
-                "UPDATE api_token SET last_used_at = ? WHERE token_hash = ? \
-                 AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at <= ?)",
-            )
-            .bind(now_ms)
-            .bind(token_hash)
-            .bind(now_ms.saturating_sub(60_000))
-            .execute(&self.pool)
-            .await?;
-        }
-        Ok(Some(account))
-    }
-
-    #[allow(clippy::too_many_arguments)]
+    /// Replaces a session's token pair, if `expected_refresh_hash` is still
+    /// its live refresh token, and answers the times it was written with.
+    ///
+    /// `None`, having written nothing, when the session moved on or `times`
+    /// finds no time left: asked under the writer gate, so the refresh token
+    /// presented is spent only on a rotation that hands back an access token
+    /// still alive.
     pub async fn rotate_session(
         &self,
         session_id: Uuid,
         expected_refresh_hash: &[u8],
         access_hash: &[u8],
         refresh_hash: &[u8],
-        access_expires_at: i64,
-        refresh_expires_at: i64,
-        now_ms: i64,
-    ) -> Result<bool, sqlx::Error> {
+        times: impl FnOnce() -> Option<SessionTimes>,
+    ) -> Result<Option<SessionTimes>, sqlx::Error> {
         let _writer = self.writer_guard().await;
+        let Some(times) = times() else {
+            return Ok(None);
+        };
         let result = sqlx::query(
             "UPDATE session SET access_token_hash = ?, refresh_token_hash = ?, \
                 access_expires_at = ?, refresh_expires_at = ?, last_used_at = ? \
@@ -515,15 +542,15 @@ impl Database {
         )
         .bind(access_hash)
         .bind(refresh_hash)
-        .bind(access_expires_at)
-        .bind(refresh_expires_at)
-        .bind(now_ms)
+        .bind(times.access_expires_at)
+        .bind(times.refresh_expires_at)
+        .bind(times.now_ms)
         .bind(session_id.to_string())
         .bind(expected_refresh_hash)
-        .bind(now_ms)
+        .bind(times.now_ms)
         .execute(&self.pool)
         .await?;
-        Ok(result.rows_affected() == 1)
+        Ok((result.rows_affected() == 1).then_some(times))
     }
 
     pub async fn revoke_session_by_access_hash(
@@ -559,140 +586,6 @@ impl Database {
         .await?;
         Ok(result.rows_affected() == 1)
     }
-
-    /// Issues a token and returns its record.
-    ///
-    /// `RETURNING` rather than an insert followed by a read: the caller wants
-    /// the row it just wrote, and looking it up afterwards meant listing every
-    /// token the account holds to find one whose id was already known.
-    pub async fn create_api_token(
-        &self,
-        token: NewApiToken<'_>,
-        now_ms: i64,
-    ) -> Result<ApiTokenRecord, sqlx::Error> {
-        let NewApiToken {
-            actor_id,
-            user_id,
-            name,
-            token_hash,
-            scopes,
-            expires_at,
-        } = token;
-        let _writer = self.writer_guard().await;
-        let id = Uuid::new_v4();
-        // `expires_at` has been a column, and honoured by the lookup, since
-        // the table existed — and never written. Nothing minted a bounded
-        // token, so every one of them outlived whatever asked for it.
-        let mut tx = self.begin_write(&_writer).await?;
-        let row = sqlx::query(
-            "INSERT INTO api_token \
-               (id, user_id, name, token_hash, scopes_json, expires_at, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?) \
-             RETURNING id, name, scopes_json, expires_at, created_at, last_used_at, revoked_at",
-        )
-        .bind(id.to_string())
-        .bind(user_id.to_string())
-        .bind(name.trim())
-        .bind(token_hash)
-        .bind(encode_scopes(scopes)?)
-        .bind(expires_at)
-        .bind(now_ms)
-        .fetch_one(&mut *tx)
-        .await?;
-        // In the same transaction as the row it describes, the way the
-        // revocation beside it already is. Revoking a credential left an audit
-        // entry and registering one left none, which is the wrong half to
-        // record: it became an act an account can perform for itself without
-        // an administrator anywhere, so it is exactly the event an operator
-        // would want to find afterwards.
-        insert_audit(
-            &mut tx,
-            Some(actor_id),
-            "api_token.created",
-            Some(id),
-            now_ms,
-        )
-        .await?;
-        tx.commit().await?;
-        api_token_from_row(row)
-    }
-
-    pub async fn revoke_api_token_by_hash(
-        &self,
-        token_hash: &[u8],
-        now_ms: i64,
-    ) -> Result<bool, sqlx::Error> {
-        let _writer = self.writer_guard().await;
-        let result = sqlx::query(
-            "UPDATE api_token SET revoked_at = ? \
-             WHERE token_hash = ? AND revoked_at IS NULL",
-        )
-        .bind(now_ms)
-        .bind(token_hash)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() == 1)
-    }
-
-    /// The tokens issued to one account, newest first, secrets excluded.
-    ///
-    /// `token_hash` is never projected. The secret exists once, in the creation
-    /// response; a listing that could return it would make every read of this
-    /// route as sensitive as issuing a new one.
-    pub async fn api_tokens_for_user(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Vec<ApiTokenRecord>, sqlx::Error> {
-        sqlx::query(
-            "SELECT id, name, scopes_json, expires_at, created_at, last_used_at, revoked_at \
-             FROM api_token WHERE user_id = ? ORDER BY created_at DESC, id",
-        )
-        .bind(user_id.to_string())
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(api_token_from_row)
-        .collect()
-    }
-
-    /// Revokes one token of one account.
-    ///
-    /// The account is part of the condition rather than checked beforehand, so
-    /// an administrator cannot revoke a token by naming the wrong owner, and a
-    /// token already revoked answers the same as one that never existed: the
-    /// caller asked for it to stop working, and it does not.
-    pub async fn revoke_api_token(
-        &self,
-        actor_id: Uuid,
-        user_id: Uuid,
-        token_id: Uuid,
-        now_ms: i64,
-    ) -> Result<bool, sqlx::Error> {
-        let _writer = self.writer_guard().await;
-        let mut tx = self.begin_write(&_writer).await?;
-        let result = sqlx::query(
-            "UPDATE api_token SET revoked_at = ? \
-             WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
-        )
-        .bind(now_ms)
-        .bind(token_id.to_string())
-        .bind(user_id.to_string())
-        .execute(&mut *tx)
-        .await?;
-        let revoked = result.rows_affected() == 1;
-        if revoked {
-            insert_audit(
-                &mut tx,
-                Some(actor_id),
-                "api_token.revoked",
-                Some(token_id),
-                now_ms,
-            )
-            .await?;
-        }
-        tx.commit().await?;
-        Ok(revoked)
-    }
 }
 
 fn session_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SessionRecord, sqlx::Error> {
@@ -706,31 +599,24 @@ fn session_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SessionRecord, sqlx:
         credential_expires_at: row.try_get("credential_expires_at")?,
         scopes: decode_scopes(row.try_get("scopes_json")?)?,
         origin: SessionOrigin::parse(row.try_get("origin")?)?,
+        authorizing_token_id: parse_optional_uuid(row.try_get("authorizing_token_id")?)?,
     })
+}
+
+fn parse_optional_uuid(value: Option<String>) -> Result<Option<Uuid>, sqlx::Error> {
+    value.map(parse_uuid).transpose()
 }
 
 /// Scopes are stored as a JSON array so a credential's limit travels as one
 /// column, on the three tables that can carry one: `api_token`, and now
 /// `oauth_authorization` and `session`.
-fn encode_scopes(scopes: &[String]) -> Result<String, sqlx::Error> {
+pub(super) fn encode_scopes(scopes: &[String]) -> Result<String, sqlx::Error> {
     serde_json::to_string(scopes).map_err(|error| sqlx::Error::Encode(error.into()))
 }
 
 /// Counterpart of [`encode_scopes`]. An unreadable list is a decode error
 /// rather than an empty one: silently reading a corrupt limit as "no limit"
 /// would widen a credential exactly where it must not.
-fn decode_scopes(value: &str) -> Result<Vec<String>, sqlx::Error> {
+pub(super) fn decode_scopes(value: &str) -> Result<Vec<String>, sqlx::Error> {
     serde_json::from_str(value).map_err(|error| sqlx::Error::Decode(error.into()))
-}
-
-fn api_token_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ApiTokenRecord, sqlx::Error> {
-    Ok(ApiTokenRecord {
-        id: parse_uuid(row.try_get("id")?)?,
-        name: row.try_get("name")?,
-        scopes: decode_scopes(row.try_get("scopes_json")?)?,
-        expires_at: row.try_get("expires_at")?,
-        created_at: row.try_get("created_at")?,
-        last_used_at: row.try_get("last_used_at")?,
-        revoked_at: row.try_get("revoked_at")?,
-    })
 }

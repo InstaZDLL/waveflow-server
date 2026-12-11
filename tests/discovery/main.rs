@@ -170,7 +170,13 @@ async fn library(
 async fn token(state: &AppState, user: Uuid, username: &str) -> String {
     state
         .services
-        .create_api_token(user, &[], username, "discovery", &[])
+        .create_api_token(
+            user,
+            waveflow_server::services::MintingCredential::OPERATOR,
+            username,
+            "discovery",
+            &[],
+        )
         .await
         .unwrap()
         .1

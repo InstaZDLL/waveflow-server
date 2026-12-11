@@ -24,6 +24,20 @@ Without it the listing is what it was.
   authorizes or mints in turn inherits it. Sessions paired this way before
   the upgrade keep no record of their token and are not capped; an
   administrator setting the account's password ends every session it holds.
+- **Revoking an API token ends what it authorized.** The devices it paired,
+  the tokens it minted, and what those paired or minted in turn kept working
+  after it was revoked, since nothing recorded where they came from. Each now
+  names the token it descends from, and a revocation reaches all of them at
+  once, along with any consent the token gave that was not yet redeemed.
+  Deleting an account does the same for every token it held, so what an
+  administrator's token minted for another account ends with the
+  administrator's account. Credentials made before the upgrade carry no such
+  record and are not reached.
+- **The administration route no longer mints a token past its caller's
+  deadline.** `POST /api/v2/admin/users/{username}/tokens` gave a token without
+  an expiry whatever asked for it, so an administrator signed in with an
+  expiring token could name their own account there and get one that never
+  expired. It is bounded by the caller now, as `POST /api/v2/api-tokens` was.
 
 ### Changed
 

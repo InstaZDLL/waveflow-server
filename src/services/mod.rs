@@ -243,7 +243,10 @@ use validate::{validate_name, validate_replay_type, validate_username};
 /// named from here, which is the path every caller has always used.
 pub(crate) use model::metadata::present;
 pub use model::{
-    accounts::{AuthorizationRequest, OidcLink, SubsonicCredentialRecord, UserItem, UserUpdate},
+    accounts::{
+        AuthorizationRequest, MintingCredential, OidcLink, SubsonicCredentialRecord, UserItem,
+        UserUpdate,
+    },
     browse::{
         playlist_import_body_limit, queue_body_limit, AlbumListQuery, AlbumOrder, BrowsePage,
         SongListQuery, SongOrder, MAX_BROWSE_LIMIT, MAX_HISTORY_LIMIT, MAX_PLAYLIST_TRACKS,

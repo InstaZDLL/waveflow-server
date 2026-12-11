@@ -327,7 +327,7 @@ impl DomainServices {
     pub async fn create_api_token(
         &self,
         actor_id: Uuid,
-        actor_scopes: &[String],
+        caller: MintingCredential<'_>,
         username: &str,
         name: &str,
         scopes: &[String],
@@ -340,15 +340,21 @@ impl DomainServices {
         // is the asymmetry that is the defect — the day a fourth scope exists,
         // `admin` stops meaning "everything" and this path would hand on more
         // than its caller holds, silently, while its twin refused.
-        bound_by_caller(actor_scopes, scopes)?;
+        bound_by_caller(caller.scopes, scopes)?;
         let account = self
             .db
             .account_by_username(username)
             .await?
             .ok_or(ServiceError::NotFound)?;
-        // No expiry: the operator path keeps the contract it has had since
-        // the table existed.
-        self.issue_token(actor_id, account.id, name, scopes, None)
+        // No expiry of its own: the operator path keeps the contract it has
+        // had since the table existed, and `api_token_ttl` does not apply.
+        // **But never later than the caller's**, which this did not have
+        // either. An administrator signed in with a token expiring tomorrow
+        // could name their own account here and walk out with one that never
+        // did — the escalation `create_own_api_token` refuses, by the side
+        // door. The operator at a shell carries no deadline, so for the
+        // command line nothing changes.
+        self.issue_token(actor_id, account.id, name, scopes, caller)
             .await
     }
 
@@ -366,12 +372,11 @@ impl DomainServices {
     pub async fn create_own_api_token(
         &self,
         actor_id: Uuid,
-        actor_scopes: &[String],
-        actor_expires_at: Option<i64>,
+        caller: MintingCredential<'_>,
         name: &str,
         scopes: &[String],
     ) -> Result<(ApiTokenRecord, String), ServiceError> {
-        bound_by_caller(actor_scopes, scopes)?;
+        bound_by_caller(caller.scopes, scopes)?;
         // Bounded in time as well as in scope, and **only here**. See the
         // field on `Config`: an operator provisioning a service account is a
         // different act from a person clicking a button in their settings.
@@ -396,22 +401,34 @@ impl DomainServices {
         // than itself is part of what it is for. A session an expiring token
         // authorized carries that token's deadline, and hands it on like the
         // token would. See `AuthUser::credential_expires_at`.
-        let expires_at = match (from_policy, actor_expires_at) {
+        let expires_at = match (from_policy, caller.expires_at) {
             (Some(policy), Some(caller)) => Some(policy.min(caller)),
             (Some(only), None) | (None, Some(only)) => Some(only),
             (None, None) => None,
         };
-        self.issue_token(actor_id, actor_id, name, scopes, expires_at)
-            .await
+        self.issue_token(
+            actor_id,
+            actor_id,
+            name,
+            scopes,
+            MintingCredential {
+                expires_at,
+                ..caller
+            },
+        )
+        .await
     }
 
+    /// Writes the token. `caller` carries the deadline already settled and
+    /// the lineage the new token is recorded under; its scopes were checked
+    /// by the caller of this function.
     async fn issue_token(
         &self,
         actor_id: Uuid,
         account_id: Uuid,
         name: &str,
         scopes: &[String],
-        expires_at: Option<i64>,
+        caller: MintingCredential<'_>,
     ) -> Result<(ApiTokenRecord, String), ServiceError> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 120 {
@@ -438,11 +455,15 @@ impl DomainServices {
                     name,
                     token_hash: &security::token_hash(&token),
                     scopes: &scopes,
-                    expires_at,
+                    expires_at: caller.expires_at,
+                    authorizing_token_id: caller.authorizing_token_id,
                 },
                 now_ms(),
             )
-            .await?;
+            .await?
+            // The token the caller descends from was revoked while this
+            // request was in flight: it is refused as the caller would be now.
+            .ok_or(ServiceError::Forbidden)?;
         Ok((record, token))
     }
 
