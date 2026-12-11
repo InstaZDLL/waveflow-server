@@ -95,6 +95,9 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
   // click that lands before it, which would add the station twice.
   const addingNow = useRef(false);
   const [addError, setAddError] = useState<string | null>(null);
+  // A station changed in the directory, and the list read again to show it
+  // failed: the error offers to read it again.
+  const [unrefreshed, setUnrefreshed] = useState(false);
   const results = useInfiniteQuery({
     queryKey: ["radio-directory", "stations", filter],
     queryFn: ({ pageParam }) => listDirectoryStations(filter, pageParam),
@@ -148,11 +151,23 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
     setFilter({ ...filter, q });
   };
 
+  // Reads the list again after a station changed, and says so only once the
+  // list shown is the new one.
+  const refreshChanged = async (generation: number) => {
+    const again = await results.refetch();
+    if (generation !== sessionGeneration) return;
+    setUnrefreshed(again.isError);
+    setAddError(
+      again.isError ? failure(again.error) : t("radio.directory.changed"),
+    );
+  };
+
   const add = async (station: DirectoryStation) => {
     if (addingNow.current) return;
     addingNow.current = true;
     setAdding(station.id);
     setAddError(null);
+    setUnrefreshed(false);
     // Whose list this add is for: an answer that arrives after the session
     // changed belongs to an account no longer here, and the cache is now the
     // next account's.
@@ -168,22 +183,22 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
         (known) => [...(known ?? []), created],
       );
       reloadKept();
-    } catch (failure) {
+    } catch (refused) {
       if (generation !== sessionGeneration) return;
-      const answered = failure instanceof ApiError ? failure.status : null;
+      const answered = refused instanceof ApiError ? refused.status : null;
       if (answered === 412) {
         // The directory changed the station since it was shown: show the
-        // list again, so what is offered is what would be added.
-        void results.refetch();
+        // list again, so what is offered is what would be added. The buttons
+        // stay held until it is.
+        await refreshChanged(generation);
+        return;
       }
       setAddError(
         answered === 409
           ? t("radio.full")
-          : answered === 412
-            ? t("radio.directory.changed")
-            : answered === 429
-              ? t("radio.directory.budgetSpent")
-              : t("radio.directory.addError"),
+          : answered === 429
+            ? t("radio.directory.budgetSpent")
+            : t("radio.directory.addError"),
       );
     } finally {
       addingNow.current = false;
@@ -272,6 +287,18 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
       {addError ? (
         <p className="error" role="alert">
           {addError}
+          {unrefreshed ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                disabled={results.isFetching}
+                onClick={() => void refreshChanged(sessionGeneration)}
+              >
+                {t("radio.directory.retry")}
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
       {results.isError && stations.length === 0 ? (

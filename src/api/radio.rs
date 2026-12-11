@@ -198,30 +198,30 @@ pub async fn radio_directory_stations(
 }
 
 /// The genre tags most of the directory's stations carry, most first.
-#[utoipa::path(get, path = "/api/v2/radio/directory/tags", tag = "radio", responses((status = 200, body = [crate::services::DirectoryTagItem]), (status = 401, body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+#[utoipa::path(get, path = "/api/v2/radio/directory/tags", tag = "radio", responses((status = 200, body = [crate::services::DirectoryTagItem]), (status = 401, body = ErrorResponse), (status = 429, description = "The account has sent the directory as many questions as an hour allows", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
 pub async fn radio_directory_tags(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<crate::services::DirectoryTagItem>>, ApiError> {
-    authenticated(&state, &headers, Access::Read).await?;
+    let user = authenticated(&state, &headers, Access::Read).await?;
     state
         .services
-        .radio_directory_tags()
+        .radio_directory_tags(user.id)
         .await
         .map(Json)
         .map_err(directory_error)
 }
 
 /// Every country with stations in the directory, most stations first.
-#[utoipa::path(get, path = "/api/v2/radio/directory/countries", tag = "radio", responses((status = 200, body = [crate::services::DirectoryCountryItem]), (status = 401, body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+#[utoipa::path(get, path = "/api/v2/radio/directory/countries", tag = "radio", responses((status = 200, body = [crate::services::DirectoryCountryItem]), (status = 401, body = ErrorResponse), (status = 429, description = "The account has sent the directory as many questions as an hour allows", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
 pub async fn radio_directory_countries(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<crate::services::DirectoryCountryItem>>, ApiError> {
-    authenticated(&state, &headers, Access::Read).await?;
+    let user = authenticated(&state, &headers, Access::Read).await?;
     state
         .services
-        .radio_directory_countries()
+        .radio_directory_countries(user.id)
         .await
         .map(Json)
         .map_err(directory_error)

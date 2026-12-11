@@ -608,6 +608,13 @@ async fn an_account_asks_the_directory_so_many_times_an_hour() {
     )
     .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    for lists in [
+        "/api/v2/radio/directory/tags",
+        "/api/v2/radio/directory/countries",
+    ] {
+        let (status, _) = call(&router, "GET", lists, &token).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{lists}");
+    }
     assert_eq!(fake.asked().len(), DIRECTORY_ASKS_PER_HOUR as usize);
 
     // What this server holds costs nothing: a page shown, and an add from it.
@@ -622,9 +629,24 @@ async fn an_account_asks_the_directory_so_many_times_an_hour() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
 
-    // And another account's hour is its own.
+    // And another account's hour is its own; the lists it had read are
+    // then held, and cost the first account nothing.
     let other = member(&state, "directory-neighbour").await;
-    let (status, _) = call(&router, "GET", &search(DIRECTORY_ASKS_PER_HOUR), &other).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(fake.asked().len(), DIRECTORY_ASKS_PER_HOUR as usize + 1);
+    for asked in [
+        search(DIRECTORY_ASKS_PER_HOUR),
+        "/api/v2/radio/directory/tags".to_owned(),
+        "/api/v2/radio/directory/countries".to_owned(),
+    ] {
+        let (status, _) = call(&router, "GET", &asked, &other).await;
+        assert_eq!(status, StatusCode::OK, "{asked}");
+    }
+    assert_eq!(fake.asked().len(), DIRECTORY_ASKS_PER_HOUR as usize + 3);
+    for lists in [
+        "/api/v2/radio/directory/tags",
+        "/api/v2/radio/directory/countries",
+    ] {
+        let (status, _) = call(&router, "GET", lists, &token).await;
+        assert_eq!(status, StatusCode::OK, "{lists}");
+    }
+    assert_eq!(fake.asked().len(), DIRECTORY_ASKS_PER_HOUR as usize + 3);
 }

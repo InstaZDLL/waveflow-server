@@ -801,14 +801,24 @@ test("a station the directory changed is not added, and the list is shown again"
   await expect(fip).toBeVisible();
   const asked = directory.asked.length;
 
+  // The list read again fails too: that is said, not "refreshed", and it is
+  // read again on request.
+  directory.failOnce.add("stations");
   await fip.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(section.getByRole("alert")).toHaveText(
-    "This station changed in the directory. The list has been refreshed.",
+  const alert = section.getByRole("alert");
+  await expect(alert).toContainText(
+    "The directory did not answer. Try again in a moment.",
   );
+  await expect(alert).not.toContainText("refreshed");
+  expect(directory.asked.length).toBe(asked + 1);
   // Sent with the address it was shown with, and nothing was kept.
   expect(directory.addedWith).toEqual([FIP]);
   expect(directory.added).toEqual([]);
-  await expect.poll(() => directory.asked.length).toBeGreaterThan(asked);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveText(
+    "This station changed in the directory. The list has been refreshed.",
+  );
+  expect(directory.asked.length).toBe(asked + 2);
 
   // Shown again, it is added.
   await fip.getByRole("button", { name: "Add", exact: true }).click();

@@ -103,13 +103,20 @@ impl DomainServices {
         })
     }
 
-    /// The directory's genre tags most stations carry, most first.
-    pub async fn radio_directory_tags(&self) -> Result<Vec<DirectoryTagItem>, ServiceError> {
-        let tags = self
-            .radio_directory()
-            .tags()
-            .await
-            .map_err(directory_error)?;
+    /// The directory's genre tags most stations carry, most first. When they
+    /// are not held here, asking for them is one of `user_id`'s questions.
+    pub async fn radio_directory_tags(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<DirectoryTagItem>, ServiceError> {
+        let directory = self.radio_directory();
+        let tags = match directory.kept_tags().map_err(directory_error)? {
+            Some(tags) => tags,
+            None => {
+                self.spend_directory_ask(user_id)?;
+                directory.tags().await.map_err(directory_error)?
+            }
+        };
         Ok(tags
             .iter()
             .filter_map(|tag| {
@@ -127,14 +134,20 @@ impl DomainServices {
     }
 
     /// Every country with stations in the directory, most stations first.
+    /// When they are not held here, asking for them is one of `user_id`'s
+    /// questions.
     pub async fn radio_directory_countries(
         &self,
+        user_id: Uuid,
     ) -> Result<Vec<DirectoryCountryItem>, ServiceError> {
-        let countries = self
-            .radio_directory()
-            .countries()
-            .await
-            .map_err(directory_error)?;
+        let directory = self.radio_directory();
+        let countries = match directory.kept_countries().map_err(directory_error)? {
+            Some(countries) => countries,
+            None => {
+                self.spend_directory_ask(user_id)?;
+                directory.countries().await.map_err(directory_error)?
+            }
+        };
         Ok(countries
             .iter()
             .filter_map(|country| {

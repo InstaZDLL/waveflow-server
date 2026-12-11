@@ -360,11 +360,16 @@ impl RadioDirectory {
             .find(|station| station_id(station) == Some(id)))
     }
 
+    /// The genre tags, when this server still holds them: reading them asks
+    /// the directory nothing.
+    pub fn kept_tags(&self) -> Result<Option<Arc<Vec<Tag>>>, DirectoryError> {
+        Ok(self.engine()?.tags.get(&tags_path()))
+    }
+
     /// The genre tags most stations carry, most first.
     pub async fn tags(&self) -> Result<Arc<Vec<Tag>>, DirectoryError> {
         let engine = self.engine()?;
-        let path =
-            format!("/json/tags?order=stationcount&reverse=true&hidebroken=true&limit={TAG_LIMIT}");
+        let path = tags_path();
         if let Some(hit) = engine.tags.get(&path) {
             return Ok(hit);
         }
@@ -372,15 +377,24 @@ impl RadioDirectory {
         Ok(engine.tags.put(path, Arc::new(tags)))
     }
 
+    /// The countries, when this server still holds them: reading them asks
+    /// the directory nothing.
+    pub fn kept_countries(&self) -> Result<Option<Arc<Vec<Country>>>, DirectoryError> {
+        Ok(self.engine()?.countries.get(COUNTRIES_PATH))
+    }
+
     /// Every country with stations, most stations first.
     pub async fn countries(&self) -> Result<Arc<Vec<Country>>, DirectoryError> {
         let engine = self.engine()?;
-        let path = "/json/countries?order=stationcount&reverse=true&hidebroken=true".to_owned();
-        if let Some(hit) = engine.countries.get(&path) {
+        if let Some(hit) = engine.countries.get(COUNTRIES_PATH) {
             return Ok(hit);
         }
-        let (countries, _) = engine.list::<Country>(&path, COUNTRY_LIMIT).await?;
-        Ok(engine.countries.put(path, Arc::new(countries)))
+        let (countries, _) = engine
+            .list::<Country>(COUNTRIES_PATH, COUNTRY_LIMIT)
+            .await?;
+        Ok(engine
+            .countries
+            .put(COUNTRIES_PATH.to_owned(), Arc::new(countries)))
     }
 }
 
@@ -579,6 +593,14 @@ pub(crate) fn mirror_names(body: &[u8]) -> Vec<String> {
     }
     names
 }
+
+/// Where the genre tags are read.
+fn tags_path() -> String {
+    format!("/json/tags?order=stationcount&reverse=true&hidebroken=true&limit={TAG_LIMIT}")
+}
+
+/// Where the countries are read.
+const COUNTRIES_PATH: &str = "/json/countries?order=stationcount&reverse=true&hidebroken=true";
 
 /// The directory's id of `station`, read as a UUID whatever its case or the
 /// space around it.
