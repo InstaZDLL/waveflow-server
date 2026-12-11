@@ -534,6 +534,12 @@ async fn a_session_signed_out_before_the_write_mints_nothing() {
         rotated,
         Err(waveflow_server::services::ServiceError::CredentialGone)
     ));
+    // A write that mints nothing is held to the session too.
+    let deleted = state.services.delete_worker(actor, worker_id).await;
+    assert!(matches!(
+        deleted,
+        Err(waveflow_server::services::ServiceError::CredentialGone)
+    ));
 
     // Nothing written: no new worker, and the token in service still works.
     let names: Vec<String> = sqlx::query_scalar("SELECT name FROM worker")

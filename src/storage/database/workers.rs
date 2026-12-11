@@ -377,9 +377,10 @@ impl Database {
     }
 }
 
-/// Whether `actor` still holds, inside this write's transaction, what the
-/// write needs: an enabled administrator, and when `needs_session`, the live
-/// session the request arrived on, on a device that is not revoked.
+/// What `actor` no longer holds, inside this write's transaction, of what the
+/// write needs: an enabled administrator; the session the request arrived on,
+/// if it came on one, still live on a device that is not revoked; and when
+/// `needs_session`, a session at all — an API token mints nothing.
 ///
 /// The clock is read here, under the gate, so a session whose access expired
 /// while its request waited counts as gone.
@@ -397,11 +398,11 @@ async fn still_entitled(
     if admin.is_none() {
         return Ok(Some(WorkerRefusal::NotAdmin));
     }
-    if !needs_session {
-        return Ok(None);
-    }
+    // A request that came on a session is held to it whatever the write: a
+    // session signed out while its request waited changes nothing. Only a
+    // write that hands out or restores a token needs one at all.
     let Some(session_id) = actor.session_id else {
-        return Ok(Some(WorkerRefusal::SessionGone));
+        return Ok(needs_session.then_some(WorkerRefusal::SessionGone));
     };
     let live: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM session s JOIN device d ON d.id = s.device_id \
