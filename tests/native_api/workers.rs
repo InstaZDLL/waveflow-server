@@ -710,6 +710,9 @@ async fn the_registry_is_an_administrators_and_holds_its_bounds() {
         "STRASSE",
         // The capital eszett, which has no upper case of its own.
         "STRAẞE",
+        // The dotless i, which Unicode keeps apart from `i` but which reads
+        // the same in a list: one name here, deliberately.
+        "Élodıe",
     ] {
         let taken = send_json(
             &router,

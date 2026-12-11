@@ -426,6 +426,14 @@ async fn still_entitled(
 /// which lower case alone keeps apart. One round is not enough: the capital
 /// `ẞ` has no upper case of its own, so it only reaches `ss` once a first
 /// round has made it `ß`. SQLite's own `lower` folds ASCII alone.
+///
+/// The key is at least as coarse as Unicode's full case folding under NFKC:
+/// measured over every code point of Unicode 16, every pair the folding
+/// makes one name is one name here too. It goes one step further, on
+/// purpose: the dotless `ı` folds to itself in Unicode but to `i` here, so
+/// `clips` and `clıps` — two names an operator cannot tell apart in a list —
+/// cannot both be registered. (Cherokee folds the other way round, lower case
+/// onto upper; the names it makes one are the same.)
 pub fn worker_name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     let mut key: String = name.trim().nfkc().collect();
