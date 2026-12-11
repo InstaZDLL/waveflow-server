@@ -120,7 +120,10 @@ test("a track a scan adds appears in an open song list without a reload", async 
   });
   await page.clock.install();
   await page.goto("/songs");
-  await expect(page.getByText("Hidden Place")).toBeVisible();
+  // A phone draws a row's title twice, in its button and on its own line, and
+  // the second may land a moment after the first: one is enough to say the
+  // track is listed, and asking for exactly one made the test a coin toss.
+  await expect(page.getByText("Hidden Place").first()).toBeVisible();
   let loads = 0;
   page.on("load", () => {
     loads += 1;
@@ -135,7 +138,7 @@ test("a track a scan adds appears in an open song list without a reload", async 
 
   written = [upsert(8)];
   await page.clock.fastForward(ONE_POLL_MS);
-  await expect(page.getByText("Pagan Poetry")).toBeVisible();
+  await expect(page.getByText("Pagan Poetry").first()).toBeVisible();
   expect(songAsks).toBeGreaterThan(before);
   expect(loads).toBe(0);
 });
