@@ -1087,8 +1087,11 @@ track the account's entry in `GET /api/v2/now-playing` (and Subsonic
 `getNowPlaying`), replacing the one before; a listen leaves it as it is, for
 the track still playing or for one delivered late. An entry is answered for
 the track's duration and a minute's margin from the last `submission: false`
-received, ten minutes when the duration is not known: a client paused for
-longer announces the track again when it resumes.
+received, ten minutes when the duration is not known. That window counts from
+the announcement, not from what has been played: pauses adding up to more than
+the minute's margin end the entry before the track does. A client should
+therefore send `submission: false` again each time playback resumes; doing so
+only moves the entry's end forward.
 
 A track whose file is gone is not found to a write any more than to a read: a
 favourite, a rating, a bookmark or a scrobble on it answers `404` and writes
