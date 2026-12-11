@@ -536,11 +536,14 @@ test("files To sort by disk folders after asking", async ({ page }) => {
   await expectNoWcagViolations(page);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
+  // Closed by the dialog, so focus is back where the keyboard left it.
+  await expect(action).toBeFocused();
   expect(state.writes).toEqual([]);
 
   await action.click();
   await dialog.getByRole("button", { name: "File the tracks" }).click();
   await expect(dialog).toBeHidden();
+  await expect(action).toBeFocused();
   await expect(page.getByRole("status")).toHaveText(
     "2 tracks filed. 1 folder created. 1 track at the library's root stays in To sort.",
   );

@@ -98,9 +98,15 @@ pub(super) fn numbered(base: &str, n: usize) -> String {
 
 /// The filed tree as it stands, enough to name a new folder and to know how
 /// deep it would sit.
-struct Tree {
-    parent_of: HashMap<String, Option<String>>,
-    keys_under: HashMap<Option<String>, HashSet<String>>,
+pub(super) struct Tree {
+    pub(super) parent_of: HashMap<String, Option<String>>,
+    pub(super) keys_under: HashMap<Option<String>, HashSet<String>>,
+    /// Under a parent, for a base name case folded, the first suffix not yet
+    /// tried: every one below it was found taken, and stays taken, so the
+    /// next search starts there. Without it, 5,000 sibling folders sharing
+    /// their first 120 characters cost some twelve million tries under the
+    /// writer gate.
+    pub(super) next_suffix: HashMap<(Option<String>, String), usize>,
 }
 
 impl Tree {
@@ -122,19 +128,23 @@ impl Tree {
     /// `base` itself on, then `base (2)`, `base (3)` and so on. Siblings are
     /// compared as the service compares them, case folded; a folder its owner
     /// made by hand is a sibling like any other, and is never taken over.
-    fn free_name(&self, parent: &Option<String>, base: &str) -> (String, String) {
+    pub(super) fn free_name(&mut self, parent: &Option<String>, base: &str) -> (String, String) {
         let taken = self.keys_under.get(parent);
-        (1..)
+        let start = (parent.clone(), base.to_lowercase());
+        let first = self.next_suffix.get(&start).copied().unwrap_or(1);
+        let (n, name, key) = (first..)
             .map(|n| {
                 let name = numbered(base, n);
                 let key = name.to_lowercase();
-                (name, key)
+                (n, name, key)
             })
-            .find(|(_, key)| taken.is_none_or(|taken| !taken.contains(key)))
-            .expect("a free name among unbounded suffixes")
+            .find(|(_, _, key)| taken.is_none_or(|taken| !taken.contains(key)))
+            .expect("a free name among unbounded suffixes");
+        self.next_suffix.insert(start, n + 1);
+        (name, key)
     }
 
-    fn add(&mut self, id: &str, parent: Option<String>, key: String) {
+    pub(super) fn add(&mut self, id: &str, parent: Option<String>, key: String) {
         self.keys_under
             .entry(parent.clone())
             .or_default()
@@ -149,7 +159,9 @@ impl DomainServices {
     ///
     /// One transaction under the writer gate, so a second run, or a placement
     /// made meanwhile, is either wholly before it or wholly after. The disk
-    /// folders are taken in the order of their paths, parents first, so the
+    /// folders are taken path by path, compared component by component, so a
+    /// folder comes before its sub-folders and they before its next sibling:
+    /// the
     /// folders kept when the cap is reached, and the suffix each colliding
     /// name gets, do not depend on the order the tracks were read in. Gated
     /// like any filing: owner and manager.
@@ -188,6 +200,7 @@ impl DomainServices {
         let mut tree = Tree {
             parent_of: HashMap::with_capacity(existing.len()),
             keys_under: HashMap::new(),
+            next_suffix: HashMap::new(),
         };
         let mut folder_count = existing.len() as i64;
         for (id, parent, key) in existing {

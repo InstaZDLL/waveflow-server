@@ -38,57 +38,65 @@ export function FileFromDisk({
 }) {
   const { t } = useI18n();
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  async function run() {
-    setBusy(true);
-    await attempt(async () =>
-      fromDiskSummary(t, await fileByDiskFolders(libraryId)),
-    );
-    setBusy(false);
-    setAsking(false);
-  }
 
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => setAsking(true)}>
+      <button type="button" onClick={() => setAsking(true)}>
         {t("fromDisk.action")}
       </button>
       {asking ? (
         <Confirm
-          busy={busy}
-          onConfirm={() => void run()}
-          onClose={() => setAsking(false)}
+          onConfirm={() =>
+            attempt(async () =>
+              fromDiskSummary(t, await fileByDiskFolders(libraryId)),
+            )
+          }
+          onClosed={() => setAsking(false)}
         />
       ) : null}
     </>
   );
 }
 
+/**
+ * Closed through the dialog itself, whichever way it ends — Cancel, Escape,
+ * or the run done — so the browser hands focus back to the button that
+ * opened it; unmounted only once it has closed. While the run is under way,
+ * Escape is held: the page would otherwise report an outcome nobody waited
+ * for.
+ */
 function Confirm({
-  busy,
   onConfirm,
-  onClose,
+  onClosed,
 }: {
-  busy: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
+  onConfirm: () => Promise<unknown>;
+  onClosed: () => void;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const node = dialog.current;
     if (node && !node.open) node.showModal();
   }, []);
 
+  async function confirm() {
+    setBusy(true);
+    await onConfirm();
+    dialog.current?.close();
+  }
+
   return (
     <dialog
       ref={dialog}
       className="disk-filing"
       aria-labelledby={titleId}
-      onClose={onClose}
+      onCancel={(event) => {
+        if (busy) event.preventDefault();
+      }}
+      onClose={onClosed}
     >
       <h2 id={titleId}>{t("fromDisk.action")}</h2>
       <p>{t("fromDisk.explain")}</p>
@@ -98,14 +106,18 @@ function Confirm({
         <li>{t("fromDisk.again")}</li>
       </ul>
       <div className="disk-filing-actions">
-        <button type="button" disabled={busy} onClick={onClose}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => dialog.current?.close()}
+        >
           {t("filed.cancel")}
         </button>
         <button
           type="button"
           className="action-primary"
           disabled={busy}
-          onClick={onConfirm}
+          onClick={() => void confirm()}
         >
           {busy ? t("fromDisk.running") : t("fromDisk.confirm")}
         </button>

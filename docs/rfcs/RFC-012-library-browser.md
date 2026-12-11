@@ -379,10 +379,11 @@ earlier run, stays where it is. What it holds to:
   ` (3)`, inside the 120 characters. A folder made by hand is a sibling like
   any other: a disk folder of the same name gets a suffix rather than its
   place.
-- **The order is the paths'.** Disk folders are taken in byte order of their
-  paths, parents first, so which name keeps its own and which folders are made
-  when the 5,000-folder cap is reached do not depend on the order the tracks
-  were read in. A track whose folder could not be made stays in To sort, and
+- **The order is the paths'.** Disk folders are taken path by path, compared
+  component by component in byte order, so a folder comes before its
+  sub-folders and they before its next sibling. Which name keeps its own, and
+  which folders are made when the 5,000-folder cap is reached, do not depend
+  on the order the tracks were read in. A track whose folder could not be made stays in To sort, and
   is counted.
 - **Past 16 levels**, a track is filed in its folder's ancestor at the
   sixteenth.

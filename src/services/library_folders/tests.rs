@@ -52,3 +52,33 @@ fn a_mirrored_name_fits_a_folder_name_with_its_suffix() {
     assert!(suffixed.ends_with(" (12)"));
     assert!(folder_name(&suffixed).is_some());
 }
+
+#[test]
+fn a_colliding_name_takes_the_next_free_suffix() {
+    use std::collections::{HashMap, HashSet};
+    let mut tree = disk::Tree {
+        parent_of: HashMap::new(),
+        keys_under: HashMap::new(),
+        next_suffix: HashMap::new(),
+    };
+    // One made by the scan's tree, one by hand with a suffix of its own.
+    tree.add("a", None, "twice".into());
+    tree.add("b", None, "twice (3)".into());
+    let take = |tree: &mut disk::Tree, base: &str| {
+        let (name, key) = tree.free_name(&None, base);
+        tree.add(&key.clone(), None, key);
+        name
+    };
+    assert_eq!(take(&mut tree, "Twice"), "Twice (2)");
+    assert_eq!(take(&mut tree, "TWICE"), "TWICE (4)");
+    assert_eq!(take(&mut tree, "twice"), "twice (5)");
+
+    // 5,000 siblings sharing their first 120 characters: every name distinct
+    // and a folder name, found in one pass rather than one per sibling.
+    let base = "a".repeat(120);
+    let started = std::time::Instant::now();
+    let names: HashSet<String> = (0..5_000).map(|_| take(&mut tree, &base)).collect();
+    assert_eq!(names.len(), 5_000);
+    assert!(names.iter().all(|name| folder_name(name).is_some()));
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+}
