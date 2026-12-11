@@ -285,8 +285,10 @@ impl DomainServices {
     /// sync journal's favourites, ratings and history — and needs what to
     /// show for them; see [`CatalogLookupResult`].
     ///
-    /// One connection for every projection, as [`Self::starred`] reads, so
-    /// the three lists come from one snapshot. Each list is capped at
+    /// One read transaction for every projection and its relations, so the
+    /// three lists come from one snapshot: on a bare connection each
+    /// statement read its own, and an album could come back without the
+    /// artist asked beside it, deleted in between. Each list is capped at
     /// [`MAX_BROWSE_LIMIT`], a browse page: past it the request is
     /// [`ServiceError::Invalid`].
     pub async fn lookup_catalog(
@@ -301,9 +303,9 @@ impl DomainServices {
             return Err(ServiceError::Invalid);
         }
         let (tracks, albums, artists) = (distinct(tracks), distinct(albums), distinct(artists));
-        let mut connection = self.db.pool().acquire().await?;
+        let mut read = self.db.pool().begin().await?;
         let tracks = self
-            .songs_by_ids_lenient_on(&mut connection, user_id, &tracks)
+            .songs_by_ids_lenient_on(&mut read, user_id, &tracks)
             .await?;
         let mut album_items = if albums.is_empty() {
             Vec::new()
@@ -314,13 +316,13 @@ impl DomainServices {
             ))
             .bind(user_id.to_string())
             .bind(identifier_list(&albums)?)
-            .fetch_all(&mut *connection)
+            .fetch_all(&mut *read)
             .await?
             .into_iter()
             .map(album_from_row)
             .collect::<Result<Vec<_>, _>>()?
         };
-        attach_album_relations(&mut connection, user_id, &mut album_items).await?;
+        attach_album_relations(&mut read, user_id, &mut album_items).await?;
         let artist_items = if artists.is_empty() {
             Vec::new()
         } else {
@@ -330,12 +332,13 @@ impl DomainServices {
             ))
             .bind(user_id.to_string())
             .bind(identifier_list(&artists)?)
-            .fetch_all(&mut *connection)
+            .fetch_all(&mut *read)
             .await?
             .into_iter()
             .map(artist_summary_from_row)
             .collect::<Result<Vec<_>, _>>()?
         };
+        read.commit().await?;
         Ok(CatalogLookupResult {
             tracks,
             albums: in_asked_order(&albums, album_items, |album| album.id),
