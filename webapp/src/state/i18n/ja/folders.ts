@@ -87,8 +87,8 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "Clips フォルダー内の曲または受信ファイル {count} 件は「未整理」に残ります。",
   },
   "fromDisk.leftByLimit": {
-    one: "フォルダー数の上限に達したため、{count} 曲は「未整理」に残ります。",
-    other: "フォルダー数の上限に達したため、{count} 曲は「未整理」に残ります。",
+    one: "フォルダーの数または深さの上限に達したため、{count} 曲は「未整理」に残ります。",
+    other: "フォルダーの数または深さの上限に達したため、{count} 曲は「未整理」に残ります。",
   },
   "upload.into": "受信したファイルは {folder} フォルダに入ります。",
   "upload.doneUnfiled": "ライブラリの「未整理」に追加しました",

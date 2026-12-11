@@ -89,9 +89,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} brani in cartelle Clips o file ricevuti restano in «Da sistemare».",
   },
   "fromDisk.leftByLimit": {
-    one: "{count} brano resta in «Da sistemare»: è stato raggiunto il limite di cartelle.",
+    one: "{count} brano resta in «Da sistemare»: è stato raggiunto il limite di numero o di profondità delle cartelle.",
     other:
-      "{count} brani restano in «Da sistemare»: è stato raggiunto il limite di cartelle.",
+      "{count} brani restano in «Da sistemare»: è stato raggiunto il limite di numero o di profondità delle cartelle.",
   },
   "upload.into": "I file ricevuti finiscono nella cartella {folder}.",
   "upload.doneUnfiled": "Aggiunto alla libreria, in «Da sistemare»",

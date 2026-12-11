@@ -88,9 +88,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} Titel in Clips-Ordnern oder empfangene Dateien bleiben in „Unsortiert“.",
   },
   "fromDisk.leftByLimit": {
-    one: "{count} Titel bleibt in „Unsortiert“: Die Ordnergrenze ist erreicht.",
+    one: "{count} Titel bleibt in „Unsortiert“: Die Grenze für Anzahl oder Tiefe der Ordner ist erreicht.",
     other:
-      "{count} Titel bleiben in „Unsortiert“: Die Ordnergrenze ist erreicht.",
+      "{count} Titel bleiben in „Unsortiert“: Die Grenze für Anzahl oder Tiefe der Ordner ist erreicht.",
   },
   "upload.into": "Empfangene Dateien kommen in den Ordner {folder}.",
   "upload.doneUnfiled": "Zur Bibliothek hinzugefügt, unter „Unsortiert“",

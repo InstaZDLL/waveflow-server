@@ -89,9 +89,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} pistas de carpetas Clips o archivos recibidos se quedan en «Por clasificar».",
   },
   "fromDisk.leftByLimit": {
-    one: "{count} pista se queda en «Por clasificar»: se alcanzó el límite de carpetas.",
+    one: "{count} pista se queda en «Por clasificar»: se alcanzó el límite de número o de profundidad de carpetas.",
     other:
-      "{count} pistas se quedan en «Por clasificar»: se alcanzó el límite de carpetas.",
+      "{count} pistas se quedan en «Por clasificar»: se alcanzó el límite de número o de profundidad de carpetas.",
   },
   "upload.into": "Los archivos recibidos van a la carpeta {folder}.",
   "upload.doneUnfiled": "Añadido a la biblioteca, en Por clasificar",

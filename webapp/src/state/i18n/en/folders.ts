@@ -84,8 +84,8 @@ export const folders = {
       "{count} tracks in a Clips folder or received files stay in To sort.",
   },
   "fromDisk.leftByLimit": {
-    one: "{count} track stays in To sort: the folder limit was reached.",
-    other: "{count} tracks stay in To sort: the folder limit was reached.",
+    one: "{count} track stays in To sort: the folder count or depth limit was reached.",
+    other: "{count} tracks stay in To sort: the folder count or depth limit was reached.",
   },
   "upload.into": "Received files go into the folder {folder}.",
   "upload.doneUnfiled": "Added to the library, in To sort",

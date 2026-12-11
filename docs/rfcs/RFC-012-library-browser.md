@@ -386,7 +386,10 @@ earlier run, stays where it is. What it holds to:
   on the order the tracks were read in. A track whose folder could not be made stays in To sort, and
   is counted.
 - **Past 16 levels**, a track is filed in its folder's ancestor at the
-  sixteenth.
+  sixteenth. The depth counted is the filed tree's as it stands: a mirrored
+  folder its owner moved to the sixteenth level takes no new sub-folder, and
+  the tracks that would go into one stay in To sort, counted with those past
+  the folder cap.
 - **Left out**: tracks directly at the root, which have no folder to mirror,
   and tracks in a `Clips` folder or in `.waveflow-managed`.
 

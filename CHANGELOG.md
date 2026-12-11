@@ -66,8 +66,10 @@ unfiled tracks into folders that mirror their folders on disk.
   each, the second named with a suffix. A track deeper than 16 levels is
   filed in its folder's ancestor at the sixteenth. Tracks at the library's
   root, tracks in a `Clips` folder, received files, and tracks whose folder
-  would pass the library's 5,000-folder cap stay in To sort, and the report
-  says how many and why.
+  cannot be made stay in To sort, and the report says how many and why. A
+  folder cannot be made past the library's 5,000-folder cap, nor under a
+  filed folder that has been moved to the sixteenth level: the depth is the
+  tree's as it stands, not the disk's.
 
 ### Changed
 

@@ -86,8 +86,8 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     other: "{count} 首 Clips 資料夾中的曲目或接收的檔案留在「待整理」中。",
   },
   "fromDisk.leftByLimit": {
-    one: "已達到資料夾上限，{count} 首曲目留在「待整理」中。",
-    other: "已達到資料夾上限，{count} 首曲目留在「待整理」中。",
+    one: "已達到資料夾數量或深度上限，{count} 首曲目留在「待整理」中。",
+    other: "已達到資料夾數量或深度上限，{count} 首曲目留在「待整理」中。",
   },
   "upload.into": "收到的檔案會放入資料夾 {folder}。",
   "upload.doneUnfiled": "已加入音樂庫，位於「待整理」",

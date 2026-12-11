@@ -88,9 +88,9 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
       "{count} pistes de dossiers Clips ou fichiers reçus restent dans « À ranger ».",
   },
   "fromDisk.leftByLimit": {
-    one: "{count} piste reste dans « À ranger » : la limite de dossiers est atteinte.",
+    one: "{count} piste reste dans « À ranger » : la limite du nombre ou de la profondeur des dossiers est atteinte.",
     other:
-      "{count} pistes restent dans « À ranger » : la limite de dossiers est atteinte.",
+      "{count} pistes restent dans « À ranger » : la limite du nombre ou de la profondeur des dossiers est atteinte.",
   },
   "upload.into": "Les fichiers reçus vont dans le dossier {folder}.",
   "upload.doneUnfiled": "Ajouté à la bibliothèque, dans À ranger",
