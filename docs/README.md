@@ -60,6 +60,7 @@ The design decisions, one per document. A `Status` line never changes; the
 | [RFC-030](rfcs/RFC-030-home-assistant-ingress.md) | The web client inside Home Assistant: a listener of its own for ingress, the prefix carried to the client, WaveFlow's own sign-in |
 | [RFC-031](rfcs/RFC-031-oidc-sign-in.md) | Signing in through an OpenID Connect provider: Authorization Code + PKCE, accounts linked by issuer and subject, groups, a provider-only mode |
 | [RFC-032](rfcs/RFC-032-musicbrainz-library-enrichment.md) | Completing the library from MusicBrainz: the desktop's engine on the server, filling gaps only, applied on its own only when sure, surviving the scan |
+| [RFC-033](rfcs/RFC-033-external-workers.md) | External workers: one contract for the work the server does not do itself — registered workers that only call the server, grants by the people concerned, one typed job queue, files through RFC-008 |
 
 ## Plans and analyses
 
