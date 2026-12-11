@@ -1836,9 +1836,16 @@ registers it and hands it a token of its own.
 | `POST /api/v2/admin/workers/{worker_id}/token` | a new `secret`, once; the old one stops working at once |
 | `DELETE /api/v2/admin/workers/{worker_id}` | deletes it; its token stops working at once |
 
-Administrators only, and the two routes that mint a token ask what minting an
-API token asks: with passwords off, a session the provider opened. A name
-already taken answers **409**. Every change is in the audit trail.
+Administrators only. Handing out a token — registering, a new token — and
+putting one back in service — `PATCH` with `"disabled": false` — need a
+session a person opened: an API token, or a session an API token authorized,
+answers **403** `interactive_session_required`, and with passwords off a
+session the provider did not open answers `provider_sign_in_required`. An
+administrator's API token may still list, rename, disable and delete workers.
+Each change asks again, as it is written, whether its author is still an
+administrator (**403** if not) and whether the session it came on is still
+live (**401** if not). A name already taken answers **409**. Every change is
+in the audit trail.
 
 The token starts with `wfw_`, and that prefix is the boundary: a worker token
 opens the routes under `/api/v2/worker/` and nothing else, and no other

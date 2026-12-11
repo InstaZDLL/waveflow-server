@@ -37,6 +37,29 @@ export function WorkersPanel() {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /**
+   * Puts a worker the server just answered with into the cached registry, in
+   * place or at the end. A reading already on its way is cancelled first: it
+   * was asked before this change and would write the old state over it.
+   */
+  async function show(worker: Worker) {
+    await queryClient.cancelQueries({ queryKey: workersQuery().queryKey });
+    queryClient.setQueryData<WorkerRegistry>(
+      workersQuery().queryKey,
+      (registry) =>
+        registry && {
+          ...registry,
+          workers: registry.workers.some(
+            (candidate) => candidate.id === worker.id,
+          )
+            ? registry.workers.map((candidate) =>
+                candidate.id === worker.id ? worker : candidate,
+              )
+            : [...registry.workers, worker],
+        },
+    );
+  }
+
   /** Runs one change, says what went wrong, and reads the registry again. */
   async function act(change: () => Promise<void>) {
     setBusy(true);
@@ -58,14 +81,20 @@ export function WorkersPanel() {
   function register(event: FormEvent) {
     event.preventDefault();
     void act(async () => {
-      const created = await registerWorker(name.trim(), description.trim());
+      const { secret, ...created } = await registerWorker(
+        name.trim(),
+        description.trim(),
+      );
       setName("");
       setDescription("");
+      // In the list at once, so that a worker missing from it has been
+      // deleted, not merely not read yet.
+      await show(created);
       // Shown once and never again: only its SHA-256 hash is stored.
       setIssued({
         id: created.id,
         name: created.name,
-        secret: created.secret,
+        secret,
         issuedAt: created.token_issued_at,
       });
     });
@@ -76,16 +105,7 @@ export function WorkersPanel() {
       const { secret, ...rotated } = await rotateWorkerToken(worker.id);
       // The row takes the new token's state at once: a list that fails to
       // reload must not keep showing the old token's hello as current.
-      queryClient.setQueryData<WorkerRegistry>(
-        workersQuery().queryKey,
-        (registry) =>
-          registry && {
-            ...registry,
-            workers: registry.workers.map((candidate) =>
-              candidate.id === rotated.id ? rotated : candidate,
-            ),
-          },
-      );
+      await show(rotated);
       setIssued({
         id: rotated.id,
         name: rotated.name,
@@ -96,12 +116,16 @@ export function WorkersPanel() {
   }
 
   /**
-   * Whether the registry shows a token issued after this one: it no longer
-   * works, and offering it to copy would install a dead credential.
+   * Whether the registry shows that this token no longer works — its worker
+   * deleted, or given a newer token — here or in another panel. Offering it
+   * to copy would install a dead credential. The worker a token was issued
+   * for is put in the list when it is issued, so its absence from a list that
+   * was read is a deletion, never a reading that has not caught up.
    */
-  function replaced(token: Issued) {
-    const current = registry?.workers.find((worker) => worker.id === token.id);
-    return current !== undefined && current.token_issued_at > token.issuedAt;
+  function stale(token: Issued) {
+    if (registry === undefined) return false;
+    const current = registry.workers.find((worker) => worker.id === token.id);
+    return current === undefined || current.token_issued_at > token.issuedAt;
   }
 
   return (
@@ -136,7 +160,7 @@ export function WorkersPanel() {
           {failure}
         </p>
       ) : null}
-      {issued && !replaced(issued) ? (
+      {issued && !stale(issued) ? (
         <p className="notice">
           {t("workers.tokenOnce", {
             // Named as the registry now names it, which a rename since does
@@ -158,9 +182,13 @@ export function WorkersPanel() {
                 busy={busy}
                 onToggle={() =>
                   void act(async () => {
-                    await updateWorker(worker.id, {
-                      disabled: !worker.disabled,
-                    });
+                    // The row says what the server answered, even if the
+                    // reading that follows fails.
+                    await show(
+                      await updateWorker(worker.id, {
+                        disabled: !worker.disabled,
+                      }),
+                    );
                   })
                 }
                 onRotate={() => rotate(worker)}
@@ -169,7 +197,11 @@ export function WorkersPanel() {
                     await deleteWorker(worker.id);
                     // Gone from what is shown at once, so a reading that then
                     // fails cannot bring it back, and a second click cannot
-                    // ask for a worker that no longer exists.
+                    // ask for a worker that no longer exists. A reading asked
+                    // before the deletion is cancelled for the same reason.
+                    await queryClient.cancelQueries({
+                      queryKey: workersQuery().queryKey,
+                    });
                     queryClient.setQueryData<WorkerRegistry>(
                       workersQuery().queryKey,
                       (registry) =>

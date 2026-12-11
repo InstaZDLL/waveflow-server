@@ -140,3 +140,60 @@ test("drops a shown token another rotation replaced", async ({ page }) => {
   await expect(row.getByText("disabled")).toBeVisible();
   await expect(panel.locator(".secret-output")).toHaveCount(0);
 });
+
+/**
+ * A token shown here whose worker another panel deleted no longer works
+ * either; a worker registered here, though, is not taken for a deleted one
+ * when the registry cannot be read again.
+ */
+test("drops a shown token whose worker was deleted elsewhere", async ({
+  page,
+}) => {
+  workers.enabled = true;
+  workers.list = [seenWorker("radar")];
+  await page.goto("/admin");
+  const panel = page.locator(".workers-panel");
+  await expect(panel.getByRole("listitem")).toHaveCount(1);
+
+  workers.listFails = true;
+  await panel.getByRole("textbox", { name: "Worker name" }).fill("clips");
+  await panel.getByRole("button", { name: "Register", exact: true }).click();
+  await expect(panel.locator(".secret-output")).toHaveText(
+    "wfw_fixture-token-1",
+  );
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "clips" }),
+  ).toBeVisible();
+
+  workers.listFails = false;
+  workers.list = workers.list.filter((worker) => worker.name !== "clips");
+  const radar = panel.getByRole("listitem").filter({ hasText: "radar" });
+  await radar.getByRole("button", { name: "Disable: radar" }).click();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "clips" }),
+  ).toHaveCount(0);
+  await expect(panel.locator(".secret-output")).toHaveCount(0);
+});
+
+/** Enabling shows what the server answered, even if the list then fails. */
+test("shows a worker enabled when the registry cannot be read again", async ({
+  page,
+}) => {
+  workers.enabled = true;
+  workers.list = [{ ...seenWorker("clips"), disabled: true }];
+  await page.goto("/admin");
+  const row = page
+    .locator(".workers-panel")
+    .getByRole("listitem")
+    .filter({ hasText: "clips" });
+  await expect(
+    row.getByRole("button", { name: "Enable: clips" }),
+  ).toBeVisible();
+
+  workers.listFails = true;
+  await row.getByRole("button", { name: "Enable: clips" }).click();
+  await expect(
+    row.getByRole("button", { name: "Disable: clips" }),
+  ).toBeVisible();
+  await expect(row.getByText("disabled")).toHaveCount(0);
+});
