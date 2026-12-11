@@ -82,8 +82,9 @@ server browse radio-browser.info for its members.
   radio-browser.info, the most played or trending, by genre, by country or by
   name, and plays one or adds it in one click. The server asks the directory,
   never the browser, and keeps its answers a while so a list paged back and
-  forth asks nothing again. An added station is an ordinary one, its image
-  fetched once. A station this browser cannot play, an HLS stream where the
+  forth asks nothing again; past that, each account may send it 200
+  questions an hour. An added station is an ordinary one, saved with the
+  address the listener was shown, its image fetched once. A station this browser cannot play, an HLS stream where the
   browser does not play HLS or a clear-text stream on an https page, is
   marked rather than offered. Typing an address still works. The privacy and operations guides
   say what is asked and when.

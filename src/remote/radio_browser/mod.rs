@@ -19,20 +19,22 @@
 //! **Bounded, cached and few at a time.** An answer is read under
 //! [`MAX_ANSWER_BYTES`] before it is parsed; what was parsed is kept for the
 //! configured time, so a list scrolled back and forth asks nothing again; and
-//! at most [`MAX_IN_FLIGHT`] requests run at once, a caller past them waiting
-//! no longer than one request may take.
+//! at most [`MAX_IN_FLIGHT`] requests run at once. A caller past them waits
+//! for a turn within its question's own deadline — twice one request's
+//! timeout, twenty seconds by default — not within one request's.
 //!
 //! **Nothing about a request is logged but a verdict.** The query string holds
 //! what a member searched for; it is never written to a log, and neither is an
 //! answer.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-use serde::Deserialize;
+use serde::{de::DeserializeSeed, Deserialize};
+use uuid::Uuid;
 
 use crate::config::RadioDirectorySettings;
 
@@ -65,6 +67,13 @@ pub const MAX_OFFSET: u32 = 1_000;
 
 /// The most genre tags listed, by how many stations carry them.
 pub const TAG_LIMIT: u32 = 100;
+
+/// The most countries read. There are some 250; past this an answer is not
+/// the list asked for.
+const COUNTRY_LIMIT: usize = 300;
+
+/// The most rows read from a lookup by id, which names one station.
+const LOOKUP_ROWS: usize = 10;
 
 /// Longest text searched or tag asked for, in characters.
 pub const MAX_TERM_CHARS: usize = 100;
@@ -258,6 +267,7 @@ impl RadioDirectory {
         if !settings.enabled {
             return Ok(Self::disabled());
         }
+        settings.validate()?;
         let http = crate::remote::outbound::builder(settings.request_timeout)
             .user_agent(USER_AGENT)
             .build()
@@ -286,20 +296,15 @@ impl RadioDirectory {
         self.engine.as_ref().ok_or(DirectoryError::Off)
     }
 
-    /// One page of stations. Each one is kept by id as well, so adding a
-    /// station just listed asks nothing again.
+    /// One page of stations, at most [`PAGE_SIZE`] of them however many the
+    /// directory sent.
     pub async fn stations(&self, query: &StationQuery) -> Result<Arc<StationPage>, DirectoryError> {
         let engine = self.engine()?;
         let path = query.path();
         if let Some(hit) = engine.stations.get(&path) {
             return Ok(hit);
         }
-        let (stations, sent) = engine.list::<Station>(&path).await?;
-        for station in &stations {
-            engine
-                .by_id
-                .put(station.id.to_ascii_lowercase(), Arc::new(station.clone()));
-        }
+        let (stations, sent) = engine.list::<Station>(&path, PAGE_SIZE as usize).await?;
         let page = StationPage {
             stations,
             full: sent >= PAGE_SIZE as usize,
@@ -307,21 +312,52 @@ impl RadioDirectory {
         Ok(engine.stations.put(path, Arc::new(page)))
     }
 
-    /// One station, by the directory's id; `None` when the directory has no
-    /// such station.
-    pub async fn station(&self, id: uuid::Uuid) -> Result<Option<Arc<Station>>, DirectoryError> {
-        let engine = self.engine()?;
-        let key = id.to_string();
-        if let Some(hit) = engine.by_id.get(&key) {
-            return Ok(Some(hit));
+    /// The page `query` names, when this server still holds it: reading it
+    /// asks the directory nothing.
+    pub fn kept_page(
+        &self,
+        query: &StationQuery,
+    ) -> Result<Option<Arc<StationPage>>, DirectoryError> {
+        Ok(self.engine()?.stations.get(&query.path()))
+    }
+
+    /// Keeps `station` as the directory's station `id`, for an add that
+    /// follows. The caller remembers only a station it could list, so a row
+    /// that could not be saved never takes the place of one that could.
+    pub fn remember(&self, id: Uuid, station: &Station) {
+        if let Ok(engine) = self.engine() {
+            engine.by_id.put(id.to_string(), Arc::new(station.clone()));
         }
+    }
+
+    /// What this server holds for the station `id` without asking: the
+    /// station last remembered for it first, then every row of a page still
+    /// kept that names it.
+    pub fn kept_stations(&self, id: Uuid) -> Result<Vec<Arc<Station>>, DirectoryError> {
+        let engine = self.engine()?;
+        let mut kept: Vec<Arc<Station>> = engine.by_id.get(&id.to_string()).into_iter().collect();
+        for page in engine.stations.live() {
+            kept.extend(
+                page.stations
+                    .iter()
+                    .filter(|station| station_id(station) == Some(id))
+                    .map(|station| Arc::new(station.clone())),
+            );
+        }
+        Ok(kept)
+    }
+
+    /// The station `id` as the directory holds it now; `None` when it has no
+    /// such station. Asked every time: what to keep of the answer is the
+    /// caller's to say, through [`Self::remember`].
+    pub async fn look_up(&self, id: Uuid) -> Result<Option<Station>, DirectoryError> {
+        let engine = self.engine()?;
         let (stations, _) = engine
-            .list::<Station>(&format!("/json/stations/byuuid?uuids={key}"))
+            .list::<Station>(&format!("/json/stations/byuuid?uuids={id}"), LOOKUP_ROWS)
             .await?;
         Ok(stations
             .into_iter()
-            .find(|station| station.id.eq_ignore_ascii_case(&key))
-            .map(|station| engine.by_id.put(key, Arc::new(station))))
+            .find(|station| station_id(station) == Some(id)))
     }
 
     /// The genre tags most stations carry, most first.
@@ -332,7 +368,7 @@ impl RadioDirectory {
         if let Some(hit) = engine.tags.get(&path) {
             return Ok(hit);
         }
-        let (tags, _) = engine.list::<Tag>(&path).await?;
+        let (tags, _) = engine.list::<Tag>(&path, TAG_LIMIT as usize).await?;
         Ok(engine.tags.put(path, Arc::new(tags)))
     }
 
@@ -343,22 +379,23 @@ impl RadioDirectory {
         if let Some(hit) = engine.countries.get(&path) {
             return Ok(hit);
         }
-        let (countries, _) = engine.list::<Country>(&path).await?;
+        let (countries, _) = engine.list::<Country>(&path, COUNTRY_LIMIT).await?;
         Ok(engine.countries.put(path, Arc::new(countries)))
     }
 }
 
 impl Engine {
-    /// A JSON array at `path`, from the first host that answers, and how
-    /// many rows it held. A row that does not read as `T` is dropped rather
-    /// than failing the rest; the count is taken before, since a page that
-    /// was full says another may follow whatever it held.
+    /// The first `max_rows` rows of the JSON array at `path`, from the first
+    /// host that answers, and how many rows it held. A row that does not read
+    /// as `T` is dropped rather than failing the rest; the count is taken
+    /// before, since a page that was full says another may follow whatever it
+    /// held.
     async fn list<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
+        max_rows: usize,
     ) -> Result<(Vec<T>, usize), DirectoryError> {
-        let rows = self.fetch(path).await?;
-        let sent = rows.len();
+        let (rows, sent) = self.fetch(path, max_rows).await?;
         let read = rows
             .into_iter()
             .filter_map(|row| serde_json::from_value(row).ok())
@@ -375,7 +412,11 @@ impl Engine {
     ///
     /// The whole question, the wait for a turn and every host included, ends
     /// at one deadline, [`Engine::ask_budget`] away.
-    async fn fetch(&self, path: &str) -> Result<Vec<serde_json::Value>, DirectoryError> {
+    async fn fetch(
+        &self,
+        path: &str,
+        max_rows: usize,
+    ) -> Result<(Vec<serde_json::Value>, usize), DirectoryError> {
         let deadline = tokio::time::Instant::now() + self.ask_budget;
         let _permit = tokio::time::timeout_at(deadline, self.permits.acquire())
             .await
@@ -386,7 +427,7 @@ impl Engine {
                 break;
             }
             match self.get(&format!("{host}{path}"), deadline).await {
-                Ok(body) => match serde_json::from_slice(&body) {
+                Ok(body) => match first_rows(&body, max_rows) {
                     Ok(rows) => return Ok(rows),
                     Err(_) => {
                         tracing::warn!(subject = "radio directory", "unreadable answer");
@@ -518,6 +559,7 @@ pub(crate) fn mirror_names(body: &[u8]) -> Vec<String> {
         return Vec::new();
     };
     let mut names: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for row in rows {
         let Ok(server) = serde_json::from_value::<Server>(row) else {
             continue;
@@ -531,11 +573,66 @@ pub(crate) fn mirror_names(body: &[u8]) -> Vec<String> {
             && label
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
-        if is_host_label && label != "all" && !names.contains(&name) {
+        if is_host_label && label != "all" && seen.insert(name.clone()) {
             names.push(name);
         }
     }
     names
+}
+
+/// The directory's id of `station`, read as a UUID whatever its case or the
+/// space around it.
+pub fn station_id(station: &Station) -> Option<Uuid> {
+    Uuid::parse_str(station.id.trim()).ok()
+}
+
+/// The first `max_rows` elements of the JSON array `body`, and how many it
+/// held. The rest are counted and skipped as they are read, never built, so
+/// an answer padded to the byte ceiling costs no more than a page.
+pub(crate) fn first_rows(
+    body: &[u8],
+    max_rows: usize,
+) -> serde_json::Result<(Vec<serde_json::Value>, usize)> {
+    let mut reader = serde_json::Deserializer::from_slice(body);
+    let rows = FirstRows(max_rows).deserialize(&mut reader)?;
+    reader.end()?;
+    Ok(rows)
+}
+
+struct FirstRows(usize);
+
+impl<'de> DeserializeSeed<'de> for FirstRows {
+    type Value = (Vec<serde_json::Value>, usize);
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, reader: D) -> Result<Self::Value, D::Error> {
+        reader.deserialize_seq(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for FirstRows {
+    type Value = (Vec<serde_json::Value>, usize);
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a JSON array")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut kept = Vec::with_capacity(self.0.min(64));
+        while kept.len() < self.0 {
+            match seq.next_element::<serde_json::Value>()? {
+                Some(row) => kept.push(row),
+                None => {
+                    let sent = kept.len();
+                    return Ok((kept, sent));
+                }
+            }
+        }
+        let mut sent = kept.len();
+        while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+            sent += 1;
+        }
+        Ok((kept, sent))
+    }
 }
 
 /// Answers kept for a while, by request.
@@ -565,6 +662,19 @@ impl<T> Cache<T> {
             }
             None => None,
         }
+    }
+
+    /// Every value still current.
+    fn live(&self) -> Vec<Arc<T>> {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        entries
+            .values()
+            .filter(|(stored, _)| stored.elapsed() < self.ttl)
+            .map(|(_, value)| value.clone())
+            .collect()
     }
 
     /// Keeps `value`, and hands it back.

@@ -312,6 +312,7 @@ pub const SCALAR_PATH: &str = "/reference";
         services::DirectoryStationPage,
         services::DirectoryTagItem,
         services::DirectoryCountryItem,
+        api::AddDirectoryStationRequest,
         services::TranscodingProfileItem,
         services::TranscodingProfiles,
         services::UpdateStatus,

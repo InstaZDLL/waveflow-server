@@ -22,11 +22,16 @@ pub struct RadioDirectorySettings {
     /// default.
     pub cache_ttl: Duration,
     /// `WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS`: how long one request
-    /// may take, ten seconds by default.
+    /// may take, ten seconds by default and at most
+    /// [`Self::MAX_REQUEST_TIMEOUT`].
     pub request_timeout: Duration,
 }
 
 impl RadioDirectorySettings {
+    /// The longest [`Self::request_timeout`] accepted: two minutes, far past
+    /// any answer worth waiting for, and a bound every clock can add.
+    pub const MAX_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
     /// The directory switched off — what a server that is merely upgraded runs.
     pub fn off() -> Self {
         Self {
@@ -36,10 +41,26 @@ impl RadioDirectorySettings {
         }
     }
 
+    /// Refuses a request timeout of zero or past [`Self::MAX_REQUEST_TIMEOUT`].
+    /// Asked of the environment at boot and of any settings the directory is
+    /// built from, so neither path reaches a deadline the clock cannot add.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.request_timeout.is_zero() && self.request_timeout <= Self::MAX_REQUEST_TIMEOUT,
+            "invalid WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS: between 1 and {} seconds",
+            Self::MAX_REQUEST_TIMEOUT.as_secs()
+        );
+        Ok(())
+    }
+
     /// The longest one question to the directory may take, every host tried
-    /// and the wait for a turn included: twice [`Self::request_timeout`]. A
-    /// route that asks the directory allows this much on top of its ordinary
-    /// budget, so the last host is not cut off while it answers.
+    /// and the wait for a turn included: twice [`Self::request_timeout`].
+    ///
+    /// A host after the first is asked only while some of it is left, so a
+    /// question whose first hosts were slow can end before the last is asked
+    /// at all. A route that asks the directory allows this much on top of its
+    /// ordinary budget, so the route never ends the question first; it does
+    /// not lengthen the question either.
     pub fn ask_budget(&self) -> Duration {
         self.request_timeout.saturating_mul(2)
     }
@@ -56,12 +77,15 @@ pub(super) fn parse_radio_directory_settings() -> anyhow::Result<RadioDirectoryS
     let minutes = minutes.checked_mul(60).ok_or_else(|| {
         anyhow::anyhow!("invalid WAVEFLOW_RADIO_DIRECTORY_CACHE_MINUTES: too large")
     })?;
-    Ok(RadioDirectorySettings {
+    let request_timeout = Duration::from_secs(parse_positive_env(
+        "WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS",
+        defaults.request_timeout.as_secs(),
+    )?);
+    let settings = RadioDirectorySettings {
         enabled: parse_bool_env("WAVEFLOW_RADIO_DIRECTORY", defaults.enabled)?,
         cache_ttl: Duration::from_secs(minutes),
-        request_timeout: Duration::from_secs(parse_positive_env(
-            "WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS",
-            defaults.request_timeout.as_secs(),
-        )?),
-    })
+        request_timeout,
+    };
+    settings.validate()?;
+    Ok(settings)
 }

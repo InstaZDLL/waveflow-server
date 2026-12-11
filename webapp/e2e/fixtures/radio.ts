@@ -144,8 +144,12 @@ export const FIP = "https://icecast.example.org/fip-hifi.aac";
  * marking rather than which engine Playwright happens to run.
  *
  * `failOnce` names what the directory refuses the next time it is asked —
- * `tags`, or `more` for the second page — with a 503, as a directory that did
- * not answer is passed on; the time after, it answers.
+ * `status`, `tags`, `stations` for the first page or `more` for the second —
+ * with a 503, as a directory that did not answer is passed on; the time
+ * after, it answers. `changed` refuses the next add with a 412, as a station
+ * the directory moved since it was shown, and `spent` the next first page
+ * with a 429, as an account past its hour's questions. `addedWith` holds the address each
+ * add was sent with.
  */
 export async function serveRadioDirectory(page: Page) {
   await page.addInitScript(() => {
@@ -158,13 +162,18 @@ export async function serveRadioDirectory(page: Page) {
   });
   const asked: string[] = [];
   const added: string[] = [];
-  const failOnce = new Set<"tags" | "more">();
-  const refused = async (route: Route, what: "tags" | "more") => {
+  const addedWith: (string | undefined)[] = [];
+  type Failure = "status" | "tags" | "stations" | "more" | "changed" | "spent";
+  const failOnce = new Set<Failure>();
+  const refused = async (route: Route, what: Failure) => {
     if (!failOnce.delete(what)) return false;
-    await route.fulfill({
-      status: 503,
-      json: { error: "the radio directory did not answer" },
-    });
+    const [status, error] =
+      what === "changed"
+        ? [412, "radio_directory_station_changed"]
+        : what === "spent"
+          ? [429, "radio_directory_budget_spent"]
+          : [503, "radio_directory_unavailable"];
+    await route.fulfill({ status, json: { error } });
     return true;
   };
   const station = (id: string, name: string, stream: string, hls = false) => ({
@@ -188,6 +197,7 @@ export async function serveRadioDirectory(page: Page) {
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/api/v2/radio/directory".length);
     if (path === "") {
+      if (await refused(route, "status")) return;
       await route.fulfill({ json: { enabled: true } });
     } else if (path === "/tags") {
       if (await refused(route, "tags")) return;
@@ -212,7 +222,8 @@ export async function serveRadioDirectory(page: Page) {
     } else if (path === "/stations") {
       asked.push(url.search);
       const more = url.searchParams.get("offset") === "50";
-      if (more && (await refused(route, "more"))) return;
+      if (await refused(route, more ? "more" : "stations")) return;
+      if (!more && (await refused(route, "spent"))) return;
       await route.fulfill({
         json: more
           ? { stations: [moreJazz], has_more: false }
@@ -220,6 +231,8 @@ export async function serveRadioDirectory(page: Page) {
       });
     } else if (route.request().method() === "POST") {
       const id = path.slice("/stations/".length);
+      addedWith.push(route.request().postDataJSON()?.stream_url);
+      if (await refused(route, "changed")) return;
       added.push(id);
       const found = [...first, moreJazz].find(
         (candidate) => candidate.id === id,
@@ -240,5 +253,5 @@ export async function serveRadioDirectory(page: Page) {
       await route.fulfill({ status: 404, json: { error: "not found" } });
     }
   });
-  return { asked, added, failOnce, fipId: FIP_ID };
+  return { asked, added, addedWith, failOnce, fipId: FIP_ID };
 }

@@ -104,7 +104,11 @@ async fn off_it_asks_nothing() {
         DirectoryError::Off
     );
     assert_eq!(
-        directory.station(uuid::Uuid::nil()).await.unwrap_err(),
+        directory.look_up(uuid::Uuid::nil()).await.unwrap_err(),
+        DirectoryError::Off
+    );
+    assert_eq!(
+        directory.kept_stations(uuid::Uuid::nil()).unwrap_err(),
         DirectoryError::Off
     );
 }
@@ -147,4 +151,57 @@ async fn one_clock_runs_over_the_headers_and_the_body() {
     // Given the time for both, the same host answers.
     let patient = RadioDirectory::with_host(&settings(Duration::from_secs(3)), host).unwrap();
     assert_eq!(patient.tags().await.unwrap().len(), 0);
+}
+
+#[test]
+fn only_the_first_rows_of_an_answer_are_built_and_every_row_is_counted() {
+    let (rows, sent) = first_rows(br#"[{"a":1},{},2,"x",[]]"#, 2).unwrap();
+    assert_eq!(rows, [serde_json::json!({"a": 1}), serde_json::json!({})]);
+    assert_eq!(sent, 5);
+    let (rows, sent) = first_rows(b"[1]", 50).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(sent, 1);
+    // Not an array, or not all of one: the host is asked no further.
+    assert!(first_rows(b"<html>", 50).is_err());
+    assert!(first_rows(br#"{"stations":[]}"#, 50).is_err());
+    assert!(first_rows(b"[1,2", 50).is_err());
+    assert!(first_rows(b"[1] trailing", 50).is_err());
+}
+
+#[test]
+fn an_id_is_read_whatever_its_case_or_the_space_around_it() {
+    let id = uuid::Uuid::parse_str("96062a7b-0601-11e8-ae97-52543be04c81").unwrap();
+    for spelled in [
+        "96062a7b-0601-11e8-ae97-52543be04c81",
+        "96062A7B-0601-11E8-AE97-52543BE04C81",
+        " 96062a7b-0601-11e8-ae97-52543be04c81 ",
+    ] {
+        let station = Station {
+            id: spelled.to_owned(),
+            ..Station::default()
+        };
+        assert_eq!(station_id(&station), Some(id), "{spelled:?}");
+    }
+    assert_eq!(station_id(&Station::default()), None);
+}
+
+#[test]
+fn a_request_timeout_the_clock_cannot_add_is_refused() {
+    let too_long = RadioDirectorySettings {
+        enabled: true,
+        request_timeout: RadioDirectorySettings::MAX_REQUEST_TIMEOUT + Duration::from_secs(1),
+        ..RadioDirectorySettings::off()
+    };
+    assert!(too_long.validate().is_err());
+    assert!(RadioDirectory::new(&too_long).is_err());
+    let zero = RadioDirectorySettings {
+        request_timeout: Duration::ZERO,
+        ..too_long
+    };
+    assert!(RadioDirectory::new(&zero).is_err());
+    let longest = RadioDirectorySettings {
+        request_timeout: RadioDirectorySettings::MAX_REQUEST_TIMEOUT,
+        ..too_long
+    };
+    assert!(RadioDirectory::new(&longest).unwrap().is_enabled());
 }

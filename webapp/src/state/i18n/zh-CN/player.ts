@@ -87,6 +87,9 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.adding": "正在添加…",
   "radio.directory.kept": "已在你的电台中",
   "radio.directory.addError": "无法添加该电台。",
+  "radio.directory.changed": "该电台在目录中已更改，列表已刷新。",
+  "radio.directory.budgetSpent":
+    "你在这一小时内搜索目录的次数过多，请稍后再试。",
   "radio.directory.more": "加载更多",
   "radio.directory.filtersUnreached": "无法加载流派和国家。",
   "radio.directory.retry": "重试",

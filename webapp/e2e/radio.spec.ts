@@ -761,3 +761,71 @@ test("a directory that fails a list keeps what it showed and asks again", async 
   await expect(results.getByText("More Jazz")).toBeVisible();
   await expect(section.getByRole("alert")).toHaveCount(0);
 });
+
+test("a directory not reached says so and is asked again on request", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("status");
+  directory.failOnce.add("stations");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+
+  // Whether the directory is on could not be read: that is said, not hidden.
+  await expect(section.getByRole("alert")).toHaveText(
+    /The directory did not answer/,
+  );
+  await section.getByRole("button", { name: "Try again" }).click();
+  await expect(section.getByLabel("Genre")).toBeVisible();
+
+  // The first page failed; the same search asked again finds it.
+  await expect(section.getByRole("alert")).toHaveText(
+    /The directory did not answer/,
+  );
+  const asked = directory.asked.length;
+  await section.getByRole("button", { name: "Find", exact: true }).click();
+  const results = section.getByRole("list", { name: "Directory stations" });
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+  expect(directory.asked.length).toBe(asked + 1);
+});
+
+test("a station the directory changed is not added, and the list is shown again", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("changed");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  const results = section.getByRole("list", { name: "Directory stations" });
+  const fip = results.getByRole("listitem").filter({ hasText: "FIP" });
+  await expect(fip).toBeVisible();
+  const asked = directory.asked.length;
+
+  await fip.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(section.getByRole("alert")).toHaveText(
+    "This station changed in the directory. The list has been refreshed.",
+  );
+  // Sent with the address it was shown with, and nothing was kept.
+  expect(directory.addedWith).toEqual([FIP]);
+  expect(directory.added).toEqual([]);
+  await expect.poll(() => directory.asked.length).toBeGreaterThan(asked);
+
+  // Shown again, it is added.
+  await fip.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(
+    fip.getByRole("button", { name: "In your stations" }),
+  ).toBeVisible();
+  expect(directory.added).toEqual([directory.fipId]);
+});
+
+test("an account past its hour's searches is told to wait, not to retry", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("spent");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  await expect(section.getByRole("alert")).toHaveText(
+    /You have searched the directory a lot this hour\. Try again later\./,
+  );
+});

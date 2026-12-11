@@ -95,6 +95,10 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.adding": "追加中…",
   "radio.directory.kept": "登録済み",
   "radio.directory.addError": "ステーションを追加できませんでした。",
+  "radio.directory.changed":
+    "このステーションはディレクトリで変更されました。一覧を更新しました。",
+  "radio.directory.budgetSpent":
+    "この1時間にディレクトリを何度も検索しました。しばらくしてから再試行してください。",
   "radio.directory.more": "さらに読み込む",
   "radio.directory.filtersUnreached": "ジャンルと国を読み込めませんでした。",
   "radio.directory.retry": "再試行",

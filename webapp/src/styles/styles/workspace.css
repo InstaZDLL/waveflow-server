@@ -174,15 +174,16 @@ main.workspace {
   min-width: 0;
 }
 
-.directory-copy strong,
 .directory-copy > .muted {
+  font-size: var(--text-xs);
+}
+
+/* A station's note says why it cannot play; it wraps rather than lose that. */
+.directory-copy strong,
+.directory-copy > .muted:not(.station-note) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.directory-copy > .muted {
-  font-size: var(--text-xs);
 }
 
 .directory-actions {

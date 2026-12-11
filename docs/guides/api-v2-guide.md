@@ -1268,7 +1268,11 @@ server and the client needs no access to another host.
 - `POST /api/v2/radio/directory/stations/{directory_id}` adds the directory's
   station to the account's list and answers `201` with the station, exactly as
   `POST /api/v2/radio-stations` would — the same ceiling, `409`, and the image
-  fetched once. `404` when the directory has no such station.
+  fetched once. `404` when the directory has no such station. The body is
+  optional: `{"stream_url": "..."}` names the address the client showed, and
+  the station is added with that address or not at all — `412`
+  (`radio_directory_station_changed`) when the directory now gives another,
+  and the client lists the station again before offering it.
 
 A directory station carries the directory's `id`, `name`, `stream_url`,
 `homepage_url`, `image_url`, `country_code`, `tags`, `codec`, `bitrate` and
@@ -1276,9 +1280,15 @@ A directory station carries the directory's `id`, `name`, `stream_url`,
 address, so adding one does not fail on what it carries; `has_more` says the
 directory had more, not how many were shown. Its image is **not** fetched while
 browsing — a client shows its own symbol — and `hls: true` marks a stream not
-every browser plays: a client asks its own player before offering it. Off, or when the directory does not
-answer, every route but the first answers `503`. Answers are kept by the server
-for a while, so paging back and forth asks the directory nothing again.
+every browser plays: a client asks its own player before offering it. Off, or
+when the directory does not
+answer, every route but the first answers `503`
+(`radio_directory_unavailable`). Answers are kept by the server for a while, so
+paging back and forth asks the directory nothing again. What is not kept is a
+question to the directory, and **an account may send it 200 an hour**: past
+that, a search or an add that would ask answers `429`
+(`radio_directory_budget_spent`), while what the server already holds is still
+answered.
 
 ## External scrobbling
 

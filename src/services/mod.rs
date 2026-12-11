@@ -128,6 +128,9 @@ pub struct DomainServices {
     remote_artwork: crate::config::RemoteArtworkSettings,
     /// How many station images each account has had fetched this hour.
     station_images: remote_artwork::FetchBudget,
+    /// How many questions each account has had sent to the radio directory
+    /// this hour.
+    directory_asks: remote_artwork::FetchBudget,
     /// Smart playlists (RFC-025): what each reader was last shown, the
     /// evaluation counter and the evaluation budget.
     smart: smart_playlists::SmartRuntime,
@@ -325,7 +328,7 @@ pub use quality::{
     AnalysisState, QualityAnalysis, QualitySummary, QualityTrack, QualityVerdict,
     QualityVerdictCount, Spectrogram, TrackQuality, TrackQualityDetail,
 };
-pub use radio::{DirectoryRequest, StationImage};
+pub use radio::{DirectoryAdd, DirectoryRequest, StationImage, DIRECTORY_ASKS_PER_HOUR};
 pub use scrobbling::{
     ScrobbleDestinationName, ScrobbleDrain, ScrobbleEnvelope, ScrobbleLinkState, ScrobbleProvider,
     ScrobbleTarget, ScrobbleUnavailable, ScrobbleVerdict, UncertainScrobble,
@@ -416,6 +419,7 @@ impl DomainServices {
             podcasts: podcasts::PodcastRuntime::new(config.podcasts.clone()),
             remote_artwork: config.remote_artwork,
             station_images: remote_artwork::FetchBudget::default(),
+            directory_asks: remote_artwork::FetchBudget::per_hour(radio::DIRECTORY_ASKS_PER_HOUR),
             smart: smart_playlists::SmartRuntime::new(config.db_max_connections),
             update: update_check::UpdateRuntime::new(config.update_check.clone()),
         }

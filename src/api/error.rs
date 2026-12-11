@@ -70,6 +70,16 @@ pub enum ApiError {
     /// The provider-only mode: what opens a new way in needs a session the
     /// provider opened, whatever else the caller holds.
     ProviderSignInRequired,
+    /// The radio directory is off, or no host of it answered in time. Its own
+    /// message, since the generic one speaks of authentication.
+    DirectoryUnavailable,
+    /// A directory station asked for with an address that is no longer the
+    /// one the directory gives: nothing was added, and the client should
+    /// show the station again before offering it.
+    DirectoryStationChanged,
+    /// The account has sent the radio directory as many questions as an hour
+    /// allows; what this server already holds is still answered.
+    DirectoryBudgetSpent,
     Unavailable,
     NotFound,
 }
@@ -195,6 +205,21 @@ impl IntoResponse for ApiError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
                 "The previous request is still running",
+            ),
+            Self::DirectoryUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "radio_directory_unavailable",
+                "The radio directory is off, or did not answer",
+            ),
+            Self::DirectoryStationChanged => (
+                StatusCode::PRECONDITION_FAILED,
+                "radio_directory_station_changed",
+                "The station changed in the directory; find it again",
+            ),
+            Self::DirectoryBudgetSpent => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "radio_directory_budget_spent",
+                "Too many directory searches this hour; try again later",
             ),
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,

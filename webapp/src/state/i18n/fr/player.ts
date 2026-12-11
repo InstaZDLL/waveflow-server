@@ -91,6 +91,10 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.directory.adding": "Ajout…",
   "radio.directory.kept": "Dans vos stations",
   "radio.directory.addError": "La station n’a pas pu être ajoutée.",
+  "radio.directory.changed":
+    "Cette station a changé dans l’annuaire. La liste a été actualisée.",
+  "radio.directory.budgetSpent":
+    "Vous avez beaucoup interrogé l’annuaire cette heure-ci. Réessayez plus tard.",
   "radio.directory.more": "Afficher plus",
   "radio.directory.filtersUnreached":
     "Les genres et les pays n’ont pas pu être listés.",

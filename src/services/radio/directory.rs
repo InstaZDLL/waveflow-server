@@ -18,6 +18,16 @@ use super::*;
 /// The most genre tags a directory station is listed with.
 const MAX_STATION_TAGS: usize = 5;
 
+/// How many questions one account may have sent to the directory in an hour.
+///
+/// A search or a page the server already holds costs nothing; every other one
+/// is a question to radio-browser, a community service, from this server's
+/// address — up to three hosts, each answer up to a mebibyte. Without a bound,
+/// one account varying its search in a loop would have the server relay every
+/// one. A person browsing changes a filter or loads a page some tens of times
+/// in a sitting; two hundred an hour leaves them room and caps a script.
+pub const DIRECTORY_ASKS_PER_HOUR: u32 = 200;
+
 /// The longest tag or codec name kept, in characters. Longer is not a genre.
 const MAX_LABEL_CHARS: usize = 40;
 
@@ -59,19 +69,36 @@ impl DomainServices {
 
     /// One page of directory stations, most played first or trending, under
     /// the filters asked for. `Invalid` for a filter the directory would not
-    /// understand, `Unavailable` when it is off or did not answer.
+    /// understand, `Unavailable` when it is off or did not answer, `Busy` when
+    /// the page is not held here and `user_id` has spent its
+    /// [`DIRECTORY_ASKS_PER_HOUR`].
     pub async fn radio_directory_stations(
         &self,
+        user_id: Uuid,
         request: DirectoryRequest<'_>,
     ) -> Result<DirectoryStationPage, ServiceError> {
         let query = directory_query(request)?;
-        let page = self
-            .radio_directory()
-            .stations(&query)
-            .await
-            .map_err(directory_error)?;
+        let directory = self.radio_directory();
+        let page = match directory.kept_page(&query).map_err(directory_error)? {
+            Some(page) => page,
+            None => {
+                self.spend_directory_ask(user_id)?;
+                directory.stations(&query).await.map_err(directory_error)?
+            }
+        };
+        // Each station listed is remembered as it was shown, every time it is
+        // shown — a page read from the cache included — so an add finds the
+        // version its reader saw. A row that could not be listed is never
+        // remembered, and so never takes the place of one that could.
+        let mut stations = Vec::with_capacity(page.stations.len());
+        for raw in &page.stations {
+            if let Some(station) = directory_station(raw) {
+                directory.remember(station.id, raw);
+                stations.push(station);
+            }
+        }
         Ok(DirectoryStationPage {
-            stations: page.stations.iter().filter_map(directory_station).collect(),
+            stations,
             has_more: page.full && query.offset + PAGE_SIZE <= MAX_OFFSET,
         })
     }
@@ -125,29 +152,89 @@ impl DomainServices {
     /// Adds the directory's station `station_id` to the account's list, as a
     /// typed station would be: within its ceiling, with its image fetched once.
     ///
+    /// `expected_stream` is the address the caller was shown, when it says:
+    /// the station is added only with that address, and
+    /// [`DirectoryAdd::Changed`] answers when the directory now gives another —
+    /// a client checks an address before offering it, and must not have a
+    /// different one saved in its place. The station is looked for in what
+    /// this server holds first, the directory asked only when that has no
+    /// version to add.
+    ///
     /// `NotFound` when the directory has no such station, or none this server
     /// could list.
     pub async fn add_radio_station_from_directory(
         &self,
         user_id: Uuid,
         station_id: Uuid,
-    ) -> Result<RadioStationItem, ServiceError> {
-        let station = self
-            .radio_directory()
-            .station(station_id)
-            .await
+        expected_stream: Option<&str>,
+    ) -> Result<DirectoryAdd, ServiceError> {
+        let expected = expected_stream.map(str::trim);
+        let wanted = |station: &DirectoryStationItem| {
+            expected.is_none_or(|expected| station.stream_url == expected)
+        };
+        let directory = self.radio_directory();
+        let kept = directory
+            .kept_stations(station_id)
             .map_err(directory_error)?
-            .and_then(|station| directory_station(&station))
-            .ok_or(ServiceError::NotFound)?;
-        self.create_radio_station(
-            user_id,
-            &station.name,
-            &station.stream_url,
-            station.homepage_url.as_deref(),
-            station.image_url.as_deref(),
-        )
-        .await
+            .into_iter()
+            .find_map(|raw| {
+                directory_station(&raw)
+                    .filter(&wanted)
+                    .map(|item| (raw, item))
+            });
+        let (raw, station) = match kept {
+            Some((raw, station)) => ((*raw).clone(), station),
+            None => {
+                self.spend_directory_ask(user_id)?;
+                let raw = directory
+                    .look_up(station_id)
+                    .await
+                    .map_err(directory_error)?
+                    .ok_or(ServiceError::NotFound)?;
+                let station = directory_station(&raw).ok_or(ServiceError::NotFound)?;
+                if station.id != station_id {
+                    return Err(ServiceError::NotFound);
+                }
+                if !wanted(&station) {
+                    return Ok(DirectoryAdd::Changed);
+                }
+                (raw, station)
+            }
+        };
+        directory.remember(station.id, &raw);
+        let added = self
+            .create_radio_station(
+                user_id,
+                &station.name,
+                &station.stream_url,
+                station.homepage_url.as_deref(),
+                station.image_url.as_deref(),
+            )
+            .await?;
+        Ok(DirectoryAdd::Added(added))
     }
+}
+
+impl DomainServices {
+    /// Counts one question to the directory against `user_id`'s hour, or
+    /// refuses it with `Busy` once the hour's are spent.
+    fn spend_directory_ask(&self, user_id: Uuid) -> Result<(), ServiceError> {
+        if self.directory_asks.take(user_id, now_ms()) {
+            Ok(())
+        } else {
+            Err(ServiceError::Busy)
+        }
+    }
+}
+
+/// What adding a directory station came to.
+#[derive(Debug)]
+pub enum DirectoryAdd {
+    /// The station, now in the account's list.
+    Added(RadioStationItem),
+    /// The directory gives the station another address than the one the
+    /// caller was shown; nothing was added.
+    Changed,
 }
 
 /// The directory off and the directory unreached are both "not now" to a
@@ -213,7 +300,7 @@ fn country_code(value: &str) -> Option<String> {
 /// rewritten — one the rules refuse leaves the station out, or, for its page
 /// and its image, leaves that field empty.
 pub(super) fn directory_station(station: &radio_browser::Station) -> Option<DirectoryStationItem> {
-    let id = Uuid::parse_str(station.id.trim()).ok()?;
+    let id = radio_browser::station_id(station)?;
     let name: String = station
         .name
         .chars()

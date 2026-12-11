@@ -8,6 +8,7 @@
 //! is.
 
 use super::*;
+use crate::services::{DirectoryAdd, ServiceError};
 
 /// A station to store, whole.
 ///
@@ -172,25 +173,28 @@ pub async fn radio_directory_status(
     ("country" = Option<String>, Query, description = "An ISO 3166-1 alpha-2 code"),
     ("q" = Option<String>, Query, description = "Text searched for in station names, at most 100 characters"),
     ("offset" = Option<u32>, Query, description = "Stations to skip, at most 1000; a page holds 50"),
-), responses((status = 200, body = crate::services::DirectoryStationPage), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+), responses((status = 200, body = crate::services::DirectoryStationPage), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 429, description = "The account has sent the directory as many questions as an hour allows", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
 pub async fn radio_directory_stations(
     State(state): State<AppState>,
     Query(query): Query<RadioDirectoryQuery>,
     headers: HeaderMap,
 ) -> Result<Json<crate::services::DirectoryStationPage>, ApiError> {
-    authenticated(&state, &headers, Access::Read).await?;
+    let user = authenticated(&state, &headers, Access::Read).await?;
     state
         .services
-        .radio_directory_stations(crate::services::DirectoryRequest {
-            order: query.order.as_deref(),
-            tag: query.tag.as_deref(),
-            country: query.country.as_deref(),
-            search: query.q.as_deref(),
-            offset: query.offset,
-        })
+        .radio_directory_stations(
+            user.id,
+            crate::services::DirectoryRequest {
+                order: query.order.as_deref(),
+                tag: query.tag.as_deref(),
+                country: query.country.as_deref(),
+                search: query.q.as_deref(),
+                offset: query.offset,
+            },
+        )
         .await
         .map(Json)
-        .map_err(service_error)
+        .map_err(directory_error)
 }
 
 /// The genre tags most of the directory's stations carry, most first.
@@ -205,7 +209,7 @@ pub async fn radio_directory_tags(
         .radio_directory_tags()
         .await
         .map(Json)
-        .map_err(service_error)
+        .map_err(directory_error)
 }
 
 /// Every country with stations in the directory, most stations first.
@@ -220,23 +224,51 @@ pub async fn radio_directory_countries(
         .radio_directory_countries()
         .await
         .map(Json)
-        .map_err(service_error)
+        .map_err(directory_error)
+}
+
+/// What the client was shown of a directory station, to add that and nothing
+/// else. The body is optional: without it, the station is added as the
+/// directory gives it.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AddDirectoryStationRequest {
+    /// The stream address the client showed, and checked it could play.
+    pub stream_url: Option<String>,
 }
 
 /// Adds the directory's station to the account's list: the same station a
 /// typed one is, within the same ceiling (409), its image fetched once.
-/// 404 when the directory has no such station.
-#[utoipa::path(post, path = "/api/v2/radio/directory/stations/{directory_id}", tag = "radio", params(("directory_id" = Uuid, Path, description = "The directory's own station id")), responses((status = 201, body = crate::services::RadioStationItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "The account already holds as many stations as it may", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
+/// 404 when the directory has no such station; 412 when the body names an
+/// address the directory no longer gives, and nothing was added.
+#[utoipa::path(post, path = "/api/v2/radio/directory/stations/{directory_id}", tag = "radio", params(("directory_id" = Uuid, Path, description = "The directory's own station id")), request_body(content = Option<AddDirectoryStationRequest>, description = "The address the client was shown, to add that one only"), responses((status = 201, body = crate::services::RadioStationItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "The account already holds as many stations as it may", body = ErrorResponse), (status = 412, description = "The directory now gives the station another address", body = ErrorResponse), (status = 429, description = "The account has sent the directory as many questions as an hour allows", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
 pub async fn add_radio_station_from_directory(
     State(state): State<AppState>,
     Path(directory_id): Path<Uuid>,
     headers: HeaderMap,
+    body: Option<Json<AddDirectoryStationRequest>>,
 ) -> Result<(StatusCode, Json<crate::services::RadioStationItem>), ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
-    let station = state
+    let expected = body
+        .as_ref()
+        .and_then(|Json(body)| body.stream_url.as_deref());
+    match state
         .services
-        .add_radio_station_from_directory(user.id, directory_id)
+        .add_radio_station_from_directory(user.id, directory_id, expected)
         .await
-        .map_err(service_error)?;
-    Ok((StatusCode::CREATED, Json(station)))
+        .map_err(directory_error)?
+    {
+        DirectoryAdd::Added(station) => Ok((StatusCode::CREATED, Json(station))),
+        DirectoryAdd::Changed => Err(ApiError::DirectoryStationChanged),
+    }
+}
+
+/// A directory route's failure: the directory off or unreached is said as
+/// such, everything else as any route says it.
+fn directory_error(error: ServiceError) -> ApiError {
+    match error {
+        ServiceError::Unavailable => ApiError::DirectoryUnavailable,
+        // On these routes, the only thing busy is the account's hour.
+        ServiceError::Busy => ApiError::DirectoryBudgetSpent,
+        other => service_error(other),
+    }
 }

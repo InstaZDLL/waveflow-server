@@ -866,12 +866,16 @@ WAVEFLOW_RADIO_DIRECTORY=true
 | --- | --- | --- |
 | `WAVEFLOW_RADIO_DIRECTORY` | `false` | The switch |
 | `WAVEFLOW_RADIO_DIRECTORY_CACHE_MINUTES` | 30 | How long an answer is kept before the directory is asked again |
-| `WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS` | 10 | How long one request may take before it counts as unanswered |
+| `WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS` | 10 | How long one request may take before it counts as unanswered; at most 120 |
 
 One question to the directory tries up to three hosts in turn, and all of it,
-the wait for a turn included, ends within twice the request timeout. The routes
-that ask it allow that much on top of `WAVEFLOW_REQUEST_TIMEOUT_SECS`, so the last
-host is not cut off while it answers.
+the wait for a turn included, ends within twice the request timeout: a host
+after the first is asked only while some of that is left, so slow first hosts
+can leave the last one unasked. The routes that ask it allow that much on top
+of `WAVEFLOW_REQUEST_TIMEOUT_SECS`, so the route never ends the question first.
+Each account may send the directory 200 questions an hour; a page or station
+the server already holds costs none, so a person browsing never meets the
+bound, and a script varying its search cannot have the server relay every one.
 
 **What the server starts contacting.** `all.api.radio-browser.info`, for the
 list of its mirrors, then those mirrors — each a name under

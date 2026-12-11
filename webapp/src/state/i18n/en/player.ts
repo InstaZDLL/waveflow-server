@@ -88,6 +88,10 @@ export const player = {
   "radio.directory.adding": "Adding…",
   "radio.directory.kept": "In your stations",
   "radio.directory.addError": "The station could not be added.",
+  "radio.directory.changed":
+    "This station changed in the directory. The list has been refreshed.",
+  "radio.directory.budgetSpent":
+    "You have searched the directory a lot this hour. Try again later.",
   "radio.directory.more": "Load more",
   "radio.directory.filtersUnreached":
     "The genres and countries could not be listed.",

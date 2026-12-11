@@ -89,6 +89,7 @@ export {
   ORIGIN_REJECTED,
   onSessionOwner,
   SETUP_TOKEN_REJECTED,
+  sessionGeneration,
   setupRequired,
 } from "./client";
 export type { ClipSummary } from "./clip";

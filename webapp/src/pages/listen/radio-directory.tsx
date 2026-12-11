@@ -13,8 +13,8 @@ import {
   type DirectoryStation,
   listDirectoryStations,
   type RadioStation,
+  sessionGeneration,
 } from "../../api";
-import { sessionGeneration } from "../../api/client";
 import {
   radioDirectoryCountriesQuery,
   radioDirectoryStatusQuery,
@@ -103,6 +103,20 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
       last.has_more ? pages.length * DIRECTORY_PAGE_SIZE : undefined,
     enabled,
   });
+  if (status.isError) {
+    // Not knowing is not "off": say so, and let the reader ask again.
+    return (
+      <section className="radio-directory" aria-labelledby={`${ids}-title`}>
+        <h2 id={`${ids}-title`}>{t("radio.directory.title")}</h2>
+        <p className="error" role="alert">
+          {t("radio.directory.unreached")}{" "}
+          <button type="button" onClick={() => void status.refetch()}>
+            {t("radio.directory.retry")}
+          </button>
+        </p>
+      </section>
+    );
+  }
   if (!enabled) return null;
 
   const playsHls = browserPlaysHls();
@@ -115,9 +129,23 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
     .flatMap((page) => page.stations)
     .filter((station) => !seen.has(station.id) && seen.add(station.id));
 
+  // A refusal for the hour's questions is not a directory that failed to
+  // answer: trying again in a moment would be refused the same way.
+  const failure = (error: unknown) =>
+    error instanceof ApiError && error.status === 429
+      ? t("radio.directory.budgetSpent")
+      : t("radio.directory.unreached");
+
   const search = (event: FormEvent) => {
     event.preventDefault();
-    setFilter({ ...filter, q: typed.trim() || undefined });
+    const q = typed.trim() || undefined;
+    // The same search again after a failure asks again: an unchanged filter
+    // is the same query, which would otherwise keep its error.
+    if (q === filter.q) {
+      if (results.isError) void results.refetch();
+      return;
+    }
+    setFilter({ ...filter, q });
   };
 
   const add = async (station: DirectoryStation) => {
@@ -130,7 +158,7 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
     // next account's.
     const generation = sessionGeneration;
     try {
-      const created = await addDirectoryStation(station.id);
+      const created = await addDirectoryStation(station.id, station.stream_url);
       if (generation !== sessionGeneration) return;
       // Kept at once, before the buttons are given back: the list is read
       // again below, and until it answers the station would look addable a
@@ -142,10 +170,20 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
       reloadKept();
     } catch (failure) {
       if (generation !== sessionGeneration) return;
+      const answered = failure instanceof ApiError ? failure.status : null;
+      if (answered === 412) {
+        // The directory changed the station since it was shown: show the
+        // list again, so what is offered is what would be added.
+        void results.refetch();
+      }
       setAddError(
-        failure instanceof ApiError && failure.status === 409
+        answered === 409
           ? t("radio.full")
-          : t("radio.directory.addError"),
+          : answered === 412
+            ? t("radio.directory.changed")
+            : answered === 429
+              ? t("radio.directory.budgetSpent")
+              : t("radio.directory.addError"),
       );
     } finally {
       addingNow.current = false;
@@ -238,7 +276,14 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
       ) : null}
       {results.isError && stations.length === 0 ? (
         <p className="error" role="alert">
-          {t("radio.directory.unreached")}
+          {failure(results.error)}{" "}
+          <button
+            type="button"
+            disabled={results.isFetching}
+            onClick={() => void results.refetch()}
+          >
+            {t("radio.directory.retry")}
+          </button>
         </p>
       ) : results.isPending ? (
         <p className="muted" role="status">
@@ -323,7 +368,7 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
       )}
       {results.isFetchNextPageError ? (
         <p className="error" role="alert">
-          {t("radio.directory.unreached")}
+          {failure(results.error)}
         </p>
       ) : null}
       {results.hasNextPage ? (

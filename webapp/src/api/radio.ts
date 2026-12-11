@@ -140,7 +140,13 @@ export const listDirectoryCountries = () =>
   call<DirectoryCountry[]>("/api/v2/radio/directory/countries");
 
 /** Adds the directory's station to this account's list, as a typed one. */
-export const addDirectoryStation = (directoryId: string) =>
+/**
+ * Adds a directory station with the address it was shown with. The server
+ * adds that address or nothing: 412 when the directory now gives another, so
+ * the list is shown again rather than a station saved unchecked.
+ */
+export const addDirectoryStation = (directoryId: string, streamUrl: string) =>
   call<RadioStation>(`/api/v2/radio/directory/stations/${directoryId}`, {
     method: "POST",
+    body: JSON.stringify({ stream_url: streamUrl }),
   });
