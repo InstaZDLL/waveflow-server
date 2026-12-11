@@ -15,6 +15,7 @@ use super::podcasts::parse_podcast_settings;
 use super::radio::parse_radio_directory_settings;
 use super::scrobbling::parse_destinations;
 use super::tools::{executable_dir, resolve_tool};
+use super::workers::parse_worker_settings;
 use super::{
     CanvasLimits, Config, LastFmApplication, LibraryEventRetention, RemoteArtworkSettings,
     ScrobbleLimits, UploadLimits, DEFAULT_SCROBBLE_MAX_ATTEMPTS,
@@ -252,6 +253,7 @@ impl Config {
         let lyrics = parse_lyrics_settings()?;
         let podcasts = parse_podcast_settings(&data_dir)?;
         let radio_directory = parse_radio_directory_settings()?;
+        let workers = parse_worker_settings()?;
         let remote_artwork = RemoteArtworkSettings {
             enabled: parse_bool_env("WAVEFLOW_REMOTE_ARTWORK", true)?,
             timeout: Duration::from_secs(20),
@@ -371,6 +373,7 @@ impl Config {
             remote_artwork,
             radio_directory,
             update_check,
+            workers,
             allowed_origins,
             trusted_proxies,
             ingress,

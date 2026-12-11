@@ -267,6 +267,7 @@ pub(super) fn service_error(error: crate::services::ServiceError) -> ApiError {
     use crate::services::ServiceError;
     match error {
         ServiceError::NotFound | ServiceError::Forbidden => ApiError::NotFound,
+        ServiceError::CredentialGone => ApiError::Unauthorized,
         ServiceError::Invalid => ApiError::Validation,
         ServiceError::Conflict => ApiError::Conflict,
         ServiceError::Busy => ApiError::TooManyRequests,

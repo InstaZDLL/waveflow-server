@@ -6,7 +6,7 @@ use super::pid::default_pid_specs;
 use super::scrobbling::test_destinations;
 use super::{
     CanvasLimits, Config, LibraryEventRetention, LyricsSettings, MetadataSettings, PodcastSettings,
-    RadioDirectorySettings, RemoteArtworkSettings, ScrobbleLimits, UploadLimits,
+    RadioDirectorySettings, RemoteArtworkSettings, ScrobbleLimits, UploadLimits, WorkerSettings,
 };
 
 impl Config {
@@ -171,6 +171,9 @@ impl Config {
                 timeout: Duration::from_secs(5),
                 interval: Duration::from_secs(24 * 60 * 60),
             },
+            // Off, as production defaults: the target that exercises the
+            // worker routes turns them on for its own router.
+            workers: WorkerSettings::off(),
             allowed_origins: Vec::new(),
             trusted_proxies: Vec::new(),
             // No ingress listener: a test that wants one builds its router.

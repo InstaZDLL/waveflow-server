@@ -991,6 +991,24 @@ covers. The artwork sweep collects it once nothing names it: when the channel
 or the station is deleted, or when the feed or the account names another
 image.
 
+## External workers
+
+A worker is a program you run beside the server, which calls it to do work the
+server does not do itself ([RFC-033](../rfcs/RFC-033-external-workers.md)).
+Register each one in Settings › Administration › Workers: the server hands
+you its token once, starting with `wfw_`, and keeps only its hash. Give it to
+the worker as its configuration says; lost, it is replaced with **New token**,
+which stops the old one at once, as disabling or deleting the worker does.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `WAVEFLOW_WORKERS` | `false` | Mounts the routes a worker calls. Off, no worker can connect; the registry is still kept, so workers can be registered beforehand |
+
+**What it grants.** In this release, nothing beyond saying hello: the
+registry shows the software each worker runs, the capabilities it declared
+that the server recognises, and when it last connected. What a worker may do
+in a library is granted, in a later release, by that library's owners.
+
 ## A music folder under SELinux
 
 On Fedora, RHEL and their relatives, SELinux keeps a container away from any

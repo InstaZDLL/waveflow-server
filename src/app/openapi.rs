@@ -172,6 +172,12 @@ pub const SCALAR_PATH: &str = "/reference";
         api::get_radio_station,
         api::create_radio_station,
         api::radio_directory_status,
+        api::list_workers,
+        api::register_worker,
+        api::update_worker,
+        api::rotate_worker_token,
+        api::delete_worker,
+        api::worker_hello,
         api::radio_directory_stations,
         api::radio_directory_tags,
         api::radio_directory_countries,
@@ -313,6 +319,14 @@ pub const SCALAR_PATH: &str = "/reference";
         services::DirectoryTagItem,
         services::DirectoryCountryItem,
         api::AddDirectoryStationRequest,
+        api::WorkerRegistry,
+        api::RegisterWorkerRequest,
+        api::UpdateWorkerRequest,
+        api::WorkerWithSecret,
+        api::WorkerSoftware,
+        api::WorkerHelloRequest,
+        database::WorkerRecord,
+        services::WorkerHelloAnswer,
         services::TranscodingProfileItem,
         services::TranscodingProfiles,
         services::UpdateStatus,
@@ -427,6 +441,7 @@ pub const SCALAR_PATH: &str = "/reference";
         ,(name = "server", description = "Telling an administrator a new version is out, once they agree to the check (RFC-028)")
         ,(name = "smart-playlists", description = "Playlists defined by rules, evaluated when read (RFC-025)")
         ,(name = "podcasts", description = "Podcast channels and episodes, one list per instance (RFC-025)")
+        ,(name = "workers", description = "External workers: the registry an administrator keeps, and the routes a worker calls with a token of its own (RFC-033)")
     )
 )]
 pub struct ApiDoc;
@@ -460,7 +475,22 @@ impl utoipa::Modify for SecurityAddon {
             Vec::<String>::new(),
         )]);
 
+        components.add_security_scheme(
+            WORKER_SECURITY_SCHEME,
+            SecurityScheme::Http(
+                Http::builder()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .description(Some(
+                        "A worker's own `wfw_` token, issued when an administrator registers it \
+                         (RFC-033 decision 2). It opens the routes under `/api/v2/worker/` and \
+                         nothing else, and no other credential opens them.",
+                    ))
+                    .build(),
+            ),
+        );
+
         clear_security_on_public_operations(openapi);
+        use_worker_security(openapi);
         annotate_scope_refusals(openapi);
         annotate_mutation_headers(openapi);
     }
@@ -489,6 +519,36 @@ impl utoipa::Modify for SourceOffer {
 }
 
 const BEARER_SECURITY_SCHEME: &str = "bearer";
+
+const WORKER_SECURITY_SCHEME: &str = "worker";
+
+/// Where a worker's token is the only credential (RFC-033 decision 2).
+pub(super) const WORKER_PATH_PREFIX: &str = "/api/v2/worker/";
+
+/// Names the worker's token as the credential of every route a worker calls,
+/// in place of the global bearer an account's routes need.
+fn use_worker_security(openapi: &mut utoipa::openapi::OpenApi) {
+    use utoipa::openapi::security::SecurityRequirement;
+
+    for (path, item) in openapi.paths.paths.iter_mut() {
+        if !path.starts_with(WORKER_PATH_PREFIX) {
+            continue;
+        }
+        let operations = [
+            item.get.as_mut(),
+            item.put.as_mut(),
+            item.post.as_mut(),
+            item.delete.as_mut(),
+            item.patch.as_mut(),
+        ];
+        for operation in operations.into_iter().flatten() {
+            operation.security = Some(vec![SecurityRequirement::new(
+                WORKER_SECURITY_SCHEME,
+                Vec::<String>::new(),
+            )]);
+        }
+    }
+}
 
 /// Operations that carry their own credential, or none at all. The global
 /// requirement above would otherwise claim a token is needed to log in.
@@ -573,7 +633,12 @@ fn clear_security_on_public_operations(openapi: &mut utoipa::openapi::OpenApi) {
 fn annotate_scope_refusals(openapi: &mut utoipa::openapi::OpenApi) {
     use utoipa::openapi::{ContentBuilder, Ref, RefOr, ResponseBuilder};
 
-    for item in openapi.paths.paths.values_mut() {
+    for (path, item) in openapi.paths.paths.iter_mut() {
+        // A worker's token carries no scopes, so it is never refused for them:
+        // its routes answer 401 or nothing.
+        if path.starts_with(WORKER_PATH_PREFIX) {
+            continue;
+        }
         // GET excluded on purpose: see above.
         let operations = [
             item.put.as_mut(),

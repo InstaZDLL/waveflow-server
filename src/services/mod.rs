@@ -148,6 +148,11 @@ pub enum ServiceError {
     NotFound,
     #[error("operation is forbidden")]
     Forbidden,
+    /// The credential that authorized the call stopped being one while the
+    /// call waited — its session signed out, its device revoked: answered as
+    /// the credential now would be, not as a refusal of the act.
+    #[error("the credential is no longer valid")]
+    CredentialGone,
     #[error("invalid input")]
     Invalid,
     #[error("conflict")]
@@ -230,6 +235,7 @@ mod track_metadata;
 mod transcoding_profiles;
 mod update_check;
 pub(crate) mod uploads;
+mod workers;
 
 mod access;
 mod model;
@@ -286,6 +292,7 @@ pub use model::{
 pub use provider_accounts::{ProviderAccountPolicy, ProviderRoles};
 pub use provider_links::{OidcInvitation, INVITATION_TTL_MS};
 
+pub use crate::storage::database::WorkerActor;
 pub use artist_image_search::{ArtistImageCandidate, ARTIST_IMAGE_SEARCH_DEADLINE};
 pub use artist_images::ArtistImageKind;
 pub use attention::{AttentionCategory, AttentionCount, AttentionTrack};
@@ -344,6 +351,10 @@ pub use statistics::{
 };
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
+pub use workers::{
+    WorkerHello, WorkerHelloAnswer, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS, MAX_WORKER_MAX_JOBS,
+    WORKER_CAPABILITIES, WORKER_PROTOCOLS, WORKER_TOKEN_PREFIX,
+};
 
 impl DomainServices {
     pub fn new(

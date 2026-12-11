@@ -379,3 +379,16 @@ export {
   setSubsonicCredential,
   setUserDisabled,
 } from "./users";
+export type {
+  Worker,
+  WorkerChange,
+  WorkerRegistry,
+  WorkerWithSecret,
+} from "./workers";
+export {
+  deleteWorker,
+  listWorkers,
+  registerWorker,
+  rotateWorkerToken,
+  updateWorker,
+} from "./workers";

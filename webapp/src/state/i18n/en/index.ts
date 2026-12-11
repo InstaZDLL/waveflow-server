@@ -17,6 +17,7 @@ import { scrobbling } from "./scrobbling";
 import { smart } from "./smart";
 import { stats } from "./stats";
 import { track } from "./track";
+import { workers } from "./workers";
 
 export const en = {
   ...nav,
@@ -37,4 +38,5 @@ export const en = {
   ...stats,
   ...smart,
   ...podcasts,
+  ...workers,
 };

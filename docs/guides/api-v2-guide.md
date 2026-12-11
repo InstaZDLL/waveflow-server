@@ -1821,6 +1821,60 @@ The Subsonic `changePassword` method is **not** this route and still requires
 an administrator. It is part of the frozen v2.0-beta contract, and the native
 surface is where a new rule belongs.
 
+### External workers
+
+A worker is a program an operator runs beside the server — one that acquires
+records, say, or finds music videos ([RFC-033](../rfcs/RFC-033-external-workers.md)).
+It only ever calls the server, and it is not an account: an administrator
+registers it and hands it a token of its own.
+
+| Route | Effect |
+|---|---|
+| `GET /api/v2/admin/workers` | `enabled` (`WAVEFLOW_WORKERS`), the protocol versions and capabilities this server knows, and every registered worker |
+| `POST /api/v2/admin/workers` | registers one: `name` (up to 64 characters, unique whatever its case), `description`, `max_jobs` (1 to 64, 4 when absent); **201** with its `secret`, once |
+| `PATCH /api/v2/admin/workers/{worker_id}` | changes `name`, `description`, `max_jobs`, or `disabled`, which stops its token at once |
+| `POST /api/v2/admin/workers/{worker_id}/token` | a new `secret`, once; the old one stops working at once |
+| `DELETE /api/v2/admin/workers/{worker_id}` | deletes it; its token stops working at once |
+
+Administrators only. Handing out a token — registering, a new token — and
+putting one back in service — `PATCH` with `"disabled": false` — need a
+session a person opened: an API token, or a session an API token authorized,
+answers **403** `interactive_session_required`, and with passwords off a
+session the provider did not open answers `provider_sign_in_required`. An
+administrator's API token may still list, rename, disable and delete workers.
+Each change asks again, as it is written, whether its author is still an
+administrator (**403** if not) and whether the session it came on is still
+live (**401** if not). A name already taken answers **409**. Every change is
+in the audit trail.
+
+The token starts with `wfw_`, and that prefix is the boundary: a worker token
+opens the routes under `/api/v2/worker/` and nothing else, and no other
+credential opens them. Each is refused by its shape before it is looked up.
+
+A worker's first call is `POST /api/v2/worker/hello`:
+
+```json
+{
+  "protocols": ["1-draft"],
+  "software": {"name": "my-worker", "version": "0.1.0"},
+  "capabilities": ["job:acquire.release", "library:deliver"]
+}
+```
+
+The answer names the version agreed on — the first the worker offered that the
+server speaks, or `null` when there is none — every version the server speaks,
+the declared capabilities it `recognised` and those it does not (`unknown`,
+ignored rather than refused, so a newer worker runs against an older server),
+and `max_jobs`. Protocols and capabilities are spelled in lower-case ASCII,
+digits and `:._-`; at most 8 protocols and 64 capabilities. The server records
+the software, the recognised capabilities and the time, which the registry
+shows as `last_seen_at`.
+
+`1-draft` may still change between releases, until the conformance suite
+settles version 1. Registering grants nothing: what a worker may do in a
+library or an account is granted by the people concerned, in a later release.
+With `WAVEFLOW_WORKERS` off, `/api/v2/worker/hello` answers **404**.
+
 ## Errors and retry rules
 
 Native JSON errors use:
