@@ -511,3 +511,50 @@ test("files a range of picked tracks at once and makes a playlist of them", asyn
     "3 tracks added to Rock night.",
   );
 });
+
+/**
+ * Filing by disk folders (#496) asks first, says what it will and will not
+ * do, sends nothing when cancelled, and reports what it did and what stayed
+ * in To sort.
+ */
+test("files To sort by disk folders after asking", async ({ page }) => {
+  const songs = [
+    song(1, "Hidden Place", 0, false),
+    song(2, "Cocoon", 0, false),
+    song(3, "Pagan Poetry", 0, false),
+  ];
+  const state = await serveFiledFolders(page, songs);
+
+  await page.goto("/folders");
+  const action = page.getByRole("button", { name: "File by disk folders" });
+  await action.click();
+  const dialog = page.getByRole("dialog", { name: "File by disk folders" });
+  await expect(dialog).toContainText("No file is changed on disk.");
+  await expect(dialog).toContainText(
+    "Tracks already in a folder stay where they are.",
+  );
+  await expectNoWcagViolations(page);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(state.writes).toEqual([]);
+
+  await action.click();
+  await dialog.getByRole("button", { name: "File the tracks" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("status")).toHaveText(
+    "2 tracks filed. 1 folder created. 1 track at the library's root stays in To sort.",
+  );
+  expect(state.writes).toEqual([
+    { method: "POST", path: "from-disk", body: null },
+  ]);
+  await expect(
+    page
+      .getByRole("list", { name: "Folders" })
+      .getByRole("link", { name: /From disk/ }),
+  ).toContainText("2 tracks");
+  await expect(
+    page
+      .getByRole("list", { name: "Kept by WaveFlow" })
+      .getByRole("link", { name: /To sort/ }),
+  ).toContainText("1 track");
+});

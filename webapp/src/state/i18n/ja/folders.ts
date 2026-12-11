@@ -59,6 +59,36 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "まだどのフォルダにも入っていない曲すべてです。WaveFlow がこのリストを自動で管理しており、曲はフォルダに整理されるとすぐにここから外れます。名前の変更や削除はできません。曲を整理するには、曲のメニューを開いて「フォルダに移動…」を選んでください。",
   "filed.unfiledNoteReader":
     "まだどのフォルダにも入っていない曲すべてです。WaveFlow がこのリストを自動で管理しており、曲はフォルダに整理されるとすぐにここから外れます。",
+  "fromDisk.action": "ディスクのフォルダーで整理",
+  "fromDisk.explain":
+    "WaveFlow はディスク上で音楽が入っているフォルダーを再現し、「未整理」の曲をそこに整理します。",
+  "fromDisk.noFile": "ディスク上のファイルは変更されません。",
+  "fromDisk.kept": "すでにフォルダーにある曲はそのままです。",
+  "fromDisk.again":
+    "新しい曲を整理するには後でもう一度実行してください。作成したフォルダーは、名前を変えたり移動したりしても再利用されます。",
+  "fromDisk.confirm": "曲を整理",
+  "fromDisk.running": "整理中…",
+  "fromDisk.filed": {
+    one: "{count} 曲を整理しました。",
+    other: "{count} 曲を整理しました。",
+  },
+  "fromDisk.created": {
+    one: "{count} 個のフォルダーを作成しました。",
+    other: "{count} 個のフォルダーを作成しました。",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "ライブラリのルートにある {count} 曲は「未整理」に残ります。",
+    other: "ライブラリのルートにある {count} 曲は「未整理」に残ります。",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} 件のミュージックビデオまたは受信ファイルは「未整理」に残ります。",
+    other:
+      "{count} 件のミュージックビデオまたは受信ファイルは「未整理」に残ります。",
+  },
+  "fromDisk.leftByLimit": {
+    one: "フォルダー数の上限に達したため、{count} 曲は「未整理」に残ります。",
+    other: "フォルダー数の上限に達したため、{count} 曲は「未整理」に残ります。",
+  },
   "upload.into": "受信したファイルは {folder} フォルダに入ります。",
   "upload.doneUnfiled": "ライブラリの「未整理」に追加しました",
   "upload.folderMissing":

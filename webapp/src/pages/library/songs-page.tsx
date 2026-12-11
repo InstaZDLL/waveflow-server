@@ -122,7 +122,7 @@ export function SongsPage() {
         <p className="muted">{t("songs.empty")}</p>
       )}
       {hasNextPage && (
-        <div className="actions">
+        <div className="actions list-more">
           <button
             type="button"
             onClick={() => fetchNextPage()}

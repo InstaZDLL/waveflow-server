@@ -59,6 +59,39 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "Todas las pistas que aún no están en ninguna carpeta. WaveFlow gestiona esta lista por sí mismo: una pista sale de ella en cuanto se clasifica, y la lista no se puede renombrar ni eliminar. Para clasificar una pista, abre su menú y elige “Mover a una carpeta…”.",
   "filed.unfiledNoteReader":
     "Todas las pistas que aún no están en ninguna carpeta. WaveFlow gestiona esta lista por sí mismo: una pista sale de ella en cuanto se clasifica.",
+  "fromDisk.action": "Clasificar según las carpetas del disco",
+  "fromDisk.explain":
+    "WaveFlow recreará las carpetas en las que está tu música en el disco y clasificará en ellas las pistas de «Por clasificar».",
+  "fromDisk.noFile": "No se modifica ningún archivo del disco.",
+  "fromDisk.kept":
+    "Las pistas que ya están en una carpeta se quedan donde están.",
+  "fromDisk.again":
+    "Vuelve a ejecutarlo más tarde para clasificar pistas nuevas: las carpetas creadas se reutilizan, aunque se hayan renombrado o movido.",
+  "fromDisk.confirm": "Clasificar las pistas",
+  "fromDisk.running": "Clasificando…",
+  "fromDisk.filed": {
+    one: "{count} pista clasificada.",
+    other: "{count} pistas clasificadas.",
+  },
+  "fromDisk.created": {
+    one: "{count} carpeta creada.",
+    other: "{count} carpetas creadas.",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "{count} pista en la raíz de la biblioteca se queda en «Por clasificar».",
+    other:
+      "{count} pistas en la raíz de la biblioteca se quedan en «Por clasificar».",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} videoclip o archivo recibido se queda en «Por clasificar».",
+    other:
+      "{count} videoclips o archivos recibidos se quedan en «Por clasificar».",
+  },
+  "fromDisk.leftByLimit": {
+    one: "{count} pista se queda en «Por clasificar»: se alcanzó el límite de carpetas.",
+    other:
+      "{count} pistas se quedan en «Por clasificar»: se alcanzó el límite de carpetas.",
+  },
   "upload.into": "Los archivos recibidos van a la carpeta {folder}.",
   "upload.doneUnfiled": "Añadido a la biblioteca, en Por clasificar",
   "upload.folderMissing":

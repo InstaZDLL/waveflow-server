@@ -31,6 +31,7 @@ mod artists;
 mod browse;
 mod correction_patches;
 mod corrections;
+mod disk_folders;
 mod folder_order;
 mod folders;
 mod libraries;

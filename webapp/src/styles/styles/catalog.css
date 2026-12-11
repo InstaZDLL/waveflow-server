@@ -352,6 +352,13 @@
   border-collapse: collapse;
 }
 
+/* The row that pages a track list, "Load more": set apart from the last row
+   so it reads as what follows the list rather than as part of it (#497). Its
+   own class, because `.actions` also lays out forms and panels. */
+.list-more {
+  margin-top: var(--space-4);
+}
+
 .songs tr {
   transition: background-color 180ms ease;
 }

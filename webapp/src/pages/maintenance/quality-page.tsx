@@ -366,7 +366,7 @@ function QualityList({
         </table>
       </div>
       {tracks.hasNextPage ? (
-        <div className="actions">
+        <div className="actions list-more">
           <button
             type="button"
             onClick={() => tracks.fetchNextPage()}

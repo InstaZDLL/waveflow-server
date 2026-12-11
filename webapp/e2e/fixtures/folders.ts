@@ -61,6 +61,36 @@ export async function serveFiledFolders(
     }
     await route.fulfill({ json: tree() });
   });
+  // Filing by disk folders (#496), as if every unfiled track sat in one disk
+  // folder named "From disk" and one more at the library's root.
+  await page.route(
+    "**/api/v2/libraries/library-1/folders/from-disk",
+    async (route) => {
+      state.writes.push({ method: "POST", path: "from-disk", body: null });
+      const unfiled = songs.filter((entry) => !state.placed.has(entry.id));
+      const [atRoot, ...inFolder] = unfiled;
+      let created = 0;
+      if (inFolder.length) {
+        const folder = {
+          id: `folder-${state.folders.length + 1}`,
+          parent_id: null,
+          name: "From disk",
+        };
+        state.folders.push(folder);
+        created = 1;
+        for (const entry of inFolder) state.placed.set(entry.id, folder.id);
+      }
+      await route.fulfill({
+        json: {
+          folders_created: created,
+          tracks_filed: inFolder.length,
+          left_at_root: atRoot ? 1 : 0,
+          left_excluded: 0,
+          left_by_limit: 0,
+        },
+      });
+    },
+  );
   await page.route(
     "**/api/v2/libraries/library-1/folders/*/tracks?*",
     (route) => {

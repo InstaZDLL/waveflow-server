@@ -59,6 +59,35 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "所有尚未放入任何資料夾的曲目。這個清單由 WaveFlow 自行維護：曲目一歸類就會離開這裡，清單本身無法重新命名或刪除。若要歸類曲目，請開啟它的選單並選擇「移到資料夾…」。",
   "filed.unfiledNoteReader":
     "所有尚未放入任何資料夾的曲目。這個清單由 WaveFlow 自行維護：曲目一歸類就會離開這裡。",
+  "fromDisk.action": "依磁碟資料夾歸類",
+  "fromDisk.explain":
+    "WaveFlow 會重建你的音樂在磁碟上所在的資料夾，並把「待整理」中的曲目歸入其中。",
+  "fromDisk.noFile": "不會修改磁碟上的任何檔案。",
+  "fromDisk.kept": "已在資料夾中的曲目維持不動。",
+  "fromDisk.again":
+    "之後再次執行即可歸類新曲目：已建立的資料夾會被重複使用，即使已重新命名或移動。",
+  "fromDisk.confirm": "歸類曲目",
+  "fromDisk.running": "正在歸類…",
+  "fromDisk.filed": {
+    one: "已歸類 {count} 首曲目。",
+    other: "已歸類 {count} 首曲目。",
+  },
+  "fromDisk.created": {
+    one: "已建立 {count} 個資料夾。",
+    other: "已建立 {count} 個資料夾。",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "位於資料庫根目錄的 {count} 首曲目留在「待整理」中。",
+    other: "位於資料庫根目錄的 {count} 首曲目留在「待整理」中。",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} 個音樂影片或接收的檔案留在「待整理」中。",
+    other: "{count} 個音樂影片或接收的檔案留在「待整理」中。",
+  },
+  "fromDisk.leftByLimit": {
+    one: "已達到資料夾上限，{count} 首曲目留在「待整理」中。",
+    other: "已達到資料夾上限，{count} 首曲目留在「待整理」中。",
+  },
   "upload.into": "收到的檔案會放入資料夾 {folder}。",
   "upload.doneUnfiled": "已加入音樂庫，位於「待整理」",
   "upload.folderMissing":

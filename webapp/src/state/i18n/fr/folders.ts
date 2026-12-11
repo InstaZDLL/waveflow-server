@@ -59,6 +59,37 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "Toutes les pistes qui ne sont encore dans aucun dossier. WaveFlow tient cette liste lui-même : une piste en sort dès qu’elle est rangée, et elle ne peut être ni renommée ni supprimée. Pour ranger une piste, ouvrez son menu et choisissez « Déplacer vers un dossier… ».",
   "filed.unfiledNoteReader":
     "Toutes les pistes qui ne sont encore dans aucun dossier. WaveFlow tient cette liste lui-même : une piste en sort dès qu’elle est rangée.",
+  "fromDisk.action": "Classer selon les dossiers du disque",
+  "fromDisk.explain":
+    "WaveFlow va reproduire les dossiers où se trouve votre musique sur le disque, et y classer les pistes de « À ranger ».",
+  "fromDisk.noFile": "Aucun fichier n’est modifié sur le disque.",
+  "fromDisk.kept": "Les pistes déjà classées restent où elles sont.",
+  "fromDisk.again":
+    "Relancez-le plus tard pour classer les nouvelles pistes : les dossiers créés sont réutilisés, même renommés ou déplacés.",
+  "fromDisk.confirm": "Classer les pistes",
+  "fromDisk.running": "Classement…",
+  "fromDisk.filed": {
+    one: "{count} piste classée.",
+    other: "{count} pistes classées.",
+  },
+  "fromDisk.created": {
+    one: "{count} dossier créé.",
+    other: "{count} dossiers créés.",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "{count} piste à la racine de la bibliothèque reste dans « À ranger ».",
+    other:
+      "{count} pistes à la racine de la bibliothèque restent dans « À ranger ».",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} clip ou fichier reçu reste dans « À ranger ».",
+    other: "{count} clips ou fichiers reçus restent dans « À ranger ».",
+  },
+  "fromDisk.leftByLimit": {
+    one: "{count} piste reste dans « À ranger » : la limite de dossiers est atteinte.",
+    other:
+      "{count} pistes restent dans « À ranger » : la limite de dossiers est atteinte.",
+  },
   "upload.into": "Les fichiers reçus vont dans le dossier {folder}.",
   "upload.doneUnfiled": "Ajouté à la bibliothèque, dans À ranger",
   "upload.folderMissing":

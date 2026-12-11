@@ -606,5 +606,8 @@ impl DomainServices {
     }
 }
 
+mod disk;
+pub use disk::FiledFromDisk;
+
 #[cfg(test)]
 mod tests;

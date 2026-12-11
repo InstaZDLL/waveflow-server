@@ -56,6 +56,35 @@ export const folders = {
     "Every track that is in no folder yet. WaveFlow keeps this list itself: a track leaves it as soon as it is filed, and it cannot be renamed or deleted. To file a track, open its menu and choose “Move to folder…”.",
   "filed.unfiledNoteReader":
     "Every track that is in no folder yet. WaveFlow keeps this list itself: a track leaves it as soon as it is filed.",
+  "fromDisk.action": "File by disk folders",
+  "fromDisk.explain":
+    "WaveFlow will recreate the folders your music sits in on disk, and file the tracks in To sort into them.",
+  "fromDisk.noFile": "No file is changed on disk.",
+  "fromDisk.kept": "Tracks already in a folder stay where they are.",
+  "fromDisk.again":
+    "Run it again later to file new tracks: the folders it made are reused, even renamed or moved.",
+  "fromDisk.confirm": "File the tracks",
+  "fromDisk.running": "Filing…",
+  "fromDisk.filed": {
+    one: "{count} track filed.",
+    other: "{count} tracks filed.",
+  },
+  "fromDisk.created": {
+    one: "{count} folder created.",
+    other: "{count} folders created.",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "{count} track at the library's root stays in To sort.",
+    other: "{count} tracks at the library's root stay in To sort.",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} music video or received file stays in To sort.",
+    other: "{count} music videos or received files stay in To sort.",
+  },
+  "fromDisk.leftByLimit": {
+    one: "{count} track stays in To sort: the folder limit was reached.",
+    other: "{count} tracks stay in To sort: the folder limit was reached.",
+  },
   "upload.into": "Received files go into the folder {folder}.",
   "upload.doneUnfiled": "Added to the library, in To sort",
   "upload.folderMissing":

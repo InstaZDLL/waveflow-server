@@ -59,6 +59,35 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "아직 어느 폴더에도 들어 있지 않은 모든 곡이에요. WaveFlow가 이 목록을 직접 관리해요. 곡은 분류되는 즉시 목록에서 빠지고, 이 목록은 이름을 바꾸거나 삭제할 수 없어요. 곡을 분류하려면 곡 메뉴를 열고 ‘폴더로 이동…’을 선택하세요.",
   "filed.unfiledNoteReader":
     "아직 어느 폴더에도 들어 있지 않은 모든 곡이에요. WaveFlow가 이 목록을 직접 관리해요. 곡은 분류되는 즉시 목록에서 빠져요.",
+  "fromDisk.action": "디스크 폴더대로 분류",
+  "fromDisk.explain":
+    "WaveFlow가 디스크에서 음악이 들어 있는 폴더를 그대로 만들고, '미분류'의 곡을 그곳에 분류해요.",
+  "fromDisk.noFile": "디스크의 파일은 바뀌지 않아요.",
+  "fromDisk.kept": "이미 폴더에 있는 곡은 그대로 있어요.",
+  "fromDisk.again":
+    "새 곡을 분류하려면 나중에 다시 실행하세요. 만든 폴더는 이름을 바꾸거나 옮겨도 다시 쓰여요.",
+  "fromDisk.confirm": "곡 분류",
+  "fromDisk.running": "분류 중…",
+  "fromDisk.filed": {
+    one: "곡 {count}개를 분류했어요.",
+    other: "곡 {count}개를 분류했어요.",
+  },
+  "fromDisk.created": {
+    one: "폴더 {count}개를 만들었어요.",
+    other: "폴더 {count}개를 만들었어요.",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "라이브러리 최상위에 있는 곡 {count}개는 '미분류'에 남아요.",
+    other: "라이브러리 최상위에 있는 곡 {count}개는 '미분류'에 남아요.",
+  },
+  "fromDisk.leftExcluded": {
+    one: "뮤직비디오 또는 받은 파일 {count}개는 '미분류'에 남아요.",
+    other: "뮤직비디오 또는 받은 파일 {count}개는 '미분류'에 남아요.",
+  },
+  "fromDisk.leftByLimit": {
+    one: "폴더 한도에 도달해 곡 {count}개가 '미분류'에 남아요.",
+    other: "폴더 한도에 도달해 곡 {count}개가 '미분류'에 남아요.",
+  },
   "upload.into": "받은 파일은 {folder} 폴더에 들어가요.",
   "upload.doneUnfiled": "보관함의 미분류에 추가됨",
   "upload.folderMissing":

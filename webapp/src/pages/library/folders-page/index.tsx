@@ -40,6 +40,8 @@ import {
   mayUploadTo,
   useLibraryScope,
 } from "../../../state/library-scope";
+import { FolderCrumbs, folderLink } from "./crumbs";
+import { FileFromDisk } from "./from-disk";
 import { SelectionBar } from "./selection-bar";
 
 /** What a dragged folder card carries: its id. */
@@ -262,11 +264,6 @@ export function FoldersPage({ folder }: { folder: string }) {
     }
   }
 
-  const link = (target: string) => ({
-    to: "/folders" as const,
-    search: { folder: target },
-  });
-
   const controls = (
     <>
       {songs.length ? (
@@ -301,6 +298,12 @@ export function FoldersPage({ folder }: { folder: string }) {
         >
           {t("filed.newFolder")}
         </button>
+      ) : null}
+      {may && folder === "" && tree.data ? (
+        <FileFromDisk
+          libraryId={libraryId}
+          attempt={(write) => attempt(write)}
+        />
       ) : null}
       {may && here ? (
         <>
@@ -351,34 +354,7 @@ export function FoldersPage({ folder }: { folder: string }) {
     </PageHeader>
   );
 
-  const crumbs = (
-    <nav className="folder-crumbs" aria-label={t("folders.where")}>
-      <ol>
-        <li>
-          <Link {...link("")} aria-current={folder === "" ? "page" : undefined}>
-            {t("nav.folders")}
-          </Link>
-        </li>
-        {folder === UNFILED ? (
-          <li>
-            <Link {...link(UNFILED)} aria-current="page">
-              {t("filed.unfiled")}
-            </Link>
-          </li>
-        ) : null}
-        {trail.map((entry, index) => (
-          <li key={entry.id}>
-            <Link
-              {...link(entry.id)}
-              aria-current={index === trail.length - 1 ? "page" : undefined}
-            >
-              {entry.name}
-            </Link>
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
+  const crumbs = <FolderCrumbs folder={folder} trail={trail} />;
 
   if (ready && !active) {
     return (
@@ -397,7 +373,7 @@ export function FoldersPage({ folder }: { folder: string }) {
   ) => (
     <li key={to}>
       <Link
-        {...link(to)}
+        {...folderLink(to)}
         className={`folder-row${target ? "" : " system"}${dropTarget === (target?.id ?? UNFILED) ? " drop-target" : ""}`}
         draggable={may && target !== null ? true : undefined}
         onDragStart={
@@ -557,7 +533,7 @@ export function FoldersPage({ folder }: { folder: string }) {
             ) : null
           ) : null}
           {morePages ? (
-            <div className="actions">
+            <div className="actions list-more">
               <button
                 type="button"
                 onClick={() => tracks.fetchNextPage()}

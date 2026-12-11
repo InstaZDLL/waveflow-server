@@ -214,7 +214,7 @@ function TracksPanel({
         <SongTable songs={songs} />
       )}
       {tracks.hasNextPage ? (
-        <div className="actions">
+        <div className="actions list-more">
           <button
             type="button"
             onClick={() => tracks.fetchNextPage()}

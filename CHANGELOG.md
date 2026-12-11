@@ -12,15 +12,17 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-and `expires_at` on `now_playing`. Going back to 2.5.0 requires restoring a
-backup.
+and `expires_at` on `now_playing`, and a table, `library_folder_disk_source`.
+Going back to 2.5.0 requires restoring a backup.
 
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
 
-**One route is new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
+**Two routes are new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
 artists by id, up to 500 of each, in the shapes of the browse routes.
+`POST /api/v2/libraries/{library_id}/folders/from-disk` files a library's
+unfiled tracks into folders that mirror their folders on disk.
 
 ### Security
 
@@ -54,6 +56,16 @@ artists by id, up to 500 of each, in the shapes of the browse routes.
   each one by its own request to show it: three hundred favourites, three
   hundred requests. `POST /api/v2/catalog/lookup` answers up to 500 ids of each
   kind at once, leaving out the ones the account cannot see.
+- **File a library by its folders on disk.** A library already sorted in
+  folders opened with every track in To sort, and the folders had to be made
+  again by hand. "File by disk folders", on the Folders page, makes a folder
+  for each one the tracks sit in on disk and files them there, after saying
+  what it will do. No file moves, and a track already filed stays where it
+  is. Run again, it reuses the folders it made, even renamed, and files only
+  what is new. Two disk folders whose names differ only by case get a folder
+  each, the second named with a suffix. Tracks at the library's root, music
+  videos, received files and anything past the folder limits stay in To sort,
+  and the report says how many and why.
 
 ### Changed
 
@@ -79,6 +91,10 @@ artists by id, up to 500 of each, in the shapes of the browse routes.
   and an entry ends by itself with its track's duration and a minute's margin,
   counted from when the server received it and fixed then, so a player that
   stopped is not listed for ever.
+- **"Load more" sits apart from the list it pages.** The button that loads
+  the next 200 tracks touched the last row on the Folders, Songs, Attention
+  and Quality pages, and read as part of the table. It has a space of its own
+  above it now.
 
 ## [2.5.0] — 2026-12-05
 

@@ -115,11 +115,12 @@ export {
   setFavorite,
   setRating,
 } from "./favorites";
-export type { FiledFolder, FiledTree } from "./folders";
+export type { FiledFolder, FiledFromDisk, FiledTree } from "./folders";
 export {
   createFolder,
   deleteFolder,
   FOLDER_TRACKS_PAGE,
+  fileByDiskFolders,
   folderOutline,
   folderTrail,
   isWithin,

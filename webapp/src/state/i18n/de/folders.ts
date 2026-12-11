@@ -59,6 +59,38 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
     "Alle Titel, die noch in keinem Ordner liegen. WaveFlow verwaltet diese Liste selbst: Ein Titel verlässt sie, sobald er einsortiert ist, und sie kann nicht umbenannt oder gelöscht werden. Um einen Titel einzusortieren, öffne sein Menü und wähle „In Ordner verschieben…“.",
   "filed.unfiledNoteReader":
     "Alle Titel, die noch in keinem Ordner liegen. WaveFlow verwaltet diese Liste selbst: Ein Titel verlässt sie, sobald er einsortiert ist.",
+  "fromDisk.action": "Nach Ordnern auf der Festplatte einsortieren",
+  "fromDisk.explain":
+    "WaveFlow legt die Ordner nach, in denen deine Musik auf der Festplatte liegt, und sortiert die Titel aus „Unsortiert“ dort ein.",
+  "fromDisk.noFile": "Keine Datei auf der Festplatte wird verändert.",
+  "fromDisk.kept": "Bereits einsortierte Titel bleiben, wo sie sind.",
+  "fromDisk.again":
+    "Starte es später erneut, um neue Titel einzusortieren: Die angelegten Ordner werden wiederverwendet, auch umbenannt oder verschoben.",
+  "fromDisk.confirm": "Titel einsortieren",
+  "fromDisk.running": "Wird einsortiert…",
+  "fromDisk.filed": {
+    one: "{count} Titel einsortiert.",
+    other: "{count} Titel einsortiert.",
+  },
+  "fromDisk.created": {
+    one: "{count} Ordner angelegt.",
+    other: "{count} Ordner angelegt.",
+  },
+  "fromDisk.leftAtRoot": {
+    one: "{count} Titel im Stammordner der Bibliothek bleibt in „Unsortiert“.",
+    other:
+      "{count} Titel im Stammordner der Bibliothek bleiben in „Unsortiert“.",
+  },
+  "fromDisk.leftExcluded": {
+    one: "{count} Musikvideo oder empfangene Datei bleibt in „Unsortiert“.",
+    other:
+      "{count} Musikvideos oder empfangene Dateien bleiben in „Unsortiert“.",
+  },
+  "fromDisk.leftByLimit": {
+    one: "{count} Titel bleibt in „Unsortiert“: Die Ordnergrenze ist erreicht.",
+    other:
+      "{count} Titel bleiben in „Unsortiert“: Die Ordnergrenze ist erreicht.",
+  },
   "upload.into": "Empfangene Dateien kommen in den Ordner {folder}.",
   "upload.doneUnfiled": "Zur Bibliothek hinzugefügt, unter „Unsortiert“",
   "upload.folderMissing":
