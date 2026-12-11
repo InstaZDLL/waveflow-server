@@ -75,42 +75,80 @@ async fn a_listen_leaves_the_now_playing_alone() {
     );
 }
 
-/// With nothing clearing it, a now-playing ends with its track: answered for
-/// the track's duration and a minute's margin past the last announcement,
-/// then no longer. A player that stopped would otherwise be listed forever.
+/// When the entry of `account` ends, in milliseconds from now.
+async fn ends_in(state: &waveflow_server::AppState, account: Uuid) -> i64 {
+    let expires_at: i64 = sqlx::query_scalar("SELECT expires_at FROM now_playing WHERE user_id=?")
+        .bind(account.to_string())
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    expires_at - now_ms()
+}
+
+/// With nothing clearing it, a now-playing ends with its track: its duration
+/// and a minute's margin from when the server received it, whatever
+/// `played_at` the client sent; ten minutes and the margin when the duration
+/// is not known. Fixed when written: a scan that lengthens the track later
+/// does not bring back an entry already ended.
 #[tokio::test]
 async fn a_now_playing_ends_with_its_track() {
     let (_temp, config, state) = test_app().await;
     let (owner, token) = admin_with_api_token(&state, "now-playing-expiry").await;
-    let (_library, tracks) =
-        seed_titles(&state, &config, owner, "now-playing-expiry", 0, &["Ending"]).await;
+    let (_library, tracks) = seed_titles(
+        &state,
+        &config,
+        owner,
+        "now-playing-expiry",
+        0,
+        &["Ending", "Untimed"],
+    )
+    .await;
     let router = waveflow_server::app(&config, state.clone());
-    scrobble(&router, &token, tracks[0], false, now_ms()).await;
     let duration: i64 = sqlx::query_scalar("SELECT duration_ms FROM track WHERE id=?")
         .bind(tracks[0].to_string())
         .fetch_one(state.db.pool())
         .await
         .unwrap();
     assert!(duration > 0, "the fixture's track has a duration");
-    let announced_ago = |ago: i64| {
+    let set_duration = |track: Uuid, duration: i64| {
         let state = state.clone();
         async move {
-            sqlx::query("UPDATE now_playing SET updated_at=? WHERE user_id=?")
-                .bind(now_ms() - ago)
-                .bind(owner.to_string())
+            sqlx::query("UPDATE track SET duration_ms=? WHERE id=?")
+                .bind(duration)
+                .bind(track.to_string())
                 .execute(state.db.pool())
                 .await
                 .unwrap();
         }
     };
 
-    // Within the track and its margin: still playing.
-    announced_ago(duration + 30_000).await;
+    // Announced as having started an hour ago: the end counts from receipt.
+    scrobble(&router, &token, tracks[0], false, now_ms() - 3_600_000).await;
+    let left = ends_in(&state, owner).await;
+    assert!(
+        (duration + 50_000..=duration + 60_000).contains(&left),
+        "{left}"
+    );
     assert_eq!(
         now_playing(&router, &token).await,
         vec![tracks[0].to_string()]
     );
-    // Past both: gone.
-    announced_ago(duration + 90_000).await;
+
+    // A track of unknown length is answered for ten minutes and the margin.
+    set_duration(tracks[1], 0).await;
+    scrobble(&router, &token, tracks[1], false, now_ms()).await;
+    let left = ends_in(&state, owner).await;
+    assert!((650_000..=660_000).contains(&left), "{left}");
+
+    // Past its end it is gone, and a rescan that lengthens the track does
+    // not bring it back.
+    sqlx::query("UPDATE now_playing SET expires_at=? WHERE user_id=?")
+        .bind(now_ms() - 1)
+        .bind(owner.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    assert!(now_playing(&router, &token).await.is_empty());
+    set_duration(tracks[1], 7_200_000).await;
     assert!(now_playing(&router, &token).await.is_empty());
 }

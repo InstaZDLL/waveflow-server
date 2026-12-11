@@ -160,8 +160,29 @@ impl DomainServices {
             // way, whatever it named. It now ends by itself, at the end of
             // its track, or is replaced by the next one.
         } else {
-            sqlx::query("INSERT INTO now_playing (user_id, track_id, started_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET track_id=excluded.track_id, started_at=excluded.started_at, updated_at=excluded.updated_at")
-                .bind(user_id.to_string()).bind(track_id.to_string()).bind(now).bind(now_ms()).execute(&mut *tx).await?;
+            // Its end is fixed here, from the server's clock and the track's
+            // duration as it is now: `played_at` is the client's word, and a
+            // scan that changes the duration later must not move an end
+            // already passed.
+            let received = now_ms();
+            sqlx::query(
+                "INSERT INTO now_playing (user_id, track_id, started_at, updated_at, expires_at) \
+                 SELECT ?, ?, ?, ?, ? + COALESCE(NULLIF(t.duration_ms, 0), ?) + ? \
+                 FROM track t WHERE t.id=? \
+                 ON CONFLICT (user_id) DO UPDATE SET track_id=excluded.track_id, \
+                   started_at=excluded.started_at, updated_at=excluded.updated_at, \
+                   expires_at=excluded.expires_at",
+            )
+            .bind(user_id.to_string())
+            .bind(track_id.to_string())
+            .bind(now)
+            .bind(received)
+            .bind(received)
+            .bind(NOW_PLAYING_UNKNOWN_DURATION_MS)
+            .bind(NOW_PLAYING_MARGIN_MS)
+            .bind(track_id.to_string())
+            .execute(&mut *tx)
+            .await?;
         }
         let receipt = self
             .sync
@@ -187,18 +208,16 @@ impl DomainServices {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<(String, SongItem, i64)>, ServiceError> {
-        // Answered while its track can still be playing: from the last
-        // now-playing received, its duration and a margin. A client paused for
-        // longer than that announces the track again when it resumes.
+        // Answered while its track can still be playing: until the end fixed
+        // when it was received, from its duration and a margin. A client
+        // paused for longer than that announces the track again when it
+        // resumes.
         let rows = sqlx::query(
             "SELECT a.username, n.track_id, n.started_at FROM now_playing n \
-             JOIN account a ON a.id=n.user_id JOIN track t ON t.id=n.track_id \
-             WHERE a.disabled=0 \
-               AND n.updated_at + COALESCE(NULLIF(t.duration_ms, 0), ?) + ? > ? \
+             JOIN account a ON a.id=n.user_id \
+             WHERE a.disabled=0 AND n.expires_at > ? \
              ORDER BY n.started_at DESC",
         )
-        .bind(NOW_PLAYING_UNKNOWN_DURATION_MS)
-        .bind(NOW_PLAYING_MARGIN_MS)
         .bind(now_ms())
         .fetch_all(self.db.pool())
         .await?;
