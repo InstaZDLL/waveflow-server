@@ -209,8 +209,8 @@ impl DomainServices {
         user_id: Uuid,
     ) -> Result<Vec<(String, SongItem, i64)>, ServiceError> {
         // Answered while its track can still be playing: until the end fixed
-        // when it was received, from its duration and a margin. A client
-        // paused for longer than that announces the track again when it
+        // when it was received, from its duration and a margin. Pauses use
+        // up the margin, so a client announces the track again whenever it
         // resumes.
         let rows = sqlx::query(
             "SELECT a.username, n.track_id, n.started_at FROM now_playing n \
