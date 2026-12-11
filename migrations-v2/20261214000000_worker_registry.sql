@@ -8,8 +8,10 @@ CREATE TABLE worker (
     name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 64),
     -- What keeps names unique: the name folded by the server, NFKC and lower
     -- case over all of Unicode. Not `lower(name)`, which SQLite folds over
-    -- ASCII alone, so `Élodie` and `élodie` were two names.
-    name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) BETWEEN 1 AND 256),
+    -- ASCII alone, so `Élodie` and `élodie` were two names. No upper bound:
+    -- the name is bounded, and NFKC can make a key of a valid name many times
+    -- longer (U+FDFA alone becomes eighteen characters).
+    name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) >= 1),
     description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 500),
     token_hash BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
     -- How many jobs it may hold at once (RFC-033 decision 5).

@@ -589,6 +589,25 @@ async fn the_registry_is_an_administrators_and_holds_its_bounds() {
     assert_eq!(renamed.status(), StatusCode::CONFLICT);
     assert_eq!(accented["name"], "Élodie");
 
+    // A valid name whose key NFKC makes far longer than the name itself:
+    // registered, and still unique.
+    let expanding = "\u{FDFA}".repeat(15);
+    register(
+        &router,
+        &admin_token,
+        serde_json::json!({"name": expanding}),
+    )
+    .await;
+    let again = send_json(
+        &router,
+        "POST",
+        "/api/v2/admin/workers",
+        &admin_token,
+        Some(serde_json::json!({"name": expanding})),
+    )
+    .await;
+    assert_eq!(again.status(), StatusCode::CONFLICT);
+
     for body in [
         serde_json::json!({"name": "   "}),
         serde_json::json!({"name": "n".repeat(65)}),
