@@ -417,21 +417,28 @@ async fn still_entitled(
     Ok(live.is_none().then_some(WorkerRefusal::SessionGone))
 }
 
-/// What two worker names are compared by: trimmed, NFKC, then folded — upper
-/// case and back to lower — and NFKC again, over all of Unicode.
+/// What two worker names are compared by: trimmed and NFKC, then folded —
+/// upper case, back to lower, NFKC — until a round changes nothing, over all
+/// of Unicode.
 ///
 /// `Élodie`, `élodie` and an `e` followed by a combining accent are one name;
-/// so are `Σ`, `σ` and the final `ς`, and `Straße` and `STRASSE`, which lower
-/// case alone keeps apart. SQLite's own `lower` folds ASCII alone.
+/// so are `Σ`, `σ` and the final `ς`, and `Straße`, `STRASSE` and `STRAẞE`,
+/// which lower case alone keeps apart. One round is not enough: the capital
+/// `ẞ` has no upper case of its own, so it only reaches `ss` once a first
+/// round has made it `ß`. SQLite's own `lower` folds ASCII alone.
 pub fn worker_name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    name.trim()
-        .nfkc()
-        .collect::<String>()
-        .to_uppercase()
-        .to_lowercase()
-        .nfkc()
-        .collect()
+    let mut key: String = name.trim().nfkc().collect();
+    // A fold maps every character to a stable form within two rounds; the
+    // bound only keeps a pathological input from looping.
+    for _ in 0..4 {
+        let next: String = key.to_uppercase().to_lowercase().nfkc().collect();
+        if next == key {
+            break;
+        }
+        key = next;
+    }
+    key
 }
 
 fn worker_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkerRecord, sqlx::Error> {

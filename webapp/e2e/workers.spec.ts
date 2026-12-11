@@ -119,3 +119,24 @@ test("keeps a deleted worker gone when the registry cannot be read again", async
   ).toBeVisible();
   expect(workers.writes).toEqual(["DELETE /api/v2/admin/workers/worker-clips"]);
 });
+
+/**
+ * A token shown here and then replaced from another panel no longer works:
+ * once the registry shows the newer one, it is not left on offer to copy.
+ */
+test("drops a shown token another rotation replaced", async ({ page }) => {
+  workers.enabled = true;
+  workers.list = [seenWorker("clips")];
+  await page.goto("/admin");
+  const panel = page.locator(".workers-panel");
+  const row = panel.getByRole("listitem").filter({ hasText: "clips" });
+  await row.getByRole("button", { name: "New token: clips" }).click();
+  await expect(panel.locator(".secret-output")).toHaveText(
+    "wfw_fixture-token-1",
+  );
+
+  workers.list[0].token_issued_at += 1;
+  await row.getByRole("button", { name: "Disable: clips" }).click();
+  await expect(row.getByText("disabled")).toBeVisible();
+  await expect(panel.locator(".secret-output")).toHaveCount(0);
+});

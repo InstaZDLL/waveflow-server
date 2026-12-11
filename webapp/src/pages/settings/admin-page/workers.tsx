@@ -20,9 +20,11 @@ import { useI18n } from "../../../state/i18n";
 
 /**
  * A token just issued, and the worker it belongs to — by id, since a name can
- * pass from one worker to another while the token is still on screen.
+ * pass from one worker to another while the token is still on screen — with
+ * when it was issued, so a later rotation, made here or in another panel, is
+ * seen to have replaced it.
  */
-type Issued = { id: string; name: string; secret: string };
+type Issued = { id: string; name: string; secret: string; issuedAt: number };
 
 export function WorkersPanel() {
   const { t } = useI18n();
@@ -64,6 +66,7 @@ export function WorkersPanel() {
         id: created.id,
         name: created.name,
         secret: created.secret,
+        issuedAt: created.token_issued_at,
       });
     });
   }
@@ -87,8 +90,18 @@ export function WorkersPanel() {
         id: rotated.id,
         name: rotated.name,
         secret,
+        issuedAt: rotated.token_issued_at,
       });
     });
+  }
+
+  /**
+   * Whether the registry shows a token issued after this one: it no longer
+   * works, and offering it to copy would install a dead credential.
+   */
+  function replaced(token: Issued) {
+    const current = registry?.workers.find((worker) => worker.id === token.id);
+    return current !== undefined && current.token_issued_at > token.issuedAt;
   }
 
   return (
@@ -123,7 +136,7 @@ export function WorkersPanel() {
           {failure}
         </p>
       ) : null}
-      {issued ? (
+      {issued && !replaced(issued) ? (
         <p className="notice">
           {t("workers.tokenOnce", {
             // Named as the registry now names it, which a rename since does

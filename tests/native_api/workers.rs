@@ -708,6 +708,8 @@ async fn the_registry_is_an_administrators_and_holds_its_bounds() {
         "σ",
         "Strasse",
         "STRASSE",
+        // The capital eszett, which has no upper case of its own.
+        "STRAẞE",
     ] {
         let taken = send_json(
             &router,
