@@ -14,6 +14,7 @@ import {
   listDirectoryStations,
   type RadioStation,
 } from "../../api";
+import { sessionGeneration } from "../../api/client";
 import {
   radioDirectoryCountriesQuery,
   radioDirectoryStatusQuery,
@@ -124,8 +125,13 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
     addingNow.current = true;
     setAdding(station.id);
     setAddError(null);
+    // Whose list this add is for: an answer that arrives after the session
+    // changed belongs to an account no longer here, and the cache is now the
+    // next account's.
+    const generation = sessionGeneration;
     try {
       const created = await addDirectoryStation(station.id);
+      if (generation !== sessionGeneration) return;
       // Kept at once, before the buttons are given back: the list is read
       // again below, and until it answers the station would look addable a
       // second time.
@@ -135,6 +141,7 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
       );
       reloadKept();
     } catch (failure) {
+      if (generation !== sessionGeneration) return;
       setAddError(
         failure instanceof ApiError && failure.status === 409
           ? t("radio.full")

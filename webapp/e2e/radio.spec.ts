@@ -7,9 +7,11 @@ import {
   expectNoWcagViolations,
 } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
+import { session } from "./fixtures/catalogue";
 import { PIXEL, silentWav } from "./fixtures/media";
 import {
   elements,
+  FIP,
   NOVA,
   navigateWithin,
   serveRadioDirectory,
@@ -648,6 +650,83 @@ test("finds a station in the directory and keeps it", async ({ page }) => {
 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
   await expectNoWcagViolations(page);
+});
+
+test("an add answered after the account changed stays with its account", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  await serveRadioDirectory(page);
+  // The first account's add is held until the next account has signed in.
+  let answerAdd = () => {};
+  const addHeld = new Promise<void>((resolve) => {
+    answerAdd = resolve;
+  });
+  let addAnswered = false;
+  await page.route("**/api/v2/radio/directory/stations/*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await addHeld;
+    await route.fulfill({
+      status: 201,
+      json: {
+        id: "first-account-station",
+        name: "FIP",
+        stream_url: FIP,
+        homepage_url: null,
+        image_url: null,
+        artwork_hash: null,
+        created_at: 1_700_000_000_000,
+        updated_at: 1_700_000_000_000,
+      },
+    });
+    addAnswered = true;
+  });
+  await page.route("**/api/v2/web/auth/login", async (route) => {
+    await route.fulfill({ json: session });
+  });
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  const fip = section
+    .getByRole("list", { name: "Directory stations" })
+    .getByRole("listitem")
+    .filter({ hasText: "FIP" });
+  await fip.getByRole("button", { name: "Add" }).click();
+
+  // Dispatched rather than clicked: the sidebar's footer sits under the
+  // fixed player bar at this viewport.
+  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await expect(page).toHaveURL(/\/login$/);
+  // The next account's list is held too, so nothing but the late answer could
+  // put a station in it.
+  let answerList = () => {};
+  const listHeld = new Promise<void>((resolve) => {
+    answerList = resolve;
+  });
+  await page.route("**/api/v2/radio-stations", async (route) => {
+    await listHeld;
+    await route.fallback();
+  });
+  await page.getByLabel("Username").fill("nocturne");
+  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "Radio" })
+    .click();
+  // The page waits on the held list, so the address is what says it is open.
+  await expect(page).toHaveURL(/\/radio$/);
+
+  answerAdd();
+  await expect.poll(() => addAnswered).toBe(true);
+  const kept = page.getByRole("list", { name: "Stations", exact: true });
+  // Given the time a render takes, it must still not be there.
+  await page.waitForTimeout(500);
+  await expect(kept).toHaveCount(0);
+  answerList();
+  await expect(
+    page.getByText("No stations yet. Add one to keep it here."),
+  ).toBeVisible();
+  await expect(kept).toHaveCount(0);
 });
 
 test("a directory that fails a list keeps what it showed and asks again", async ({
