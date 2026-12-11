@@ -111,6 +111,86 @@ main.workspace {
   font-size: var(--text-xs);
 }
 
+/* The radio directory, below the account's own stations: filters on one
+   line where there is room, then one row per station with its two buttons. */
+.radio-directory {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-12);
+}
+
+.radio-directory h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.radio-directory > p {
+  margin: 0;
+}
+
+.directory-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.directory-filters button {
+  justify-self: start;
+}
+
+.directory-filters label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+/* A list is as wide as its longest option, and the directory's longest
+   country is wider than a phone: it takes its column's width instead. */
+.directory-filters select {
+  width: 100%;
+  min-width: 0;
+}
+
+.directory-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.directory-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.directory-copy {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.directory-copy > .muted {
+  font-size: var(--text-xs);
+}
+
+/* A station's note says why it cannot play; it wraps rather than lose that. */
+.directory-copy strong,
+.directory-copy > .muted:not(.station-note) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 /* A card's "⋯": quiet until it is pointed at, a full target all the same. */
 .action-menu-button {
   display: grid;

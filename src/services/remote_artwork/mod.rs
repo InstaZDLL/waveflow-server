@@ -30,21 +30,37 @@ pub const STATION_IMAGE_FETCHES_PER_HOUR: u32 = 10;
 
 const BUDGET_WINDOW_MS: i64 = 60 * 60 * 1000;
 
-/// The hourly fetch budget, per account. In memory: a restart refills it,
-/// which costs at most one more hour's worth.
-#[derive(Clone, Default)]
+/// An hourly budget of requests to another host, per account. In memory: a
+/// restart refills it, which costs at most one more hour's worth.
+#[derive(Clone)]
 pub(super) struct FetchBudget {
+    per_hour: u32,
     spent: Arc<dashmap::DashMap<Uuid, (i64, u32)>>,
 }
 
+impl Default for FetchBudget {
+    /// The station images' budget.
+    fn default() -> Self {
+        Self::per_hour(STATION_IMAGE_FETCHES_PER_HOUR)
+    }
+}
+
 impl FetchBudget {
+    /// A budget of `per_hour` requests an hour for each account.
+    pub(super) fn per_hour(per_hour: u32) -> Self {
+        Self {
+            per_hour,
+            spent: Arc::default(),
+        }
+    }
+
     /// Whether `account` may start one more fetch at `now`, counting it if so.
     pub(super) fn take(&self, account: Uuid, now: i64) -> bool {
         let mut entry = self.spent.entry(account).or_insert((now, 0));
         if now.saturating_sub(entry.0) >= BUDGET_WINDOW_MS {
             *entry = (now, 0);
         }
-        if entry.1 >= STATION_IMAGE_FETCHES_PER_HOUR {
+        if entry.1 >= self.per_hour {
             return false;
         }
         entry.1 += 1;

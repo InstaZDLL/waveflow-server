@@ -46,6 +46,70 @@ pub struct RadioStationItem {
     pub updated_at: i64,
 }
 
+/// Whether the radio directory can be browsed on this server.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RadioDirectoryStatus {
+    /// `WAVEFLOW_RADIO_DIRECTORY`: off by default.
+    pub enabled: bool,
+}
+
+/// A station found in the radio directory, not yet in any list.
+///
+/// Held to the rules a typed station is held to before it is listed: a result
+/// whose name or stream address a station could not be saved with is left
+/// out, so adding one cannot fail on what it carries.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DirectoryStationItem {
+    /// The directory's own id, which adding the station names.
+    pub id: Uuid,
+    pub name: String,
+    /// What a player is pointed at: the address the directory's checker
+    /// reached, or the one submitted when it reached none.
+    pub stream_url: String,
+    pub homepage_url: Option<String>,
+    /// The station's image on its own host. Not fetched while browsing — a
+    /// client shows its default symbol — and fetched once, as a typed
+    /// station's is, when the station is added.
+    pub image_url: Option<String>,
+    /// ISO 3166-1 alpha-2, upper case.
+    pub country_code: Option<String>,
+    /// Genre tags, at most five, as the directory spells them.
+    pub tags: Vec<String>,
+    /// `MP3`, `AAC`, `OGG`… as the directory names it.
+    pub codec: Option<String>,
+    /// In kbit/s, when known.
+    pub bitrate: Option<u32>,
+    /// HLS (`.m3u8`): not every browser plays it natively, so a web client
+    /// asks its player and marks the station rather than offering it where it
+    /// would fail.
+    pub hls: bool,
+}
+
+/// One page of directory stations.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DirectoryStationPage {
+    pub stations: Vec<DirectoryStationItem>,
+    /// Whether asking with the next offset may list more.
+    pub has_more: bool,
+}
+
+/// A genre tag of the radio directory.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DirectoryTagItem {
+    pub name: String,
+    pub station_count: u32,
+}
+
+/// A country of the radio directory.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DirectoryCountryItem {
+    /// ISO 3166-1 alpha-2, upper case: what the station list is filtered by.
+    pub code: String,
+    /// The directory's English name for it.
+    pub name: String,
+    pub station_count: u32,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct QueueItem {
     pub current: Option<Uuid>,

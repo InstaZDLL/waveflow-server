@@ -849,6 +849,53 @@ next ask tries again.
 **What it logs.** A verdict, such as `answered HTTP 503` — never the request
 URL, which carries the title and the artist.
 
+## Switching the radio directory on
+
+**Off by default, and an upgrade leaves it off.**
+[radio-browser.info](https://www.radio-browser.info) is a free directory of
+internet radio stations that needs no key. With it switched on, the web
+client's Radio page lists the most played and trending stations, by genre, by
+country or by name, and a member plays one or adds it to their stations in one
+click. Typing a station's address still works either way.
+
+```bash
+WAVEFLOW_RADIO_DIRECTORY=true
+```
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `WAVEFLOW_RADIO_DIRECTORY` | `false` | The switch |
+| `WAVEFLOW_RADIO_DIRECTORY_CACHE_MINUTES` | 30 | How long an answer is kept before the directory is asked again |
+| `WAVEFLOW_RADIO_DIRECTORY_REQUEST_TIMEOUT_SECS` | 10 | How long one request may take before it counts as unanswered; at most 120 |
+
+One question to the directory tries up to three hosts in turn, and all of it,
+the wait for a turn included, ends within twice the request timeout: a host
+after the first is asked only while some of that is left, so slow first hosts
+can leave the last one unasked. The routes that ask it allow that much on top
+of `WAVEFLOW_REQUEST_TIMEOUT_SECS`, so the route never ends the question first.
+Each account may send the directory 200 questions an hour; a page or station
+the server already holds costs none, so a person browsing never meets the
+bound, and a script varying its search cannot have the server relay every one.
+
+**What the server starts contacting.** `all.api.radio-browser.info`, for the
+list of its mirrors, then those mirrors — each a name under
+`.api.radio-browser.info` — over https, and only when somebody browses the
+directory. Each request carries what was filtered or searched for and a
+User-Agent naming this project; no redirect is followed, an answer over 1 MiB
+is refused, and at most two requests run at once. The browser never contacts
+the directory. [`privacy.md`](privacy.md) lists exactly what is sent.
+
+**What an added station is.** The same station a typed one is: in the
+account's list of at most 500, played by every client, Subsonic ones
+included, and its image fetched once under `WAVEFLOW_REMOTE_ARTWORK`. The web
+client marks an HLS station (`.m3u8`) in a browser that does not play HLS, and
+a clear-text stream on a page served over https, rather than offering one it
+cannot play.
+
+**What it stores and logs.** Nothing on disk until a station is added; the
+answers are held in memory. The log holds a verdict, such as a refused status
+— never the request, which carries what was searched for.
+
 ## Switching podcasts on
 
 **Off by default, and an upgrade leaves it off.**

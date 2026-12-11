@@ -70,6 +70,36 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.actions": "Acciones de {name}",
   "radio.confirmDelete":
     "¿Eliminar la emisora “{name}”? Se borrarán su dirección y su imagen.",
+  "radio.directory.title": "Buscar una emisora",
+  "radio.directory.detail":
+    "Del directorio radio-browser.info, consultado por este servidor y no por tu navegador.",
+  "radio.directory.search": "Nombre de la emisora",
+  "radio.directory.order": "Orden",
+  "radio.directory.popular": "Más escuchadas",
+  "radio.directory.trending": "Tendencias",
+  "radio.directory.genre": "Género",
+  "radio.directory.anyGenre": "Todos los géneros",
+  "radio.directory.country": "País",
+  "radio.directory.anyCountry": "Todos los países",
+  "radio.directory.find": "Buscar",
+  "radio.directory.results": "Emisoras del directorio",
+  "radio.directory.loading": "Buscando en el directorio…",
+  "radio.directory.none": "Ninguna emisora coincide.",
+  "radio.directory.unreached":
+    "El directorio no respondió. Inténtalo de nuevo en un momento.",
+  "radio.directory.hls": "Flujo HLS: este navegador no puede reproducirlo.",
+  "radio.directory.add": "Añadir",
+  "radio.directory.adding": "Añadiendo…",
+  "radio.directory.kept": "En tus emisoras",
+  "radio.directory.addError": "No se pudo añadir la emisora.",
+  "radio.directory.changed":
+    "Esta emisora ha cambiado en el directorio. La lista se ha actualizado.",
+  "radio.directory.budgetSpent":
+    "Has buscado mucho en el directorio esta hora. Inténtalo más tarde.",
+  "radio.directory.more": "Cargar más",
+  "radio.directory.filtersUnreached":
+    "No se pudieron cargar los géneros y los países.",
+  "radio.directory.retry": "Reintentar",
   "offline.kicker": "En este navegador",
   "offline.title": "Disponible sin conexión",
   "offline.detail":

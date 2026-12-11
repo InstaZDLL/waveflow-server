@@ -7,11 +7,14 @@ import {
   expectNoWcagViolations,
 } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
+import { session } from "./fixtures/catalogue";
 import { PIXEL, silentWav } from "./fixtures/media";
 import {
   elements,
+  FIP,
   NOVA,
   navigateWithin,
+  serveRadioDirectory,
   serveStationAndQueue,
 } from "./fixtures/radio";
 import { mock } from "./fixtures/state";
@@ -552,4 +555,287 @@ test("stops a live station when the listener signs out", async ({
   await expect
     .poll(async () => (await elements(page)).station?.paused)
     .toBe(true);
+});
+
+/**
+ * The radio directory: browsed through this server, filtered, paged, and a
+ * result added as an ordinary station — and one this browser cannot play
+ * marked rather than offered.
+ */
+test("a long country name does not widen the page", async ({ page }) => {
+  // A list is as wide as its longest option, and this one is wider than a
+  // phone.
+  await serveRadioDirectory(page);
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  await expect(
+    section.getByLabel("Country").locator('option[value="GB"]'),
+  ).toBeAttached();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBe(0);
+});
+
+test("finds a station in the directory and keeps it", async ({ page }) => {
+  const directory = await serveRadioDirectory(page);
+  // Before the page loads: the theme is read once, as it opens.
+  await chooseLightTheme(page);
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  await expect(section).toBeVisible();
+  const results = section.getByRole("list", { name: "Directory stations" });
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+  expect(directory.asked).toEqual(["?order=popular"]);
+  // The HLS station is marked, and neither played nor added from here.
+  const hls = results.getByRole("listitem").filter({ hasText: "Live HLS" });
+  await expect(
+    hls.getByText("HLS stream: this browser cannot play it."),
+  ).toBeVisible();
+  await expect(hls.getByRole("button", { name: "Add" })).toBeDisabled();
+  await expect(
+    hls.getByRole("button", { name: "Listen to Live HLS" }),
+  ).toBeDisabled();
+
+  // Filters reach the server as asked.
+  await section.getByLabel("Genre").selectOption("jazz");
+  await section.getByLabel("Country").selectOption("FR");
+  await section.getByLabel("Station name").fill("fip");
+  await section.getByRole("button", { name: "Find" }).click();
+  await expect
+    .poll(() => directory.asked.at(-1))
+    .toBe("?order=popular&tag=jazz&country=FR&q=fip");
+
+  // The next page is asked for by offset, and added below.
+  await section.getByRole("button", { name: "Load more" }).click();
+  await expect(results.getByText("More Jazz")).toBeVisible();
+  expect(directory.asked.at(-1)).toBe(
+    "?order=popular&tag=jazz&country=FR&q=fip&offset=50",
+  );
+  await expect(section.getByRole("button", { name: "Load more" })).toHaveCount(
+    0,
+  );
+
+  // Adding makes an ordinary station, and the result says it is kept — at
+  // once, not when the list of stations is read again, which is slow here:
+  // until then it would look addable a second time.
+  await page.route("**/api/v2/radio-stations", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.fallback();
+  });
+  const fip = results.getByRole("listitem").filter({ hasText: "FIP" });
+  await fip.getByRole("button", { name: "Add" }).click();
+  await expect(
+    fip.getByRole("button", { name: "In your stations" }),
+  ).toBeDisabled({ timeout: 1_000 });
+  expect(directory.added).toEqual([directory.fipId]);
+  await expect(
+    page
+      .getByRole("list", { name: "Stations", exact: true })
+      .getByText("FIP", { exact: true }),
+  ).toBeVisible();
+
+  // A station from the second page is added as itself, not as the first's.
+  const more = results.getByRole("listitem").filter({ hasText: "More Jazz" });
+  await more.getByRole("button", { name: "Add" }).click();
+  await expect(
+    more.getByRole("button", { name: "In your stations" }),
+  ).toBeDisabled();
+  await expect(
+    page
+      .getByRole("list", { name: "Stations", exact: true })
+      .getByText("More Jazz", { exact: true }),
+  ).toBeVisible();
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
+  await expectNoWcagViolations(page);
+});
+
+test("an add answered after the account changed stays with its account", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  await serveRadioDirectory(page);
+  // The first account's add is held until the next account has signed in.
+  let answerAdd = () => {};
+  const addHeld = new Promise<void>((resolve) => {
+    answerAdd = resolve;
+  });
+  let addAnswered = false;
+  await page.route("**/api/v2/radio/directory/stations/*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await addHeld;
+    await route.fulfill({
+      status: 201,
+      json: {
+        id: "first-account-station",
+        name: "FIP",
+        stream_url: FIP,
+        homepage_url: null,
+        image_url: null,
+        artwork_hash: null,
+        created_at: 1_700_000_000_000,
+        updated_at: 1_700_000_000_000,
+      },
+    });
+    addAnswered = true;
+  });
+  await page.route("**/api/v2/web/auth/login", async (route) => {
+    await route.fulfill({ json: session });
+  });
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  const fip = section
+    .getByRole("list", { name: "Directory stations" })
+    .getByRole("listitem")
+    .filter({ hasText: "FIP" });
+  await fip.getByRole("button", { name: "Add" }).click();
+
+  // Dispatched rather than clicked: the sidebar's footer sits under the
+  // fixed player bar at this viewport.
+  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await expect(page).toHaveURL(/\/login$/);
+  // The next account's list is held too, so nothing but the late answer could
+  // put a station in it.
+  let answerList = () => {};
+  const listHeld = new Promise<void>((resolve) => {
+    answerList = resolve;
+  });
+  await page.route("**/api/v2/radio-stations", async (route) => {
+    await listHeld;
+    await route.fallback();
+  });
+  await page.getByLabel("Username").fill("nocturne");
+  await page.getByLabel("Password").fill("correct horse battery staple");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "Radio" })
+    .click();
+  // The page waits on the held list, so the address is what says it is open.
+  await expect(page).toHaveURL(/\/radio$/);
+
+  answerAdd();
+  await expect.poll(() => addAnswered).toBe(true);
+  const kept = page.getByRole("list", { name: "Stations", exact: true });
+  // Given the time a render takes, it must still not be there.
+  await page.waitForTimeout(500);
+  await expect(kept).toHaveCount(0);
+  answerList();
+  await expect(
+    page.getByText("No stations yet. Add one to keep it here."),
+  ).toBeVisible();
+  await expect(kept).toHaveCount(0);
+});
+
+test("a directory that fails a list keeps what it showed and asks again", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("tags");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  const results = section.getByRole("list", { name: "Directory stations" });
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+
+  // The genres did not come: that is said, and they are asked for again.
+  const unlisted = section.getByText(
+    "The genres and countries could not be listed.",
+  );
+  await expect(unlisted).toBeVisible();
+  await section.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    section.getByLabel("Genre").locator('option[value="jazz"]'),
+  ).toBeAttached();
+  await expect(unlisted).toHaveCount(0);
+
+  // A second page that fails leaves the first one in place.
+  directory.failOnce.add("more");
+  await section.getByRole("button", { name: "Load more" }).click();
+  await expect(section.getByRole("alert")).toHaveText(
+    "The directory did not answer. Try again in a moment.",
+  );
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+  await section.getByRole("button", { name: "Load more" }).click();
+  await expect(results.getByText("More Jazz")).toBeVisible();
+  await expect(section.getByRole("alert")).toHaveCount(0);
+});
+
+test("a directory not reached says so and is asked again on request", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("status");
+  directory.failOnce.add("stations");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+
+  // Whether the directory is on could not be read: that is said, not hidden.
+  await expect(section.getByRole("alert")).toHaveText(
+    /The directory did not answer/,
+  );
+  await section.getByRole("button", { name: "Try again" }).click();
+  await expect(section.getByLabel("Genre")).toBeVisible();
+
+  // The first page failed; the same search asked again finds it.
+  await expect(section.getByRole("alert")).toHaveText(
+    /The directory did not answer/,
+  );
+  const asked = directory.asked.length;
+  await section.getByRole("button", { name: "Find", exact: true }).click();
+  const results = section.getByRole("list", { name: "Directory stations" });
+  await expect(results.getByText("FIP", { exact: true })).toBeVisible();
+  expect(directory.asked.length).toBe(asked + 1);
+});
+
+test("a station the directory changed is not added, and the list is shown again", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("changed");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  const results = section.getByRole("list", { name: "Directory stations" });
+  const fip = results.getByRole("listitem").filter({ hasText: "FIP" });
+  await expect(fip).toBeVisible();
+  const asked = directory.asked.length;
+
+  // The list read again fails too: that is said, not "refreshed", and it is
+  // read again on request.
+  directory.failOnce.add("stations");
+  await fip.getByRole("button", { name: "Add", exact: true }).click();
+  const alert = section.getByRole("alert");
+  await expect(alert).toContainText(
+    "The directory did not answer. Try again in a moment.",
+  );
+  await expect(alert).not.toContainText("refreshed");
+  expect(directory.asked.length).toBe(asked + 1);
+  // Sent with the address it was shown with, and nothing was kept.
+  expect(directory.addedWith).toEqual([FIP]);
+  expect(directory.added).toEqual([]);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveText(
+    "This station changed in the directory. The list has been refreshed.",
+  );
+  expect(directory.asked.length).toBe(asked + 2);
+
+  // Shown again, it is added.
+  await fip.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(
+    fip.getByRole("button", { name: "In your stations" }),
+  ).toBeVisible();
+  expect(directory.added).toEqual([directory.fipId]);
+});
+
+test("an account past its hour's searches is told to wait, not to retry", async ({
+  page,
+}) => {
+  const directory = await serveRadioDirectory(page);
+  directory.failOnce.add("spent");
+  await page.goto("/radio");
+  const section = page.getByRole("region", { name: "Find a station" });
+  await expect(section.getByRole("alert")).toHaveText(
+    /You have searched the directory a lot this hour\. Try again later\./,
+  );
 });

@@ -66,6 +66,36 @@ export const player = {
   "radio.actions": "Actions for {name}",
   "radio.confirmDelete":
     "Delete the station “{name}”? Its address and image are forgotten.",
+  "radio.directory.title": "Find a station",
+  "radio.directory.detail":
+    "From the radio-browser.info directory, asked by this server rather than your browser.",
+  "radio.directory.search": "Station name",
+  "radio.directory.order": "Order",
+  "radio.directory.popular": "Most played",
+  "radio.directory.trending": "Trending",
+  "radio.directory.genre": "Genre",
+  "radio.directory.anyGenre": "Any genre",
+  "radio.directory.country": "Country",
+  "radio.directory.anyCountry": "Any country",
+  "radio.directory.find": "Find",
+  "radio.directory.results": "Directory stations",
+  "radio.directory.loading": "Looking in the directory…",
+  "radio.directory.none": "No station matches.",
+  "radio.directory.unreached":
+    "The directory did not answer. Try again in a moment.",
+  "radio.directory.hls": "HLS stream: this browser cannot play it.",
+  "radio.directory.add": "Add",
+  "radio.directory.adding": "Adding…",
+  "radio.directory.kept": "In your stations",
+  "radio.directory.addError": "The station could not be added.",
+  "radio.directory.changed":
+    "This station changed in the directory. The list has been refreshed.",
+  "radio.directory.budgetSpent":
+    "You have searched the directory a lot this hour. Try again later.",
+  "radio.directory.more": "Load more",
+  "radio.directory.filtersUnreached":
+    "The genres and countries could not be listed.",
+  "radio.directory.retry": "Try again",
   "offline.kicker": "In this browser",
   "offline.title": "Kept for offline",
   "offline.detail":

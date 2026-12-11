@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isBlockedAsMixedContent, isPlayableAddress } from "./radio-page";
+import { isBlockedAsMixedContent, isPlayableAddress } from "./radio-address";
 
 describe("a station address", () => {
   it("is absolute http or https, as the server also insists", () => {
@@ -28,6 +28,10 @@ describe("a clear-text stream on a TLS page", () => {
   it("is named as blocked only where the browser will block it", () => {
     expect(
       isBlockedAsMixedContent("http://radio.example.org/s", "https:"),
+    ).toBe(true);
+    // The browser reads the scheme in any case, and blocks it all the same.
+    expect(
+      isBlockedAsMixedContent("HTTP://radio.example.org/s", "https:"),
     ).toBe(true);
     // The same address is fine on a page served in clear text, which is how a
     // server on a home network is usually reached.

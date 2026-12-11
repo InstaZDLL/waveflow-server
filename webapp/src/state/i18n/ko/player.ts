@@ -69,6 +69,35 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.actions": "{name} 작업",
   "radio.confirmDelete":
     "‘{name}’ 방송국을 삭제할까요? 주소와 이미지가 함께 지워져요.",
+  "radio.directory.title": "방송국 찾기",
+  "radio.directory.detail":
+    "radio-browser.info 디렉터리에서 가져와요. 브라우저가 아니라 이 서버가 조회해요.",
+  "radio.directory.search": "방송국 이름",
+  "radio.directory.order": "정렬",
+  "radio.directory.popular": "많이 듣는 순",
+  "radio.directory.trending": "인기 급상승",
+  "radio.directory.genre": "장르",
+  "radio.directory.anyGenre": "모든 장르",
+  "radio.directory.country": "국가",
+  "radio.directory.anyCountry": "모든 국가",
+  "radio.directory.find": "찾기",
+  "radio.directory.results": "디렉터리 방송국",
+  "radio.directory.loading": "디렉터리에서 찾는 중…",
+  "radio.directory.none": "일치하는 방송국이 없어요.",
+  "radio.directory.unreached":
+    "디렉터리가 응답하지 않았어요. 잠시 후 다시 시도해 주세요.",
+  "radio.directory.hls": "HLS 스트림: 이 브라우저에서는 재생할 수 없어요.",
+  "radio.directory.add": "추가",
+  "radio.directory.adding": "추가하는 중…",
+  "radio.directory.kept": "내 방송국에 있음",
+  "radio.directory.addError": "방송국을 추가하지 못했어요.",
+  "radio.directory.changed":
+    "이 방송국이 디렉터리에서 변경되었어요. 목록을 새로 고쳤어요.",
+  "radio.directory.budgetSpent":
+    "이번 시간에 디렉터리를 많이 검색했어요. 나중에 다시 시도해 주세요.",
+  "radio.directory.more": "더 보기",
+  "radio.directory.filtersUnreached": "장르와 국가를 불러오지 못했어요.",
+  "radio.directory.retry": "다시 시도",
   "offline.kicker": "이 브라우저에서",
   "offline.title": "오프라인 저장",
   "offline.detail":

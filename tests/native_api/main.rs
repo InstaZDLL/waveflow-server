@@ -42,6 +42,7 @@ mod now_playing;
 mod playlist_summaries;
 mod playlists;
 mod radio;
+mod radio_directory;
 mod scrobbling;
 mod server_update;
 mod tokens;

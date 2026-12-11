@@ -117,6 +117,9 @@ pub struct DomainServices {
     /// Lyrics from LRCLIB — RFC-024. Disabled at construction and placed by
     /// [`Self::use_lyrics_lookup`], like enrichment and for the same reason.
     lyrics_lookup: Arc<std::sync::RwLock<crate::remote::lrclib::LyricsLookup>>,
+    /// The radio-browser.info directory. Disabled at construction and placed
+    /// by [`Self::use_radio_directory`], like the lyrics lookup.
+    radio_directory: Arc<std::sync::RwLock<crate::remote::radio_browser::RadioDirectory>>,
     /// Podcasts (RFC-025): the settings, and the one download permit and one
     /// refresh lock the background work shares.
     podcasts: podcasts::PodcastRuntime,
@@ -125,6 +128,9 @@ pub struct DomainServices {
     remote_artwork: crate::config::RemoteArtworkSettings,
     /// How many station images each account has had fetched this hour.
     station_images: remote_artwork::FetchBudget,
+    /// How many questions each account has had sent to the radio directory
+    /// this hour.
+    directory_asks: remote_artwork::FetchBudget,
     /// Smart playlists (RFC-025): what each reader was last shown, the
     /// evaluation counter and the evaluation budget.
     smart: smart_playlists::SmartRuntime,
@@ -265,8 +271,9 @@ pub use model::{
     library::{LibraryEvent, LibraryEventPage, LibraryMember},
     metadata::{TrackMetadataPatch, TrackOverrideValues, TrackOverrides, TrackSourceTags},
     personal::{
-        BookmarkItem, HistoryItem, QueueItem, RadioStationItem, RatingItem, ShareClear, ShareItem,
-        SyncSnapshotData,
+        BookmarkItem, DirectoryCountryItem, DirectoryStationItem, DirectoryStationPage,
+        DirectoryTagItem, HistoryItem, QueueItem, RadioDirectoryStatus, RadioStationItem,
+        RatingItem, ShareClear, ShareItem, SyncSnapshotData,
     },
     playlists::{
         PlaylistClear, PlaylistImport, PlaylistItem, PlaylistSummary, UnresolvedEntry,
@@ -321,7 +328,7 @@ pub use quality::{
     AnalysisState, QualityAnalysis, QualitySummary, QualityTrack, QualityVerdict,
     QualityVerdictCount, Spectrogram, TrackQuality, TrackQualityDetail,
 };
-pub use radio::StationImage;
+pub use radio::{DirectoryAdd, DirectoryRequest, StationImage, DIRECTORY_ASKS_PER_HOUR};
 pub use scrobbling::{
     ScrobbleDestinationName, ScrobbleDrain, ScrobbleEnvelope, ScrobbleLinkState, ScrobbleProvider,
     ScrobbleTarget, ScrobbleUnavailable, ScrobbleVerdict, UncertainScrobble,
@@ -406,9 +413,13 @@ impl DomainServices {
             lyrics_lookup: Arc::new(std::sync::RwLock::new(
                 crate::remote::lrclib::LyricsLookup::disabled(),
             )),
+            radio_directory: Arc::new(std::sync::RwLock::new(
+                crate::remote::radio_browser::RadioDirectory::disabled(),
+            )),
             podcasts: podcasts::PodcastRuntime::new(config.podcasts.clone()),
             remote_artwork: config.remote_artwork,
             station_images: remote_artwork::FetchBudget::default(),
+            directory_asks: remote_artwork::FetchBudget::per_hour(radio::DIRECTORY_ASKS_PER_HOUR),
             smart: smart_playlists::SmartRuntime::new(config.db_max_connections),
             update: update_check::UpdateRuntime::new(config.update_check.clone()),
         }

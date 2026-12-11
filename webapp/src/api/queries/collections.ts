@@ -5,8 +5,11 @@ import {
   getPlaylist,
   getPodcastChannel,
   getPodcastOverview,
+  getRadioDirectoryStatus,
   getSmartPlaylist,
   listBookmarks,
+  listDirectoryCountries,
+  listDirectoryTags,
   listPlaylistSummaries,
   listRadioStations,
   listShares,
@@ -38,6 +41,33 @@ export const bookmarksQuery = () =>
 
 export const radioStationsQuery = () =>
   queryOptions({ queryKey: ["radio-stations"], queryFn: listRadioStations });
+
+/** Whether the radio directory is on: a setting, so read once a session. */
+export const radioDirectoryStatusQuery = () =>
+  queryOptions({
+    queryKey: ["radio-directory", "status"],
+    queryFn: getRadioDirectoryStatus,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * The directory's tags and countries. The server keeps them for a while, so
+ * a page opened again asks the directory nothing; here they are held for the
+ * session.
+ */
+export const radioDirectoryTagsQuery = () =>
+  queryOptions({
+    queryKey: ["radio-directory", "tags"],
+    queryFn: listDirectoryTags,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+export const radioDirectoryCountriesQuery = () =>
+  queryOptions({
+    queryKey: ["radio-directory", "countries"],
+    queryFn: listDirectoryCountries,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
 /**
  * Smart playlists (RFC-025), counted but not loaded: a listing carries what

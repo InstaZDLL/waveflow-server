@@ -72,6 +72,36 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.actions": "Azioni per {name}",
   "radio.confirmDelete":
     "Eliminare la stazione «{name}»? Il suo indirizzo e la sua immagine verranno rimossi.",
+  "radio.directory.title": "Trova una stazione",
+  "radio.directory.detail":
+    "Dalla directory radio-browser.info, interrogata da questo server e non dal tuo browser.",
+  "radio.directory.search": "Nome della stazione",
+  "radio.directory.order": "Ordine",
+  "radio.directory.popular": "Le più ascoltate",
+  "radio.directory.trending": "Di tendenza",
+  "radio.directory.genre": "Genere",
+  "radio.directory.anyGenre": "Tutti i generi",
+  "radio.directory.country": "Paese",
+  "radio.directory.anyCountry": "Tutti i paesi",
+  "radio.directory.find": "Cerca",
+  "radio.directory.results": "Stazioni della directory",
+  "radio.directory.loading": "Ricerca nella directory…",
+  "radio.directory.none": "Nessuna stazione corrisponde.",
+  "radio.directory.unreached":
+    "La directory non ha risposto. Riprova tra un momento.",
+  "radio.directory.hls": "Flusso HLS: questo browser non può riprodurlo.",
+  "radio.directory.add": "Aggiungi",
+  "radio.directory.adding": "Aggiunta…",
+  "radio.directory.kept": "Tra le tue stazioni",
+  "radio.directory.addError": "Non è stato possibile aggiungere la stazione.",
+  "radio.directory.changed":
+    "Questa stazione è cambiata nella directory. L’elenco è stato aggiornato.",
+  "radio.directory.budgetSpent":
+    "Hai cercato molto nella directory in quest’ora. Riprova più tardi.",
+  "radio.directory.more": "Carica altro",
+  "radio.directory.filtersUnreached":
+    "Non è stato possibile caricare generi e paesi.",
+  "radio.directory.retry": "Riprova",
   "offline.kicker": "In questo browser",
   "offline.title": "Disponibili offline",
   "offline.detail":

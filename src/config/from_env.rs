@@ -12,6 +12,7 @@ use super::pid::{
     parse_pid_spec, PidSpecKind, DEFAULT_PID_ALBUM, DEFAULT_PID_ARTIST, DEFAULT_PID_TRACK,
 };
 use super::podcasts::parse_podcast_settings;
+use super::radio::parse_radio_directory_settings;
 use super::scrobbling::parse_destinations;
 use super::tools::{executable_dir, resolve_tool};
 use super::{
@@ -250,6 +251,7 @@ impl Config {
         let metadata = parse_metadata_settings()?;
         let lyrics = parse_lyrics_settings()?;
         let podcasts = parse_podcast_settings(&data_dir)?;
+        let radio_directory = parse_radio_directory_settings()?;
         let remote_artwork = RemoteArtworkSettings {
             enabled: parse_bool_env("WAVEFLOW_REMOTE_ARTWORK", true)?,
             timeout: Duration::from_secs(20),
@@ -367,6 +369,7 @@ impl Config {
             lyrics,
             podcasts,
             remote_artwork,
+            radio_directory,
             update_check,
             allowed_origins,
             trusted_proxies,

@@ -19,10 +19,17 @@ Going back to 2.5.0 requires restoring a backup.
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
 
-**Two routes are new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
+**Seven routes are new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
 artists by id, up to 500 of each, in the shapes of the browse routes.
 `POST /api/v2/libraries/{library_id}/folders/from-disk` files a library's
-unfiled tracks into folders that mirror their folders on disk.
+unfiled tracks into folders that mirror their folders on disk. Under
+`/api/v2/radio/directory`, `GET` says whether the radio directory is on,
+`GET /stations`, `GET /tags` and `GET /countries` browse it, and
+`POST /stations/{directory_id}` adds one of its stations to the account's
+list. The Subsonic API is unchanged.
+
+**One setting is new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
+server browse radio-browser.info for its members.
 
 ### Security
 
@@ -70,6 +77,17 @@ unfiled tracks into folders that mirror their folders on disk.
   folder cannot be made past the library's 5,000-folder cap, nor under a
   filed folder that has been moved to the sixteenth level: the depth is the
   tree's as it stands, not the disk's.
+- **Find a radio station instead of typing its address.** With
+  `WAVEFLOW_RADIO_DIRECTORY` on, the Radio page lists stations from
+  radio-browser.info, the most played or trending, by genre, by country or by
+  name, and plays one or adds it in one click. The server asks the directory,
+  never the browser, and keeps its answers a while so a list paged back and
+  forth asks nothing again; past that, each account may send it 200
+  questions an hour. An added station is an ordinary one, saved with the
+  address the listener was shown, its image fetched once. A station this browser cannot play, an HLS stream where the
+  browser does not play HLS or a clear-text stream on an https page, is
+  marked rather than offered. Typing an address still works. The privacy and operations guides
+  say what is asked and when.
 
 ### Changed
 

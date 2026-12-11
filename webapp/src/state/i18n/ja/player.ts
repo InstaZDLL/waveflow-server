@@ -73,6 +73,35 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "radio.actions": "{name}の操作",
   "radio.confirmDelete":
     "ステーション「{name}」を削除しますか？アドレスと画像は削除されます。",
+  "radio.directory.title": "ステーションを探す",
+  "radio.directory.detail":
+    "radio-browser.info のディレクトリから。問い合わせるのはブラウザではなくこのサーバーです。",
+  "radio.directory.search": "ステーション名",
+  "radio.directory.order": "並び順",
+  "radio.directory.popular": "よく聴かれている順",
+  "radio.directory.trending": "トレンド",
+  "radio.directory.genre": "ジャンル",
+  "radio.directory.anyGenre": "すべてのジャンル",
+  "radio.directory.country": "国",
+  "radio.directory.anyCountry": "すべての国",
+  "radio.directory.find": "検索",
+  "radio.directory.results": "ディレクトリのステーション",
+  "radio.directory.loading": "ディレクトリを検索中…",
+  "radio.directory.none": "一致するステーションはありません。",
+  "radio.directory.unreached":
+    "ディレクトリから応答がありません。しばらくしてからもう一度お試しください。",
+  "radio.directory.hls": "HLS ストリーム：このブラウザでは再生できません。",
+  "radio.directory.add": "追加",
+  "radio.directory.adding": "追加中…",
+  "radio.directory.kept": "登録済み",
+  "radio.directory.addError": "ステーションを追加できませんでした。",
+  "radio.directory.changed":
+    "このステーションはディレクトリで変更されました。一覧を更新しました。",
+  "radio.directory.budgetSpent":
+    "この1時間にディレクトリを何度も検索しました。しばらくしてから再試行してください。",
+  "radio.directory.more": "さらに読み込む",
+  "radio.directory.filtersUnreached": "ジャンルと国を読み込めませんでした。",
+  "radio.directory.retry": "再試行",
   "offline.kicker": "このブラウザ内",
   "offline.title": "オフライン用に保存",
   "offline.detail":

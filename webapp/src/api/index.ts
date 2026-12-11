@@ -89,6 +89,7 @@ export {
   ORIGIN_REJECTED,
   onSessionOwner,
   SETUP_TOKEN_REJECTED,
+  sessionGeneration,
   setupRequired,
 } from "./client";
 export type { ClipSummary } from "./clip";
@@ -253,10 +254,25 @@ export {
   requestQualityAnalysis,
   spectrogramUrl,
 } from "./quality";
-export type { RadioStation, RadioStationDraft } from "./radio";
+export type {
+  DirectoryCountry,
+  DirectoryFilter,
+  DirectoryStation,
+  DirectoryStationPage,
+  DirectoryTag,
+  RadioDirectoryStatus,
+  RadioStation,
+  RadioStationDraft,
+} from "./radio";
 export {
+  addDirectoryStation,
   createRadioStation,
+  DIRECTORY_PAGE_SIZE,
   deleteRadioStation,
+  getRadioDirectoryStatus,
+  listDirectoryCountries,
+  listDirectoryStations,
+  listDirectoryTags,
   listRadioStations,
   replaceRadioStation,
 } from "./radio";

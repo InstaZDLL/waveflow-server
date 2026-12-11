@@ -14,6 +14,7 @@ mod metadata;
 mod oidc;
 mod pid;
 mod podcasts;
+mod radio;
 mod scrobbling;
 mod tools;
 mod update_check;
@@ -25,6 +26,7 @@ pub use limits::{CanvasLimits, LibraryEventRetention, UploadLimits};
 pub use metadata::{LyricsSettings, MetadataSettings};
 pub use oidc::{is_loopback, OidcSettings, TokenAuthMethod, DEFAULT_OIDC_NAME};
 pub use podcasts::{PodcastSettings, RemoteArtworkSettings};
+pub use radio::RadioDirectorySettings;
 pub use scrobbling::{
     LastFmApplication, ScrobbleDestination, ScrobbleLimits, DEFAULT_SCROBBLE_DESTINATION,
     DEFAULT_SCROBBLE_MAX_ATTEMPTS,
@@ -299,6 +301,8 @@ pub struct Config {
     /// Podcast covers and station images — RFC-025, amended. See
     /// [`RemoteArtworkSettings`].
     pub remote_artwork: RemoteArtworkSettings,
+    /// Stations found on radio-browser.info. See [`RadioDirectorySettings`].
+    pub radio_directory: RadioDirectorySettings,
     /// Telling an administrator a new version is out — RFC-028. See
     /// [`UpdateCheckSettings`].
     pub update_check: UpdateCheckSettings,
@@ -398,6 +402,7 @@ impl std::fmt::Debug for Config {
             .field("lyrics", &self.lyrics)
             .field("podcasts", &self.podcasts)
             .field("remote_artwork", &self.remote_artwork)
+            .field("radio_directory", &self.radio_directory)
             .field("update_check", &self.update_check)
             .field("allowed_origins", &self.allowed_origins)
             .field("trusted_proxies", &self.trusted_proxies)

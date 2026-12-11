@@ -38,6 +38,9 @@
 use super::remote_artwork::record_artwork;
 use super::*;
 
+mod directory;
+pub use directory::{DirectoryAdd, DirectoryRequest, DIRECTORY_ASKS_PER_HOUR};
+
 /// What a write does to a station's image.
 #[derive(Debug, Clone, Copy)]
 pub enum StationImage<'a> {
