@@ -1668,8 +1668,10 @@ token revoked because it leaked left behind the phone it had paired, still
 refreshing. A session a person opened, and the tokens and devices it
 registered, are not reached: they descend from the account, not from a token.
 Deleting an account does the same for every token it held, so a token an
-administrator minted for another account ends when the administrator's account
-is deleted.
+administrator minted for another account with one of their API tokens, or from
+a session that descends from one, ends when the administrator's account is
+deleted. One minted from a session the administrator opened with a password
+descends from no token and stays, as every credential that session made does.
 Credentials made before the lineage was recorded name no token and are not
 reached either.
 
