@@ -14,11 +14,13 @@ pub struct LibraryWorker {
     pub disabled: bool,
     /// When it last said `hello`; `null` if it never has.
     pub last_seen_at: Option<i64>,
-    /// What it declared in its last `hello` that the server recognises.
+    /// What it declared in its last `hello` that the server recognises, kept
+    /// after its token is replaced, until the new token's `hello`.
     pub declared: Vec<String>,
     /// What this library grants it.
     pub granted: Vec<String>,
-    /// What is in force: declared and granted, the worker enabled.
+    /// What is in force: declared under its current token and granted, the
+    /// worker enabled.
     pub in_force: Vec<String>,
 }
 
@@ -43,7 +45,7 @@ impl DomainServices {
         let mut connection = self.db.pool().acquire().await?;
         require_steward(&mut connection, actor_id, library_id).await?;
         let rows = sqlx::query(
-            "SELECT w.id, w.name, w.description, w.disabled, w.last_seen_at, \
+            "SELECT w.id, w.name, w.description, w.disabled, w.last_seen_at, w.token_greeted, \
                     w.capabilities_json, g.capabilities_json AS granted_json \
              FROM worker w \
              LEFT JOIN library_worker_grant g ON g.worker_id = w.id AND g.library_id = ? \
@@ -141,7 +143,9 @@ impl DomainServices {
         .await?;
         let worker = read_library_worker(&mut tx, library_id, worker_id).await?;
         tx.commit().await?;
-        if released > 0 {
+        // A job already queued may be claimable now, and one released went
+        // back to the queue: either way the claims waiting look again.
+        if released > 0 || !granted.is_empty() {
             self.wake_claims();
         }
         Ok(worker)
@@ -245,7 +249,7 @@ async fn read_library_worker(
     worker_id: Uuid,
 ) -> Result<LibraryWorker, ServiceError> {
     let row = sqlx::query(
-        "SELECT w.id, w.name, w.description, w.disabled, w.last_seen_at, \
+        "SELECT w.id, w.name, w.description, w.disabled, w.last_seen_at, w.token_greeted, \
                 w.capabilities_json, g.capabilities_json AS granted_json \
          FROM worker w \
          LEFT JOIN library_worker_grant g ON g.worker_id = w.id AND g.library_id = ? \
@@ -261,12 +265,15 @@ async fn read_library_worker(
 
 fn library_worker_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LibraryWorker, ServiceError> {
     let disabled = row.try_get::<i64, _>("disabled")? != 0;
+    // What a `hello` under an earlier token declared is history: nothing is in
+    // force until the current token's holder says `hello`.
+    let greeted = row.try_get::<i64, _>("token_greeted")? != 0;
     let declared = string_list(&row.try_get::<String, _>("capabilities_json")?);
     let granted = row
         .try_get::<Option<String>, _>("granted_json")?
         .map(|json| string_list(&json))
         .unwrap_or_default();
-    let in_force = if disabled {
+    let in_force = if disabled || !greeted {
         Vec::new()
     } else {
         granted

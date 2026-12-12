@@ -307,6 +307,15 @@ impl Jobs {
         job
     }
 
+    /// The first page of a member's requests.
+    pub async fn mine(&self, token: &str) -> Vec<serde_json::Value> {
+        let page = send_json(&self.router, "GET", "/api/v2/requests", token, None)
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+        page["requests"].as_array().unwrap().clone()
+    }
+
     pub async fn job(&self, job: &str) -> serde_json::Value {
         send_json(
             &self.router,
@@ -336,6 +345,8 @@ async fn a_request_waits_for_approval_and_approval_freezes_the_edition() {
     .await
     .assert_status(StatusCode::OK)
     .await;
+    assert!(pending["next_cursor"].is_null());
+    let pending = &pending["jobs"];
     assert_eq!(pending.as_array().unwrap().len(), 1);
     assert_eq!(pending[0]["id"], job.as_str());
     assert_eq!(pending[0]["requests"][0]["username"], "jobs-listener");
@@ -395,10 +406,7 @@ async fn a_request_waits_for_approval_and_approval_freezes_the_edition() {
     .await;
 
     // The member follows the job through their own request.
-    let mine = send_json(&fx.router, "GET", "/api/v2/requests", &fx.listener, None)
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
+    let mine = fx.mine(&fx.listener).await;
     assert_eq!(mine[0]["job"]["state"], "queued");
     assert_eq!(mine[0]["job"]["release_mbid"], release(1).to_string());
 
@@ -580,10 +588,7 @@ async fn two_members_asking_for_one_record_share_one_job() {
 
     // Withdrawing one leaves the job to the other; withdrawing the last
     // before any worker claimed it cancels it.
-    let mine = send_json(&fx.router, "GET", "/api/v2/requests", &fx.listener, None)
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
+    let mine = fx.mine(&fx.listener).await;
     let listener_request = mine[0]["id"].as_str().unwrap().to_owned();
     send_json(
         &fx.router,
@@ -817,4 +822,138 @@ async fn a_grant_says_what_is_granted_and_what_is_in_force() {
             "library.worker_grant_withdrawn"
         ]
     );
+}
+
+#[tokio::test]
+async fn a_request_follows_the_one_edition_even_beside_a_waiting_group_job() {
+    let fx = jobs_fixture().await;
+    // A request naming no edition waits on the group's job; another names an
+    // edition, a job of its own. The one live edition is that second job.
+    let group_job = fx.asked(group(1)).await;
+    let edition_job = fx
+        .ask(&fx.owner, group(1), Some(release(1)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await["job"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(edition_job, group_job);
+    let (third_id, third) = user_token(&fx.state, "jobs-follower").await;
+    add_member(&fx.state, fx.library, third_id, "listener").await;
+    let joined = fx
+        .ask(&third, group(1), None)
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    assert_eq!(joined["job"]["id"], edition_job.as_str());
+
+    // An edition named under another group does not join its job.
+    let (fourth_id, fourth) = user_token(&fx.state, "jobs-mismatch").await;
+    add_member(&fx.state, fx.library, fourth_id, "listener").await;
+    fx.ask(&fourth, group(2), Some(release(1)))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+}
+
+#[tokio::test]
+async fn a_member_who_left_the_library_no_longer_follows_its_requests() {
+    let fx = jobs_fixture().await;
+    let job = fx.asked(group(1)).await;
+    let request = fx.mine(&fx.listener).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    sqlx::query(
+        "DELETE FROM library_member WHERE library_id = ? \
+           AND user_id = (SELECT id FROM account WHERE username = 'jobs-listener')",
+    )
+    .bind(fx.library.to_string())
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    assert!(fx.mine(&fx.listener).await.is_empty());
+    send_json(
+        &fx.router,
+        "DELETE",
+        &format!("/api/v2/requests/{request}"),
+        &fx.listener,
+        None,
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND)
+    .await;
+    assert_eq!(fx.job(&job).await["state"], "pending");
+}
+
+#[tokio::test]
+async fn the_lists_come_a_page_at_a_time() {
+    let fx = jobs_fixture().await;
+    let mut asked = Vec::new();
+    for n in 0..5 {
+        asked.push(fx.asked(group(200 + n)).await);
+    }
+    let jobs = format!("/api/v2/libraries/{}/jobs", fx.library);
+    let mut seen = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let uri = match &cursor {
+            Some(cursor) => format!("{jobs}?limit=2&cursor={cursor}"),
+            None => format!("{jobs}?limit=2"),
+        };
+        let page = send_json(&fx.router, "GET", &uri, &fx.owner, None)
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+        let rows = page["jobs"].as_array().unwrap();
+        assert!(rows.len() <= 2);
+        seen.extend(
+            rows.iter()
+                .map(|job| job["id"].as_str().unwrap().to_owned()),
+        );
+        match page["next_cursor"].as_str() {
+            Some(next) => cursor = Some(next.to_owned()),
+            None => break,
+        }
+    }
+    let mut expected = asked.clone();
+    expected.sort();
+    let mut got = seen.clone();
+    got.sort();
+    assert_eq!(got, expected, "every job once, over the pages");
+
+    let requests = send_json(
+        &fx.router,
+        "GET",
+        "/api/v2/requests?limit=3",
+        &fx.listener,
+        None,
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(requests["requests"].as_array().unwrap().len(), 3);
+    let rest = send_json(
+        &fx.router,
+        "GET",
+        &format!(
+            "/api/v2/requests?limit=3&cursor={}",
+            requests["next_cursor"].as_str().unwrap()
+        ),
+        &fx.listener,
+        None,
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(rest["requests"].as_array().unwrap().len(), 2);
+    assert!(rest["next_cursor"].is_null());
+
+    for bad in ["limit=0", "limit=201", "cursor=nonsense"] {
+        send_json(&fx.router, "GET", &format!("{jobs}?{bad}"), &fx.owner, None)
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+            .await;
+    }
 }

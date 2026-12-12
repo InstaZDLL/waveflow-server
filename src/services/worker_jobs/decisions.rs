@@ -52,6 +52,14 @@ pub struct JobSummary {
     pub finished_at: Option<i64>,
 }
 
+/// A page of a library's jobs.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobPage {
+    pub jobs: Vec<JobSummary>,
+    /// Pass it back as `cursor` for the next page; `null` on the last.
+    pub next_cursor: Option<String>,
+}
+
 /// One transition in a job's trail.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct JobEvent {
@@ -85,30 +93,41 @@ macro_rules! job_select {
 }
 
 impl DomainServices {
-    /// A library's jobs, the newest first; `state` keeps one state only.
+    /// A library's jobs, the newest first, a page at a time; `state` keeps
+    /// one state only. Read in one transaction, so each job and its requests
+    /// are seen as of the same moment.
     pub async fn library_jobs(
         &self,
         actor_id: Uuid,
         library_id: Uuid,
         state: Option<&str>,
-    ) -> Result<Vec<JobSummary>, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
-        require_steward(&mut connection, actor_id, library_id).await?;
+        page: Page,
+    ) -> Result<JobPage, ServiceError> {
+        let mut tx = self.db.pool().begin().await?;
+        require_steward(&mut tx, actor_id, library_id).await?;
+        let (after_at, after_id) = page.after_bounds();
         let rows = sqlx::query(concat!(
             job_select!(),
             "WHERE j.library_id = ? AND (? IS NULL OR j.state = ?) \
-             ORDER BY j.created_at DESC, j.id LIMIT 200"
+               AND (? IS NULL OR j.created_at < ? OR (j.created_at = ? AND j.id > ?)) \
+             ORDER BY j.created_at DESC, j.id LIMIT ?"
         ))
         .bind(library_id.to_string())
         .bind(state)
         .bind(state)
-        .fetch_all(&mut *connection)
+        .bind(after_at)
+        .bind(after_at)
+        .bind(after_at)
+        .bind(after_id)
+        .bind(page.limit + 1)
+        .fetch_all(&mut *tx)
         .await?;
         let mut jobs = Vec::with_capacity(rows.len());
         for row in rows {
-            jobs.push(summary_from_row(&mut connection, row).await?);
+            jobs.push(summary_from_row(&mut tx, row).await?);
         }
-        Ok(jobs)
+        let next_cursor = page.next(&mut jobs, |job| (job.created_at, job.id));
+        Ok(JobPage { jobs, next_cursor })
     }
 
     /// One job of a library, with its trail.
@@ -118,7 +137,9 @@ impl DomainServices {
         library_id: Uuid,
         job_id: Uuid,
     ) -> Result<JobDetail, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
+        // One transaction: the job, its requests and its trail as of one
+        // moment, never a state from before a decision beside its event.
+        let mut connection = self.db.pool().begin().await?;
         require_steward(&mut connection, actor_id, library_id).await?;
         let job = read_job(&mut connection, library_id, job_id).await?;
         let rows = sqlx::query(

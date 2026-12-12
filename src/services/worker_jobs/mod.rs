@@ -25,9 +25,10 @@ mod requests;
 mod sweep;
 
 pub use claim::{HeartbeatAnswer, JobProgress, JobReport, ReportAnswer, WorkerJob, CLAIM_WAIT_MAX};
-pub use decisions::{JobDetail, JobEvent, JobRequest, JobSummary, JobWorker};
+pub use decisions::{JobDetail, JobEvent, JobPage, JobRequest, JobSummary, JobWorker};
 pub use grants::{JobPolicy, LibraryWorker};
-pub use requests::{NewRequest, RequestJob, WorkerRequestView};
+pub use requests::{NewRequest, RequestJob, RequestPage, WorkerRequestView};
+pub use sweep::JobSweep;
 
 /// The kind that fetches one edition of a record (RFC-033 decision 4).
 pub const KIND_ACQUIRE_RELEASE: &str = "acquire.release";
@@ -130,6 +131,61 @@ pub struct ReleaseEdition {
     pub title: String,
     pub artist: String,
     pub tracks: Vec<ReleaseTrack>,
+}
+
+/// A page of a list ordered newest first: at most `limit` rows after the
+/// cursor a previous page handed back.
+#[derive(Debug, Clone, Copy)]
+pub struct Page {
+    limit: i64,
+    after: Option<(i64, Uuid)>,
+}
+
+/// How many rows a page holds when the caller names no figure, and at most.
+pub const PAGE_DEFAULT: i64 = 100;
+pub const PAGE_MAX: i64 = 200;
+
+impl Page {
+    /// Reads a page from what a caller sent: a limit from one to two hundred,
+    /// a hundred when absent, and the cursor of the page before, if any.
+    pub fn parse(limit: Option<i64>, cursor: Option<&str>) -> Result<Self, ServiceError> {
+        let limit = limit.unwrap_or(PAGE_DEFAULT);
+        if !(1..=PAGE_MAX).contains(&limit) {
+            return Err(ServiceError::Invalid);
+        }
+        let after = match cursor {
+            None => None,
+            Some(cursor) => {
+                let (at, id) = cursor.split_once('~').ok_or(ServiceError::Invalid)?;
+                Some((
+                    at.parse().map_err(|_| ServiceError::Invalid)?,
+                    id.parse().map_err(|_| ServiceError::Invalid)?,
+                ))
+            }
+        };
+        Ok(Self { limit, after })
+    }
+
+    /// The bounds the cursor sets, both `None` on the first page.
+    fn after_bounds(&self) -> (Option<i64>, Option<String>) {
+        match self.after {
+            Some((at, id)) => (Some(at), Some(id.to_string())),
+            None => (None, None),
+        }
+    }
+
+    /// Drops the row fetched past the limit, and names the cursor of the next
+    /// page when there was one.
+    fn next<T>(&self, rows: &mut Vec<T>, key: impl Fn(&T) -> (i64, Uuid)) -> Option<String> {
+        if rows.len() as i64 <= self.limit {
+            return None;
+        }
+        rows.truncate(self.limit as usize);
+        rows.last().map(|row| {
+            let (at, id) = key(row);
+            format!("{at}~{id}")
+        })
+    }
 }
 
 /// Trims a display text and holds it to one line of bounded length.

@@ -41,6 +41,8 @@ use crate::{api, services, storage::database};
         services::LibraryWorker,
         services::JobPolicy,
         services::JobSummary,
+        services::JobPage,
+        services::RequestPage,
         services::JobDetail,
         services::JobEvent,
         services::JobRequest,

@@ -188,9 +188,11 @@ impl DomainServices {
         kinds: &[String],
         count: i64,
     ) -> Result<(Vec<WorkerJob>, bool), JobError> {
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        // Read once the writer is ours: a lease starts when it is handed over,
+        // not when the call arrived.
+        let now = now_ms();
         let standing = worker_standing(&mut tx, worker).await?;
         if !standing.greeted {
             return Err(JobError::HelloRequired);
@@ -240,7 +242,7 @@ impl DomainServices {
             sqlx::query(
                 "UPDATE worker_job SET state = 'claimed', worker_id = ?, attempt_id = ?, \
                    attempts = ?, attempt_started_at = ?, lease_expires_at = ?, \
-                   progress_phase = NULL, progress_bytes = NULL, progress_total = NULL, \
+                   first_claimed_at = COALESCE(first_claimed_at, ?), progress_phase = NULL, progress_bytes = NULL, progress_total = NULL, \
                    updated_at = ? \
                  WHERE id = ? AND state = 'queued'",
             )
@@ -249,6 +251,7 @@ impl DomainServices {
             .bind(attempt)
             .bind(now)
             .bind(now + lease)
+            .bind(now)
             .bind(now)
             .bind(job_id.to_string())
             .execute(&mut *tx)
@@ -296,18 +299,14 @@ impl DomainServices {
         {
             return Err(ServiceError::Invalid.into());
         }
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        // Read once the writer is ours, so a call that waited past its lease
+        // is judged at the time it is applied.
+        let now = now_ms();
         let held = match held_attempt(&mut tx, worker, job_id, attempt_id, now).await {
             Ok(held) => held,
-            Err(error) => {
-                // An attempt the check ended is ended for good: keep it, and
-                // let the claims waiting see the job it may have put back.
-                tx.commit().await?;
-                self.wake_claims();
-                return Err(error);
-            }
+            Err(error) => return Err(self.settle_refusal(tx, error).await),
         };
         let lease_expires_at = now + JOB_LEASE.as_millis() as i64;
         sqlx::query(
@@ -349,11 +348,11 @@ impl DomainServices {
         report: &JobReport,
     ) -> Result<ReportAnswer, JobError> {
         let report = validated_report(report)?;
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        let now = now_ms();
         let previous = sqlx::query(
-            "SELECT state, report_json FROM worker_job \
+            "SELECT state, report_json, kind, library_id FROM worker_job \
              WHERE id = ? AND reported_attempt_id = ? AND worker_id = ?",
         )
         .bind(job_id.to_string())
@@ -362,7 +361,15 @@ impl DomainServices {
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(previous) = previous {
-            worker_standing(&mut tx, worker).await?;
+            // The answer to a report already recorded is still an answer
+            // about the library's job: it takes the capability in force, as
+            // any call does, though no attempt is in progress any more.
+            let standing = worker_standing(&mut tx, worker).await?;
+            let kind: String = previous.try_get("kind")?;
+            let library_id = parse_id(&previous.try_get::<String, _>("library_id")?)?;
+            if !standing.declares(&kind) || !granted(&mut tx, library_id, worker.id, &kind).await? {
+                return Err(JobError::AttemptEnded);
+            }
             let stored: Option<JobReport> = previous
                 .try_get::<Option<String>, _>("report_json")?
                 .and_then(|json| serde_json::from_str(&json).ok());
@@ -378,9 +385,7 @@ impl DomainServices {
         // The attempt first: a stale or stopped one hears that, whatever it
         // reports.
         if let Err(error) = held_attempt(&mut tx, worker, job_id, attempt_id, now).await {
-            tx.commit().await?;
-            self.wake_claims();
-            return Err(error);
+            return Err(self.settle_refusal(tx, error).await);
         }
         if report.outcome == "succeeded" {
             // Delivery is the next step of RFC-033's order of work; until
@@ -464,20 +469,66 @@ async fn held_attempt(
     let started: i64 = row
         .try_get::<Option<i64>, _>("attempt_started_at")?
         .unwrap_or(now);
-    if now >= started + JOB_ATTEMPT_LIMIT.as_millis() as i64 {
-        fail_timed_out(tx, job_id, now).await?;
-        return Err(JobError::JobStopped);
-    }
     let lease: i64 = row
         .try_get::<Option<i64>, _>("lease_expires_at")?
         .unwrap_or(0);
-    if now >= lease {
-        end_attempt(tx, job_id, "lease_expired", true, now).await?;
-        return Err(JobError::AttemptEnded);
+    // Whichever deadline came first decides: a lease that lapsed before the
+    // limit requeues the job, one still running at the limit fails it.
+    match lapsed(now, started, lease) {
+        Some(Lapse::Lease) => {
+            end_attempt(tx, job_id, "lease_expired", true, now).await?;
+            return Err(JobError::AttemptEnded);
+        }
+        Some(Lapse::Limit) => {
+            fail_timed_out(tx, job_id, now).await?;
+            return Err(JobError::JobStopped);
+        }
+        None => {}
     }
     Ok(HeldAttempt {
         phase: row.try_get("progress_phase")?,
     })
+}
+
+/// Which deadline of an attempt has passed by `now`, the earlier one if both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lapse {
+    /// The lease ran out first: the worker stopped calling.
+    Lease,
+    /// The attempt reached its limit while its lease still held.
+    Limit,
+}
+
+pub(super) fn lapsed(now: i64, started: i64, lease: i64) -> Option<Lapse> {
+    let limit = started + JOB_ATTEMPT_LIMIT.as_millis() as i64;
+    if lease <= limit {
+        (now >= lease).then_some(Lapse::Lease)
+    } else {
+        (now >= limit).then_some(Lapse::Limit)
+    }
+}
+
+impl DomainServices {
+    /// Answers an attempt the check refused. What the check ended — an attempt
+    /// requeued, a job failed past its limit — is committed, and the claims
+    /// waiting are woken for the job it may have put back; a database error is
+    /// not, so a transition never lands without its trail.
+    async fn settle_refusal(
+        &self,
+        tx: sqlx::Transaction<'_, sqlx::Sqlite>,
+        error: JobError,
+    ) -> JobError {
+        if !matches!(error, JobError::AttemptEnded | JobError::JobStopped) {
+            return error;
+        }
+        match tx.commit().await {
+            Ok(()) => {
+                self.wake_claims();
+                error
+            }
+            Err(commit) => commit.into(),
+        }
+    }
 }
 
 /// Fails a job whose attempt ran past its limit. The attempt stays named on

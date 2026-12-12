@@ -274,11 +274,17 @@ impl DomainServices {
             // Disabled, deleted or given a new token since its token was
             // checked: answered as the token itself would now be.
             .ok_or(ServiceError::NotFound)?;
+        // Read under the token that said `hello`: had it been replaced or the
+        // worker disabled since the greeting, the grants are no longer this
+        // caller's to learn.
         let grants = sqlx::query(
-            "SELECT library_id, capabilities_json FROM library_worker_grant \
-             WHERE worker_id = ? ORDER BY library_id",
+            "SELECT g.library_id, g.capabilities_json FROM library_worker_grant g \
+             JOIN worker w ON w.id = g.worker_id \
+             WHERE w.id = ? AND w.token_hash = ? AND w.disabled = 0 \
+             ORDER BY g.library_id",
         )
         .bind(record.id.to_string())
+        .bind(&worker.token_hash[..])
         .fetch_all(self.db.pool())
         .await?;
         let mut libraries = Vec::with_capacity(grants.len());
@@ -301,6 +307,8 @@ impl DomainServices {
                 capabilities,
             });
         }
+        // What it declared may make a queued job claimable.
+        self.wake_claims();
         Ok(WorkerHelloAnswer {
             worker_id: record.id,
             worker_name: record.name,

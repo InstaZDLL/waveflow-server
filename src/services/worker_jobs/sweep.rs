@@ -45,12 +45,16 @@ impl DomainServices {
         let limit = JOB_ATTEMPT_LIMIT.as_millis() as i64;
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        // Whichever deadline came first decides, as on a worker's call: the
+        // limit only for an attempt whose lease still held when it came.
         let overdue: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM worker_job \
-             WHERE state IN ('claimed', 'delivering') AND attempt_started_at + ? <= ?",
+             WHERE state IN ('claimed', 'delivering') AND attempt_started_at + ? <= ? \
+               AND lease_expires_at > attempt_started_at + ?",
         )
         .bind(limit)
         .bind(now)
+        .bind(limit)
         .fetch_all(&mut *tx)
         .await?;
         for job in &overdue {
@@ -58,9 +62,11 @@ impl DomainServices {
         }
         let lapsed: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM worker_job \
-             WHERE state IN ('claimed', 'delivering') AND lease_expires_at <= ?",
+             WHERE state IN ('claimed', 'delivering') AND lease_expires_at <= ? \
+               AND lease_expires_at <= attempt_started_at + ?",
         )
         .bind(now)
+        .bind(limit)
         .fetch_all(&mut *tx)
         .await?;
         for job in &lapsed {

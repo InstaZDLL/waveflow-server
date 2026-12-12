@@ -40,6 +40,14 @@ pub struct RequestJob {
     pub error_code: Option<String>,
 }
 
+/// A page of a member's requests.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RequestPage {
+    pub requests: Vec<WorkerRequestView>,
+    /// Pass it back as `cursor` for the next page; `null` on the last.
+    pub next_cursor: Option<String>,
+}
+
 /// A member's request, with the job it follows.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct WorkerRequestView {
@@ -114,21 +122,36 @@ impl DomainServices {
         let group = request.release_group_mbid;
         let job_id = match request.release_mbid {
             Some(release) => {
-                live_job(
+                let job = live_job(
                     &mut tx,
                     &request.kind,
                     library_id,
                     &format!("release:{release}"),
                 )
-                .await?
+                .await?;
+                if let Some(job) = job {
+                    // An edition is one record's: a request naming it under
+                    // another group does not join the job that fetches it.
+                    let job_group: Option<String> = sqlx::query_scalar(
+                        "SELECT release_group_mbid FROM worker_job WHERE id = ?",
+                    )
+                    .bind(job.to_string())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if job_group.as_deref() != Some(group.to_string().as_str()) {
+                        return Err(ServiceError::Invalid.into());
+                    }
+                }
+                job
             }
             None => {
                 // One live edition of the group: the request joins it. None
                 // or several: it waits on the group's own job until the
-                // edition is chosen.
+                // edition is chosen. Only jobs that name an edition count.
                 let editions: Vec<String> = sqlx::query_scalar(
                     "SELECT id FROM worker_job \
                      WHERE kind = ? AND library_id = ? AND release_group_mbid = ? \
+                       AND release_mbid IS NOT NULL \
                        AND state IN ('pending', 'queued', 'claimed', 'delivering', 'publishing')",
                 )
                 .bind(&request.kind)
@@ -233,24 +256,46 @@ impl DomainServices {
         Ok(view)
     }
 
-    /// The member's own requests, the newest first, each with its job.
+    /// The member's own requests, the newest first, each with its job, a
+    /// page at a time. Only in the libraries they still belong to: one they
+    /// left tells them nothing more of what became of its jobs.
     pub async fn worker_requests(
         &self,
         user_id: Uuid,
-    ) -> Result<Vec<WorkerRequestView>, ServiceError> {
+        page: Page,
+    ) -> Result<RequestPage, ServiceError> {
+        let (after_at, after_id) = page.after_bounds();
         let rows = sqlx::query(concat!(
             request_select!(),
-            "WHERE r.user_id = ? ORDER BY r.created_at DESC, r.id LIMIT 500"
+            "WHERE r.user_id = ? \
+               AND EXISTS (SELECT 1 FROM library_member m \
+                           WHERE m.library_id = r.library_id AND m.user_id = r.user_id) \
+               AND (? IS NULL OR r.created_at < ? OR (r.created_at = ? AND r.id > ?)) \
+             ORDER BY r.created_at DESC, r.id LIMIT ?"
         ))
         .bind(user_id.to_string())
+        .bind(after_at)
+        .bind(after_at)
+        .bind(after_at)
+        .bind(after_id)
+        .bind(page.limit + 1)
         .fetch_all(self.db.pool())
         .await?;
-        rows.into_iter().map(request_from_row).collect()
+        let mut requests = rows
+            .into_iter()
+            .map(request_from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        let next_cursor = page.next(&mut requests, |request| (request.created_at, request.id));
+        Ok(RequestPage {
+            requests,
+            next_cursor,
+        })
     }
 
-    /// Withdraws a member's request. A job left with no standing request
-    /// before any worker claimed it is cancelled; once claimed, it runs on for
-    /// the library, and only an owner or a manager can stop it.
+    /// Withdraws a member's request, in a library they still belong to. A job
+    /// left with no standing request before any worker first claimed it is
+    /// cancelled; once claimed, it runs on for the library — requeued or not —
+    /// and only an owner or a manager can stop it.
     pub async fn withdraw_worker_request(
         &self,
         user_id: Uuid,
@@ -261,7 +306,11 @@ impl DomainServices {
         let mut tx = self.db.begin_write(&_writer).await?;
         let job: Option<String> = sqlx::query_scalar(
             "UPDATE worker_request SET withdrawn_at = ? \
-             WHERE id = ? AND user_id = ? AND withdrawn_at IS NULL RETURNING job_id",
+             WHERE id = ? AND user_id = ? AND withdrawn_at IS NULL \
+               AND EXISTS (SELECT 1 FROM library_member m \
+                           WHERE m.library_id = worker_request.library_id \
+                             AND m.user_id = worker_request.user_id) \
+             RETURNING job_id",
         )
         .bind(now)
         .bind(request_id.to_string())
@@ -283,7 +332,7 @@ impl DomainServices {
         .await?;
         let abandoned = sqlx::query(
             "UPDATE worker_job SET state = 'cancelled', finished_at = ?, updated_at = ? \
-             WHERE id = ? AND state IN ('pending', 'queued') \
+             WHERE id = ? AND state IN ('pending', 'queued') AND first_claimed_at IS NULL \
                AND NOT EXISTS (SELECT 1 FROM worker_request \
                                WHERE job_id = worker_job.id AND withdrawn_at IS NULL)",
         )

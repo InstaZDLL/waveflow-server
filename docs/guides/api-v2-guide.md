@@ -1910,23 +1910,32 @@ two members asking for one record make two requests on one job.
 | Route | Effect |
 |---|---|
 | `POST /api/v2/requests` | `library_id`, `kind`, `release_group_mbid`, optionally `release_mbid`, a `title` and an `artist` to show, a `note`; **201** with the request and its job |
-| `GET /api/v2/requests` | the caller's requests, the newest first, each with its job's `state`, edition, phase and error |
+| `GET /api/v2/requests` | the caller's `requests` in the libraries they belong to, the newest first, each with its job's `state`, edition, phase and error; `limit` and `cursor` page them |
 | `DELETE /api/v2/requests/{request_id}` | withdraws it; **204** |
-| `GET /api/v2/libraries/{library_id}/jobs` | the library's jobs, the newest first, each with its requests; `?state=pending` keeps one state |
+| `GET /api/v2/libraries/{library_id}/jobs` | the library's `jobs`, the newest first, each with its requests; `?state=pending` keeps one state; `limit` and `cursor` page them |
 | `GET /api/v2/libraries/{library_id}/jobs/{job_id}` | one job and its trail of `events` |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/approve` | queues a `pending` job with its edition |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/refuse` | ends a job no worker holds yet |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/cancel` | ends a job, even one a worker holds |
 
+Both lists come a page at a time: `limit` from 1 to 200, 100 when absent, and
+the answer's `next_cursor` passed back as `cursor` for the next page, `null`
+on the last. A cursor the server did not hand out answers **422**.
+
 A request names a release group, and an edition when the member chose one. One
-naming the edition joins the live job for it; one that does not joins the live
-job for an edition of that group only if there is exactly one, and otherwise
-waits on its own `pending` job until the edition is chosen. A member has at
+naming the edition joins the live job for it, provided that job is for the
+same group (**422** otherwise); one that does not joins the live job for an
+edition of that group only if exactly one names an edition, and otherwise
+waits on its own `pending` job until the edition is chosen. The server cannot
+yet check that an edition belongs to the group a member names: the review
+screens of a later release fill both from its own search. A member has at
 most 20 live requests in a library (**429** `request_limit_reached`), cannot
 ask twice for what they already asked (**409** `conflict`), and cannot ask for
 a kind the library has `off` (**409** `job_kind_off`). A member withdraws
 their request, never the job; a job left with no request before any worker
-claimed it is cancelled.
+first claimed it is cancelled, and one claimed once runs on for the library
+even when its attempt was given back. A member who leaves the library no
+longer sees or withdraws the requests they made there (**404**).
 
 Approving a release job carries the edition and its tracklist, which the job
 freezes: the worker fetches that edition and no other, and a delivery will be
@@ -1963,7 +1972,9 @@ Every decision is in the audit trail, and every transition in the job's own.
 A claim hands over queued jobs of the kinds named that the worker declared and
 a library grants it, never more than `max_jobs` leaves room for: a worker
 already holding that many is answered an empty list at once. With nothing to
-hand over, the claim waits up to `wait_seconds` for a job to be queued. A
+hand over, the claim waits up to `wait_seconds` for a job to be queued; the
+claim is not cut short by `WAVEFLOW_REQUEST_TIMEOUT_SECS`, which it is given
+on top of its longest wait. A
 worker that has not said `hello` under its current token is answered **409**
 `worker_hello_required`. Each job carries its `attempt_id`, its `payload` — for
 `acquire.release`, the frozen edition under `release` — its `attempt` number,
@@ -1971,10 +1982,15 @@ worker that has not said `hello` under its current token is answered **409**
 
 Heartbeat every `heartbeat_interval_ms`, half the two-minute lease; only a
 change of phase reaches the job's trail. **409** `worker_attempt_ended` means
-the attempt no longer holds the job — its lease ran out, a grant was
-withdrawn, the worker was disabled or given a new token — so drop it; **410**
+the attempt no longer holds the job — its lease ran out, a grant was narrowed
+or withdrawn, the kind is no longer declared — so drop it; **410**
 `worker_job_stopped` means the job was cancelled, or failed past its limit,
-so stop. A lease that runs out puts the job back in the queue, and after its
+so stop. A worker disabled, deleted or given a new token hears **401** on
+every call, before any attempt is looked at: its attempts were already
+released, so it stops them all, and works again only once an administrator
+enables it or hands it the new token. Whichever deadline comes first decides:
+a lease that lapsed before the six-hour limit requeues the job, one still held
+at the limit fails it. A lease that runs out puts the job back in the queue, and after its
 third attempt the job ends `expired`; an attempt released because of the
 worker's grant or registration does not count. An attempt running six hours
 ends the job `failed` with `timed_out`.
@@ -1983,8 +1999,9 @@ A report ends the attempt. `failed` needs an `error_code` — `unavailable`,
 `quality_unavailable`, `rejected_content`, `timed_out` or `internal` — and
 `not_found` may carry one; `detail` is free text of up to 1,000 characters,
 shown to the people reviewing the job. The same report repeated answers what
-the first did; a different one for the same attempt answers **409**
-`conflict`. `succeeded` answers **422** `delivery_unavailable` in this
+the first did, as long as the capability is still in force (**409**
+`worker_attempt_ended` once it is not); a different one for the same attempt
+answers **409** `conflict`. `succeeded` answers **422** `delivery_unavailable` in this
 release: it needs delivered files, which the next step of RFC-033 brings.
 
 ## Errors and retry rules

@@ -55,6 +55,11 @@ CREATE TABLE worker_job (
     attempt_id TEXT,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     attempt_started_at INTEGER,
+    -- When a worker first claimed it, kept through every requeue: from then
+    -- on the job runs for the library, and a member withdrawing the last
+    -- request no longer cancels it. `attempts` cannot say this, since an
+    -- attempt the worker did not lose is given back.
+    first_claimed_at INTEGER,
     lease_expires_at INTEGER,
     progress_phase TEXT,
     progress_bytes INTEGER,

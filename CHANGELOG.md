@@ -34,8 +34,9 @@ list. The Subsonic API is unchanged.
 `/api/v2/admin/workers` an administrator lists, registers, changes, disables
 and deletes the programs that run beside the server, and gives one a new
 token. A worker authenticates with a `wfw_` token of its own, which opens
-nothing but `POST /api/v2/worker/hello`, the call that agrees on a protocol
-version and records the capabilities it implements.
+nothing but the routes under `/api/v2/worker/`, mounted while
+`WAVEFLOW_WORKERS` is on: `hello`, the call that agrees on a protocol version
+and records the capabilities it implements, and the job calls below.
 
 **Sixteen routes give workers work** (RFC-033, its second step). A library's
 owner or a manager grants workers capabilities under

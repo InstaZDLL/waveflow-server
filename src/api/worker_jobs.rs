@@ -8,8 +8,9 @@
 
 use super::*;
 use crate::services::{
-    HeartbeatAnswer, JobDetail, JobPolicy, JobProgress, JobReport, JobSummary, LibraryWorker,
-    NewRequest, ReleaseEdition, ReportAnswer, WorkerJob, WorkerRequestView,
+    HeartbeatAnswer, JobDetail, JobPage, JobPolicy, JobProgress, JobReport, JobSummary,
+    LibraryWorker, NewRequest, Page, ReleaseEdition, ReportAnswer, RequestPage, WorkerJob,
+    WorkerRequestView,
 };
 
 /// What a library grants a worker.
@@ -33,6 +34,23 @@ pub struct JobListQuery {
     /// Only the jobs in this state, such as `pending`.
     #[serde(default)]
     pub state: Option<String>,
+    /// How many jobs, from one to two hundred; a hundred when absent.
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// The `next_cursor` of the page before.
+    #[serde(default)]
+    pub cursor: Option<String>,
+}
+
+/// Which page of the caller's requests.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct RequestListQuery {
+    /// How many requests, from one to two hundred; a hundred when absent.
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// The `next_cursor` of the page before.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 /// An approval. A release job needs its edition: the worker fetches that
@@ -167,17 +185,18 @@ pub async fn put_job_policies(
         .map_err(service_error)
 }
 
-#[utoipa::path(get, path = "/api/v2/libraries/{library_id}/jobs", tag = "workers", params(("library_id" = Uuid, Path), JobListQuery), responses((status = 200, body = [JobSummary]), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(get, path = "/api/v2/libraries/{library_id}/jobs", tag = "workers", params(("library_id" = Uuid, Path), JobListQuery), responses((status = 200, body = JobPage), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse, description = "A limit out of range, or a cursor this server did not hand out")))]
 pub async fn list_library_jobs(
     State(state): State<AppState>,
     Path(library_id): Path<Uuid>,
     Query(query): Query<JobListQuery>,
     headers: HeaderMap,
-) -> Result<Json<Vec<JobSummary>>, ApiError> {
+) -> Result<Json<JobPage>, ApiError> {
     let user = authenticated(&state, &headers, Access::Read).await?;
+    let page = Page::parse(query.limit, query.cursor.as_deref()).map_err(service_error)?;
     state
         .services
-        .library_jobs(user.id, library_id, query.state.as_deref())
+        .library_jobs(user.id, library_id, query.state.as_deref(), page)
         .await
         .map(Json)
         .map_err(service_error)
@@ -263,15 +282,18 @@ pub async fn create_request(
         .map_err(job_error)
 }
 
-#[utoipa::path(get, path = "/api/v2/requests", tag = "workers", responses((status = 200, body = [WorkerRequestView]), (status = 401, body = ErrorResponse)))]
+/// The caller's requests in the libraries they belong to, the newest first.
+#[utoipa::path(get, path = "/api/v2/requests", tag = "workers", params(RequestListQuery), responses((status = 200, body = RequestPage), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn list_requests(
     State(state): State<AppState>,
+    Query(query): Query<RequestListQuery>,
     headers: HeaderMap,
-) -> Result<Json<Vec<WorkerRequestView>>, ApiError> {
+) -> Result<Json<RequestPage>, ApiError> {
     let user = authenticated(&state, &headers, Access::Read).await?;
+    let page = Page::parse(query.limit, query.cursor.as_deref()).map_err(service_error)?;
     state
         .services
-        .worker_requests(user.id)
+        .worker_requests(user.id, page)
         .await
         .map(Json)
         .map_err(service_error)
@@ -396,7 +418,6 @@ pub(super) fn job_routes(router: Router<AppState>, workers_enabled: bool) -> Rou
         return router;
     }
     router
-        .route("/api/v2/worker/jobs/claim", post(claim_worker_jobs))
         .route(
             "/api/v2/worker/jobs/{job_id}/heartbeat",
             post(heartbeat_worker_job),
@@ -405,4 +426,24 @@ pub(super) fn job_routes(router: Router<AppState>, workers_enabled: bool) -> Rou
             "/api/v2/worker/jobs/{job_id}/report",
             post(report_worker_job),
         )
+}
+
+/// The claim, mounted apart from the other routes while `WAVEFLOW_WORKERS` is
+/// on: an empty claim waits up to thirty seconds, which the ordinary timeout
+/// would cut short, so it is given that timeout plus the longest wait.
+pub fn worker_claim_router(
+    state: AppState,
+    settings: crate::config::WorkerSettings,
+    ordinary: std::time::Duration,
+) -> Router {
+    if !settings.enabled {
+        return Router::new();
+    }
+    Router::new()
+        .route("/api/v2/worker/jobs/claim", post(claim_worker_jobs))
+        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ordinary.saturating_add(crate::services::CLAIM_WAIT_MAX),
+        ))
+        .with_state(state)
 }

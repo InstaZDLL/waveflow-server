@@ -186,10 +186,7 @@ async fn a_worker_claims_heartbeats_and_reports_a_job() {
             "reported"
         ]
     );
-    let mine = send_json(&fx.router, "GET", "/api/v2/requests", &fx.listener, None)
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
+    let mine = fx.mine(&fx.listener).await;
     assert_eq!(mine[0]["job"]["state"], "not_found");
     assert_eq!(mine[0]["job"]["error_code"], "quality_unavailable");
 }
@@ -299,19 +296,24 @@ async fn a_job_whose_lease_runs_out_three_times_expires() {
     assert_eq!(expired["state"], "expired");
     assert_eq!(expired["attempts"], 3);
     assert!(fx.claim(1).await.is_empty());
-    let mine = send_json(&fx.router, "GET", "/api/v2/requests", &fx.listener, None)
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
+    let mine = fx.mine(&fx.listener).await;
     assert_eq!(mine[0]["job"]["state"], "expired");
 }
 
 #[tokio::test]
-async fn an_attempt_past_its_limit_fails_timed_out() {
+async fn an_attempt_past_its_limit_fails_timed_out_unless_its_lease_lapsed_first() {
     let fx = jobs_fixture().await;
+    let limit = waveflow_server::services::JOB_ATTEMPT_LIMIT.as_millis() as i64;
+
+    // A worker that kept heartbeating up to the limit: the job fails.
     let job = fx.queued(1).await;
     let attempt = fx.claim(1).await.remove(0);
-    let limit = waveflow_server::services::JOB_ATTEMPT_LIMIT.as_millis() as i64;
+    sqlx::query("UPDATE worker_job SET lease_expires_at = ? WHERE id = ?")
+        .bind(now_ms() + limit + 60_000)
+        .bind(&job)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
     let swept = fx
         .state
         .services
@@ -326,6 +328,180 @@ async fn an_attempt_past_its_limit_fails_timed_out() {
         .await
         .assert_status(StatusCode::GONE)
         .await;
+
+    // A worker that stopped calling two minutes in, swept six hours later:
+    // its lease ran out first, so the job is requeued with attempts left.
+    let job = fx.queued(2).await;
+    fx.claim(1).await.remove(0);
+    let swept = fx
+        .state
+        .services
+        .sweep_worker_jobs(now_ms() + limit + 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        swept,
+        waveflow_server::services::JobSweep {
+            requeued_or_expired: 1,
+            timed_out: 0
+        }
+    );
+    let requeued = fx.job(&job).await;
+    assert_eq!(requeued["state"], "queued");
+    assert_eq!(requeued["attempts"], 1);
+}
+
+#[tokio::test]
+async fn a_job_claimed_once_runs_on_when_its_last_request_is_withdrawn() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    fx.claim(1).await.remove(0);
+    let lease = waveflow_server::services::JOB_LEASE.as_millis() as i64;
+    fx.state
+        .services
+        .sweep_worker_jobs(now_ms() + lease + 1)
+        .await
+        .unwrap();
+    // Back in the queue, but it ran for the library once: withdrawing the
+    // request leaves it there.
+    let request = fx.mine(&fx.listener).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    send_json(
+        &fx.router,
+        "DELETE",
+        &format!("/api/v2/requests/{request}"),
+        &fx.listener,
+        None,
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT)
+    .await;
+    assert_eq!(fx.job(&job).await["state"], "queued");
+
+    // Even when the attempt was given back and `attempts` returned to zero.
+    let job = fx.queued(2).await;
+    // The first job is back in the queue too, and older: take both.
+    assert_eq!(fx.claim(4).await.len(), 2);
+    fx.set_worker(serde_json::json!({"disabled": true})).await;
+    let released = fx.job(&job).await;
+    assert_eq!(released["attempts"], 0);
+    let request = fx
+        .mine(&fx.listener)
+        .await
+        .into_iter()
+        .find(|request| request["job"]["id"] == job.as_str())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    send_json(
+        &fx.router,
+        "DELETE",
+        &format!("/api/v2/requests/{request}"),
+        &fx.listener,
+        None,
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT)
+    .await;
+    assert_eq!(fx.job(&job).await["state"], "queued");
+}
+
+#[tokio::test]
+async fn a_replayed_report_takes_the_capability_in_force() {
+    let fx = jobs_fixture().await;
+    fx.queued(1).await;
+    let attempt = fx.claim(1).await.remove(0);
+    let report = serde_json::json!({"outcome": "not_found"});
+    fx.report(&attempt, report.clone())
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.grant(&fx.owner, &[])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    let refused = fx
+        .report(&attempt, report)
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+    assert_eq!(refused["code"], "worker_attempt_ended");
+}
+
+#[tokio::test]
+async fn a_grant_wakes_a_claim_waiting_on_a_job_already_queued() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    let (other, other_token) = register_worker(&fx.router, &fx.admin_session, "late", 4).await;
+    hello(&fx.router, &other_token, &["job:acquire.release"]).await;
+    let router = fx.router.clone();
+    let started = std::time::Instant::now();
+    let waiting = tokio::spawn(async move {
+        send_json(
+            &router,
+            "POST",
+            "/api/v2/worker/jobs/claim",
+            &other_token,
+            Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 20})),
+        )
+        .await
+        .assert_status(StatusCode::OK)
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "not granted yet");
+    send_json(
+        &fx.router,
+        "PUT",
+        &format!("/api/v2/libraries/{}/workers/{other}", fx.library),
+        &fx.owner,
+        Some(serde_json::json!({"capabilities": ["job:acquire.release"]})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let body = waiting.await.unwrap();
+    assert_eq!(body["jobs"][0]["job_id"], job.as_str());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[tokio::test]
+async fn an_empty_claim_outlasts_the_ordinary_request_timeout() {
+    let (_dir, config, state) = test_app().await;
+    let mut config = config.clone();
+    config.workers.enabled = true;
+    config.request_timeout = std::time::Duration::from_secs(1);
+    let router = waveflow_server::app(&config, state.clone());
+    let (admin, _api_token) = admin_with_api_token(&state, "timeout-admin").await;
+    let session = state
+        .auth
+        .issue_session_for_account(
+            admin,
+            "Timeout test",
+            &[],
+            waveflow_server::storage::database::SessionOrigin::Password,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .access_token;
+    let (_worker, token) = register_worker(&router, &session, "patient", 4).await;
+    hello(&router, &token, &["job:acquire.release"]).await;
+    let body = send_json(
+        &router,
+        "POST",
+        "/api/v2/worker/jobs/claim",
+        &token,
+        Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 2})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(body["jobs"], serde_json::json!([]));
 }
 
 #[tokio::test]
@@ -585,4 +761,52 @@ async fn a_job_a_disabled_worker_held_wakes_another_waiting_worker() {
     let body = waiting.await.unwrap();
     assert_eq!(body["jobs"][0]["job_id"], job.as_str());
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[tokio::test]
+async fn nothing_is_in_force_under_a_new_token_until_it_says_hello() {
+    let fx = jobs_fixture().await;
+    let view = format!("/api/v2/libraries/{}/workers/{}", fx.library, fx.worker);
+    let before = send_json(&fx.router, "GET", &view, &fx.owner, None)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(
+        before["in_force"],
+        serde_json::json!(["job:acquire.release"])
+    );
+    let rotated = send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/admin/workers/{}/token", fx.worker),
+        &fx.admin_session,
+        None,
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let after = send_json(&fx.router, "GET", &view, &fx.owner, None)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    // The old declaration is kept as history; nothing is in force.
+    assert_eq!(
+        after["declared"],
+        serde_json::json!(["job:acquire.release"])
+    );
+    assert_eq!(after["in_force"], serde_json::json!([]));
+    hello(
+        &fx.router,
+        rotated["secret"].as_str().unwrap(),
+        &["job:acquire.release"],
+    )
+    .await;
+    let greeted = send_json(&fx.router, "GET", &view, &fx.owner, None)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(
+        greeted["in_force"],
+        serde_json::json!(["job:acquire.release"])
+    );
 }
