@@ -340,7 +340,7 @@ pub async fn claim_worker_jobs(
 }
 
 /// Extends the attempt's lease and says what the worker is doing.
-#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/heartbeat", tag = "workers", params(("job_id" = Uuid, Path)), request_body = HeartbeatRequest, responses((status = 200, body = HeartbeatAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`: drop the job"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`: stop"), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/heartbeat", tag = "workers", params(("job_id" = Uuid, Path)), request_body = HeartbeatRequest, responses((status = 200, body = HeartbeatAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`: drop the job"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`: stop"), (status = 422, body = ErrorResponse), (status = 503, body = ErrorResponse, description = "The leases a restart left are not resumed yet: call again")))]
 pub async fn heartbeat_worker_job(
     State(state): State<AppState>,
     Path(job_id): Path<Uuid>,
@@ -358,7 +358,7 @@ pub async fn heartbeat_worker_job(
 
 /// Ends the attempt with its outcome. The same report repeated answers what
 /// the first did.
-#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/report", tag = "workers", params(("job_id" = Uuid, Path)), request_body = ReportRequest, responses((status = 200, body = ReportAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or a different report for an attempt already reported"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse, description = "A malformed report, or `delivery_unavailable`")))]
+#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/report", tag = "workers", params(("job_id" = Uuid, Path)), request_body = ReportRequest, responses((status = 200, body = ReportAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or a different report for an attempt already reported"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse, description = "A malformed report, or `delivery_unavailable`"), (status = 503, body = ErrorResponse, description = "The leases a restart left are not resumed yet: call again")))]
 pub async fn report_worker_job(
     State(state): State<AppState>,
     Path(job_id): Path<Uuid>,

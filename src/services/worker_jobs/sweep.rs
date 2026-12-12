@@ -53,9 +53,10 @@ impl DomainServices {
         });
     }
 
-    /// One try at resuming the leases, logged; whether it succeeded.
+    /// One try at resuming the leases, logged; whether it succeeded. The
+    /// outcome is shared with the worker's calls, which wait on it.
     async fn resume_once(&self) -> bool {
-        match self.resume_worker_jobs(now_ms()).await {
+        let resumed = match self.resume_worker_jobs(now_ms()).await {
             Ok(0) => true,
             Ok(resumed) => {
                 tracing::info!(resumed, "worker job leases resumed after a restart");
@@ -65,7 +66,10 @@ impl DomainServices {
                 tracing::warn!(%error, "could not resume the worker job leases; not sweeping yet");
                 false
             }
-        }
+        };
+        self.leases_resumed
+            .store(resumed, std::sync::atomic::Ordering::Release);
+        resumed
     }
 
     /// Gives every attempt in progress a full lease from `now`. Run once at

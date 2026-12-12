@@ -2002,7 +2002,9 @@ every call, before any attempt is looked at: its attempts were already
 released, so it stops them all, and works again only once an administrator
 enables it or hands it the new token. Whichever deadline comes first decides:
 a lease that lapsed before the six-hour limit requeues the job, one still held
-at the limit fails it. A lease that runs out puts the job back in the queue, and after its
+at the limit fails it. On boot the server renews every lease in progress
+before taking a call; should that fail, heartbeats and reports answer **503**,
+touching nothing, until a retry succeeds, so call again. A lease that runs out puts the job back in the queue, and after its
 third attempt the job ends `expired`; an attempt released because of the
 worker's grant or registration does not count, unless its lease had already
 run out (it counts) or its limit had passed (the job fails `timed_out`). An attempt running six hours

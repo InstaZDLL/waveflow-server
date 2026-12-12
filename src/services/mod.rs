@@ -73,6 +73,11 @@ pub struct DomainServices {
     /// Wakes the workers whose claim waits on an empty queue (RFC-033
     /// decision 5): notified when a job is queued or put back.
     job_queued: Arc<tokio::sync::Notify>,
+    /// Whether the job leases a restart left were resumed (RFC-033). True
+    /// unless the resume at boot failed; until a retry succeeds, a worker's
+    /// heartbeat and report are refused rather than judged on leases the
+    /// restart let run out.
+    leases_resumed: Arc<std::sync::atomic::AtomicBool>,
     scrobbling: crate::config::ScrobbleLimits,
     /// The destinations this process knows how to reach.
     ///
@@ -398,6 +403,7 @@ impl DomainServices {
             ffmpeg_path: config.ffmpeg_path.clone(),
             canvas_locks: Arc::new(dashmap::DashMap::new()),
             job_queued: Arc::new(tokio::sync::Notify::new()),
+            leases_resumed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),
             provider_roles: config

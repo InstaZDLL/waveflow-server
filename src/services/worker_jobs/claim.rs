@@ -300,6 +300,7 @@ impl DomainServices {
         {
             return Err(ServiceError::Invalid.into());
         }
+        self.require_leases_resumed()?;
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         // Read once the writer is ours, so a call that waited past its lease
@@ -349,6 +350,7 @@ impl DomainServices {
         report: &JobReport,
     ) -> Result<ReportAnswer, JobError> {
         let report = validated_report(report)?;
+        self.require_leases_resumed()?;
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         let now = now_ms();
@@ -505,6 +507,21 @@ async fn held_attempt(
 }
 
 impl DomainServices {
+    /// Refuses a heartbeat or a report, touching nothing, while the leases a
+    /// restart left are not yet resumed: judged now, an attempt whose lease
+    /// ran out while the server was down would be ended and counted. The
+    /// worker hears 503 and calls again; the resume is retried at each sweep.
+    fn require_leases_resumed(&self) -> Result<(), ServiceError> {
+        if self
+            .leases_resumed
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            Ok(())
+        } else {
+            Err(ServiceError::Unavailable)
+        }
+    }
+
     /// Answers an attempt the check refused. What the check ended — an attempt
     /// requeued, a job failed past its limit — is committed, and the claims
     /// waiting are woken for the job it may have put back; a database error is

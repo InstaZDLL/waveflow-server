@@ -411,6 +411,24 @@ async fn no_sweep_runs_while_the_leases_cannot_be_resumed() {
     .unwrap();
     fx.state.services.spawn_worker_job_sweeper().await;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // The worker's own call waits too: 503, and nothing judged.
+    let attempt = fx.job(&job).await["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["kind"] == "claimed")
+        .unwrap()["attempt_id"]
+        .clone();
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/worker/jobs/{job}/heartbeat"),
+        &fx.worker_token,
+        Some(serde_json::json!({"attempt_id": attempt, "phase": "downloading"})),
+    )
+    .await
+    .assert_status(StatusCode::SERVICE_UNAVAILABLE)
+    .await;
     let held = fx.job(&job).await;
     assert_eq!(held["state"], "claimed");
     assert_eq!(held["attempts"], 1);
