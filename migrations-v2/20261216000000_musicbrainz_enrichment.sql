@@ -61,6 +61,8 @@ CREATE TABLE musicbrainz_album_decision (
     -- names none. A rejection may be either.
     CHECK (state NOT IN ('applied', 'confident', 'pending') OR release_id IS NOT NULL),
     CHECK (state <> 'no_match' OR release_id IS NULL),
+    -- What a track's match names, so the match is held to the same library.
+    UNIQUE (album_id, library_id),
     FOREIGN KEY (album_id, library_id) REFERENCES album(id, library_id) ON DELETE CASCADE
 ) STRICT;
 
@@ -73,13 +75,17 @@ CREATE INDEX musicbrainz_album_decision_compared
 
 -- The recording paired with each track of a matched album, and how well.
 -- Held by the album's decision: forgetting the decision forgets its pairs.
+-- Both keys are pairs with the library, so a track of one library cannot be
+-- matched under another library's decision.
 CREATE TABLE musicbrainz_track_match (
     track_id TEXT PRIMARY KEY NOT NULL,
     library_id TEXT NOT NULL,
-    album_id TEXT NOT NULL REFERENCES musicbrainz_album_decision(album_id) ON DELETE CASCADE,
+    album_id TEXT NOT NULL,
     recording_id TEXT NOT NULL CHECK (length(recording_id) = 36),
     score REAL NOT NULL CHECK (score >= 0 AND score <= 1),
-    FOREIGN KEY (track_id, library_id) REFERENCES track(id, library_id) ON DELETE CASCADE
+    FOREIGN KEY (track_id, library_id) REFERENCES track(id, library_id) ON DELETE CASCADE,
+    FOREIGN KEY (album_id, library_id)
+        REFERENCES musicbrainz_album_decision(album_id, library_id) ON DELETE CASCADE
 ) STRICT;
 
 CREATE INDEX musicbrainz_track_match_album ON musicbrainz_track_match(album_id);
@@ -105,6 +111,17 @@ CREATE TABLE musicbrainz_album_fill (
     CHECK (artwork_hash IS NOT NULL OR artwork_in_catalog = 0),
     FOREIGN KEY (album_id, library_id) REFERENCES album(id, library_id) ON DELETE CASCADE
 ) STRICT;
+
+-- A cover the artwork sweep removes takes its mark with it. The foreign key
+-- empties `artwork_hash`, and the check above would then refuse the deletion
+-- while the mark was still set; clearing the mark first lets the sweep go
+-- through. The sweep only removes an image nothing in the catalogue names,
+-- so a set mark here was already stale.
+CREATE TRIGGER musicbrainz_album_fill_artwork_removed BEFORE DELETE ON artwork
+BEGIN
+    UPDATE musicbrainz_album_fill SET artwork_in_catalog = 0
+    WHERE artwork_hash = OLD.hash AND artwork_in_catalog = 1;
+END;
 
 -- The same for a track: its year and its genres, which a scan of a changed
 -- file rewrites from its tags and, where the tags have none, from here.

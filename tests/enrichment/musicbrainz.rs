@@ -296,7 +296,7 @@ async fn the_tables_start_empty_hold_their_library_and_go_with_their_subject() {
     let (account, _) = support::admin_with_api_token(&state, "mb-owner").await;
     let (library, tracks) =
         support::seed_titles(&state, &config, account, "mb-lib", 0, &["One", "Two"]).await;
-    let (other, _) =
+    let (other, other_tracks) =
         support::seed_titles(&state, &config, account, "mb-other", 10, &["Three"]).await;
     let pool = state.db.pool();
     let enrolled: i64 = sqlx::query_scalar("SELECT enrich FROM library WHERE id = ?")
@@ -357,6 +357,58 @@ async fn the_tables_start_empty_hold_their_library_and_go_with_their_subject() {
         .await
         .unwrap();
     }
+    // A track's match is held to its library, as the decision is.
+    assert!(
+        sqlx::query(
+            "INSERT INTO musicbrainz_track_match \
+             (track_id, library_id, album_id, recording_id, score) VALUES (?, ?, ?, ?, 0.95)",
+        )
+        .bind(other_tracks[0].to_string())
+        .bind(other.to_string())
+        .bind(&album)
+        .bind(RELEASE)
+        .execute(pool)
+        .await
+        .is_err(),
+        "a match crossed libraries"
+    );
+    // A cover the sweep removes takes its mark with it rather than failing.
+    let cover = "c".repeat(64);
+    sqlx::query(
+        "INSERT INTO artwork (hash, format, source, byte_size, created_at) \
+         VALUES (?, 'jpeg', 'coverartarchive', 1, 1)",
+    )
+    .bind(&cover)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO musicbrainz_album_fill \
+         (album_id, library_id, artwork_hash, artwork_in_catalog, updated_at) VALUES (?, ?, ?, 1, 1)",
+    )
+    .bind(&album)
+    .bind(library.to_string())
+    .bind(&cover)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM artwork WHERE hash = ?")
+        .bind(&cover)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (hash, mark): (Option<String>, i64) = sqlx::query_as(
+        "SELECT artwork_hash, artwork_in_catalog FROM musicbrainz_album_fill WHERE album_id = ?",
+    )
+    .bind(&album)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((hash, mark), (None, 0));
+    sqlx::query("DELETE FROM musicbrainz_album_fill")
+        .execute(pool)
+        .await
+        .unwrap();
     // A mark is never set without its value.
     assert!(sqlx::query(
         "INSERT INTO musicbrainz_album_fill (album_id, library_id, year_in_catalog, updated_at) \
