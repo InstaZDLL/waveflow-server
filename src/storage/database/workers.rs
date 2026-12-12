@@ -247,13 +247,8 @@ impl Database {
             if disabled {
                 // A disabled worker's claims are released at once (RFC-033
                 // decision 2), in the transaction that disables it.
-                super::worker_jobs::release_worker_attempts(
-                    &mut tx,
-                    worker_id,
-                    "worker_disabled",
-                    now_ms,
-                )
-                .await?;
+                super::worker_jobs::release_worker_attempts(&mut tx, worker_id, "worker_disabled")
+                    .await?;
             }
         }
         tx.commit().await?;
@@ -300,8 +295,7 @@ impl Database {
         .await?;
         // What the old token claimed goes back to the queue: whoever held the
         // old token holds no attempt.
-        super::worker_jobs::release_worker_attempts(&mut tx, worker_id, "token_rotated", now_ms)
-            .await?;
+        super::worker_jobs::release_worker_attempts(&mut tx, worker_id, "token_rotated").await?;
         tx.commit().await?;
         worker_from_row(row).map(WorkerWrite::Done)
     }
@@ -320,8 +314,7 @@ impl Database {
         }
         // Released while the jobs still name the worker; the delete then
         // clears the name from finished ones.
-        super::worker_jobs::release_worker_attempts(&mut tx, worker_id, "worker_deleted", now_ms)
-            .await?;
+        super::worker_jobs::release_worker_attempts(&mut tx, worker_id, "worker_deleted").await?;
         let deleted = sqlx::query("DELETE FROM worker WHERE id = ?")
             .bind(worker_id.to_string())
             .execute(&mut *tx)

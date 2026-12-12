@@ -378,3 +378,40 @@ async fn the_sweeper_resumes_leases_before_its_first_sweep() {
     assert_eq!(held["state"], "claimed");
     assert_eq!(held["attempts"], 1);
 }
+
+#[tokio::test]
+async fn no_sweep_runs_while_the_leases_cannot_be_resumed() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    send_json(
+        &fx.router,
+        "POST",
+        "/api/v2/worker/jobs/claim",
+        &fx.worker_token,
+        Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 0})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    sqlx::query("UPDATE worker_job SET lease_expires_at = ? WHERE id = ?")
+        .bind(now_ms() - 600_000)
+        .bind(&job)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    // Extending a lease fails; ending an attempt, which clears it, does not:
+    // only the resume is refused, and the sweep could still requeue.
+    sqlx::query(
+        "CREATE TRIGGER refuse_resume BEFORE UPDATE OF lease_expires_at ON worker_job \
+         WHEN NEW.lease_expires_at > OLD.lease_expires_at \
+         BEGIN SELECT RAISE(ABORT, 'resume refused'); END",
+    )
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    fx.state.services.spawn_worker_job_sweeper().await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let held = fx.job(&job).await;
+    assert_eq!(held["state"], "claimed");
+    assert_eq!(held["attempts"], 1);
+}

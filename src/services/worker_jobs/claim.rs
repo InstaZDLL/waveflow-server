@@ -470,12 +470,6 @@ async fn held_attempt(
         // limit, while the attempt ran.
         return Err(JobError::JobStopped);
     }
-    let kind: String = row.try_get("kind")?;
-    let library_id = parse_id(&row.try_get::<String, _>("library_id")?)?;
-    if !standing.declares(&kind) || !granted(tx, library_id, worker.id, &kind).await? {
-        end_attempt(tx, job_id, "capability_lost", false, now).await?;
-        return Err(JobError::AttemptEnded);
-    }
     let started: i64 = row
         .try_get::<Option<i64>, _>("attempt_started_at")?
         .unwrap_or(now);
@@ -483,7 +477,8 @@ async fn held_attempt(
         .try_get::<Option<i64>, _>("lease_expires_at")?
         .unwrap_or(0);
     // Whichever deadline came first decides: a lease that lapsed before the
-    // limit requeues the job, one still running at the limit fails it.
+    // limit requeues the job, one still running at the limit fails it. Judged
+    // before the capability, as `end_attempt` would judge it anyway.
     match lapsed(now, started, lease) {
         Some(Lapse::Lease) => {
             end_attempt(tx, job_id, "lease_expired", true, now).await?;
@@ -494,6 +489,15 @@ async fn held_attempt(
             return Err(JobError::JobStopped);
         }
         None => {}
+    }
+    // Only an attempt within both deadlines is given back when its capability
+    // is gone: one already lapsed was judged above, so a worker that lost its
+    // grant hears 410 for a job its limit failed, not 409.
+    let kind: String = row.try_get("kind")?;
+    let library_id = parse_id(&row.try_get::<String, _>("library_id")?)?;
+    if !standing.declares(&kind) || !granted(tx, library_id, worker.id, &kind).await? {
+        end_attempt(tx, job_id, "capability_lost", false, now).await?;
+        return Err(JobError::AttemptEnded);
     }
     Ok(HeldAttempt {
         phase: row.try_get("progress_phase")?,

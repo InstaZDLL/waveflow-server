@@ -190,13 +190,17 @@ pub async fn end_attempt(
 
 /// Ends every attempt one worker holds, wherever: it was disabled, given a new
 /// token or is being deleted (RFC-033 decision 2). None of them counts against
-/// its job. Returns how many were released.
+/// its job, unless it had already lapsed (see [`end_attempt`]). Returns how
+/// many were released.
+///
+/// Reads the clock itself, inside the caller's write transaction: a release
+/// that waited for the writer judges the leases at the time it is applied.
 pub async fn release_worker_attempts(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     worker_id: Uuid,
     reason: &str,
-    now_ms: i64,
 ) -> Result<usize, sqlx::Error> {
+    let now_ms = crate::auth::authentication::now_ms();
     let jobs: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM worker_job WHERE worker_id = ? AND state IN ('claimed', 'delivering')",
     )
@@ -213,13 +217,14 @@ pub async fn release_worker_attempts(
 
 /// Ends the attempts one worker holds in one library on kinds its grant there
 /// no longer covers. A grant narrowed or withdrawn stops the next call, and
-/// this is what makes the next call find its attempt gone.
+/// this is what makes the next call find its attempt gone. Reads the clock
+/// inside the caller's write transaction, as [`release_worker_attempts`] does.
 pub async fn release_ungranted_attempts(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     library_id: Uuid,
     worker_id: Uuid,
-    now_ms: i64,
 ) -> Result<usize, sqlx::Error> {
+    let now_ms = crate::auth::authentication::now_ms();
     let jobs: Vec<String> = sqlx::query_scalar(
         "SELECT j.id FROM worker_job j \
          WHERE j.library_id = ? AND j.worker_id = ? AND j.state IN ('claimed', 'delivering') \

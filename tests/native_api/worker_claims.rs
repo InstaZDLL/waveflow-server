@@ -896,3 +896,32 @@ async fn a_restart_costs_no_attempt_to_the_jobs_in_flight() {
     assert_eq!(held["state"], "claimed");
     assert_eq!(held["attempts"], 1);
 }
+
+#[tokio::test]
+async fn a_lost_grant_on_an_attempt_past_its_limit_hears_410() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    let attempt = fx.claim(1).await.remove(0);
+    let limit = waveflow_server::services::JOB_ATTEMPT_LIMIT.as_millis() as i64;
+    sqlx::query("UPDATE worker_job SET attempt_started_at = ?, lease_expires_at = ? WHERE id = ?")
+        .bind(now_ms() - limit - 1)
+        .bind(now_ms() + 60_000)
+        .bind(&job)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    // The grant gone without the route, so nothing released the attempt.
+    sqlx::query("DELETE FROM library_worker_grant")
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    let stopped = fx
+        .heartbeat(&attempt, "downloading")
+        .await
+        .assert_status(StatusCode::GONE)
+        .await;
+    assert_eq!(stopped["code"], "worker_job_stopped");
+    let failed = fx.job(&job).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error_code"], "timed_out");
+}

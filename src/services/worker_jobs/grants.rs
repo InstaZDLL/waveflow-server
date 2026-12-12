@@ -92,9 +92,9 @@ impl DomainServices {
             }
         }
         granted.sort();
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        let now = now_ms();
         require_steward(&mut tx, actor_id, library_id).await?;
         let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM worker WHERE id = ?")
             .bind(worker_id.to_string())
@@ -127,7 +127,7 @@ impl DomainServices {
             .execute(&mut *tx)
             .await?;
         }
-        let released = release_ungranted_attempts(&mut tx, library_id, worker_id, now).await?;
+        let released = release_ungranted_attempts(&mut tx, library_id, worker_id).await?;
         audit(
             &mut tx,
             actor_id,
@@ -178,9 +178,9 @@ impl DomainServices {
                 return Err(ServiceError::Invalid);
             }
         }
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        let now = now_ms();
         require_steward(&mut tx, actor_id, library_id).await?;
         for policy in policies {
             sqlx::query(

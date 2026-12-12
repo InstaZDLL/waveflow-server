@@ -23,17 +23,23 @@ impl DomainServices {
     /// once now, then every fifteen seconds. Awaited before the server takes
     /// a call, so no worker's first heartbeat after a restart finds a lease
     /// the restart let run out.
+    ///
+    /// Should the resume fail, nothing is swept until it succeeds, retried at
+    /// each tick: a sweep over leases the restart let run out would cost every
+    /// job in flight an attempt, which is what the resume is there to spare.
     pub async fn spawn_worker_job_sweeper(&self) {
-        match self.resume_worker_jobs(now_ms()).await {
-            Ok(0) => {}
-            Ok(resumed) => tracing::info!(resumed, "worker job leases resumed after a restart"),
-            Err(error) => tracing::warn!(%error, "could not resume the worker job leases"),
-        }
+        let mut resumed = self.resume_once().await;
         let services = self.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(SWEEP_INTERVAL);
             loop {
                 ticker.tick().await;
+                if !resumed {
+                    resumed = services.resume_once().await;
+                    if !resumed {
+                        continue;
+                    }
+                }
                 match services.sweep_worker_jobs(now_ms()).await {
                     Ok(swept) if swept == JobSweep::default() => {}
                     Ok(swept) => tracing::info!(
@@ -45,6 +51,21 @@ impl DomainServices {
                 }
             }
         });
+    }
+
+    /// One try at resuming the leases, logged; whether it succeeded.
+    async fn resume_once(&self) -> bool {
+        match self.resume_worker_jobs(now_ms()).await {
+            Ok(0) => true,
+            Ok(resumed) => {
+                tracing::info!(resumed, "worker job leases resumed after a restart");
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not resume the worker job leases; not sweeping yet");
+                false
+            }
+        }
     }
 
     /// Gives every attempt in progress a full lease from `now`. Run once at
