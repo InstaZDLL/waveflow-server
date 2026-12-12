@@ -161,6 +161,13 @@ async fn a_replayed_write_answers_its_first_answer_and_not_a_conflict() {
     assert_eq!(replay.status(), StatusCode::NO_CONTENT);
     assert_eq!(read_queue(&router, &token).await["revision"], 1);
 
+    // The same operation id naming another revision is another request, not
+    // a replay: the revision is part of what the operation id stands for.
+    let reused = put_queue(&router, &token, &tracks, Some(1), Some(operation)).await;
+    assert_eq!(reused.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(reused).await["code"], "conflict");
+    assert_eq!(read_queue(&router, &token).await["revision"], 1);
+
     // A refused write is not recorded: sent again once its revision is the
     // queue's, it is a new write and lands.
     let late = Uuid::new_v4();

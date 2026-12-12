@@ -446,8 +446,13 @@ impl DomainServices {
     }
 
     pub async fn queue(&self, user_id: Uuid) -> Result<Option<QueueItem>, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
-        self.queue_on(&mut connection, user_id).await
+        // One snapshot for the row and its tracks: read apart, a write landing
+        // in between answered the new tracks under the old revision, and the
+        // revision then named a queue nobody was shown.
+        let mut read = self.db.pool().begin().await?;
+        let queue = self.queue_on(&mut read, user_id).await?;
+        read.commit().await?;
+        Ok(queue)
     }
 
     pub(super) async fn queue_on(
