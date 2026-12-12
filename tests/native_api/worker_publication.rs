@@ -1,0 +1,559 @@
+//! Publishing what a worker delivered (RFC-033 decision 6, second half): the
+//! manifest a `succeeded` report carries, the point of decision that accepts
+//! it, the publication of the job's files together, and a publication that
+//! stops. Over the fixtures of `worker_jobs` and `worker_delivery`.
+
+use super::worker_catalogue::{release_json, track, Reply};
+use super::worker_delivery::{flac, staged_one};
+use super::worker_jobs::*;
+use super::*;
+
+impl Jobs {
+    /// Sets release `n` to an edition of group `n` with `tracks` tracks.
+    fn edition_of(&self, n: u128, tracks: u128) {
+        let listed: Vec<_> = (1..=tracks)
+            .map(|t| {
+                (
+                    track(t),
+                    uuid::Uuid::from_u128(0x3000 + t),
+                    format!("Track {t}"),
+                )
+            })
+            .collect();
+        self.catalogue.set(
+            release(n),
+            Reply::Release(release_json(release(n), group(n), &listed)),
+        );
+    }
+
+    async fn report_raw(&self, job: &str, body: serde_json::Value) -> axum::response::Response {
+        send_json(
+            &self.router,
+            "POST",
+            &format!("/api/v2/worker/jobs/{job}/report"),
+            &self.worker_token,
+            Some(body),
+        )
+        .await
+    }
+
+    /// Reports `succeeded` with a manifest of (track, session) pairs.
+    async fn succeed(
+        &self,
+        job: &str,
+        attempt: &str,
+        files: &[(u128, &str)],
+    ) -> axum::response::Response {
+        let manifest: Vec<_> = files
+            .iter()
+            .map(|(t, session)| serde_json::json!({"track_mbid": track(*t), "session_id": session}))
+            .collect();
+        self.report_raw(
+            job,
+            serde_json::json!({"attempt_id": attempt, "outcome": "succeeded", "manifest": manifest}),
+        )
+        .await
+    }
+
+    /// Where a staged session's file goes once published.
+    async fn final_path(&self, session: &str) -> std::path::PathBuf {
+        let hash: String =
+            sqlx::query_scalar("SELECT declared_hash FROM worker_upload_session WHERE id = ?")
+                .bind(session)
+                .fetch_one(self.state.db.pool())
+                .await
+                .unwrap();
+        self.library_root()
+            .join(".waveflow-managed")
+            .join(format!("{hash}.flac"))
+    }
+
+    async fn tracks(&self) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM track WHERE library_id = ?")
+            .bind(self.library.to_string())
+            .fetch_one(self.state.db.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Runs the publications waiting, after the one a report set off.
+    async fn publish(&self, blocked_too: bool) -> usize {
+        self.state
+            .services
+            .publish_pending(blocked_too)
+            .await
+            .unwrap()
+    }
+
+    async fn publication(&self, job: &str, action: &str, token: &str) -> axum::response::Response {
+        send_json(
+            &self.router,
+            "POST",
+            &format!(
+                "/api/v2/libraries/{}/jobs/{job}/publication/{action}",
+                self.library
+            ),
+            token,
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// A job of release `n` with `tracks` tracks, claimed, each track staged:
+    /// (job, attempt, sessions in track order).
+    async fn staged(&self, n: u128, tracks: u128) -> (String, String, Vec<String>) {
+        self.edition_of(n, tracks);
+        let (job, attempt) = self.claimed(n).await;
+        let mut sessions = Vec::new();
+        for t in 1..=tracks {
+            sessions.push(staged_one(self, &job, &attempt, 200 + 40 * t as usize).await);
+        }
+        (job, attempt, sessions)
+    }
+}
+
+#[tokio::test]
+async fn a_manifest_publishes_every_file_at_once() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let finals = [
+        fx.final_path(&sessions[0]).await,
+        fx.final_path(&sessions[1]).await,
+    ];
+    let answer = fx
+        .succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(answer["state"], "publishing");
+    fx.publish(false).await;
+
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "succeeded");
+    assert_eq!(summary["delivery"]["delivered"], 2);
+    assert_eq!(summary["delivery"]["total"], 2);
+    assert_eq!(summary["delivery"]["missing"], serde_json::json!([]));
+    assert!(summary["publication_blocked"].is_null());
+    assert_eq!(fx.tracks().await, 2);
+    for (index, path) in finals.iter().enumerate() {
+        assert!(path.exists(), "{path:?}");
+        assert!(!fx.delivered(&sessions[index], "flac").exists());
+        let relative = format!(
+            ".waveflow-managed/{}",
+            path.file_name().unwrap().to_str().unwrap()
+        );
+        let id: String =
+            sqlx::query_scalar("SELECT id FROM track WHERE library_id = ? AND relative_path = ?")
+                .bind(fx.library.to_string())
+                .bind(&relative)
+                .fetch_one(fx.state.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(summary["delivery"]["files"][index]["track_id"], id.as_str());
+    }
+    assert_eq!(fx.sessions().await, 0);
+    // The member follows the same result.
+    let mine = fx.mine(&fx.listener).await;
+    assert_eq!(mine[0]["job"]["state"], "succeeded");
+    assert_eq!(mine[0]["job"]["delivery"]["delivered"], 2);
+    // The same report again answers what the first did; another conflicts.
+    let again = fx
+        .succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(again["state"], "publishing");
+    fx.succeed(&job, &attempt, &[(1, &sessions[0])])
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+}
+
+#[tokio::test]
+async fn a_partial_delivery_says_what_is_missing() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    fx.edition_of(1, 3);
+    let (job, attempt) = fx.claimed(1).await;
+    let session = staged_one(&fx, &job, &attempt, 410).await;
+    fx.succeed(&job, &attempt, &[(2, &session)])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "succeeded");
+    assert_eq!(summary["delivery"]["delivered"], 1);
+    assert_eq!(summary["delivery"]["total"], 3);
+    let missing: Vec<_> = summary["delivery"]["missing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|missing| missing["track_mbid"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(missing, [track(1).to_string(), track(3).to_string()]);
+    assert_eq!(fx.tracks().await, 1);
+}
+
+#[tokio::test]
+async fn a_manifest_must_name_what_this_attempt_staged() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    fx.edition_of(1, 3);
+    let (job, attempt) = fx.claimed(1).await;
+    let staged = staged_one(&fx, &job, &attempt, 300).await;
+    let twin = staged_one(&fx, &job, &attempt, 360).await;
+    // A file offered but never completed is not staged.
+    let (bytes, hash) = flac(fx._dir.path(), 340);
+    let open = fx
+        .offer(&job, &attempt, &[(&hash, bytes.len() as i64, "flac")])
+        .await[0]["session"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let entry =
+        |t: u128, session: &str| serde_json::json!({"track_mbid": track(t), "session_id": session});
+    let refused = [
+        serde_json::json!([]),
+        serde_json::json!([{"track_mbid": track(9), "session_id": staged}]),
+        serde_json::json!([entry(1, &staged), entry(1, &twin)]),
+        serde_json::json!([entry(1, &staged), entry(2, &staged)]),
+        serde_json::json!([entry(1, &open)]),
+        serde_json::json!([entry(1, &uuid::Uuid::new_v4().to_string())]),
+        serde_json::json!([{"track_mbid": track(1)}]),
+        serde_json::json!([{"track_mbid": track(1), "session_id": staged, "track_id": uuid::Uuid::new_v4()}]),
+        serde_json::json!([{"track_mbid": track(1), "track_id": uuid::Uuid::new_v4()}]),
+    ];
+    for manifest in refused {
+        fx.report_raw(
+            &job,
+            serde_json::json!({"attempt_id": attempt, "outcome": "succeeded", "manifest": manifest}),
+        )
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+    }
+    // Without a manifest, and a manifest on another outcome.
+    fx.report_raw(
+        &job,
+        serde_json::json!({"attempt_id": attempt, "outcome": "succeeded"}),
+    )
+    .await
+    .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+    .await;
+    fx.report_raw(
+        &job,
+        serde_json::json!({"attempt_id": attempt, "outcome": "not_found", "manifest": [entry(1, &staged)]}),
+    )
+    .await
+    .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+    .await;
+    // Nothing was accepted: the attempt still holds its job, and nothing
+    // of a refused manifest was recorded.
+    assert_eq!(fx.job(&job).await["state"], "delivering");
+    let recorded: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM worker_publication_file")
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(recorded, 0);
+    fx.succeed(&job, &attempt, &[(1, &staged)])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+}
+
+#[tokio::test]
+async fn a_session_of_an_attempt_that_ended_publishes_nothing() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, first) = fx.claimed(1).await;
+    let old = staged_one(&fx, &job, &first, 300).await;
+    // The lease runs out: the job goes back to the queue, and a new attempt
+    // takes it.
+    fx.state
+        .services
+        .sweep_worker_jobs(now_ms() + 10 * 60 * 1000)
+        .await
+        .unwrap();
+    let body = send_json(
+        &fx.router,
+        "POST",
+        "/api/v2/worker/jobs/claim",
+        &fx.worker_token,
+        Some(serde_json::json!({"kinds": ["acquire.release"], "count": 1, "wait_seconds": 0})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let second = body["jobs"][0]["attempt_id"].as_str().unwrap().to_owned();
+    // The old attempt hears it is over, and its file goes.
+    fx.succeed(&job, &first, &[(1, &old)])
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+    fx.cleared().await;
+    // A session of the old attempt the cleanup has not reached yet, open and
+    // staged: the new attempt still cannot list it.
+    let (bytes, hash) = flac(fx._dir.path(), 300);
+    let lingering = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO worker_upload_session \
+           (id, job_id, attempt_id, worker_id, declared_hash, declared_size, extension, \
+            received_bytes, next_chunk, staged_at, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, 'flac', ?, 1, ?, ?)",
+    )
+    .bind(&lingering)
+    .bind(&job)
+    .bind(&first)
+    .bind(&fx.worker)
+    .bind(&hash)
+    .bind(bytes.len() as i64)
+    .bind(bytes.len() as i64)
+    .bind(now_ms())
+    .bind(now_ms())
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    fx.succeed(&job, &second, &[(1, &lingering)])
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+    assert_eq!(fx.job(&job).await["state"], "claimed");
+    assert_eq!(fx.tracks().await, 0);
+}
+
+#[tokio::test]
+async fn a_grant_withdrawn_before_the_point_of_decision_publishes_nothing() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let session = staged_one(&fx, &job, &attempt, 300).await;
+    fx.grant(&fx.owner, &["job:acquire.release"])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    let refused = fx
+        .succeed(&job, &attempt, &[(1, &session)])
+        .await
+        .assert_status(StatusCode::FORBIDDEN)
+        .await;
+    assert_eq!(refused["code"], "worker_delivery_not_granted");
+    fx.cleared().await;
+    assert!(!fx.delivered(&session, "flac").exists());
+    assert_eq!(fx.tracks().await, 0);
+}
+
+#[tokio::test]
+async fn publishing_is_past_every_revocation() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    // The second file's final path is taken, so the publication stops there
+    // and the job stays `publishing` for as long as the test needs.
+    let obstacle = fx.final_path(&sessions[1]).await;
+    std::fs::create_dir_all(&obstacle).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "publishing");
+    assert_eq!(summary["publication_blocked"], "final_path_taken");
+
+    // The worker's attempt is over; the server owns the files.
+    let heartbeat = send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/worker/jobs/{job}/heartbeat"),
+        &fx.worker_token,
+        Some(serde_json::json!({"attempt_id": attempt, "phase": "delivering"})),
+    )
+    .await
+    .assert_status(StatusCode::CONFLICT)
+    .await;
+    assert_eq!(heartbeat["code"], "worker_attempt_ended");
+    // The lease and the limit no longer apply, a grant withdrawn takes
+    // nothing back, and the job cannot be cancelled.
+    fx.state
+        .services
+        .sweep_worker_jobs(now_ms() + 24 * 3_600_000)
+        .await
+        .unwrap();
+    fx.grant(&fx.owner, &[])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.state.services.sweep_deliveries().await.unwrap();
+    fx.decide(&job, "cancel", None)
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+    assert_eq!(fx.job(&job).await["state"], "publishing");
+    assert!(fx.delivered(&sessions[1], "flac").exists());
+    assert_eq!(fx.tracks().await, 0);
+
+    // Once the cause is gone, a retry publishes the whole manifest.
+    std::fs::remove_dir(&obstacle).unwrap();
+    fx.publication(&job, "retry", &fx.listener)
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .await;
+    let retried = fx
+        .publication(&job, "retry", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(retried["publication_blocked"].is_null());
+    fx.publish(false).await;
+    assert_eq!(fx.job(&job).await["state"], "succeeded");
+    assert_eq!(fx.tracks().await, 2);
+    fx.publication(&job, "retry", &fx.owner)
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+}
+
+#[tokio::test]
+async fn a_publication_stopped_midway_shows_nothing_and_finishes_once_at_boot() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 12).await;
+    // Stopped after the fourth of twelve renames.
+    let obstacle = fx.final_path(&sessions[4]).await;
+    std::fs::create_dir_all(&obstacle).unwrap();
+    let files: Vec<_> = sessions
+        .iter()
+        .enumerate()
+        .map(|(index, session)| (index as u128 + 1, session.as_str()))
+        .collect();
+    fx.succeed(&job, &attempt, &files)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    for session in &sessions[..4] {
+        assert!(fx.final_path(session).await.is_file());
+    }
+    // A scan meets the four renamed files, and writes no track for them.
+    fx.scan().await;
+    assert_eq!(fx.tracks().await, 0);
+    assert_eq!(fx.job(&job).await["state"], "publishing");
+
+    // The next boot finds the job and finishes it: the twelve, once.
+    std::fs::remove_dir(&obstacle).unwrap();
+    assert_eq!(fx.publish(true).await, 1);
+    assert_eq!(fx.job(&job).await["state"], "succeeded");
+    assert_eq!(fx.tracks().await, 12);
+    fx.scan().await;
+    assert_eq!(fx.tracks().await, 12);
+    assert_eq!(fx.publish(true).await, 0);
+}
+
+#[tokio::test]
+async fn a_final_path_holding_the_same_bytes_is_reused() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let session = staged_one(&fx, &job, &attempt, 300).await;
+    // The same bytes reach the library in the meantime, and a track with
+    // them.
+    let target = fx.final_path(&session).await;
+    std::fs::copy(fx.delivered(&session, "flac"), &target).unwrap();
+    fx.scan().await;
+    assert_eq!(fx.tracks().await, 1);
+    fx.succeed(&job, &attempt, &[(1, &session)])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "succeeded");
+    assert_eq!(fx.tracks().await, 1);
+    assert!(target.is_file());
+    assert!(!fx.delivered(&session, "flac").exists());
+    assert!(summary["delivery"]["files"][0]["track_id"].is_string());
+}
+
+#[tokio::test]
+async fn a_file_the_library_already_holds_is_recorded_as_present() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let session = staged_one(&fx, &job, &attempt, 300).await;
+    std::fs::copy(
+        fx.delivered(&session, "flac"),
+        fx.library_root().join("held.flac"),
+    )
+    .unwrap();
+    fx.scan().await;
+    let held: String = sqlx::query_scalar("SELECT id FROM track WHERE library_id = ?")
+        .bind(fx.library.to_string())
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    fx.report_raw(
+        &job,
+        serde_json::json!({
+            "attempt_id": attempt,
+            "outcome": "succeeded",
+            "manifest": [{"track_mbid": track(1), "track_id": held}],
+        }),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "succeeded");
+    assert_eq!(summary["delivery"]["files"][0]["track_id"], held.as_str());
+    assert_eq!(fx.tracks().await, 1);
+    // The staged file left out of the manifest goes.
+    fx.cleared().await;
+    assert!(!fx.delivered(&session, "flac").exists());
+}
+
+#[tokio::test]
+async fn an_abandoned_publication_deletes_its_own_files_and_no_others() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    // Other bytes hold the second file's final path.
+    let taken = fx.final_path(&sessions[1]).await;
+    std::fs::write(&taken, b"not the delivered bytes").unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(
+        fx.job(&job).await["publication_blocked"],
+        "final_path_taken"
+    );
+    assert!(moved.is_file());
+
+    fx.publication(&job, "abandon", &fx.listener)
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .await;
+    let abandoned = fx
+        .publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(abandoned["state"], "failed");
+    assert_eq!(abandoned["error_code"], "publication_abandoned");
+    assert_eq!(abandoned["error_detail"], "final_path_taken");
+    fx.cleared().await;
+    assert!(!moved.exists());
+    assert!(!fx.delivered(&sessions[1], "flac").exists());
+    // What the job did not put there stays.
+    assert_eq!(std::fs::read(&taken).unwrap(), b"not the delivered bytes");
+    assert_eq!(fx.tracks().await, 0);
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+}

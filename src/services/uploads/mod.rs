@@ -53,7 +53,7 @@ fn staging_path(root: &std::path::Path, session_id: Uuid) -> std::path::PathBuf 
 /// project already answered that question in the other direction, where a
 /// correction never rewrites the file. It keeps its extension because the
 /// walk recognises a file by nothing else.
-fn relative_final(hash: &str, extension: &str) -> String {
+pub(in crate::services) fn relative_final(hash: &str, extension: &str) -> String {
     format!("{MANAGED_DIR}/{hash}.{extension}")
 }
 

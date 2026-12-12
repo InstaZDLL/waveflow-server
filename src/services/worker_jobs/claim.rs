@@ -71,6 +71,11 @@ pub struct JobReport {
     /// characters. Shown escaped; nothing is decided on it.
     #[serde(default)]
     pub detail: Option<String>,
+    /// With `succeeded`, and only then: the files delivered, each the track
+    /// of the frozen edition it is. At least one, no track twice, each file
+    /// once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<Vec<super::ManifestEntry>>,
 }
 
 /// What the server answers a report, the same for the same report repeated.
@@ -353,7 +358,8 @@ impl DomainServices {
 
     /// Ends an attempt with the worker's report. The same report repeated —
     /// a worker that lost the answer — gets the same answer back; a different
-    /// one is a conflict.
+    /// one is a conflict. `succeeded` does not end the job: its manifest,
+    /// once accepted, moves it to `publishing`, and the server publishes.
     pub async fn report_job(
         &self,
         worker: &WorkerIdentity,
@@ -389,23 +395,30 @@ impl DomainServices {
                 .try_get::<Option<String>, _>("report_json")?
                 .and_then(|json| serde_json::from_str(&json).ok());
             return if stored.as_ref() == Some(&report) {
+                // What the first answered: the state the report moved the
+                // job to, whatever the publication made of it since.
                 Ok(ReportAnswer {
                     job_id,
-                    state: previous.try_get("state")?,
+                    state: if report.outcome == "succeeded" {
+                        "publishing".to_owned()
+                    } else {
+                        previous.try_get("state")?
+                    },
                 })
             } else {
                 Err(ServiceError::Conflict.into())
             };
         }
+        if report.outcome == "succeeded" {
+            // The point of decision, which checks the attempt first.
+            return self
+                .enter_publishing(tx, worker, job_id, attempt_id, &report, now)
+                .await;
+        }
         // The attempt first: a stale or stopped one hears that, whatever it
         // reports.
         if let Err(error) = held_attempt(&mut tx, worker, job_id, attempt_id, now).await {
             return Err(self.settle_refusal(tx, error).await);
-        }
-        if report.outcome == "succeeded" {
-            // Delivery is the next step of RFC-033's order of work; until
-            // then nothing can have been delivered.
-            return Err(JobError::DeliveryUnavailable);
         }
         sqlx::query(
             "UPDATE worker_job SET state = ?, error_code = ?, error_detail = ?, \
@@ -564,10 +577,11 @@ fn validated_report(report: &JobReport) -> Result<JobReport, ServiceError> {
         .error_code
         .as_deref()
         .is_none_or(|code| JOB_ERROR_CODES.contains(&code));
+    let manifest = report.manifest.as_deref();
     let shape = match report.outcome.as_str() {
-        "succeeded" => report.error_code.is_none(),
-        "not_found" => true,
-        "failed" => report.error_code.is_some(),
+        "succeeded" => report.error_code.is_none() && super::publication::manifest_shape(manifest),
+        "not_found" => manifest.is_none(),
+        "failed" => report.error_code.is_some() && manifest.is_none(),
         _ => false,
     };
     if !code_known || !shape {
@@ -589,5 +603,6 @@ fn validated_report(report: &JobReport) -> Result<JobReport, ServiceError> {
         outcome: report.outcome.clone(),
         error_code: report.error_code.clone(),
         detail,
+        manifest: report.manifest.clone(),
     })
 }

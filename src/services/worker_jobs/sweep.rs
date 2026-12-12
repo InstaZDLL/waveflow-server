@@ -4,7 +4,9 @@
 //!
 //! A worker's next call would find the same and end the attempt itself; the
 //! sweep is for the worker that never calls again. Each pass also clears the
-//! files of attempts that are over (`delivery::cleanup`).
+//! files of attempts that are over (`delivery::cleanup`), publishes what waits
+//! in `publishing` (`publication`) and approves the jobs of libraries that
+//! approve on their own (`automatic`).
 
 use super::*;
 use crate::storage::database::worker_jobs::fail_timed_out;
@@ -30,6 +32,9 @@ impl DomainServices {
     /// job in flight an attempt, which is what the resume is there to spare.
     pub async fn spawn_worker_job_sweeper(&self) {
         let mut resumed = self.resume_once().await;
+        // A publication the last run left, blocked ones included: RFC-033
+        // tries them again at every boot. Nothing about leases is involved.
+        self.spawn_publications(true);
         let services = self.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(SWEEP_INTERVAL);
@@ -141,6 +146,10 @@ impl DomainServices {
         // call since, or a restart before the cleanup ran. In the background,
         // so a slow disk never holds up the next tick's leases.
         self.spawn_delivery_cleanup();
+        // A publication a pass missed, and a MusicBrainz that could not be
+        // reached for an approval: both are caught up here.
+        self.spawn_publications(false);
+        self.spawn_automatic_approvals();
         Ok(JobSweep {
             requeued_or_expired: lapsed.len(),
             timed_out: overdue.len(),

@@ -2,6 +2,7 @@
 //! 4): approve, refuse, cancel — and, for a release, which edition.
 
 use super::edition::{chosen_release, pending_release};
+use super::publication::delivery_of;
 use super::requests::{live_job, optional_id};
 use super::*;
 
@@ -56,6 +57,13 @@ pub struct JobSummary {
     pub finished_at: Option<i64>,
     /// For a job that ended `merged`, the job its requests moved to.
     pub merged_into: Option<Uuid>,
+    /// Once a manifest was accepted: what it delivered of the edition.
+    pub delivery: Option<JobDelivery>,
+    /// Why a publication stopped, while the job stays `publishing`:
+    /// `final_path_taken`, `file_missing`, `unreadable` or `disk_error`.
+    /// `null` while it runs or once it is done.
+    pub publication_blocked: Option<String>,
+    pub publication_blocked_at: Option<i64>,
 }
 
 /// A page of a library's jobs.
@@ -93,7 +101,7 @@ macro_rules! job_select {
                 j.payload_json, j.attempts, j.worker_id, w.name AS worker_name, \
                 j.progress_phase, j.progress_bytes, j.progress_total, j.error_code, \
                 j.error_detail, j.created_at, j.updated_at, j.queued_at, j.decided_at, \
-                j.finished_at, j.merged_into \
+                j.finished_at, j.merged_into, j.publication_blocked, j.publication_blocked_at \
          FROM worker_job j LEFT JOIN worker w ON w.id = j.worker_id "
     };
 }
@@ -381,7 +389,7 @@ impl DomainServices {
     }
 }
 
-async fn read_job(
+pub(super) async fn read_job(
     connection: &mut SqliteConnection,
     library_id: Uuid,
     job_id: Uuid,
@@ -565,6 +573,7 @@ async fn summary_from_row(
     .bind(id.to_string())
     .fetch_one(&mut *connection)
     .await?;
+    let delivery = delivery_of(&mut *connection, id).await?;
     let worker = match optional_id(row.try_get("worker_id")?)? {
         Some(worker_id) => Some(JobWorker {
             id: worker_id,
@@ -599,5 +608,8 @@ async fn summary_from_row(
         decided_at: row.try_get("decided_at")?,
         finished_at: row.try_get("finished_at")?,
         merged_into: optional_id(row.try_get("merged_into")?)?,
+        delivery,
+        publication_blocked: row.try_get("publication_blocked")?,
+        publication_blocked_at: row.try_get("publication_blocked_at")?,
     })
 }

@@ -9,7 +9,7 @@
 //! it still accepts uploads. A job's sessions share one ceiling. And a
 //! completed file is not published: it stays **staged**, read and checked but
 //! visible nowhere, until the manifest that publishes the job's files together
-//! — the second half of RFC-033's step 3.
+//! (`publication`).
 //!
 //! A session lives as long as its attempt and no longer. Whatever ends the
 //! attempt — a report, a lease run out, a cancellation, a grant withdrawn, a
@@ -38,7 +38,7 @@ fn delivery_ceiling(kind: &str) -> Option<i64> {
 
 /// Where a session's file is written, relative to its library's root. It
 /// keeps its extension, so the file is read at commit as a scan would read it.
-fn delivery_relative(session_id: Uuid, extension: &str) -> String {
+pub(super) fn delivery_relative(session_id: Uuid, extension: &str) -> String {
     format!("{MANAGED_DIR}/{DELIVERY_DIR}/{session_id}.{extension}")
 }
 
@@ -109,7 +109,7 @@ pub struct StagedFile {
 }
 
 /// The job an attempt delivers for, once every check of decision 6 passed.
-struct DeliveryJob {
+pub(super) struct DeliveryJob {
     kind: String,
     library_id: Uuid,
     root: std::path::PathBuf,
@@ -128,7 +128,7 @@ struct DeliveryJob {
 ///
 /// An attempt the check ends is left for the caller to commit, through
 /// `settle_refusal`, as a heartbeat's or a report's would be.
-async fn held_delivery(
+pub(super) async fn held_delivery(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     worker: &WorkerIdentity,
     job_id: Uuid,

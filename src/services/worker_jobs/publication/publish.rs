@@ -1,0 +1,388 @@
+//! The publication itself (RFC-033 decision 6): every file of the manifest
+//! renamed to its reserved path, then one transaction that creates the
+//! tracks, writes their library events, records them on the job and marks it
+//! `succeeded`. Nothing of the job shows before that transaction: the scan
+//! skips a reserved path, and the transaction is the only writer of the
+//! tracks. A server stopped in the middle finds the job `publishing` at boot
+//! and runs the publication again, from wherever it stopped.
+
+use super::*;
+use crate::library::scanner::ReadFailure;
+use crate::storage::catalog::CatalogApply;
+
+/// Why a publication stopped, as the job carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Blocked {
+    /// The final path holds other bytes, or something other than a file.
+    FinalPathTaken,
+    /// The staged file is gone and nothing holds its final path.
+    FileMissing,
+    /// The file no longer reads as the scan reads it.
+    Unreadable,
+    /// The disk refused: a rename, a read, a folder.
+    DiskError,
+}
+
+impl Blocked {
+    fn code(self) -> &'static str {
+        match self {
+            Self::FinalPathTaken => "final_path_taken",
+            Self::FileMissing => "file_missing",
+            Self::Unreadable => "unreadable",
+            Self::DiskError => "disk_error",
+        }
+    }
+}
+
+/// One staged file of a manifest, as the publication moves it.
+struct StagedEntry {
+    track_mbid: String,
+    staged_path: String,
+    relative_path: String,
+    full_hash: String,
+}
+
+/// How a file reached its final path.
+enum Placed {
+    /// The publication moved it there.
+    Renamed,
+    /// The same bytes were already there: a member's upload in the meantime,
+    /// or a previous run of this publication.
+    Found,
+}
+
+impl DomainServices {
+    /// Publishes, in the background, every job waiting in `publishing`, and
+    /// the blocked ones too when `blocked_too` — at boot, where RFC-033 tries
+    /// them again. A pass already running is left to finish: the sweep's next
+    /// tick takes what it missed.
+    pub(in crate::services) fn spawn_publications(&self, blocked_too: bool) {
+        let Ok(running) = self.publications.running.clone().try_lock_owned() else {
+            return;
+        };
+        let services = self.clone();
+        tokio::spawn(async move {
+            if let Err(error) = services.publish_waiting(blocked_too).await {
+                tracing::warn!(%error, "could not publish what the workers delivered");
+            }
+            drop(running);
+        });
+    }
+
+    /// Publishes every job waiting in `publishing`, one at a time, after the
+    /// pass in progress if there is one; the blocked ones too when
+    /// `blocked_too`. Returns how many it published. Public so a test can run
+    /// it as the boot does.
+    pub async fn publish_pending(&self, blocked_too: bool) -> Result<usize, ServiceError> {
+        let _running = self.publications.running.clone().lock_owned().await;
+        self.publish_waiting(blocked_too).await
+    }
+
+    /// One pass, the caller holding the publications' lock.
+    async fn publish_waiting(&self, blocked_too: bool) -> Result<usize, ServiceError> {
+        let jobs: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM worker_job \
+             WHERE state = 'publishing' AND (? OR publication_blocked IS NULL) \
+             ORDER BY updated_at, id",
+        )
+        .bind(blocked_too)
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut published = 0;
+        for job_id in jobs {
+            if self.publish_job(parse_id(&job_id)?).await? {
+                published += 1;
+            }
+        }
+        Ok(published)
+    }
+
+    /// Publishes one job's manifest; whether the job ended `succeeded`.
+    async fn publish_job(&self, job_id: Uuid) -> Result<bool, ServiceError> {
+        let Some(row) = sqlx::query(
+            "SELECT j.library_id, l.root_path FROM worker_job j \
+             JOIN library l ON l.id = j.library_id \
+             WHERE j.id = ? AND j.state = 'publishing'",
+        )
+        .bind(job_id.to_string())
+        .fetch_optional(self.db.pool())
+        .await?
+        else {
+            return Ok(false);
+        };
+        let library_id = parse_id(&row.try_get::<String, _>("library_id")?)?;
+        let root = std::path::PathBuf::from(row.try_get::<String, _>("root_path")?);
+        let staged = sqlx::query(
+            "SELECT track_mbid, staged_path, relative_path, full_hash \
+             FROM worker_publication_file \
+             WHERE job_id = ? AND session_id IS NOT NULL ORDER BY position",
+        )
+        .bind(job_id.to_string())
+        .fetch_all(self.db.pool())
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(StagedEntry {
+                track_mbid: row.try_get("track_mbid")?,
+                staged_path: row.try_get("staged_path")?,
+                relative_path: row.try_get("relative_path")?,
+                full_hash: row.try_get("full_hash")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+        // Every file to its final path first. Each rename is recorded as it
+        // is made, so abandoning the job later deletes those and no others.
+        for entry in &staged {
+            match place(&root, entry).await {
+                Ok(Placed::Renamed) => {
+                    let _writer = self.db.writer_guard().await;
+                    sqlx::query(
+                        "UPDATE worker_publication_file SET renamed = 1 \
+                         WHERE job_id = ? AND track_mbid = ?",
+                    )
+                    .bind(job_id.to_string())
+                    .bind(&entry.track_mbid)
+                    .execute(self.db.pool())
+                    .await?;
+                }
+                Ok(Placed::Found) => {}
+                Err(blocked) => {
+                    self.block_publication(job_id, blocked, &entry.track_mbid)
+                        .await?;
+                    return Ok(false);
+                }
+            }
+        }
+
+        // Read as a scan reads them, outside the gate: what lands is what a
+        // scan would have written.
+        let mut inputs = Vec::with_capacity(staged.len());
+        for entry in &staged {
+            match self
+                .scanner
+                .read_track_input(&root, &entry.relative_path)
+                .await
+            {
+                Ok(input) => inputs.push(input),
+                Err(failure) => {
+                    let blocked = match failure {
+                        ReadFailure::Disk(error) => {
+                            tracing::warn!(%error, job = %job_id, "cannot read a file being published");
+                            Blocked::DiskError
+                        }
+                        ReadFailure::Content(error) => {
+                            tracing::warn!(%error, job = %job_id, "a file being published no longer reads");
+                            Blocked::Unreadable
+                        }
+                    };
+                    self.block_publication(job_id, blocked, &entry.track_mbid)
+                        .await?;
+                    return Ok(false);
+                }
+            }
+        }
+
+        // One transaction: the tracks, their events, the job's record of
+        // them and its success appear together or not at all.
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        let state: Option<String> = sqlx::query_scalar("SELECT state FROM worker_job WHERE id = ?")
+            .bind(job_id.to_string())
+            .fetch_optional(&mut *tx)
+            .await?;
+        if state.as_deref() != Some("publishing") {
+            return Ok(false);
+        }
+        let now = now_ms();
+        let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
+        for (entry, input) in staged.iter().zip(inputs) {
+            let existing_id = track_at(&mut tx, library_id, &entry.relative_path).await?;
+            crate::storage::database::Database::apply_catalog_track_in_transaction(
+                &mut tx,
+                self.db.pid(),
+                library_id,
+                // No scan walked for this file.
+                None,
+                &CatalogApply {
+                    input,
+                    existing_id,
+                    moved: false,
+                    origin_device_id: None,
+                },
+                &decisions,
+                now,
+            )
+            .await?;
+            // Read back: the apply owns whether the row is new or revived.
+            let track_id = track_at(&mut tx, library_id, &entry.relative_path)
+                .await?
+                .ok_or(ServiceError::Unavailable)?;
+            sqlx::query(
+                "UPDATE worker_publication_file SET track_id = ? \
+                 WHERE job_id = ? AND track_mbid = ?",
+            )
+            .bind(track_id.to_string())
+            .bind(job_id.to_string())
+            .bind(&entry.track_mbid)
+            .execute(&mut *tx)
+            .await?;
+        }
+        // The sessions' files are the tracks' files now.
+        sqlx::query(
+            "DELETE FROM worker_upload_session WHERE job_id = ?1 \
+               AND id IN (SELECT session_id FROM worker_publication_file \
+                          WHERE job_id = ?1 AND session_id IS NOT NULL)",
+        )
+        .bind(job_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE worker_job SET state = 'succeeded', publication_blocked = NULL, \
+               publication_blocked_at = NULL, finished_at = ?, updated_at = ? \
+             WHERE id = ? AND state = 'publishing'",
+        )
+        .bind(now)
+        .bind(now)
+        .bind(job_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+        let delivery = delivery_of(&mut tx, job_id).await?;
+        job_event(
+            &mut tx,
+            job_id,
+            "published",
+            JobActor::default(),
+            serde_json::json!({
+                "delivered": delivery.as_ref().map_or(0, |delivery| delivery.delivered),
+                "total": delivery.as_ref().map_or(0, |delivery| delivery.total),
+            }),
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Marks a publication blocked, with the reason and the file it stopped
+    /// at. The job stays `publishing`, its reservations and files kept.
+    async fn block_publication(
+        &self,
+        job_id: Uuid,
+        blocked: Blocked,
+        track_mbid: &str,
+    ) -> Result<(), ServiceError> {
+        let now = now_ms();
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        let marked = sqlx::query(
+            "UPDATE worker_job SET publication_blocked = ?, publication_blocked_at = ?, \
+               updated_at = ? \
+             WHERE id = ? AND state = 'publishing'",
+        )
+        .bind(blocked.code())
+        .bind(now)
+        .bind(now)
+        .bind(job_id.to_string())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if marked == 1 {
+            job_event(
+                &mut tx,
+                job_id,
+                "publication_blocked",
+                JobActor::default(),
+                serde_json::json!({ "reason": blocked.code(), "track_mbid": track_mbid }),
+                now,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        tracing::warn!(job = %job_id, reason = blocked.code(), "a publication is blocked");
+        Ok(())
+    }
+}
+
+/// The track at `relative_path` in the library, whatever its availability.
+async fn track_at(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    library_id: Uuid,
+    relative_path: &str,
+) -> Result<Option<Uuid>, ServiceError> {
+    let id: Option<String> =
+        sqlx::query_scalar("SELECT id FROM track WHERE library_id = ? AND relative_path = ?")
+            .bind(library_id.to_string())
+            .bind(relative_path)
+            .fetch_optional(&mut **tx)
+            .await?;
+    id.as_deref().map(parse_id).transpose()
+}
+
+/// Brings one staged file to its final path. Never overwrites and never
+/// deletes a file the job did not stage: a final path already holding the
+/// same bytes is reused and the staged copy dropped; one holding anything
+/// else blocks the publication.
+async fn place(root: &std::path::Path, entry: &StagedEntry) -> Result<Placed, Blocked> {
+    let staged = root.join(&entry.staged_path);
+    let target = root.join(&entry.relative_path);
+    let staged_there = match tokio::fs::symlink_metadata(&staged).await {
+        Ok(meta) => meta.is_file(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            tracing::warn!(%error, "cannot look at a staged file");
+            return Err(Blocked::DiskError);
+        }
+    };
+    match tokio::fs::symlink_metadata(&target).await {
+        Ok(meta) => {
+            // A link, a folder or a device is never taken for the file.
+            if !meta.is_file() {
+                return Err(Blocked::FinalPathTaken);
+            }
+            let hashed = {
+                let target = target.clone();
+                tokio::task::spawn_blocking(move || waveflow_core::scanner::hash_file_full(&target))
+                    .await
+                    .map_err(|_| Blocked::DiskError)?
+            };
+            match hashed {
+                Ok(hash) if hash == entry.full_hash => {}
+                Ok(_) => return Err(Blocked::FinalPathTaken),
+                Err(error) => {
+                    tracing::warn!(%error, "cannot read a final path to compare it");
+                    return Err(Blocked::DiskError);
+                }
+            }
+            if staged_there {
+                if let Err(error) = tokio::fs::remove_file(&staged).await {
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        tracing::warn!(%error, "cannot drop a staged copy already in place");
+                        return Err(Blocked::DiskError);
+                    }
+                }
+            }
+            Ok(Placed::Found)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if !staged_there {
+                return Err(Blocked::FileMissing);
+            }
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(|error| {
+                    tracing::warn!(%error, "cannot make the folder of a final path");
+                    Blocked::DiskError
+                })?;
+            }
+            tokio::fs::rename(&staged, &target).await.map_err(|error| {
+                tracing::warn!(%error, "cannot move a delivered file into place");
+                Blocked::DiskError
+            })?;
+            Ok(Placed::Renamed)
+        }
+        Err(error) => {
+            tracing::warn!(%error, "cannot look at a final path");
+            Err(Blocked::DiskError)
+        }
+    }
+}

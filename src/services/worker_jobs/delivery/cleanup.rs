@@ -3,7 +3,9 @@
 //! A session is over the moment it is closed, its attempt is no longer the
 //! job's, the job has left the states an attempt runs in, or the library no
 //! longer grants the worker `library:deliver`: no call acts on it from then,
-//! since each checks all four first. What is left is its file, which this deletes — the
+//! since each checks all four first. A job `publishing` keeps the sessions
+//! its manifest lists, whatever the grant says, until the publication is done
+//! with them; the others go. What is left is its file, which this deletes — the
 //! file first and the row after, so a file that will not go keeps the row
 //! that remembers it, and the next pass tries again.
 //!
@@ -95,12 +97,16 @@ impl DomainServices {
                  JOIN library l ON l.id = j.library_id \
                  WHERE (s.closed_at IS NOT NULL \
                     OR j.attempt_id IS NOT s.attempt_id \
-                    OR j.state NOT IN ('claimed', 'delivering') \
-                    OR NOT EXISTS (SELECT 1 FROM library_worker_grant g, \
-                                     json_each(g.capabilities_json) c \
-                                   WHERE g.library_id = j.library_id \
-                                     AND g.worker_id = s.worker_id \
-                                     AND c.value = 'library:deliver')) \
+                    OR j.state NOT IN ('claimed', 'delivering', 'publishing') \
+                    OR (j.state = 'publishing' \
+                        AND NOT EXISTS (SELECT 1 FROM worker_publication_file f \
+                                        WHERE f.job_id = s.job_id AND f.session_id = s.id)) \
+                    OR (j.state IN ('claimed', 'delivering') \
+                        AND NOT EXISTS (SELECT 1 FROM library_worker_grant g, \
+                                          json_each(g.capabilities_json) c \
+                                        WHERE g.library_id = j.library_id \
+                                          AND g.worker_id = s.worker_id \
+                                          AND c.value = 'library:deliver'))) \
                    AND (s.created_at > ?1 OR (s.created_at = ?1 AND s.id > ?2)) \
                  ORDER BY s.created_at, s.id LIMIT ?3",
             )

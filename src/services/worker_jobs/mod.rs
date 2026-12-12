@@ -12,23 +12,25 @@
 //!   granted and still held.
 //! - **Delivery** (`delivery`): the receiving sessions an attempt opens, the
 //!   files it stages, and what clears them once the attempt is over.
+//! - **Publication** (`publication`): the manifest a `succeeded` report
+//!   carries, the point of decision that accepts it, and the publication of
+//!   the job's files together.
 //! - **The sweep** (`sweep`): a lease that ran out, an attempt past its limit,
-//!   and the files of an attempt that ended.
-//!
-//! The manifest and the publication are the second half of RFC-033's step 3.
-//! Until they land a worker can stage files, but `succeeded` still waits: it
-//! reports `not_found` or `failed`, and what it staged is cleared.
+//!   the files of an attempt that ended, the publications waiting and the
+//!   jobs a library approves on its own.
 
 use super::*;
 use crate::storage::database::worker_jobs::{
     abandon_if_unrequested, end_attempt, job_event, JobActor,
 };
 
+mod automatic;
 mod claim;
 mod decisions;
 mod delivery;
 mod edition;
 mod grants;
+mod publication;
 mod requests;
 mod sweep;
 
@@ -41,6 +43,8 @@ pub use delivery::{
 };
 pub use edition::APPROVAL_LOOKUP_BUDGET;
 pub use grants::{JobPolicy, LibraryWorker};
+pub(in crate::services) use publication::Publications;
+pub use publication::{DeliveredFile, JobDelivery, ManifestEntry};
 pub use requests::{NewRequest, RequestJob, RequestPage, WorkerRequestView};
 pub use sweep::JobSweep;
 
@@ -106,10 +110,6 @@ pub enum JobError {
     /// may.
     #[error("too many live requests")]
     RequestLimit,
-    /// `succeeded` needs a manifest of delivered files, which this release
-    /// cannot read yet.
-    #[error("delivery is not available yet")]
-    DeliveryUnavailable,
     /// The edition an approval names belongs to another release group than
     /// the one the request named.
     #[error("the edition is not of the release group asked for")]

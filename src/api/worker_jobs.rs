@@ -255,6 +255,41 @@ pub async fn refuse_library_job(
         .map_err(service_error)
 }
 
+/// Publishes again a publication that stopped: once the cause is gone, the
+/// whole manifest is published, in the background.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/retry", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not publishing, or its publication is not blocked")))]
+pub async fn retry_library_job_publication(
+    State(state): State<AppState>,
+    Path((library_id, job_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<JobSummary>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    state
+        .services
+        .retry_publication(user.id, library_id, job_id)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
+/// Abandons a publication that stopped: the files the job staged and moved
+/// are deleted, and only those, and the job ends `failed` with
+/// `publication_abandoned`.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not publishing, or its publication is not blocked"), (status = 503, body = ErrorResponse, description = "A file the publication moved would not go: the job stays blocked, and the call can be made again")))]
+pub async fn abandon_library_job_publication(
+    State(state): State<AppState>,
+    Path((library_id, job_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<JobSummary>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    state
+        .services
+        .abandon_publication(user.id, library_id, job_id)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
 /// Cancels a job, even one a worker holds: its next heartbeat hears `410`.
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/cancel", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job has ended")))]
 pub async fn cancel_library_job(
@@ -359,9 +394,10 @@ pub async fn heartbeat_worker_job(
         .map_err(job_error)
 }
 
-/// Ends the attempt with its outcome. The same report repeated answers what
-/// the first did.
-#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/report", tag = "workers", params(("job_id" = Uuid, Path)), request_body = ReportRequest, responses((status = 200, body = ReportAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or a different report for an attempt already reported"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse, description = "A malformed report, or `delivery_unavailable`"), (status = 503, body = ErrorResponse, description = "The leases a restart left are not resumed yet: call again")))]
+/// Ends the attempt with its outcome. `succeeded` carries the manifest of
+/// what was delivered: accepted, it moves the job to `publishing`, and the
+/// server publishes. The same report repeated answers what the first did.
+#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/report", tag = "workers", params(("job_id" = Uuid, Path)), request_body = ReportRequest, responses((status = 200, body = ReportAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`, for `succeeded`"), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, `library_closed` for `succeeded`, or a different report for an attempt already reported"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse, description = "A malformed report, or a manifest that does not match what the attempt staged or the edition lists"), (status = 503, body = ErrorResponse, description = "The leases a restart left are not resumed yet: call again")))]
 pub async fn report_worker_job(
     State(state): State<AppState>,
     Path(job_id): Path<Uuid>,
@@ -453,6 +489,10 @@ pub async fn commit_worker_delivery(
         .map_err(job_error)
 }
 
+/// The largest report body: a manifest of five hundred files, each named by
+/// two identifiers, and the detail, with room to spare.
+const REPORT_BODY_LIMIT: usize = 128 * 1024;
+
 /// The routes of the job surfaces. The worker's are mounted only while
 /// `WAVEFLOW_WORKERS` is on; the others are kept, so grants and policies can
 /// be prepared before workers are let in.
@@ -491,6 +531,14 @@ pub(super) fn job_routes(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/cancel",
             post(cancel_library_job),
         )
+        .route(
+            "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/retry",
+            post(retry_library_job_publication),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon",
+            post(abandon_library_job_publication),
+        )
         .route("/api/v2/requests", get(list_requests).post(create_request))
         .route(
             "/api/v2/requests/{request_id}",
@@ -504,9 +552,11 @@ pub(super) fn job_routes(
             "/api/v2/worker/jobs/{job_id}/heartbeat",
             post(heartbeat_worker_job),
         )
+        // A manifest names up to an edition's five hundred tracks, which the
+        // ordinary ceiling would not hold.
         .route(
             "/api/v2/worker/jobs/{job_id}/report",
-            post(report_worker_job),
+            post(report_worker_job).layer(axum::extract::DefaultBodyLimit::max(REPORT_BODY_LIMIT)),
         )
         // As many offers as a member's negotiation, so the body ceiling of
         // one, and only here.
