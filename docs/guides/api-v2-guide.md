@@ -1960,10 +1960,16 @@ other routes stop at 16 KiB.
 ```
 
 From 1 to 500 tracks, `disc` 1 when absent, no place taken twice; a job asked
-for by edition takes that edition only (**422** otherwise), and an edition
-another live job already fetches answers **409**. A job is `pending`,
-`queued`, `claimed`, then ends `succeeded`, `not_found`, `failed`, `refused`,
-`cancelled` or `expired`; `delivering` and `publishing` belong to delivery.
+for by edition takes that edition only (**422** otherwise). A job that named
+no edition, approved with one another live job already fetches, joins it: its
+standing requests move to that job, which keeps its state and attempts (and is
+queued with this edition if it was still pending), and the approval answers
+**200** with that job. The approved job ends `merged`, its `merged_into`
+naming the other; a member already standing on both keeps one request. The
+two must be under the same release group (**409** otherwise). A job is
+`pending`, `queued`, `claimed`, then ends `succeeded`, `not_found`, `failed`,
+`refused`, `cancelled`, `expired` or `merged`; `delivering` and `publishing`
+belong to delivery.
 Every decision is in the audit trail, and every transition in the job's own.
 
 #### Claim, heartbeat, report

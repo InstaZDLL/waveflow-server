@@ -182,3 +182,199 @@ async fn deleting_an_account_abandons_the_jobs_only_it_kept_alive() {
     assert_eq!(fx.job(&shared).await["state"], "pending");
     assert_eq!(fx.job(&started).await["state"], "claimed");
 }
+
+#[tokio::test]
+async fn approving_a_job_with_an_edition_another_fetches_merges_their_requests() {
+    let fx = jobs_fixture().await;
+    // A asks for the album without an edition, and C does too: one job.
+    let a_job = fx.asked(group(1)).await;
+    let (c_id, c) = user_token(&fx.state, "jobs-both").await;
+    add_member(&fx.state, fx.library, c_id, "listener").await;
+    let c_on_a = fx
+        .ask(&c, group(1), None)
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    assert_eq!(c_on_a["job"]["id"], a_job.as_str());
+    // B asks for edition 1 of it, a job of its own, and C asks for it too:
+    // C stands on both jobs.
+    let b = fx
+        .ask(&fx.owner, group(1), Some(release(1)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    let b_job = b["job"]["id"].as_str().unwrap().to_owned();
+    let c_on_b = fx
+        .ask(&c, group(1), Some(release(1)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    assert_eq!(c_on_b["job"]["id"], b_job.as_str());
+
+    let into = fx
+        .decide(
+            &a_job,
+            "approve",
+            Some(serde_json::json!({"release": edition(release(1))})),
+        )
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    // B's job was pending too: the approval queued it with this edition.
+    assert_eq!(into["id"], b_job.as_str());
+    assert_eq!(into["state"], "queued");
+    assert_eq!(
+        into["payload"]["release"]["release_mbid"],
+        release(1).to_string()
+    );
+    let standing: Vec<&str> = into["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|request| request["username"].as_str().unwrap())
+        .collect();
+    assert_eq!(standing, ["jobs-listener", "jobs-owner", "jobs-both"]);
+
+    let merged = fx.job(&a_job).await;
+    assert_eq!(merged["state"], "merged");
+    assert_eq!(merged["merged_into"], b_job.as_str());
+    assert!(merged["requests"].as_array().unwrap().is_empty());
+    assert_eq!(merged["withdrawn_requests"], 1);
+    let last = merged["events"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "merged");
+    assert_eq!(last["details"]["moved"], 1);
+    assert_eq!(last["details"]["already_there"], 1);
+
+    // A follows the album through their own request, same id as before.
+    let mine = fx.mine(&fx.listener).await;
+    assert_eq!(mine[0]["job"]["id"], b_job.as_str());
+    assert_eq!(mine[0]["job"]["state"], "queued");
+    // Approving the merged job again has nothing to approve.
+    fx.decide(
+        &a_job,
+        "approve",
+        Some(serde_json::json!({"release": edition(release(1))})),
+    )
+    .await
+    .assert_status(StatusCode::CONFLICT)
+    .await;
+}
+
+#[tokio::test]
+async fn a_merge_leaves_a_running_job_as_it_runs() {
+    let fx = jobs_fixture().await;
+    let running = fx.queued(1).await;
+    let claimed = send_json(
+        &fx.router,
+        "POST",
+        "/api/v2/worker/jobs/claim",
+        &fx.worker_token,
+        Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 0})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let attempt = claimed["jobs"][0]["attempt_id"].clone();
+    let before = fx.job(&running).await;
+    // Two editions of group 1 live, so the owner's request waits on its own.
+    fx.ask(&fx.owner, group(1), Some(release(7)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    let waiting = fx
+        .ask(&fx.owner, group(1), None)
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    let waiting = waiting["job"]["id"].as_str().unwrap().to_owned();
+    let into = fx
+        .decide(
+            &waiting,
+            "approve",
+            Some(serde_json::json!({"release": edition(release(1))})),
+        )
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(into["id"], running.as_str());
+    assert_eq!(into["state"], "claimed");
+    assert_eq!(into["attempts"], before["attempts"]);
+    assert_eq!(into["payload"], before["payload"]);
+    // Not approved a second time: its trail gains the merge, nothing else.
+    let kinds: Vec<String> = fx.job(&running).await["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["kind"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(kinds.iter().filter(|kind| *kind == "approved").count(), 1);
+    assert_eq!(kinds.last().unwrap(), "requests_merged");
+    // The worker's attempt is untouched.
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/worker/jobs/{running}/heartbeat"),
+        &fx.worker_token,
+        Some(serde_json::json!({"attempt_id": attempt, "phase": "downloading"})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+}
+
+#[tokio::test]
+async fn a_merge_across_two_groups_is_refused() {
+    let fx = jobs_fixture().await;
+    // Edition 1 asked under group 2, then the album of group 1 approved with
+    // edition 1: one of the two named the wrong group.
+    fx.ask(&fx.owner, group(2), Some(release(1)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    let waiting = fx.asked(group(1)).await;
+    fx.decide(
+        &waiting,
+        "approve",
+        Some(serde_json::json!({"release": edition(release(1))})),
+    )
+    .await
+    .assert_status(StatusCode::CONFLICT)
+    .await;
+    assert_eq!(fx.job(&waiting).await["state"], "pending");
+}
+
+#[tokio::test]
+async fn the_sweeper_resumes_leases_before_its_first_sweep() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    send_json(
+        &fx.router,
+        "POST",
+        "/api/v2/worker/jobs/claim",
+        &fx.worker_token,
+        Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 0})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    // As the server finds it on boot after a long stop.
+    sqlx::query("UPDATE worker_job SET lease_expires_at = ? WHERE id = ?")
+        .bind(now_ms() - 600_000)
+        .bind(&job)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    // What `serve` awaits before it binds: the leases are resumed when it
+    // returns, and the first sweep, which runs at once, finds nothing lapsed.
+    fx.state.services.spawn_worker_job_sweeper().await;
+    let lease: i64 = sqlx::query_scalar("SELECT lease_expires_at FROM worker_job WHERE id = ?")
+        .bind(&job)
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert!(lease > now_ms());
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let held = fx.job(&job).await;
+    assert_eq!(held["state"], "claimed");
+    assert_eq!(held["attempts"], 1);
+}

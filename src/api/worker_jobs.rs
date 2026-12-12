@@ -217,8 +217,10 @@ pub async fn get_library_job(
         .map_err(service_error)
 }
 
-/// Approves a pending job, which queues it, with the edition it fetches.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/approve", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), request_body = ApproveJobRequest, responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not pending, or another live job already fetches this edition"), (status = 422, body = ErrorResponse, description = "No edition, a malformed one, or not the edition the request named")))]
+/// Approves a pending job, which queues it, with the edition it fetches. A
+/// job that named no edition, approved with one another live job already
+/// fetches, ends `merged` and its requests join that job, which is answered.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/approve", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), request_body = ApproveJobRequest, responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not pending, or another live job fetches this edition under another release group"), (status = 422, body = ErrorResponse, description = "No edition, a malformed one, or not the edition the request named")))]
 pub async fn approve_library_job(
     State(state): State<AppState>,
     Path((library_id, job_id)): Path<(Uuid, Uuid)>,

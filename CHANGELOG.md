@@ -43,7 +43,8 @@ owner or a manager grants workers capabilities under
 `/api/v2/libraries/{library_id}/workers/{worker_id}`, says under
 `/job-policies` whether a member may ask for a kind of job, and reviews,
 approves, refuses and cancels jobs under `/jobs`; approving a release freezes
-the edition and its tracklist. A member asks for a record, follows and
+the edition and its tracklist, and approving a job that named no edition with
+one another job already fetches merges their requests into that job. A member asks for a record, follows and
 withdraws their requests under `/api/v2/requests`. A worker claims jobs,
 heartbeats and reports under `/api/v2/worker/jobs`, every call naming its
 attempt; a lease run out requeues the job, three times at most. `hello` now

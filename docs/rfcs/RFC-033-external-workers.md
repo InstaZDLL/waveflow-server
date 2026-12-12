@@ -183,7 +183,8 @@ event trail in `worker_job_event`.
 - **A library**, and **the requests behind it** (below).
 - **A state**: `pending` (awaiting a decision), `queued`, `claimed`,
   `delivering`, `publishing` (decision 6, possibly blocked), then `succeeded`,
-  `not_found`, `failed`, `refused`, `cancelled` or `expired`. #503's statuses
+  `not_found`, `failed`, `refused`, `cancelled`, `expired` or `merged`
+  (below). #503's statuses
   map onto these, `importing` becoming `delivering` then `publishing`.
 - **One live job per subject**: a partial unique index on the kind, the library
   and the subject — the release, the recording, the track.
@@ -204,6 +205,17 @@ releases, with two tracklists, and a manifest can only be checked against one.
 - Requests for two different editions of one group are two jobs, each with its
   tracklist; the review shows them side by side, and refusing one leaves the
   other.
+- **A request is a wish, a job one acquisition, and one acquisition may serve
+  several wishes.** A job that named no edition, approved with an edition
+  another live job of the same library and kind already fetches, does not fail
+  on the edition taken: its standing requests move to that job, which keeps
+  its state, attempts and lease — and is approved with this edition if it was
+  still pending itself — and the job ends `merged`, naming the job they went
+  to. A member already standing on that job keeps that request, and the other
+  is withdrawn, so nobody stands twice on one job. Requests keep their
+  identifiers, authors and dates, both trails say what moved, and it all
+  happens in the approval's transaction. Two jobs under different release
+  groups are never merged: one of them named the wrong group.
 
 **A request is not the job.** What a member asks for is a row of its own in
 `worker_request`: who, what, when, and its own state. Two members asking for the
@@ -578,8 +590,14 @@ Each step is one pull request and leaves the server working.
    `acquire.release` under manual approval only, with its edition frozen at
    approval; the bounds of decision 5; claim, heartbeat and report; and the
    conformance suite's first scenarios. A worker can run a job end to end
-   except for handing a file over.
-3. **Delivery**: sessions bound to the attempt, the shared ceiling, staging,
+   except for handing a file over. The server cannot yet check that an
+   edition belongs to the release group a member names: it takes both from
+   the request and the approval.
+3. **Delivery**: before it, the server checks for itself that an approved
+   edition belongs to the job's release group, through RFC-032's client,
+   whatever client called — no file reaches a library on an edition and a
+   group that only a client vouched for. Then sessions bound to the attempt,
+   the shared ceiling, staging,
    the manifest, the point of decision, reserved paths, publication and its
    replay at boot, and decision 6's scenarios — after which the delivery
    contract is declared settled. The reference worker of the suite imports

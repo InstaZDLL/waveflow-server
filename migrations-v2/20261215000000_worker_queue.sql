@@ -47,7 +47,8 @@ CREATE TABLE worker_job (
     payload_json TEXT CHECK (payload_json IS NULL OR json_valid(payload_json)),
     state TEXT NOT NULL CHECK (state IN (
         'pending', 'queued', 'claimed', 'delivering', 'publishing',
-        'succeeded', 'not_found', 'failed', 'refused', 'cancelled', 'expired'
+        'succeeded', 'not_found', 'failed', 'refused', 'cancelled', 'expired',
+        'merged'
     )),
     -- The attempt in progress (decision 5): who holds it, under which
     -- identifier, until when. Every heartbeat and report names the attempt.
@@ -75,6 +76,10 @@ CREATE TABLE worker_job (
     decided_at INTEGER,
     queued_at INTEGER,
     finished_at INTEGER,
+    -- A job that named no edition, approved with one another live job
+    -- already fetches, ends `merged`: its standing requests move to that
+    -- job, named here, and follow it from then on.
+    merged_into TEXT REFERENCES worker_job(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 ) STRICT;

@@ -344,7 +344,7 @@ impl DomainServices {
 }
 
 /// The live job of a kind, library and subject, if there is one.
-async fn live_job(
+pub(super) async fn live_job(
     connection: &mut SqliteConnection,
     kind: &str,
     library_id: Uuid,

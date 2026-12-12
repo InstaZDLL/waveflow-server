@@ -692,16 +692,20 @@ async fn a_request_without_an_edition_joins_only_a_single_live_one() {
     .await
     .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
     .await;
+    // The job that named no edition, approved with one another job already
+    // fetches, joins that job: one acquisition for both (`worker_review`).
     let group_job = waiting["job"]["id"].as_str().unwrap();
-    fx.decide(
-        group_job,
-        "approve",
-        Some(serde_json::json!({"release": edition(release(9))})),
-    )
-    .await
-    .assert_status(StatusCode::CONFLICT)
-    .await;
-    assert_eq!(fx.job(group_job).await["state"], "pending");
+    let merged = fx
+        .decide(
+            group_job,
+            "approve",
+            Some(serde_json::json!({"release": edition(release(9))})),
+        )
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(merged["id"], by_edition);
+    assert_eq!(fx.job(group_job).await["state"], "merged");
 }
 
 #[tokio::test]

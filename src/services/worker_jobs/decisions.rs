@@ -1,7 +1,7 @@
 //! What a library's owner or manager decides about its jobs (RFC-033 decision
 //! 4): approve, refuse, cancel — and, for a release, which edition.
 
-use super::requests::optional_id;
+use super::requests::{live_job, optional_id};
 use super::*;
 
 /// The worker holding a job's attempt.
@@ -53,6 +53,8 @@ pub struct JobSummary {
     pub queued_at: Option<i64>,
     pub decided_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// For a job that ended `merged`, the job its requests moved to.
+    pub merged_into: Option<Uuid>,
 }
 
 /// A page of a library's jobs.
@@ -90,7 +92,7 @@ macro_rules! job_select {
                 j.payload_json, j.attempts, j.worker_id, w.name AS worker_name, \
                 j.progress_phase, j.progress_bytes, j.progress_total, j.error_code, \
                 j.error_detail, j.created_at, j.updated_at, j.queued_at, j.decided_at, \
-                j.finished_at \
+                j.finished_at, j.merged_into \
          FROM worker_job j LEFT JOIN worker w ON w.id = j.worker_id "
     };
 }
@@ -205,6 +207,22 @@ impl DomainServices {
         let asked: Option<Uuid> = optional_id(row.try_get("release_mbid")?)?;
         if asked.is_some_and(|asked| asked != edition.release_mbid) {
             return Err(ServiceError::Invalid);
+        }
+        // A job that named no edition, approved with one another live job
+        // already fetches: one acquisition serves both, so its requests join
+        // that job rather than the approval failing on the edition taken.
+        if asked.is_none() {
+            let subject = format!("release:{}", edition.release_mbid);
+            if let Some(into) = live_job(&mut tx, &kind, library_id, &subject).await? {
+                let group = optional_id(row.try_get("release_group_mbid")?)?;
+                let job = merge_job(
+                    &mut tx, actor_id, library_id, job_id, into, group, &edition, now,
+                )
+                .await?;
+                tx.commit().await?;
+                self.wake_claims();
+                return Ok(job);
+            }
         }
         let payload = serde_json::json!({
             "release_group_mbid": optional_id(row.try_get("release_group_mbid")?)?,
@@ -371,6 +389,138 @@ async fn read_job(
     summary_from_row(connection, row).await
 }
 
+/// Ends a pending job that named no edition by moving its standing requests
+/// to `into`, the live job that already fetches the edition it was approved
+/// with, and returns that job.
+///
+/// Both are in the same library and of the same kind and edition, since
+/// `into` was found by its subject there; their release groups must agree
+/// too. `into` keeps its state, attempts and lease, and is only approved
+/// with this edition if it was still pending itself. A member who already
+/// stands on `into` keeps that request, and the one on this job is withdrawn
+/// rather than moved, so nobody stands twice on one job. Requests keep their
+/// identifiers, authors and dates; the job's trail says where they went.
+#[allow(clippy::too_many_arguments)]
+async fn merge_job(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    actor_id: Uuid,
+    library_id: Uuid,
+    from: Uuid,
+    into: Uuid,
+    group: Option<Uuid>,
+    edition: &ReleaseEdition,
+    now: i64,
+) -> Result<JobSummary, ServiceError> {
+    let target = sqlx::query("SELECT state, release_group_mbid FROM worker_job WHERE id = ?")
+        .bind(into.to_string())
+        .fetch_one(&mut **tx)
+        .await?;
+    let target_group = optional_id(target.try_get("release_group_mbid")?)?;
+    if target_group != group {
+        // The same edition under two groups: one of the two requests named
+        // the wrong one, and the server cannot yet tell which.
+        return Err(ServiceError::Conflict);
+    }
+    if target.try_get::<String, _>("state")? == "pending" {
+        let payload = serde_json::json!({
+            "release_group_mbid": target_group,
+            "release": edition,
+        });
+        sqlx::query(
+            "UPDATE worker_job SET state = 'queued', payload_json = ?, decided_by = ?, \
+               decided_at = ?, queued_at = ?, updated_at = ? \
+             WHERE id = ? AND state = 'pending'",
+        )
+        .bind(payload.to_string())
+        .bind(actor_id.to_string())
+        .bind(now)
+        .bind(now)
+        .bind(now)
+        .bind(into.to_string())
+        .execute(&mut **tx)
+        .await?;
+        job_event(
+            tx,
+            into,
+            "approved",
+            JobActor::account(actor_id),
+            serde_json::json!({ "release_mbid": edition.release_mbid }),
+            now,
+        )
+        .await?;
+        audit(
+            tx,
+            actor_id,
+            "worker_job.approved",
+            into,
+            serde_json::json!({ "library_id": library_id }),
+            now,
+        )
+        .await?;
+    }
+    let moved = sqlx::query(
+        "UPDATE worker_request SET job_id = ? \
+         WHERE job_id = ? AND withdrawn_at IS NULL \
+           AND user_id NOT IN (SELECT user_id FROM worker_request \
+                               WHERE job_id = ? AND withdrawn_at IS NULL)",
+    )
+    .bind(into.to_string())
+    .bind(from.to_string())
+    .bind(into.to_string())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    let already_there = sqlx::query(
+        "UPDATE worker_request SET withdrawn_at = ? WHERE job_id = ? AND withdrawn_at IS NULL",
+    )
+    .bind(now)
+    .bind(from.to_string())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    sqlx::query(
+        "UPDATE worker_job SET state = 'merged', merged_into = ?, decided_by = ?, \
+           decided_at = ?, finished_at = ?, updated_at = ? \
+         WHERE id = ? AND state = 'pending'",
+    )
+    .bind(into.to_string())
+    .bind(actor_id.to_string())
+    .bind(now)
+    .bind(now)
+    .bind(now)
+    .bind(from.to_string())
+    .execute(&mut **tx)
+    .await?;
+    job_event(
+        tx,
+        from,
+        "merged",
+        JobActor::account(actor_id),
+        serde_json::json!({ "into": into, "moved": moved, "already_there": already_there }),
+        now,
+    )
+    .await?;
+    job_event(
+        tx,
+        into,
+        "requests_merged",
+        JobActor::account(actor_id),
+        serde_json::json!({ "from": from, "moved": moved }),
+        now,
+    )
+    .await?;
+    audit(
+        tx,
+        actor_id,
+        "worker_job.merged",
+        from,
+        serde_json::json!({ "library_id": library_id, "into": into }),
+        now,
+    )
+    .await?;
+    read_job(tx, library_id, into).await
+}
+
 async fn summary_from_row(
     connection: &mut SqliteConnection,
     row: sqlx::sqlite::SqliteRow,
@@ -439,5 +589,6 @@ async fn summary_from_row(
         queued_at: row.try_get("queued_at")?,
         decided_at: row.try_get("decided_at")?,
         finished_at: row.try_get("finished_at")?,
+        merged_into: optional_id(row.try_get("merged_into")?)?,
     })
 }
