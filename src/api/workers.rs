@@ -235,7 +235,7 @@ pub async fn worker_hello(
 ///
 /// A token that is not a worker token is refused by its shape, before any
 /// lookup; one that is, but names no enabled worker, is refused the same way.
-async fn authenticated_worker(
+pub(super) async fn authenticated_worker(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<WorkerIdentity, ApiError> {
@@ -317,5 +317,6 @@ pub fn workers_router(state: AppState, settings: WorkerSettings) -> Router {
     if settings.enabled {
         router = router.route("/api/v2/worker/hello", post(worker_hello));
     }
+    let router = super::worker_jobs::job_routes(router, settings.enabled);
     router.layer(Extension(settings)).with_state(state)
 }

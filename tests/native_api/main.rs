@@ -48,4 +48,7 @@ mod server_update;
 mod tokens;
 mod transcoding_profiles;
 mod user_data;
+mod worker_claims;
+mod worker_jobs;
+mod worker_review;
 mod workers;

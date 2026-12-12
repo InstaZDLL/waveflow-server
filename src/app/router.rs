@@ -115,6 +115,12 @@ pub fn app(config: &Config, state: AppState) -> Router {
         .merge(ordinary)
         // A portrait search may take minutes; it keeps a timeout of its own.
         .merge(api::search_router(state.clone()))
+        // So does a worker's claim, which may wait for a job (RFC-033).
+        .merge(api::worker_claim_router(
+            state.clone(),
+            config.workers,
+            config.request_timeout,
+        ))
         // So does the radio directory, which may try three hosts in turn.
         .merge(api::radio_directory_router(
             state.clone(),

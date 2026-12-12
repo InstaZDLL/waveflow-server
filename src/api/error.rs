@@ -80,8 +80,32 @@ pub enum ApiError {
     /// The account has sent the radio directory as many questions as an hour
     /// allows; what this server already holds is still answered.
     DirectoryBudgetSpent,
+    /// A job operation refused for a reason of its own (RFC-033 decisions 4
+    /// and 5), each with its own code so a worker or a client can act on it.
+    Job(JobRefusal),
     Unavailable,
     NotFound,
+}
+
+/// Why a job operation was refused, as the wire says it.
+#[derive(Debug, Clone, Copy)]
+pub enum JobRefusal {
+    /// `409 worker_attempt_ended`: the attempt is no longer the job's. Drop
+    /// the job.
+    AttemptEnded,
+    /// `410 worker_job_stopped`: the job was cancelled, refused or failed
+    /// past its limit while the attempt ran. Stop.
+    JobStopped,
+    /// `409 worker_hello_required`: say `hello` under this token first.
+    HelloRequired,
+    /// `409 job_kind_off`: the library does not let this kind be asked for.
+    KindOff,
+    /// `429 request_limit_reached`: as many live requests in the library as a
+    /// member may have.
+    RequestLimit,
+    /// `422 delivery_unavailable`: `succeeded` needs delivered files, which
+    /// this release cannot take yet.
+    DeliveryUnavailable,
 }
 
 impl From<AuthError> for ApiError {
@@ -227,6 +251,38 @@ impl IntoResponse for ApiError {
                 "Authentication is temporarily unavailable",
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "Resource not found"),
+            Self::Job(refusal) => match refusal {
+                JobRefusal::AttemptEnded => (
+                    StatusCode::CONFLICT,
+                    "worker_attempt_ended",
+                    "This attempt no longer holds the job",
+                ),
+                JobRefusal::JobStopped => (
+                    StatusCode::GONE,
+                    "worker_job_stopped",
+                    "The job was stopped while this attempt ran",
+                ),
+                JobRefusal::HelloRequired => (
+                    StatusCode::CONFLICT,
+                    "worker_hello_required",
+                    "Say hello under this token first",
+                ),
+                JobRefusal::KindOff => (
+                    StatusCode::CONFLICT,
+                    "job_kind_off",
+                    "This library does not take this kind of request",
+                ),
+                JobRefusal::RequestLimit => (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "request_limit_reached",
+                    "Too many requests waiting in this library",
+                ),
+                JobRefusal::DeliveryUnavailable => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "delivery_unavailable",
+                    "This server cannot take delivered files yet",
+                ),
+            },
             Self::SignInThrottled => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_attempts",
@@ -242,6 +298,19 @@ impl IntoResponse for ApiError {
                 .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         }
         response
+    }
+}
+
+pub(super) fn job_error(error: crate::services::JobError) -> ApiError {
+    use crate::services::JobError;
+    match error {
+        JobError::Service(error) => service_error(error),
+        JobError::AttemptEnded => ApiError::Job(JobRefusal::AttemptEnded),
+        JobError::JobStopped => ApiError::Job(JobRefusal::JobStopped),
+        JobError::HelloRequired => ApiError::Job(JobRefusal::HelloRequired),
+        JobError::KindOff => ApiError::Job(JobRefusal::KindOff),
+        JobError::RequestLimit => ApiError::Job(JobRefusal::RequestLimit),
+        JobError::DeliveryUnavailable => ApiError::Job(JobRefusal::DeliveryUnavailable),
     }
 }
 

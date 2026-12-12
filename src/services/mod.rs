@@ -70,6 +70,14 @@ pub struct DomainServices {
     /// no business happening while the process-wide gate is held — the same
     /// reason `upload_locks` exists.
     canvas_locks: Arc<dashmap::DashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Wakes the workers whose claim waits on an empty queue (RFC-033
+    /// decision 5): notified when a job is queued or put back.
+    job_queued: Arc<tokio::sync::Notify>,
+    /// Whether the job leases a restart left were resumed (RFC-033). True
+    /// unless the resume at boot failed; until a retry succeeds, a worker's
+    /// heartbeat and report are refused rather than judged on leases the
+    /// restart let run out.
+    leases_resumed: Arc<std::sync::atomic::AtomicBool>,
     scrobbling: crate::config::ScrobbleLimits,
     /// The destinations this process knows how to reach.
     ///
@@ -235,6 +243,7 @@ mod track_metadata;
 mod transcoding_profiles;
 mod update_check;
 pub(crate) mod uploads;
+mod worker_jobs;
 mod workers;
 
 mod access;
@@ -351,9 +360,16 @@ pub use statistics::{
 };
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
+pub use worker_jobs::{
+    approval_body_limit, HeartbeatAnswer, JobDetail, JobError, JobEvent, JobPage, JobPolicy,
+    JobProgress, JobReport, JobRequest, JobSummary, JobSweep, JobWorker, LibraryWorker, NewRequest,
+    Page, ReleaseEdition, ReleaseTrack, ReportAnswer, RequestJob, RequestPage, WorkerJob,
+    WorkerRequestView, CLAIM_WAIT_MAX, JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES,
+    MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
+};
 pub use workers::{
-    WorkerHello, WorkerHelloAnswer, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS, MAX_WORKER_MAX_JOBS,
-    WORKER_CAPABILITIES, WORKER_PROTOCOLS, WORKER_TOKEN_PREFIX,
+    WorkerHello, WorkerHelloAnswer, WorkerLibraryGrant, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS,
+    MAX_WORKER_MAX_JOBS, WORKER_CAPABILITIES, WORKER_PROTOCOLS, WORKER_TOKEN_PREFIX,
 };
 
 impl DomainServices {
@@ -386,6 +402,8 @@ impl DomainServices {
             ffprobe_path: config.ffprobe_path.clone(),
             ffmpeg_path: config.ffmpeg_path.clone(),
             canvas_locks: Arc::new(dashmap::DashMap::new()),
+            job_queued: Arc::new(tokio::sync::Notify::new()),
+            leases_resumed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),
             provider_roles: config

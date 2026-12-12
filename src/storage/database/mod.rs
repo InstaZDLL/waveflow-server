@@ -23,6 +23,7 @@ mod session_origin;
 mod sessions;
 mod subsonic_credentials;
 mod sync_operations;
+pub mod worker_jobs;
 mod workers;
 
 pub use accounts::{AccountRecord, AccountRole};

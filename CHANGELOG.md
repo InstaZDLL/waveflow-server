@@ -12,8 +12,9 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-and `expires_at` on `now_playing`, and two tables, `library_folder_disk_source`
-and `worker`.
+and `expires_at` on `now_playing`, and seven tables, `library_folder_disk_source`,
+`worker`, `library_worker_grant`, `library_job_policy`, `worker_job`,
+`worker_request` and `worker_job_event`.
 Going back to 2.5.0 requires restoring a backup.
 
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
@@ -33,9 +34,23 @@ list. The Subsonic API is unchanged.
 `/api/v2/admin/workers` an administrator lists, registers, changes, disables
 and deletes the programs that run beside the server, and gives one a new
 token. A worker authenticates with a `wfw_` token of its own, which opens
-nothing but `POST /api/v2/worker/hello`, the call that agrees on a protocol
-version and records the capabilities it implements. Registering grants
-nothing yet: no worker can reach a library or an account in this release.
+nothing but the routes under `/api/v2/worker/`, mounted while
+`WAVEFLOW_WORKERS` is on: `hello`, the call that agrees on a protocol version
+and records the capabilities it implements, and the job calls below.
+
+**Sixteen routes give workers work** (RFC-033, its second step). A library's
+owner or a manager grants workers capabilities under
+`/api/v2/libraries/{library_id}/workers/{worker_id}`, says under
+`/job-policies` whether a member may ask for a kind of job, and reviews,
+approves, refuses and cancels jobs under `/jobs`; approving a release freezes
+the edition and its tracklist, and approving a job that named no edition with
+one another job already fetches merges their requests into that job. A member asks for a record, follows and
+withdraws their requests under `/api/v2/requests`. A worker claims jobs,
+heartbeats and reports under `/api/v2/worker/jobs`, every call naming its
+attempt; a lease run out requeues the job, three times at most. `hello` now
+answers the capabilities in force, library by library. One kind is offered,
+`acquire.release`, under manual approval only, and no file can be handed over
+yet: a worker ends a job `not_found` or `failed`.
 
 **Two settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
 server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by

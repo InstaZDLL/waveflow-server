@@ -95,6 +95,17 @@ pub struct WorkerHelloAnswer {
     pub unknown: Vec<String>,
     /// How many jobs it may hold at once.
     pub max_jobs: i64,
+    /// What is in force, library by library: what a library grants it that
+    /// it has just declared. A library that grants it nothing it declared is
+    /// not listed.
+    pub libraries: Vec<WorkerLibraryGrant>,
+}
+
+/// What one library lets a worker do, as far as the worker declared it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct WorkerLibraryGrant {
+    pub library_id: Uuid,
+    pub capabilities: Vec<String>,
 }
 
 impl DomainServices {
@@ -153,6 +164,7 @@ impl DomainServices {
         update: WorkerUpdate,
     ) -> Result<WorkerRecord, ServiceError> {
         self.require_admin(actor.id).await?;
+        let disabling = update.disabled == Some(true);
         if let Some(name) = &update.name {
             validate_worker_name(name)?;
         }
@@ -162,7 +174,8 @@ impl DomainServices {
         if let Some(max_jobs) = update.max_jobs {
             validate_max_jobs(max_jobs)?;
         }
-        self.db
+        let record = self
+            .db
             .update_worker(
                 actor,
                 worker_id,
@@ -176,7 +189,12 @@ impl DomainServices {
             )
             .await
             .map_err(name_taken)
-            .and_then(written)
+            .and_then(written)?;
+        if disabling {
+            // Its claims went back to the queue with it.
+            self.wake_claims();
+        }
+        Ok(record)
     }
 
     /// Gives a worker a new token. The old one stops working at once.
@@ -192,7 +210,9 @@ impl DomainServices {
             .db
             .rotate_worker_token(actor, worker_id, &hash, now_ms())
             .await?;
-        Ok((written(record)?, secret))
+        let record = written(record)?;
+        self.wake_claims();
+        Ok((record, secret))
     }
 
     /// Deletes a worker. Its token stops working at once.
@@ -202,7 +222,9 @@ impl DomainServices {
         worker_id: Uuid,
     ) -> Result<(), ServiceError> {
         self.require_admin(actor.id).await?;
-        written(self.db.delete_worker(actor, worker_id, now_ms()).await?)
+        written(self.db.delete_worker(actor, worker_id, now_ms()).await?)?;
+        self.wake_claims();
+        Ok(())
     }
 
     /// The enabled worker a token belongs to.
@@ -252,6 +274,41 @@ impl DomainServices {
             // Disabled, deleted or given a new token since its token was
             // checked: answered as the token itself would now be.
             .ok_or(ServiceError::NotFound)?;
+        // Read under the token that said `hello`: had it been replaced or the
+        // worker disabled since the greeting, the grants are no longer this
+        // caller's to learn.
+        let grants = sqlx::query(
+            "SELECT g.library_id, g.capabilities_json FROM library_worker_grant g \
+             JOIN worker w ON w.id = g.worker_id \
+             WHERE w.id = ? AND w.token_hash = ? AND w.disabled = 0 \
+             ORDER BY g.library_id",
+        )
+        .bind(record.id.to_string())
+        .bind(&worker.token_hash[..])
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut libraries = Vec::with_capacity(grants.len());
+        for grant in grants {
+            let granted: Vec<String> =
+                serde_json::from_str(&grant.try_get::<String, _>("capabilities_json")?)
+                    .unwrap_or_default();
+            let capabilities: Vec<String> = granted
+                .into_iter()
+                .filter(|capability| recognised.contains(capability))
+                .collect();
+            if capabilities.is_empty() {
+                continue;
+            }
+            libraries.push(WorkerLibraryGrant {
+                library_id: grant
+                    .try_get::<String, _>("library_id")?
+                    .parse()
+                    .map_err(|_| ServiceError::Invalid)?,
+                capabilities,
+            });
+        }
+        // What it declared may make a queued job claimable.
+        self.wake_claims();
         Ok(WorkerHelloAnswer {
             worker_id: record.id,
             worker_name: record.name,
@@ -260,6 +317,7 @@ impl DomainServices {
             recognised,
             unknown,
             max_jobs: record.max_jobs,
+            libraries,
         })
     }
 }
