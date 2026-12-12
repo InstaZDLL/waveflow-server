@@ -87,6 +87,19 @@ impl MusicBrainzFields {
         }
         Ok(fields)
     }
+
+    /// The variable as the environment gave it. Unset is the default; a value
+    /// that is not UTF-8 is refused rather than read as unset, which would
+    /// widen an operator's narrowed list to every field.
+    pub(super) fn from_env(value: Result<String, std::env::VarError>) -> anyhow::Result<Self> {
+        match value {
+            Ok(list) => Self::parse(&list),
+            Err(std::env::VarError::NotPresent) => Ok(Self::ALL),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                anyhow::bail!("invalid WAVEFLOW_MUSICBRAINZ_FIELDS: not UTF-8")
+            }
+        }
+    }
 }
 
 impl MusicBrainzSettings {
@@ -122,9 +135,7 @@ pub(super) fn parse_musicbrainz_settings() -> anyhow::Result<MusicBrainzSettings
     let defaults = MusicBrainzSettings::off();
     let settings = MusicBrainzSettings {
         enabled: parse_bool_env("WAVEFLOW_MUSICBRAINZ", defaults.enabled)?,
-        fields: MusicBrainzFields::parse(
-            &std::env::var("WAVEFLOW_MUSICBRAINZ_FIELDS").unwrap_or_default(),
-        )?,
+        fields: MusicBrainzFields::from_env(std::env::var("WAVEFLOW_MUSICBRAINZ_FIELDS"))?,
         request_timeout: Duration::from_secs(parse_positive_env(
             "WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS",
             defaults.request_timeout.as_secs(),

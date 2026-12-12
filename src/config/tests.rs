@@ -837,6 +837,26 @@ fn musicbrainz_fields_are_read_strictly() {
     assert!(MusicBrainzFields::parse("genres,genres").is_err());
     assert!(MusicBrainzFields::parse("genre").is_err());
     assert!(MusicBrainzFields::parse("Genres").is_err());
+    // Unset is the default; bytes that are not UTF-8 never become it.
+    assert_eq!(
+        MusicBrainzFields::from_env(Err(std::env::VarError::NotPresent)).unwrap(),
+        MusicBrainzFields::ALL
+    );
+    assert!(
+        MusicBrainzFields::from_env(Err(std::env::VarError::NotUnicode(
+            std::ffi::OsString::from("genres")
+        )))
+        .is_err()
+    );
+    assert_eq!(
+        MusicBrainzFields::from_env(Ok("dates".to_owned())).unwrap(),
+        MusicBrainzFields {
+            genres: false,
+            dates: true,
+            covers: false,
+            credits: false,
+        }
+    );
 }
 
 /// RFC-032 decision 2: off through an upgrade, and the timeout bounded like

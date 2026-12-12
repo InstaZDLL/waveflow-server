@@ -112,6 +112,11 @@ CREATE TABLE musicbrainz_album_fill (
     FOREIGN KEY (album_id, library_id) REFERENCES album(id, library_id) ON DELETE CASCADE
 ) STRICT;
 
+-- Every image the artwork sweep removes is looked up here, by the foreign key
+-- and by the trigger below, under the writer gate: indexed, as the other
+-- tables naming an image are.
+CREATE INDEX musicbrainz_album_fill_artwork ON musicbrainz_album_fill(artwork_hash);
+
 -- A cover the artwork sweep removes takes its mark with it. The foreign key
 -- empties `artwork_hash`, and the check above would then refuse the deletion
 -- while the mark was still set; clearing the mark first lets the sweep go
