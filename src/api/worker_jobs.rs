@@ -399,7 +399,9 @@ pub(super) fn job_routes(router: Router<AppState>, workers_enabled: bool) -> Rou
         )
         .route(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/approve",
-            post(approve_library_job),
+            post(approve_library_job).layer(axum::extract::DefaultBodyLimit::max(
+                crate::services::approval_body_limit(),
+            )),
         )
         .route(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/refuse",

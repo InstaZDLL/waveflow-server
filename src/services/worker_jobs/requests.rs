@@ -330,30 +330,14 @@ impl DomainServices {
             now,
         )
         .await?;
-        let abandoned = sqlx::query(
-            "UPDATE worker_job SET state = 'cancelled', finished_at = ?, updated_at = ? \
-             WHERE id = ? AND state IN ('pending', 'queued') AND first_claimed_at IS NULL \
-               AND NOT EXISTS (SELECT 1 FROM worker_request \
-                               WHERE job_id = worker_job.id AND withdrawn_at IS NULL)",
+        abandon_if_unrequested(
+            &mut tx,
+            job_id,
+            JobActor::account(user_id),
+            serde_json::json!({}),
+            now,
         )
-        .bind(now)
-        .bind(now)
-        .bind(job_id.to_string())
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            == 1;
-        if abandoned {
-            job_event(
-                &mut tx,
-                job_id,
-                "abandoned",
-                JobActor::account(user_id),
-                serde_json::json!({}),
-                now,
-            )
-            .await?;
-        }
+        .await?;
         tx.commit().await?;
         Ok(())
     }

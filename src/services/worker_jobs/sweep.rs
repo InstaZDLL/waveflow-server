@@ -5,8 +5,8 @@
 //! A worker's next call would find the same and end the attempt itself; the
 //! sweep is for the worker that never calls again.
 
-use super::claim::fail_timed_out;
 use super::*;
+use crate::storage::database::worker_jobs::fail_timed_out;
 
 /// How often the sweep looks.
 const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);

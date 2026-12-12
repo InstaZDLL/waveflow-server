@@ -707,7 +707,8 @@ async fn a_request_without_an_edition_joins_only_a_single_live_one() {
 #[tokio::test]
 async fn a_member_has_twenty_live_requests_in_a_library_at_most() {
     let fx = jobs_fixture().await;
-    let limit = waveflow_server::services::MAX_LIVE_REQUESTS as u128;
+    // The public limit, not the constant: the test holds the contract.
+    let limit: u128 = 20;
     for n in 0..limit {
         fx.ask(&fx.listener, group(100 + n), None)
             .await

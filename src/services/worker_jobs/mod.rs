@@ -16,7 +16,9 @@
 //! or `failed`, and `succeeded` waits for delivery.
 
 use super::*;
-use crate::storage::database::worker_jobs::{end_attempt, job_event, JobActor};
+use crate::storage::database::worker_jobs::{
+    abandon_if_unrequested, end_attempt, job_event, JobActor,
+};
 
 mod claim;
 mod decisions;
@@ -43,7 +45,9 @@ pub const JOB_LEASE: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// How long one attempt may run, heartbeats or not, before it ends `failed`
 /// with `timed_out` (RFC-033 decision 5).
-pub const JOB_ATTEMPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+pub const JOB_ATTEMPT_LIMIT: std::time::Duration = std::time::Duration::from_millis(
+    crate::storage::database::worker_jobs::JOB_ATTEMPT_LIMIT_MS as u64,
+);
 
 /// How many live requests one member may have in one library at once.
 pub const MAX_LIVE_REQUESTS: i64 = 20;
@@ -65,6 +69,15 @@ const NOTE_MAX_CHARS: usize = 500;
 const TRACK_TITLE_MAX_CHARS: usize = 300;
 const TRACKS_MAX: usize = 500;
 const DETAIL_MAX_CHARS: usize = 1000;
+
+/// The body ceiling an approval carries: [`TRACKS_MAX`] tracks of 4 KiB each
+/// — a title of 300 characters, every one escaped as a surrogate pair, is
+/// 3,600 bytes, and the identifiers and keys fit in the rest — and 8 KiB for
+/// the edition's title and artist. The server-wide 16 KiB holds a few dozen
+/// tracks, short of an ordinary box set.
+pub fn approval_body_limit() -> usize {
+    TRACKS_MAX.saturating_mul(4096).saturating_add(8192)
+}
 
 /// Why a job operation was refused, beyond what every service can answer.
 #[derive(Debug, thiserror::Error)]
@@ -217,8 +230,10 @@ fn validated_edition(edition: &ReleaseEdition) -> Result<ReleaseEdition, Service
     if edition.tracks.is_empty() || edition.tracks.len() > TRACKS_MAX {
         return Err(ServiceError::Invalid);
     }
-    let mut places = std::collections::HashSet::with_capacity(edition.tracks.len());
-    let mut tracks = Vec::with_capacity(edition.tracks.len());
+    // Grown as the tracks are read rather than sized from the request: the
+    // count is bounded above, but nothing is reserved on a caller's word.
+    let mut places = std::collections::HashSet::new();
+    let mut tracks = Vec::new();
     for track in &edition.tracks {
         if !(1..=99).contains(&track.disc)
             || !(1..=999).contains(&track.position)

@@ -38,10 +38,25 @@ impl DomainServices {
             return Err(ServiceError::Conflict);
         }
         crate::storage::database::revoke_lineage_of_account(&mut tx, &id, now_ms()).await?;
+        // The account's requests go with it; a job one of them alone kept
+        // alive, and no worker has started, is abandoned as a withdrawal
+        // would have abandoned it.
+        let requested =
+            crate::storage::database::worker_jobs::jobs_requested_by(&mut tx, &id).await?;
         sqlx::query("DELETE FROM account WHERE id=?")
             .bind(&id)
             .execute(&mut *tx)
             .await?;
+        for job in requested {
+            crate::storage::database::worker_jobs::abandon_if_unrequested(
+                &mut tx,
+                job,
+                crate::storage::database::worker_jobs::JobActor::account(actor_id),
+                serde_json::json!({ "account_deleted": username }),
+                now_ms(),
+            )
+            .await?;
+        }
         // In the same transaction, so no deletion goes unrecorded. The row
         // names the account by its username as well, since the id alone
         // points at nothing once the account is gone.

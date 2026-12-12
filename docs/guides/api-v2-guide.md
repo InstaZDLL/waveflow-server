@@ -1912,7 +1912,7 @@ two members asking for one record make two requests on one job.
 | `POST /api/v2/requests` | `library_id`, `kind`, `release_group_mbid`, optionally `release_mbid`, a `title` and an `artist` to show, a `note`; **201** with the request and its job |
 | `GET /api/v2/requests` | the caller's `requests` in the libraries they belong to, the newest first, each with its job's `state`, edition, phase and error; `limit` and `cursor` page them |
 | `DELETE /api/v2/requests/{request_id}` | withdraws it; **204** |
-| `GET /api/v2/libraries/{library_id}/jobs` | the library's `jobs`, the newest first, each with its requests; `?state=pending` keeps one state; `limit` and `cursor` page them |
+| `GET /api/v2/libraries/{library_id}/jobs` | the library's `jobs`, the newest first, each with its standing `requests` and a count of `withdrawn_requests`; `?state=pending` keeps one state; `limit` and `cursor` page them |
 | `GET /api/v2/libraries/{library_id}/jobs/{job_id}` | one job and its trail of `events` |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/approve` | queues a `pending` job with its edition |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/refuse` | ends a job no worker holds yet |
@@ -1935,11 +1935,16 @@ a kind the library has `off` (**409** `job_kind_off`). A member withdraws
 their request, never the job; a job left with no request before any worker
 first claimed it is cancelled, and one claimed once runs on for the library
 even when its attempt was given back. A member who leaves the library no
-longer sees or withdraws the requests they made there (**404**).
+longer sees or withdraws the requests they made there (**404**). An account
+deleted takes its requests with it, and a job they alone kept alive, before
+any worker first claimed it, is cancelled as a withdrawal would have
+cancelled it.
 
 Approving a release job carries the edition and its tracklist, which the job
 freezes: the worker fetches that edition and no other, and a delivery will be
-checked against that tracklist.
+checked against that tracklist. An edition holds 500 tracks at most, and the
+approval takes a body large enough for that many, about 2 MiB, where the
+other routes stop at 16 KiB.
 
 ```json
 {
@@ -1983,7 +1988,8 @@ worker that has not said `hello` under its current token is answered **409**
 Heartbeat every `heartbeat_interval_ms`, half the two-minute lease; only a
 change of phase reaches the job's trail. **409** `worker_attempt_ended` means
 the attempt no longer holds the job — its lease ran out, a grant was narrowed
-or withdrawn, the kind is no longer declared — so drop it; **410**
+or withdrawn, the kind is no longer declared, its own report ended it — so
+drop it; **410**
 `worker_job_stopped` means the job was cancelled, or failed past its limit,
 so stop. A worker disabled, deleted or given a new token hears **401** on
 every call, before any attempt is looked at: its attempts were already
@@ -1992,7 +1998,8 @@ enables it or hands it the new token. Whichever deadline comes first decides:
 a lease that lapsed before the six-hour limit requeues the job, one still held
 at the limit fails it. A lease that runs out puts the job back in the queue, and after its
 third attempt the job ends `expired`; an attempt released because of the
-worker's grant or registration does not count. An attempt running six hours
+worker's grant or registration does not count, unless its lease had already
+run out (it counts) or its limit had passed (the job fails `timed_out`). An attempt running six hours
 ends the job `failed` with `timed_out`.
 
 A report ends the attempt. `failed` needs an `error_code` — `unavailable`,

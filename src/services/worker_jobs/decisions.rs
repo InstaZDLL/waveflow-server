@@ -44,7 +44,10 @@ pub struct JobSummary {
     pub progress_total: Option<i64>,
     pub error_code: Option<String>,
     pub error_detail: Option<String>,
+    /// The requests standing on the job, the oldest first. Withdrawn ones are
+    /// counted, not listed: the job's trail keeps their history.
     pub requests: Vec<JobRequest>,
+    pub withdrawn_requests: i64,
     pub created_at: i64,
     pub updated_at: i64,
     pub queued_at: Option<i64>,
@@ -377,7 +380,7 @@ async fn summary_from_row(
         "SELECT r.id, r.user_id, a.username, r.release_mbid, r.title, r.artist, r.note, \
                 r.created_at, r.withdrawn_at \
          FROM worker_request r LEFT JOIN account a ON a.id = r.user_id \
-         WHERE r.job_id = ? ORDER BY r.created_at, r.id",
+         WHERE r.job_id = ? AND r.withdrawn_at IS NULL ORDER BY r.created_at, r.id",
     )
     .bind(id.to_string())
     .fetch_all(&mut *connection)
@@ -397,6 +400,12 @@ async fn summary_from_row(
         })
     })
     .collect::<Result<Vec<_>, ServiceError>>()?;
+    let withdrawn_requests: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM worker_request WHERE job_id = ? AND withdrawn_at IS NOT NULL",
+    )
+    .bind(id.to_string())
+    .fetch_one(&mut *connection)
+    .await?;
     let worker = match optional_id(row.try_get("worker_id")?)? {
         Some(worker_id) => Some(JobWorker {
             id: worker_id,
@@ -424,6 +433,7 @@ async fn summary_from_row(
         error_code: row.try_get("error_code")?,
         error_detail: row.try_get("error_detail")?,
         requests,
+        withdrawn_requests,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
         queued_at: row.try_get("queued_at")?,

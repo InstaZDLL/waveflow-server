@@ -162,6 +162,14 @@ async fn a_worker_claims_heartbeats_and_reports_a_job() {
         .assert_status(StatusCode::OK)
         .await;
     assert_eq!(again, answer);
+    // The attempt is over, not stopped: a heartbeat after its own report
+    // hears 409, not 410.
+    let over = fx
+        .heartbeat(attempt, "searching")
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+    assert_eq!(over["code"], "worker_attempt_ended");
     fx.report(
         attempt,
         serde_json::json!({"outcome": "failed", "error_code": "internal"}),
@@ -491,6 +499,11 @@ async fn an_empty_claim_outlasts_the_ordinary_request_timeout() {
         .access_token;
     let (_worker, token) = register_worker(&router, &session, "patient", 4).await;
     hello(&router, &token, &["job:acquire.release"]).await;
+    // A lower bound on real time: load only makes the call slower, so the
+    // answer coming no sooner than the wait it asked for shows that the
+    // one-second timeout did not cut it. The pool times out under a paused
+    // clock, so the clock is not paused.
+    let started = std::time::Instant::now();
     let body = send_json(
         &router,
         "POST",
@@ -502,6 +515,7 @@ async fn an_empty_claim_outlasts_the_ordinary_request_timeout() {
     .assert_status(StatusCode::OK)
     .await;
     assert_eq!(body["jobs"], serde_json::json!([]));
+    assert!(started.elapsed() >= std::time::Duration::from_secs(2));
 }
 
 #[tokio::test]
@@ -715,11 +729,11 @@ async fn the_document_names_the_worker_credential_on_the_worker_routes_only() {
     ] {
         let operation = &document["paths"][path][method];
         assert!(operation.is_object(), "{path}");
-        assert_ne!(
-            operation["security"],
-            serde_json::json!([{"worker": []}]),
-            "{path}"
-        );
+        // What applies: the operation's own requirement when it has one, the
+        // document's otherwise. Either way an account's bearer credential,
+        // never the worker's and never none.
+        let effective = operation.get("security").unwrap_or(&document["security"]);
+        assert_eq!(effective, &serde_json::json!([{"bearer": []}]), "{path}");
     }
     assert!(document["components"]["schemas"]["ReleaseEdition"].is_object());
 }
@@ -809,4 +823,44 @@ async fn nothing_is_in_force_under_a_new_token_until_it_says_hello() {
         greeted["in_force"],
         serde_json::json!(["job:acquire.release"])
     );
+}
+
+#[tokio::test]
+async fn releasing_a_worker_refunds_no_attempt_it_had_already_lost() {
+    let fx = jobs_fixture().await;
+    // A lease that ran out before the worker was disabled still counts.
+    let lapsed = fx.queued(1).await;
+    fx.claim(1).await.remove(0);
+    sqlx::query("UPDATE worker_job SET lease_expires_at = 0 WHERE id = ?")
+        .bind(&lapsed)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    // An attempt past its limit, its lease still held, fails the job.
+    let overdue = fx.queued(2).await;
+    fx.claim(1).await.remove(0);
+    let limit = waveflow_server::services::JOB_ATTEMPT_LIMIT.as_millis() as i64;
+    sqlx::query("UPDATE worker_job SET attempt_started_at = ?, lease_expires_at = ? WHERE id = ?")
+        .bind(now_ms() - limit - 1)
+        .bind(now_ms() + 60_000)
+        .bind(&overdue)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    // One still within both deadlines is given back.
+    let held = fx.queued(3).await;
+    fx.claim(1).await.remove(0);
+
+    fx.set_worker(serde_json::json!({"disabled": true})).await;
+
+    let requeued = fx.job(&lapsed).await;
+    assert_eq!(requeued["state"], "queued");
+    assert_eq!(requeued["attempts"], 1);
+    assert_eq!(trail(&requeued).last().unwrap(), "lease_expired");
+    let failed = fx.job(&overdue).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error_code"], "timed_out");
+    let given_back = fx.job(&held).await;
+    assert_eq!(given_back["state"], "queued");
+    assert_eq!(given_back["attempts"], 0);
 }

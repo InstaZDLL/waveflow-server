@@ -6,6 +6,7 @@
 //! token, and the library's grant of it.
 
 use super::*;
+use crate::storage::database::worker_jobs::{fail_timed_out, lapsed, Lapse};
 use crate::storage::database::WorkerIdentity;
 
 /// How long an empty claim waits for a job at most.
@@ -440,7 +441,7 @@ async fn held_attempt(
     let standing = worker_standing(tx, worker).await?;
     let row = sqlx::query(
         "SELECT kind, library_id, state, worker_id, attempt_id, attempt_started_at, \
-                lease_expires_at, progress_phase \
+                lease_expires_at, progress_phase, reported_attempt_id \
          FROM worker_job WHERE id = ?",
     )
     .bind(job_id.to_string())
@@ -456,7 +457,16 @@ async fn held_attempt(
     }
     let state: String = row.try_get("state")?;
     if !matches!(state.as_str(), "claimed" | "delivering") {
-        // Still named on the row: the job was stopped, or failed past its
+        // The attempt's own report ended it: nothing was stopped, the attempt
+        // is simply over.
+        if row
+            .try_get::<Option<String>, _>("reported_attempt_id")?
+            .as_deref()
+            == Some(attempt_id.to_string().as_str())
+        {
+            return Err(JobError::AttemptEnded);
+        }
+        // Still named on the row: the job was cancelled, or failed past its
         // limit, while the attempt ran.
         return Err(JobError::JobStopped);
     }
@@ -490,24 +500,6 @@ async fn held_attempt(
     })
 }
 
-/// Which deadline of an attempt has passed by `now`, the earlier one if both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lapse {
-    /// The lease ran out first: the worker stopped calling.
-    Lease,
-    /// The attempt reached its limit while its lease still held.
-    Limit,
-}
-
-pub(super) fn lapsed(now: i64, started: i64, lease: i64) -> Option<Lapse> {
-    let limit = started + JOB_ATTEMPT_LIMIT.as_millis() as i64;
-    if lease <= limit {
-        (now >= lease).then_some(Lapse::Lease)
-    } else {
-        (now >= limit).then_some(Lapse::Limit)
-    }
-}
-
 impl DomainServices {
     /// Answers an attempt the check refused. What the check ended — an attempt
     /// requeued, a job failed past its limit — is committed, and the claims
@@ -529,38 +521,6 @@ impl DomainServices {
             Err(commit) => commit.into(),
         }
     }
-}
-
-/// Fails a job whose attempt ran past its limit. The attempt stays named on
-/// the row, so its worker hears that the job was stopped.
-pub(super) async fn fail_timed_out(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    job_id: Uuid,
-    now: i64,
-) -> Result<(), sqlx::Error> {
-    let changed = sqlx::query(
-        "UPDATE worker_job SET state = 'failed', error_code = 'timed_out', \
-           lease_expires_at = NULL, finished_at = ?, updated_at = ? \
-         WHERE id = ? AND state IN ('claimed', 'delivering')",
-    )
-    .bind(now)
-    .bind(now)
-    .bind(job_id.to_string())
-    .execute(&mut **tx)
-    .await?
-    .rows_affected();
-    if changed == 1 {
-        job_event(
-            tx,
-            job_id,
-            "timed_out",
-            JobActor::default(),
-            serde_json::json!({}),
-            now,
-        )
-        .await?;
-    }
-    Ok(())
 }
 
 fn validated_report(report: &JobReport) -> Result<JobReport, ServiceError> {

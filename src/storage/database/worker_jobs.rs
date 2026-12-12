@@ -19,6 +19,29 @@ pub const ATTEMPT_STATES: &[&str] = &["claimed", "delivering"];
 /// How many attempts a job gets before it ends `expired` (RFC-033 decision 5).
 pub const MAX_JOB_ATTEMPTS: i64 = 3;
 
+/// How long one attempt may run, heartbeats or not, in milliseconds.
+pub const JOB_ATTEMPT_LIMIT_MS: i64 = 6 * 3600 * 1000;
+
+/// Which deadline of an attempt has passed by `now`, the earlier one if both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lapse {
+    /// The lease ran out first: the worker stopped calling.
+    Lease,
+    /// The attempt reached its limit while its lease still held.
+    Limit,
+}
+
+/// Whichever deadline came first decides: a lease that lapsed before the
+/// limit requeues the job, one still held at the limit fails it.
+pub fn lapsed(now: i64, started: i64, lease: i64) -> Option<Lapse> {
+    let limit = started.saturating_add(JOB_ATTEMPT_LIMIT_MS);
+    if lease <= limit {
+        (now >= lease).then_some(Lapse::Lease)
+    } else {
+        (now >= limit).then_some(Lapse::Limit)
+    }
+}
+
 /// Who caused a transition: an account, a worker's attempt, or the server
 /// itself when `user` is `None` and the worker is only the one it concerned.
 #[derive(Debug, Clone, Copy, Default)]
@@ -81,6 +104,11 @@ pub async fn job_event(
 /// is one the worker did not lose: its grant was withdrawn, or it was disabled,
 /// given a new token or deleted. `reason` names the event in the job's trail.
 ///
+/// An attempt released without counting is first held to its deadlines: one
+/// whose lease had already run out counts as a lease run out, and one past its
+/// limit fails the job, as the sweep would have had it come first. Releasing
+/// a worker is not a way to refund the attempts it had already lost.
+///
 /// Does nothing to a job whose attempt is not in progress, so a caller may
 /// name a job that a report or another release has just ended.
 pub async fn end_attempt(
@@ -91,7 +119,8 @@ pub async fn end_attempt(
     now_ms: i64,
 ) -> Result<(), sqlx::Error> {
     let Some(row) = sqlx::query(
-        "SELECT attempts, attempt_id, worker_id FROM worker_job \
+        "SELECT attempts, attempt_id, worker_id, attempt_started_at, lease_expires_at \
+         FROM worker_job \
          WHERE id = ? AND state IN ('claimed', 'delivering')",
     )
     .bind(job_id.to_string())
@@ -100,6 +129,22 @@ pub async fn end_attempt(
     else {
         return Ok(());
     };
+    let mut reason = reason;
+    let mut counts = counts;
+    if !counts {
+        let started: Option<i64> = row.try_get("attempt_started_at")?;
+        let lease: Option<i64> = row.try_get("lease_expires_at")?;
+        if let (Some(started), Some(lease)) = (started, lease) {
+            match lapsed(now_ms, started, lease) {
+                Some(Lapse::Lease) => {
+                    reason = "lease_expired";
+                    counts = true;
+                }
+                Some(Lapse::Limit) => return fail_timed_out(tx, job_id, now_ms).await,
+                None => {}
+            }
+        }
+    }
     let attempts: i64 = row.try_get("attempts")?;
     let attempt_id: Option<String> = row.try_get("attempt_id")?;
     let worker_id: Option<String> = row.try_get("worker_id")?;
@@ -193,4 +238,81 @@ pub async fn release_ungranted_attempts(
         }
     }
     Ok(jobs.len())
+}
+
+/// Fails a job whose attempt ran past its limit. The attempt stays named on
+/// the row, so its worker hears that the job was stopped.
+pub async fn fail_timed_out(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    job_id: Uuid,
+    now_ms: i64,
+) -> Result<(), sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE worker_job SET state = 'failed', error_code = 'timed_out', \
+           lease_expires_at = NULL, finished_at = ?, updated_at = ? \
+         WHERE id = ? AND state IN ('claimed', 'delivering')",
+    )
+    .bind(now_ms)
+    .bind(now_ms)
+    .bind(job_id.to_string())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if changed == 1 {
+        job_event(
+            tx,
+            job_id,
+            "timed_out",
+            JobActor::default(),
+            serde_json::json!({}),
+            now_ms,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Cancels a job left without a standing request before any worker first
+/// claimed it, and says whether it did. A job claimed once runs on for the
+/// library, as does one with a request still standing.
+pub async fn abandon_if_unrequested(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    job_id: Uuid,
+    actor: JobActor<'_>,
+    details: serde_json::Value,
+    now_ms: i64,
+) -> Result<bool, sqlx::Error> {
+    let abandoned = sqlx::query(
+        "UPDATE worker_job SET state = 'cancelled', finished_at = ?, updated_at = ? \
+         WHERE id = ? AND state IN ('pending', 'queued') AND first_claimed_at IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM worker_request \
+                           WHERE job_id = worker_job.id AND withdrawn_at IS NULL)",
+    )
+    .bind(now_ms)
+    .bind(now_ms)
+    .bind(job_id.to_string())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if abandoned {
+        job_event(tx, job_id, "abandoned", actor, details, now_ms).await?;
+    }
+    Ok(abandoned)
+}
+
+/// The live jobs an account has a standing request on, read before the
+/// account is deleted: its requests go with it, and each of these jobs may be
+/// left with none.
+pub async fn jobs_requested_by(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let jobs: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT job_id FROM worker_request WHERE user_id = ? AND withdrawn_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(jobs.iter().filter_map(|job| job.parse().ok()).collect())
 }
