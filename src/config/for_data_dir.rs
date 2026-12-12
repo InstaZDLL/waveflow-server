@@ -162,6 +162,9 @@ impl Config {
             // Off, as production defaults: the target that exercises the
             // directory builds its own against a listener of its own.
             radio_directory: RadioDirectorySettings::off(),
+            // Off, as production defaults: the tests that exercise the client
+            // build their own against a listener of their own.
+            musicbrainz: super::MusicBrainzSettings::off(),
             // Asked, as production defaults, so nothing is sent until a test
             // answers; and pointed at a closed loopback port, so a test that
             // turns the check on without naming its own host reaches nothing.

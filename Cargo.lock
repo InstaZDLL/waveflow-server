@@ -4679,6 +4679,7 @@ dependencies = [
  "symphonia",
  "thiserror 2.0.21",
  "tiny-skia",
+ "tokio",
  "tracing",
  "url",
  "usvg",

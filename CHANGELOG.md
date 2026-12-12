@@ -12,9 +12,12 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-and `expires_at` on `now_playing`, and seven tables, `library_folder_disk_source`,
-`worker`, `library_worker_grant`, `library_job_policy`, `worker_job`,
-`worker_request` and `worker_job_event`.
+`expires_at` on `now_playing` and `enrich` on `library`, and thirteen tables,
+`library_folder_disk_source`, `worker`, `library_worker_grant`,
+`library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`, and
+the six RFC-032's enrichment will keep: `musicbrainz_album_decision`,
+`musicbrainz_track_match`, `musicbrainz_album_fill`, `musicbrainz_track_fill`,
+`musicbrainz_track_credit` and `musicbrainz_artist_decision`.
 Going back to 2.5.0 requires restoring a backup.
 
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
@@ -52,9 +55,13 @@ answers the capabilities in force, library by library. One kind is offered,
 `acquire.release`, under manual approval only, and no file can be handed over
 yet: a worker ends a job `not_found` or `failed`.
 
-**Two settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
+**Five settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
 server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by
 default, mounts the routes a worker calls; the registry is kept either way.
+`WAVEFLOW_MUSICBRAINZ`, `WAVEFLOW_MUSICBRAINZ_FIELDS` and
+`WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` prepare the MusicBrainz enrichment
+(RFC-032, its first step): they are read and checked at boot, and nothing is
+sent yet, whatever they say.
 
 ### Security
 

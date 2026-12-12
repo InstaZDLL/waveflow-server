@@ -991,6 +991,26 @@ covers. The artwork sweep collects it once nothing names it: when the channel
 or the station is deleted, or when the feed or the account names another
 image.
 
+## Completing albums from MusicBrainz
+
+The server will complete what a library's files leave out — genres, original
+release dates, covers and credits — from MusicBrainz
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). **In this
+version nothing runs yet**: the settings below are read and checked at boot,
+and the tables the enrichment will keep are created, but no request is sent
+and nothing in a library changes, whatever they say. The pass that uses them
+comes in a later version, with its own section here.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `WAVEFLOW_MUSICBRAINZ` | `false` | The switch for the instance. Even on, a library is enriched only once its owner or a manager enrols it |
+| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start |
+| `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` | 15 | How long one request may take before it counts as unanswered; at most 120 |
+
+The server identifies itself to MusicBrainz as `WaveFlowServer/<version>` with
+this project's address, and sends at most one request every 1.1 seconds, for
+every library together, as the service asks.
+
 ## External workers
 
 A worker is a program you run beside the server, which calls it to do work the

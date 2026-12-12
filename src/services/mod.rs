@@ -128,6 +128,9 @@ pub struct DomainServices {
     /// The radio-browser.info directory. Disabled at construction and placed
     /// by [`Self::use_radio_directory`], like the lyrics lookup.
     radio_directory: Arc<std::sync::RwLock<crate::remote::radio_browser::RadioDirectory>>,
+    /// The MusicBrainz client (RFC-032). Disabled at construction and placed
+    /// by [`Self::use_musicbrainz`], like the radio directory.
+    musicbrainz: Arc<std::sync::RwLock<crate::remote::musicbrainz::MusicBrainz>>,
     /// Podcasts (RFC-025): the settings, and the one download permit and one
     /// refresh lock the background work shares.
     podcasts: podcasts::PodcastRuntime,
@@ -231,6 +234,7 @@ mod remote_lyrics;
 // RFC-024: what the listening history and the catalogue suggest.
 mod local_similar;
 mod mixes;
+mod musicbrainz;
 mod scan;
 mod scrobbling;
 mod search;
@@ -444,6 +448,9 @@ impl DomainServices {
             )),
             radio_directory: Arc::new(std::sync::RwLock::new(
                 crate::remote::radio_browser::RadioDirectory::disabled(),
+            )),
+            musicbrainz: Arc::new(std::sync::RwLock::new(
+                crate::remote::musicbrainz::MusicBrainz::disabled(),
             )),
             podcasts: podcasts::PodcastRuntime::new(config.podcasts.clone()),
             remote_artwork: config.remote_artwork,

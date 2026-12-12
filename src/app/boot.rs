@@ -198,6 +198,12 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
     services.use_radio_directory(crate::remote::radio_browser::RadioDirectory::new(
         &config.radio_directory,
     )?);
+    // Off unless the operator set `WAVEFLOW_MUSICBRAINZ`, and then it still
+    // asks nothing: no pass runs yet, and none will for a library its owner
+    // has not enrolled (RFC-032 decision 2).
+    services.use_musicbrainz(crate::remote::musicbrainz::MusicBrainz::new(
+        &config.musicbrainz,
+    )?);
     // Before anything reads `track_quality`: a measurement another analyser or
     // another FFmpeg made is deleted here, so every read can call a row current
     // on its content hash alone (RFC-016 decision 5).
