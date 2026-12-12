@@ -246,7 +246,7 @@ fn parse_id(value: &str) -> Result<Uuid, ServiceError> {
 impl DomainServices {
     /// Wakes the workers waiting on an empty claim: a job was queued, or an
     /// attempt ended and put its job back.
-    fn wake_claims(&self) {
+    pub(super) fn wake_claims(&self) {
         self.job_queued.notify_waiters();
     }
 }

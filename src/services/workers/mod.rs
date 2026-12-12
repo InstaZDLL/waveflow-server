@@ -164,6 +164,7 @@ impl DomainServices {
         update: WorkerUpdate,
     ) -> Result<WorkerRecord, ServiceError> {
         self.require_admin(actor.id).await?;
+        let disabling = update.disabled == Some(true);
         if let Some(name) = &update.name {
             validate_worker_name(name)?;
         }
@@ -173,7 +174,8 @@ impl DomainServices {
         if let Some(max_jobs) = update.max_jobs {
             validate_max_jobs(max_jobs)?;
         }
-        self.db
+        let record = self
+            .db
             .update_worker(
                 actor,
                 worker_id,
@@ -187,7 +189,12 @@ impl DomainServices {
             )
             .await
             .map_err(name_taken)
-            .and_then(written)
+            .and_then(written)?;
+        if disabling {
+            // Its claims went back to the queue with it.
+            self.wake_claims();
+        }
+        Ok(record)
     }
 
     /// Gives a worker a new token. The old one stops working at once.
@@ -203,7 +210,9 @@ impl DomainServices {
             .db
             .rotate_worker_token(actor, worker_id, &hash, now_ms())
             .await?;
-        Ok((written(record)?, secret))
+        let record = written(record)?;
+        self.wake_claims();
+        Ok((record, secret))
     }
 
     /// Deletes a worker. Its token stops working at once.
@@ -213,7 +222,9 @@ impl DomainServices {
         worker_id: Uuid,
     ) -> Result<(), ServiceError> {
         self.require_admin(actor.id).await?;
-        written(self.db.delete_worker(actor, worker_id, now_ms()).await?)
+        written(self.db.delete_worker(actor, worker_id, now_ms()).await?)?;
+        self.wake_claims();
+        Ok(())
     }
 
     /// The enabled worker a token belongs to.

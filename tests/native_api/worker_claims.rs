@@ -225,6 +225,11 @@ async fn a_cancelled_job_answers_410_and_a_lapsed_attempt_409() {
         .await
         .assert_status(StatusCode::OK)
         .await;
+    // Stopped is what the attempt hears, whatever it reports.
+    fx.report(&attempt, serde_json::json!({"outcome": "succeeded"}))
+        .await
+        .assert_status(StatusCode::GONE)
+        .await;
     let stopped = fx
         .heartbeat(&attempt, "downloading")
         .await
@@ -541,4 +546,43 @@ async fn the_document_names_the_worker_credential_on_the_worker_routes_only() {
         );
     }
     assert!(document["components"]["schemas"]["ReleaseEdition"].is_object());
+}
+
+#[tokio::test]
+async fn a_job_a_disabled_worker_held_wakes_another_waiting_worker() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    fx.claim(1).await.remove(0);
+    let (other, other_token) = register_worker(&fx.router, &fx.admin_session, "other", 4).await;
+    hello(&fx.router, &other_token, &["job:acquire.release"]).await;
+    send_json(
+        &fx.router,
+        "PUT",
+        &format!("/api/v2/libraries/{}/workers/{other}", fx.library),
+        &fx.owner,
+        Some(serde_json::json!({"capabilities": ["job:acquire.release"]})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let router = fx.router.clone();
+    let started = std::time::Instant::now();
+    let waiting = tokio::spawn(async move {
+        send_json(
+            &router,
+            "POST",
+            "/api/v2/worker/jobs/claim",
+            &other_token,
+            Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 20})),
+        )
+        .await
+        .assert_status(StatusCode::OK)
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "nothing to hand over yet");
+    fx.set_worker(serde_json::json!({"disabled": true})).await;
+    let body = waiting.await.unwrap();
+    assert_eq!(body["jobs"][0]["job_id"], job.as_str());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }

@@ -302,8 +302,10 @@ impl DomainServices {
         let held = match held_attempt(&mut tx, worker, job_id, attempt_id, now).await {
             Ok(held) => held,
             Err(error) => {
-                // An attempt the check ended is ended for good: keep it.
+                // An attempt the check ended is ended for good: keep it, and
+                // let the claims waiting see the job it may have put back.
                 tx.commit().await?;
+                self.wake_claims();
                 return Err(error);
             }
         };
@@ -373,14 +375,17 @@ impl DomainServices {
                 Err(ServiceError::Conflict.into())
             };
         }
+        // The attempt first: a stale or stopped one hears that, whatever it
+        // reports.
+        if let Err(error) = held_attempt(&mut tx, worker, job_id, attempt_id, now).await {
+            tx.commit().await?;
+            self.wake_claims();
+            return Err(error);
+        }
         if report.outcome == "succeeded" {
             // Delivery is the next step of RFC-033's order of work; until
             // then nothing can have been delivered.
             return Err(JobError::DeliveryUnavailable);
-        }
-        if let Err(error) = held_attempt(&mut tx, worker, job_id, attempt_id, now).await {
-            tx.commit().await?;
-            return Err(error);
         }
         sqlx::query(
             "UPDATE worker_job SET state = ?, error_code = ?, error_detail = ?, \
