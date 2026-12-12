@@ -78,6 +78,9 @@ pub struct DomainServices {
     /// heartbeat and report are refused rather than judged on leases the
     /// restart let run out.
     leases_resumed: Arc<std::sync::atomic::AtomicBool>,
+    /// The background cleanup of delivered files (RFC-033 decision 6): one
+    /// pass at a time.
+    delivery_cleanup: Arc<worker_jobs::DeliveryCleanup>,
     scrobbling: crate::config::ScrobbleLimits,
     /// The destinations this process knows how to reach.
     ///
@@ -369,8 +372,8 @@ pub use worker_jobs::{
     JobError, JobEvent, JobPage, JobPolicy, JobProgress, JobReport, JobRequest, JobSummary,
     JobSweep, JobWorker, LibraryWorker, NewRequest, Page, ReleaseEdition, ReleaseTrack,
     ReportAnswer, RequestJob, RequestPage, StagedFile, WorkerJob, WorkerRequestView,
-    CLAIM_WAIT_MAX, DELIVERY_CEILING_RELEASE, JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE,
-    JOB_PHASES, MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
+    APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX, DELIVERY_CEILING_RELEASE, JOB_ATTEMPT_LIMIT,
+    JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES, MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
 };
 pub use workers::{
     WorkerHello, WorkerHelloAnswer, WorkerLibraryGrant, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS,
@@ -409,6 +412,7 @@ impl DomainServices {
             canvas_locks: Arc::new(dashmap::DashMap::new()),
             job_queued: Arc::new(tokio::sync::Notify::new()),
             leases_resumed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            delivery_cleanup: Arc::default(),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),
             provider_roles: config

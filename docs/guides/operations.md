@@ -1050,7 +1050,10 @@ the library's upload quota (`WAVEFLOW_UPLOAD_LIBRARY_QUOTA_BYTES`) as a
 member's do, and one job delivers ten gibibytes at most. When the attempt that
 staged them ends — a report, a lease run out, a cancellation, a grant
 withdrawn, a worker disabled — they are deleted at once, and the job sweep
-deletes every fifteen seconds whatever could not be then.
+deletes every fifteen seconds whatever could not be then. So are they when
+the library withdraws `library:deliver`, and when it is deleted. While a
+worker's files wait in a library, its path cannot be changed: cancel the job,
+or let it finish, first.
 
 ## A music folder under SELinux
 

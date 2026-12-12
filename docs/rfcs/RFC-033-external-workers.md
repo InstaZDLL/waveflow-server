@@ -333,8 +333,11 @@ cancellation, a refusal, a grant withdrawn, a token rotated, a worker disabled,
 a lease lost to another attempt — closes that attempt's open sessions at once,
 deletes their fragments and returns their reservations, without waiting for the
 worker to call again. Closing is immediate: a session is over the moment its
-attempt is no longer the job's, and every call checks that first; the next
-attempt's ceiling counts none of it. Its file is deleted right after the
+attempt is no longer the job's, or the library no longer grants the worker
+`library:deliver` — which ends no attempt when the job's kind stays granted,
+but closes its sessions all the same — and every call checks that first; the
+next attempt's ceiling counts none of it. The library's path does not move
+while a worker's files wait in it, and a library deleted takes them with it. Its file is deleted right after the
 write that ended the attempt, in the background, and every fifteen seconds
 the job sweep deletes whatever is left — the row stays until the file is gone,
 since the row is what remembers it, so RFC-008's quota counts a file exactly as

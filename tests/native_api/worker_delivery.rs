@@ -7,7 +7,7 @@ use super::worker_jobs::*;
 use super::*;
 
 /// A tagged FLAC of a tone, its bytes and their hash.
-fn flac(dir: &std::path::Path, frequency: usize) -> (Vec<u8>, String) {
+pub(super) fn flac(dir: &std::path::Path, frequency: usize) -> (Vec<u8>, String) {
     let path = dir.join(format!("fixture-{frequency}.flac"));
     write_tagged_flac(&path, "Delivered", "Delivered Album", frequency);
     let bytes = std::fs::read(&path).unwrap();
@@ -18,7 +18,13 @@ fn flac(dir: &std::path::Path, frequency: usize) -> (Vec<u8>, String) {
 impl Jobs {
     /// Grants the fixture's worker the job kind and `library:deliver`, and
     /// opens the library to uploads.
-    async fn open_for_delivery(&self) {
+    pub(super) async fn open_for_delivery(&self) {
+        hello(
+            &self.router,
+            &self.worker_token,
+            &["job:acquire.release", "library:deliver"],
+        )
+        .await;
         self.grant(&self.owner, &["job:acquire.release", "library:deliver"])
             .await
             .assert_status(StatusCode::OK)
@@ -26,7 +32,7 @@ impl Jobs {
         self.accept_uploads(true).await;
     }
 
-    async fn accept_uploads(&self, accepts: bool) {
+    pub(super) async fn accept_uploads(&self, accepts: bool) {
         sqlx::query("UPDATE library SET accepts_uploads = ? WHERE id = ?")
             .bind(accepts)
             .bind(self.library.to_string())
@@ -36,7 +42,7 @@ impl Jobs {
     }
 
     /// A job approved and claimed by the fixture's worker: (job, attempt).
-    async fn claimed(&self, n: u128) -> (String, String) {
+    pub(super) async fn claimed(&self, n: u128) -> (String, String) {
         let job = self.queued(n).await;
         let body = send_json(
             &self.router,
@@ -55,7 +61,7 @@ impl Jobs {
         )
     }
 
-    async fn offer_as(
+    pub(super) async fn offer_as(
         &self,
         token: &str,
         job: &str,
@@ -78,7 +84,7 @@ impl Jobs {
         .await
     }
 
-    async fn offer(
+    pub(super) async fn offer(
         &self,
         job: &str,
         attempt: &str,
@@ -92,7 +98,12 @@ impl Jobs {
         body["verdicts"].as_array().unwrap().clone()
     }
 
-    async fn chunk(&self, session: &str, index: usize, bytes: &[u8]) -> axum::response::Response {
+    pub(super) async fn chunk(
+        &self,
+        session: &str,
+        index: usize,
+        bytes: &[u8],
+    ) -> axum::response::Response {
         self.router
             .clone()
             .oneshot(
@@ -107,7 +118,7 @@ impl Jobs {
     }
 
     /// Sends every fragment of `bytes` to `session`, at its advertised size.
-    async fn send_all(&self, session: &serde_json::Value, bytes: &[u8]) {
+    pub(super) async fn send_all(&self, session: &serde_json::Value, bytes: &[u8]) {
         let size = session["chunk_bytes"].as_i64().unwrap() as usize;
         let id = session["session_id"].as_str().unwrap();
         for (index, part) in bytes.chunks(size).enumerate() {
@@ -118,7 +129,7 @@ impl Jobs {
         }
     }
 
-    async fn commit(&self, session: &str) -> axum::response::Response {
+    pub(super) async fn commit(&self, session: &str) -> axum::response::Response {
         send_json(
             &self.router,
             "POST",
@@ -129,7 +140,7 @@ impl Jobs {
         .await
     }
 
-    async fn session_state(&self, session: &str) -> axum::response::Response {
+    pub(super) async fn session_state(&self, session: &str) -> axum::response::Response {
         send_json(
             &self.router,
             "GET",
@@ -140,18 +151,18 @@ impl Jobs {
         .await
     }
 
-    fn delivered(&self, session: &str, extension: &str) -> std::path::PathBuf {
+    pub(super) fn delivered(&self, session: &str, extension: &str) -> std::path::PathBuf {
         self.library_root()
             .join(".waveflow-managed/.delivery")
             .join(format!("{session}.{extension}"))
     }
 
-    fn library_root(&self) -> std::path::PathBuf {
+    pub(super) fn library_root(&self) -> std::path::PathBuf {
         self._dir.path().join("data").join("jobs-music")
     }
 
     /// Runs a scan of the whole library and waits for it.
-    async fn scan(&self) {
+    pub(super) async fn scan(&self) {
         let owner: String = sqlx::query_scalar(
             "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
         )
@@ -172,7 +183,7 @@ impl Jobs {
 
     /// Checks that no call acts on `session` any more: the attempt's end
     /// heard, or the session already cleared by the cleanup that end set off.
-    async fn assert_over(&self, session: &str, ending: &str) {
+    pub(super) async fn assert_over(&self, session: &str, ending: &str) {
         let response = self.session_state(session).await;
         let status = response.status();
         let code = json_body(response).await["code"].clone();
@@ -184,7 +195,7 @@ impl Jobs {
 
     /// Waits for the cleanup set off in the background to clear every
     /// session.
-    async fn cleared(&self) {
+    pub(super) async fn cleared(&self) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while self.sessions().await > 0 {
             assert!(std::time::Instant::now() < deadline, "the cleanup ran");
@@ -192,7 +203,7 @@ impl Jobs {
         }
     }
 
-    async fn sessions(&self) -> i64 {
+    pub(super) async fn sessions(&self) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM worker_upload_session")
             .fetch_one(self.state.db.pool())
             .await
@@ -331,10 +342,7 @@ async fn a_delivery_needs_the_grant_and_an_open_library() {
         .assert_status(StatusCode::FORBIDDEN)
         .await;
     assert_eq!(refused["code"], "worker_delivery_not_granted");
-    fx.grant(&fx.owner, &["job:acquire.release", "library:deliver"])
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
+    fx.open_for_delivery().await;
     let verdicts = fx.offer(&job, &attempt, &[(&hash, 1000, "flac")]).await;
     let id = verdicts[0]["session"]["session_id"]
         .as_str()
@@ -358,12 +366,9 @@ async fn a_delivery_needs_the_grant_and_an_open_library() {
         .await
         .assert_status(StatusCode::OK)
         .await;
-    let ended = fx
-        .session_state(&id)
-        .await
-        .assert_status(StatusCode::CONFLICT)
-        .await;
-    assert_eq!(ended["code"], "worker_attempt_ended");
+    // Ended, and its session closed in the background: whichever got there
+    // first, nothing acts on it.
+    fx.assert_over(&id, "worker_attempt_ended").await;
 }
 
 #[tokio::test]
@@ -564,7 +569,7 @@ async fn fragments_arrive_in_order_and_at_their_size() {
 }
 
 /// Stages one file for the attempt and returns its session.
-async fn staged_one(fx: &Jobs, job: &str, attempt: &str, frequency: usize) -> String {
+pub(super) async fn staged_one(fx: &Jobs, job: &str, attempt: &str, frequency: usize) -> String {
     let (bytes, hash) = flac(fx._dir.path(), frequency);
     let verdicts = fx
         .offer(job, attempt, &[(&hash, bytes.len() as i64, "flac")])
@@ -672,8 +677,8 @@ async fn a_lease_lost_requeues_the_job_and_the_next_attempt_starts_from_nothing(
     // The lease runs out: the sweep requeues the job and clears the file.
     let later = now_ms() + 10 * 60 * 1000;
     fx.state.services.sweep_worker_jobs(later).await.unwrap();
+    fx.cleared().await;
     assert!(!fx.delivered(&id, "flac").exists());
-    assert_eq!(fx.sessions().await, 0);
     assert_eq!(fx.job(&job).await["state"], "queued");
     // The next attempt's ceiling and tracks count nothing of the first.
     let body = send_json(

@@ -150,6 +150,9 @@ impl DomainServices {
         } else if !granted.is_empty() {
             self.wake_claims();
         }
+        // `library:deliver` withdrawn ends no attempt, but closes its
+        // sessions: their files go now.
+        self.spawn_delivery_cleanup();
         Ok(worker)
     }
 

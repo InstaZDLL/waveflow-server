@@ -459,6 +459,7 @@ pub async fn commit_worker_delivery(
 pub(super) fn job_routes(
     router: Router<AppState>,
     workers_enabled: bool,
+    offer_body_limit: usize,
     chunk_body_limit: usize,
 ) -> Router<AppState> {
     let router = router
@@ -481,10 +482,6 @@ pub(super) fn job_routes(
         .route(
             "/api/v2/libraries/{library_id}/jobs/{job_id}",
             get(get_library_job),
-        )
-        .route(
-            "/api/v2/libraries/{library_id}/jobs/{job_id}/approve",
-            post(approve_library_job),
         )
         .route(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/refuse",
@@ -511,9 +508,12 @@ pub(super) fn job_routes(
             "/api/v2/worker/jobs/{job_id}/report",
             post(report_worker_job),
         )
+        // As many offers as a member's negotiation, so the body ceiling of
+        // one, and only here.
         .route(
             "/api/v2/worker/jobs/{job_id}/uploads",
-            post(offer_worker_delivery),
+            post(offer_worker_delivery)
+                .layer(axum::extract::DefaultBodyLimit::max(offer_body_limit)),
         )
         .route(
             "/api/v2/worker/uploads/{session_id}",
@@ -528,6 +528,23 @@ pub(super) fn job_routes(
             "/api/v2/worker/uploads/{session_id}/commit",
             post(commit_worker_delivery),
         )
+}
+
+/// The approval of a job, mounted apart from the other routes: it reads the
+/// edition from MusicBrainz, which may take longer than the ordinary timeout,
+/// so it is given that timeout plus the lookup's own budget and answers 503
+/// `musicbrainz_unavailable` past it rather than 408.
+pub fn job_approval_router(state: AppState, ordinary: std::time::Duration) -> Router {
+    Router::new()
+        .route(
+            "/api/v2/libraries/{library_id}/jobs/{job_id}/approve",
+            post(approve_library_job),
+        )
+        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ordinary.saturating_add(crate::services::APPROVAL_LOOKUP_BUDGET),
+        ))
+        .with_state(state)
 }
 
 /// The claim, mounted apart from the other routes while `WAVEFLOW_WORKERS` is

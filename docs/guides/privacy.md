@@ -47,7 +47,7 @@ episode, which an operator switches on; an account setting a radio
 station's image, which an operator can switch off; a member browsing the radio
 directory, which an operator switches on; a library's owner or manager
 approving a worker's job, which reads one release from MusicBrainz and which
-an operator switches on with workers; and a sign-in through an
+an operator switches on; and a sign-in through an
 identity provider, which an operator switches on, and which asks that
 provider to vouch for the person signing in — all five below (the last under
 [Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
@@ -193,9 +193,12 @@ is held in memory with the answer, and is not written to a log.
 
 ## Approving a worker's job: MusicBrainz
 
-**Off by default.** On only when `WAVEFLOW_WORKERS` is set
-([RFC-033](../rfcs/RFC-033-external-workers.md)). `WAVEFLOW_MUSICBRAINZ`
-builds the same client for RFC-032's enrichment, which sends nothing yet.
+**Off by default.** On when `WAVEFLOW_WORKERS`
+([RFC-033](../rfcs/RFC-033-external-workers.md)) or `WAVEFLOW_MUSICBRAINZ`
+is set: either builds the one MusicBrainz client, and an approval reads
+through it whichever switch built it. RFC-032's enrichment, which
+`WAVEFLOW_MUSICBRAINZ` alone governs, sends nothing yet. With both off, an
+approval sends nothing and answers that MusicBrainz is unavailable.
 
 **When.** Only when a library's owner or a manager approves a job that fetches
 a record, and once per approval. Nothing runs at boot, at scan time or on a

@@ -71,8 +71,10 @@ impl DomainServices {
         session_id: Uuid,
     ) -> Result<(SessionRow, DeliveryJob), JobError> {
         self.require_leases_resumed()?;
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
+        // Read once the gate is held: a lease that ran out while this call
+        // waited for it has run out.
+        let now = now_ms();
         let mut tx = self.db.begin_write(&_writer).await?;
         let session = session_row(&mut tx, worker, session_id).await?;
         match held_delivery(&mut tx, worker, session.job_id, session.attempt_id, now).await {
@@ -139,8 +141,8 @@ impl DomainServices {
         // Checked again before the session moves: an attempt that ended while
         // the bytes were written moves nothing, and the cleanup that takes
         // this session's lock after us deletes what was written.
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
+        let now = now_ms();
         let mut tx = self.db.begin_write(&_writer).await?;
         if let Err(error) =
             held_delivery(&mut tx, worker, session.job_id, session.attempt_id, now).await
@@ -216,15 +218,20 @@ impl DomainServices {
             }
             // What arrived is not what was promised.
             Ok(_) => Some(ServiceError::Invalid),
-            Err(_) => Some(ServiceError::Unavailable),
+            // The disk, not the file: the session stays, and the worker
+            // commits again once it answers.
+            Err(_) => return Err(ServiceError::Unavailable.into()),
         };
         if let Some(refusal) = refusal {
-            self.drop_delivery(session_id, &path).await;
+            if self.drop_delivery(session_id, &path).await {
+                drop(_held);
+                self.upload_locks.remove(&session_id);
+            }
             return Err(refusal.into());
         }
 
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
+        let now = now_ms();
         let mut tx = self.db.begin_write(&_writer).await?;
         if let Err(error) =
             held_delivery(&mut tx, worker, session.job_id, session.attempt_id, now).await
@@ -245,18 +252,23 @@ impl DomainServices {
 
     /// Drops a session and its file: the file first, then the row, which is
     /// kept while the file will not go so that something still remembers it.
-    /// The caller holds the session's lock.
-    pub(super) async fn drop_delivery(&self, session_id: Uuid, path: &std::path::Path) {
+    /// The caller holds the session's lock; true once both are gone, when the
+    /// caller may forget the lock too.
+    pub(super) async fn drop_delivery(&self, session_id: Uuid, path: &std::path::Path) -> bool {
         if !staging_is_gone(path, session_id).await {
-            return;
+            return false;
         }
         let _writer = self.db.writer_guard().await;
-        if let Err(error) = sqlx::query("DELETE FROM worker_upload_session WHERE id = ?")
+        match sqlx::query("DELETE FROM worker_upload_session WHERE id = ?")
             .bind(session_id.to_string())
             .execute(self.db.pool())
             .await
         {
-            tracing::warn!(%error, session = %session_id, "cannot close a delivery session");
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(%error, session = %session_id, "cannot close a delivery session");
+                false
+            }
         }
     }
 }

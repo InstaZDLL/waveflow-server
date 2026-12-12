@@ -138,10 +138,9 @@ impl DomainServices {
             self.wake_claims();
         }
         // The files of every attempt over, whatever ended it: this pass, a
-        // call since, or a restart before the cleanup ran.
-        if let Err(error) = self.sweep_deliveries().await {
-            tracing::warn!(%error, "could not clear the files of ended attempts");
-        }
+        // call since, or a restart before the cleanup ran. In the background,
+        // so a slow disk never holds up the next tick's leases.
+        self.spawn_delivery_cleanup();
         Ok(JobSweep {
             requeued_or_expired: lapsed.len(),
             timed_out: overdue.len(),

@@ -157,6 +157,8 @@ pub(super) async fn grants_capability(
 /// job's and in force.
 pub(super) struct HeldAttempt {
     phase: Option<String>,
+    /// Whether the worker's current `hello` declared `library:deliver`.
+    pub(super) delivers: bool,
 }
 
 impl DomainServices {
@@ -515,6 +517,7 @@ pub(super) async fn held_attempt(
     }
     Ok(HeldAttempt {
         phase: row.try_get("progress_phase")?,
+        delivers: standing.declared.iter().any(|c| c == "library:deliver"),
     })
 }
 

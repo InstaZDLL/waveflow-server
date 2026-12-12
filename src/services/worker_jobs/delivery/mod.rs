@@ -24,6 +24,8 @@ use crate::storage::database::WorkerIdentity;
 mod cleanup;
 mod transfer;
 
+pub(in crate::services) use cleanup::DeliveryCleanup;
+
 /// How many bytes one release job may deliver, across all its files
 /// (RFC-033 decision 5): ten gibibytes.
 pub const DELIVERY_CEILING_RELEASE: i64 = 10 * 1024 * 1024 * 1024;
@@ -126,8 +128,8 @@ struct DeliveryJob {
 /// Checks, under the writer gate, everything a delivery call re-checks
 /// (RFC-033 decision 6): the worker enabled and its token current, the
 /// attempt holding the job's lease and the job neither cancelled nor refused,
-/// the library granting `library:deliver` and the job's kind, and still
-/// accepting uploads.
+/// the worker declaring and the library granting `library:deliver` and the
+/// job's kind, and the library still accepting uploads.
 ///
 /// An attempt the check ends is left for the caller to commit, through
 /// `settle_refusal`, as a heartbeat's or a report's would be.
@@ -138,7 +140,7 @@ async fn held_delivery(
     attempt_id: Uuid,
     now: i64,
 ) -> Result<DeliveryJob, JobError> {
-    held_attempt(tx, worker, job_id, attempt_id, now).await?;
+    let held = held_attempt(tx, worker, job_id, attempt_id, now).await?;
     let row = sqlx::query(
         "SELECT j.kind, j.library_id, j.payload_json, j.attempt_started_at, \
                 l.root_path, l.accepts_uploads \
@@ -148,7 +150,7 @@ async fn held_delivery(
     .fetch_one(&mut **tx)
     .await?;
     let library_id = parse_id(&row.try_get::<String, _>("library_id")?)?;
-    if !grants_capability(tx, library_id, worker.id, "library:deliver").await? {
+    if !held.delivers || !grants_capability(tx, library_id, worker.id, "library:deliver").await? {
         return Err(JobError::DeliveryNotGranted);
     }
     if row.try_get::<i64, _>("accepts_uploads")? == 0 {
@@ -213,8 +215,9 @@ impl DomainServices {
             cleaned.push((hash, offer.size_bytes, clean_extension(&offer.extension)));
         }
         self.require_leases_resumed()?;
-        let now = now_ms();
         let _writer = self.db.writer_guard().await;
+        // Read once the gate is held, as a heartbeat reads it.
+        let now = now_ms();
         let mut tx = self.db.begin_write(&_writer).await?;
         let job = match held_delivery(&mut tx, worker, job_id, offers.attempt_id, now).await {
             Ok(job) => job,
@@ -347,15 +350,18 @@ impl DomainServices {
                 }),
             ));
         }
-        // The first session moves the job on: `importing`, in #503's words.
+        // The attempt's first session moves the job on: `importing`, in #503's
+        // words. One a previous attempt left for the cleanup does not.
         let moved = sqlx::query(
             "UPDATE worker_job SET state = 'delivering', updated_at = ? \
              WHERE id = ? AND state = 'claimed' \
-               AND EXISTS (SELECT 1 FROM worker_upload_session WHERE job_id = ?)",
+               AND EXISTS (SELECT 1 FROM worker_upload_session \
+                           WHERE job_id = ? AND attempt_id = ?)",
         )
         .bind(now)
         .bind(job_id.to_string())
         .bind(job_id.to_string())
+        .bind(offers.attempt_id.to_string())
         .execute(&mut *tx)
         .await?
         .rows_affected();

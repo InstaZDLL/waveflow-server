@@ -34,11 +34,12 @@ mod sweep;
 
 pub use claim::{HeartbeatAnswer, JobProgress, JobReport, ReportAnswer, WorkerJob, CLAIM_WAIT_MAX};
 pub use decisions::{JobDetail, JobEvent, JobPage, JobRequest, JobSummary, JobWorker};
-pub(in crate::services) use delivery::reserved_uploads;
+pub(in crate::services) use delivery::{reserved_uploads, DeliveryCleanup};
 pub use delivery::{
     DeliveryDecision, DeliveryOffers, DeliverySession, DeliveryVerdict, StagedFile,
     DELIVERY_CEILING_RELEASE,
 };
+pub use edition::APPROVAL_LOOKUP_BUDGET;
 pub use grants::{JobPolicy, LibraryWorker};
 pub use requests::{NewRequest, RequestJob, RequestPage, WorkerRequestView};
 pub use sweep::JobSweep;

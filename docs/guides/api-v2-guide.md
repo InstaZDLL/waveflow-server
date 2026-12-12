@@ -1957,8 +1957,11 @@ request's answers **422** `edition_not_in_group`; one it does not know, one of
 more than 500 tracks or with a place taken twice, and an approval naming no
 edition for a request that named none, answer **422**; a job asked for by
 edition takes that edition only (**422** otherwise, before anything is sent).
-When MusicBrainz cannot be reached the approval answers **503**
-`musicbrainz_unavailable` and the job stays `pending`: approve again later.
+When MusicBrainz cannot be reached, or has not answered within its budget —
+the longest request `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` allows and
+half a minute more, which this route's timeout makes room for — the approval
+answers **503** `musicbrainz_unavailable` and the job stays `pending`:
+approve again later.
 Titles longer than 300 characters are cut, the edition's title and artist at
 200. Any other field in the body is refused (**422**), the edition as earlier
 releases took it included. A job that named
@@ -2047,15 +2050,22 @@ the library already holds them as, `unsupported_format`, `too_large`,
 `too_many_sessions` (one session per track of the edition), `ceiling_exceeded`
 or `quota_exceeded`. A job's files share one ceiling, ten gibibytes for a
 release, counting what the attempt staged and the sessions it has open; the
-library's upload quota counts every member's session and every worker's. The
-first session moves the job to `delivering`.
+library's upload quota counts every member's session and every worker's. An
+offer batch takes as many offers as a member's negotiation,
+`WAVEFLOW_UPLOAD_BATCH_LIMIT`. The attempt's first session moves the job to
+`delivering`.
 
 A commit recomputes the hash and reads the file as a scan would; a file that
 is not the bytes announced, or not one the catalogue can read, answers
-**422** and is deleted with its session. A staged file stays where no scan
-looks, visible nowhere, until the job publishes it; a commit repeated answers
-the same. When the attempt ends, by its report or otherwise, its sessions end
-with it, and their files are deleted.
+**422** and is deleted with its session. A disk that cannot be read answers
+**503** and keeps the session: commit again. A staged file stays where no
+scan looks, visible nowhere, until the job publishes it; a commit repeated
+answers the same. When the attempt ends, by its report or otherwise, its
+sessions end with it, and their files are deleted; so do they when the
+library withdraws `library:deliver` alone, though the attempt runs on and
+starts its files over if granted again. A library's path cannot change while
+a worker's files wait in it (**409** `conflict` on its `PATCH`), and a
+library deleted takes them with it.
 
 ## Errors and retry rules
 

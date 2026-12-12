@@ -12,6 +12,14 @@ use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
 use waveflow_core::metadata::musicbrainz::Release;
 
+/// The longest an approval waits on MusicBrainz, its turn behind the pacer
+/// and the service's retries included: the longest request an operator may
+/// allow, and half a minute more. Past it the approval answers
+/// `musicbrainz_unavailable`, and its route's timeout leaves room for that.
+pub const APPROVAL_LOOKUP_BUDGET: std::time::Duration = std::time::Duration::from_secs(
+    crate::config::MusicBrainzSettings::MAX_REQUEST_TIMEOUT.as_secs() + 30,
+);
+
 impl DomainServices {
     /// The edition `release_mbid` names, read from MusicBrainz, once it is
     /// known to belong to `group`.
@@ -23,7 +31,13 @@ impl DomainServices {
         release_mbid: Uuid,
         group: Uuid,
     ) -> Result<ReleaseEdition, JobError> {
-        let release = match self.musicbrainz().release(&release_mbid.to_string()).await {
+        let musicbrainz = self.musicbrainz();
+        let mbid = release_mbid.to_string();
+        let asked = musicbrainz.release(&mbid);
+        let Ok(answer) = tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, asked).await else {
+            return Err(JobError::CatalogueUnavailable);
+        };
+        let release = match answer {
             Ok(Some(release)) => release,
             // A release MusicBrainz does not know is no edition of anything.
             Ok(None) | Err(MusicBrainzError::Refused) => {

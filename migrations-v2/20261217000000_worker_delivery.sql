@@ -7,9 +7,10 @@
 -- the library's working area, under `.waveflow-managed/.delivery/`, named by
 -- the session and keeping its extension; no walk enters that folder.
 --
--- A session is over when its attempt is no longer the job's, or the job has
--- left `claimed` and `delivering`: every call checks that first, so nothing
--- acts on it from then, and the cleanup deletes its file and then its row.
+-- A session is over when its attempt is no longer the job's, the job has
+-- left `claimed` and `delivering`, or the library no longer grants the worker
+-- `library:deliver`: every call checks that first, so nothing acts on it from
+-- then, and the cleanup deletes its file and then its row.
 -- The row stays while the file will not go, which is why nothing here
 -- cascades from the attempt: the row is what remembers the file.
 CREATE TABLE worker_upload_session (
