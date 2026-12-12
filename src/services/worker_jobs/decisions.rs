@@ -1,6 +1,7 @@
 //! What a library's owner or manager decides about its jobs (RFC-033 decision
 //! 4): approve, refuse, cancel — and, for a release, which edition.
 
+use super::edition::{chosen_release, pending_release};
 use super::requests::{live_job, optional_id};
 use super::*;
 
@@ -170,9 +171,11 @@ impl DomainServices {
     }
 
     /// Approves a pending job, which queues it. A release job is approved
-    /// with its edition: the edition and its tracklist are frozen into the
-    /// job, and the worker fetches that one and no other. A job a member
-    /// asked for by edition takes that edition only.
+    /// with its edition, named by its MusicBrainz identifier, or the edition
+    /// the member asked for when the approval names none. The server reads
+    /// that release from MusicBrainz, refuses it unless it belongs to the
+    /// release group the request named, and freezes its tracklist into the
+    /// job: the worker fetches that one and no other.
     ///
     /// Two live jobs never fetch one edition: approving with an edition that
     /// another live job already names is a conflict.
@@ -181,32 +184,30 @@ impl DomainServices {
         actor_id: Uuid,
         library_id: Uuid,
         job_id: Uuid,
-        edition: Option<&ReleaseEdition>,
-    ) -> Result<JobSummary, ServiceError> {
+        release_mbid: Option<Uuid>,
+    ) -> Result<JobSummary, JobError> {
+        // What to ask MusicBrainz, decided before the gate: the network is not
+        // waited on while every writer of the process waits behind it. All of
+        // it is read again under the gate before anything is written.
+        let (release_mbid, group) = {
+            let mut connection = self.db.pool().acquire().await?;
+            let (_, asked, group) =
+                pending_release(&mut connection, actor_id, library_id, job_id).await?;
+            (
+                chosen_release(asked, release_mbid)?,
+                group.ok_or(ServiceError::Invalid)?,
+            )
+        };
+        let edition = self.edition_from_musicbrainz(release_mbid, group).await?;
         let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
-        require_steward(&mut tx, actor_id, library_id).await?;
-        let row = sqlx::query(
-            "SELECT kind, state, release_group_mbid, release_mbid FROM worker_job \
-             WHERE id = ? AND library_id = ?",
-        )
-        .bind(job_id.to_string())
-        .bind(library_id.to_string())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(ServiceError::NotFound)?;
-        if row.try_get::<String, _>("state")? != "pending" {
-            return Err(ServiceError::Conflict);
-        }
-        let kind: String = row.try_get("kind")?;
-        if kind != KIND_ACQUIRE_RELEASE {
-            return Err(ServiceError::Invalid);
-        }
-        let edition = validated_edition(edition.ok_or(ServiceError::Invalid)?)?;
-        let asked: Option<Uuid> = optional_id(row.try_get("release_mbid")?)?;
-        if asked.is_some_and(|asked| asked != edition.release_mbid) {
-            return Err(ServiceError::Invalid);
+        let (kind, asked, group_now) =
+            pending_release(&mut tx, actor_id, library_id, job_id).await?;
+        // Read again: what was checked against MusicBrainz is what is frozen.
+        chosen_release(asked, Some(release_mbid))?;
+        if group_now != Some(group) {
+            return Err(ServiceError::Conflict.into());
         }
         // A job that named no edition, approved with one another live job
         // already fetches: one acquisition serves both, so its requests join
@@ -214,9 +215,15 @@ impl DomainServices {
         if asked.is_none() {
             let subject = format!("release:{}", edition.release_mbid);
             if let Some(into) = live_job(&mut tx, &kind, library_id, &subject).await? {
-                let group = optional_id(row.try_get("release_group_mbid")?)?;
                 let job = merge_job(
-                    &mut tx, actor_id, library_id, job_id, into, group, &edition, now,
+                    &mut tx,
+                    actor_id,
+                    library_id,
+                    job_id,
+                    into,
+                    Some(group),
+                    &edition,
+                    now,
                 )
                 .await?;
                 tx.commit().await?;
@@ -225,7 +232,7 @@ impl DomainServices {
             }
         }
         let payload = serde_json::json!({
-            "release_group_mbid": optional_id(row.try_get("release_group_mbid")?)?,
+            "release_group_mbid": group,
             "release": edition,
         });
         let updated = sqlx::query(
@@ -247,7 +254,7 @@ impl DomainServices {
             Ok(_) => {}
             // Another live job already fetches this edition.
             Err(sqlx::Error::Database(ref db)) if db.is_unique_violation() => {
-                return Err(ServiceError::Conflict);
+                return Err(ServiceError::Conflict.into());
             }
             Err(error) => return Err(error.into()),
         }
@@ -368,6 +375,8 @@ impl DomainServices {
         .await?;
         let job = read_job(&mut tx, library_id, job_id).await?;
         tx.commit().await?;
+        // A job stopped while a worker held it: what the attempt staged goes.
+        self.spawn_delivery_cleanup();
         Ok(job)
     }
 }

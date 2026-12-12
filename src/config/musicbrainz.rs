@@ -144,3 +144,16 @@ pub(super) fn parse_musicbrainz_settings() -> anyhow::Result<MusicBrainzSettings
     settings.validate()?;
     Ok(settings)
 }
+
+impl super::Config {
+    /// The client the server builds: on whenever `WAVEFLOW_MUSICBRAINZ` or
+    /// `WAVEFLOW_WORKERS` is, since approving a worker's job reads its edition
+    /// from MusicBrainz (RFC-033, step 3). RFC-032's pass answers to
+    /// [`Self::musicbrainz`]'s own switch, never to this one.
+    pub fn musicbrainz_client(&self) -> MusicBrainzSettings {
+        MusicBrainzSettings {
+            enabled: self.musicbrainz.enabled || self.workers.enabled,
+            ..self.musicbrainz
+        }
+    }
+}

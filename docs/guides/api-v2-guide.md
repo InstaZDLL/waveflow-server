@@ -1914,7 +1914,7 @@ two members asking for one record make two requests on one job.
 | `DELETE /api/v2/requests/{request_id}` | withdraws it; **204** |
 | `GET /api/v2/libraries/{library_id}/jobs` | the library's `jobs`, the newest first, each with its standing `requests` and a count of `withdrawn_requests`; `?state=pending` keeps one state; `limit` and `cursor` page them |
 | `GET /api/v2/libraries/{library_id}/jobs/{job_id}` | one job and its trail of `events` |
-| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/approve` | queues a `pending` job with its edition |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/approve` | queues a `pending` job with its edition, which the server reads from MusicBrainz |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/refuse` | ends a job no worker holds yet |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/cancel` | ends a job, even one a worker holds |
 
@@ -1926,9 +1926,9 @@ A request names a release group, and an edition when the member chose one. One
 naming the edition joins the live job for it, provided that job is for the
 same group (**422** otherwise); one that does not joins the live job for an
 edition of that group only if exactly one names an edition, and otherwise
-waits on its own `pending` job until the edition is chosen. The server cannot
-yet check that an edition belongs to the group a member names: the review
-screens of a later release fill both from its own search. A member has at
+waits on its own `pending` job until the edition is chosen. Whether an
+edition belongs to the group is checked at approval, against MusicBrainz. A
+member has at
 most 20 live requests in a library (**429** `request_limit_reached`), cannot
 ask twice for what they already asked (**409** `conflict`), and cannot ask for
 a kind the library has `off` (**409** `job_kind_off`). A member withdraws
@@ -1940,27 +1940,28 @@ deleted takes its requests with it, and a job they alone kept alive, before
 any worker first claimed it, is cancelled as a withdrawal would have
 cancelled it.
 
-Approving a release job carries the edition and its tracklist, which the job
-freezes: the worker fetches that edition and no other, and a delivery will be
-checked against that tracklist. An edition holds 500 tracks at most, and the
-approval takes a body large enough for that many, about 2 MiB, where the
-other routes stop at 16 KiB.
+Approving a release job names its edition by its MusicBrainz identifier, or
+names nothing when the request already did:
 
 ```json
-{
-  "release": {
-    "release_mbid": "…",
-    "title": "Album",
-    "artist": "Artist",
-    "tracks": [
-      {"recording_mbid": "…", "disc": 1, "position": 1, "title": "One", "length_ms": 201000}
-    ]
-  }
-}
+{"release_mbid": "…"}
 ```
 
-From 1 to 500 tracks, `disc` 1 when absent, no place taken twice; a job asked
-for by edition takes that edition only (**422** otherwise). A job that named
+The server reads that release from MusicBrainz and freezes it into the job's
+`payload`: the release group, and the edition's title, artist and tracklist,
+each track with its `track_mbid` (the MusicBrainz track, unique on the
+edition, which a delivery will name), its `recording_mbid`, `disc`,
+`position`, `title` and `length_ms`. The worker fetches that edition and no
+other. An edition MusicBrainz files under another release group than the
+request's answers **422** `edition_not_in_group`; one it does not know, one of
+more than 500 tracks or with a place taken twice, and an approval naming no
+edition for a request that named none, answer **422**; a job asked for by
+edition takes that edition only (**422** otherwise, before anything is sent).
+When MusicBrainz cannot be reached the approval answers **503**
+`musicbrainz_unavailable` and the job stays `pending`: approve again later.
+Titles longer than 300 characters are cut, the edition's title and artist at
+200. Any other field in the body is refused (**422**), the edition as earlier
+releases took it included. A job that named
 no edition, approved with one another live job already fetches, joins it: its
 standing requests move to that job, which keeps its state and attempts (and is
 queued with this edition if it was still pending), and the approval answers
@@ -1968,8 +1969,9 @@ queued with this edition if it was still pending), and the approval answers
 naming the other; a member already standing on both keeps one request. The
 two must be under the same release group (**409** otherwise). A job is
 `pending`, `queued`, `claimed`, then ends `succeeded`, `not_found`, `failed`,
-`refused`, `cancelled`, `expired` or `merged`; `delivering` and `publishing`
-belong to delivery.
+`refused`, `cancelled`, `expired` or `merged`; a claimed job is `delivering`
+from its first receiving session, and `publishing` belongs to the manifest
+still to come.
 Every decision is in the audit trail, and every transition in the job's own.
 
 #### Claim, heartbeat, report
@@ -2017,7 +2019,43 @@ shown to the people reviewing the job. The same report repeated answers what
 the first did, as long as the capability is still in force (**409**
 `worker_attempt_ended` once it is not); a different one for the same attempt
 answers **409** `conflict`. `succeeded` answers **422** `delivery_unavailable` in this
-release: it needs delivered files, which the next step of RFC-033 brings.
+release: it needs a manifest of the files delivered, which the second half of
+RFC-033's step 3 brings.
+
+#### Delivering files
+
+| Route | Effect |
+|---|---|
+| `POST /api/v2/worker/jobs/{job_id}/uploads` | `attempt_id` and `offers`, each a `full_hash` (BLAKE3, hex), `size_bytes` and `extension`; a `verdict` per offer |
+| `GET /api/v2/worker/uploads/{session_id}` | the session's `next_chunk`, `received_bytes`, `chunk_bytes`, `staged` and `expires_at` |
+| `PUT /api/v2/worker/uploads/{session_id}/chunks/{index}` | one fragment, `application/octet-stream`, exactly `chunk_bytes` long but for the last |
+| `POST /api/v2/worker/uploads/{session_id}/commit` | ends the file: its `session_id`, `full_hash` and `size_bytes` once staged |
+
+A worker hands a file over as a member does
+([RFC-008](../rfcs/RFC-008-receiving-a-file.md)), through sessions bound to its attempt.
+Every call checks again that the worker is enabled under its current token,
+that the attempt holds the job (**409** `worker_attempt_ended`, **410**
+`worker_job_stopped`), that the library grants it `library:deliver` (**403**
+`worker_delivery_not_granted`) and the job's kind, and that the library
+accepts uploads (**409** `library_closed`). A session answers the worker that
+opened it and no other: anyone else's, and one that is gone, answer **404**
+alike.
+
+Each offer is answered `accepted` with its session, `staged` (this attempt
+already staged these bytes) with its session, `present` with the `track_id`
+the library already holds them as, `unsupported_format`, `too_large`,
+`too_many_sessions` (one session per track of the edition), `ceiling_exceeded`
+or `quota_exceeded`. A job's files share one ceiling, ten gibibytes for a
+release, counting what the attempt staged and the sessions it has open; the
+library's upload quota counts every member's session and every worker's. The
+first session moves the job to `delivering`.
+
+A commit recomputes the hash and reads the file as a scan would; a file that
+is not the bytes announced, or not one the catalogue can read, answers
+**422** and is deleted with its session. A staged file stays where no scan
+looks, visible nowhere, until the job publishes it; a commit repeated answers
+the same. When the attempt ends, by its report or otherwise, its sessions end
+with it, and their files are deleted.
 
 ## Errors and retry rules
 

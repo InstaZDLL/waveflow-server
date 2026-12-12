@@ -12,9 +12,10 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-`expires_at` on `now_playing` and `enrich` on `library`, and thirteen tables,
+`expires_at` on `now_playing` and `enrich` on `library`, and fourteen tables,
 `library_folder_disk_source`, `worker`, `library_worker_grant`,
-`library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`, and
+`library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`,
+`worker_upload_session`, and
 the six RFC-032's enrichment will keep: `musicbrainz_album_decision`,
 `musicbrainz_track_match`, `musicbrainz_album_fill`, `musicbrainz_track_fill`,
 `musicbrainz_track_credit` and `musicbrainz_artist_decision`.
@@ -55,13 +56,27 @@ answers the capabilities in force, library by library. One kind is offered,
 `acquire.release`, under manual approval only, and no file can be handed over
 yet: a worker ends a job `not_found` or `failed`.
 
+**Four routes take a worker's files** (RFC-033, the first half of its third
+step). Under `/api/v2/worker/jobs/{job_id}/uploads` and
+`/api/v2/worker/uploads/{session_id}` a worker offers the files of its
+attempt, sends them in fragments and ends each one, as a member does through
+RFC-008, every call checking again that its attempt holds the job and that
+the library grants it `library:deliver`. A completed file is staged, visible
+nowhere, until the manifest of the next half publishes the job's files
+together; a job's files share a ceiling of ten gibibytes, and an attempt that
+ends takes its files with it. Approving a release job now names the edition
+alone: the server reads it from MusicBrainz, refuses an edition of another
+release group than the one asked for, and freezes the tracklist MusicBrainz
+lists, each track with its MusicBrainz identifier. With `WAVEFLOW_WORKERS` on,
+the MusicBrainz client is built whatever `WAVEFLOW_MUSICBRAINZ` says.
+
 **Five settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
 server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by
 default, mounts the routes a worker calls; the registry is kept either way.
 `WAVEFLOW_MUSICBRAINZ`, `WAVEFLOW_MUSICBRAINZ_FIELDS` and
 `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` prepare the MusicBrainz enrichment
-(RFC-032, its first step): they are read and checked at boot, and nothing is
-sent yet, whatever they say.
+(RFC-032, its first step): they are read and checked at boot, and the
+enrichment sends nothing yet, whatever they say.
 
 ### Security
 

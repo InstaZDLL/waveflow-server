@@ -145,7 +145,9 @@ impl DomainServices {
         tx.commit().await?;
         // A job already queued may be claimable now, and one released went
         // back to the queue: either way the claims waiting look again.
-        if released > 0 || !granted.is_empty() {
+        if released > 0 {
+            self.attempts_ended();
+        } else if !granted.is_empty() {
             self.wake_claims();
         }
         Ok(worker)

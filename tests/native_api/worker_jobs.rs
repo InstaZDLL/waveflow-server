@@ -2,6 +2,7 @@
 //! step 2): grants, policies, requests and the owner's decisions. The worker's
 //! own calls are in `worker_claims`, over the fixture this file keeps.
 
+use super::worker_catalogue::{release_json, track, Reply};
 use super::*;
 
 /// A library with an owner and a listener, a worker that said `hello`
@@ -17,6 +18,8 @@ pub(super) struct Jobs {
     pub library: uuid::Uuid,
     pub worker: String,
     pub worker_token: String,
+    /// The fake MusicBrainz approvals read editions from.
+    pub catalogue: super::worker_catalogue::Catalogue,
 }
 
 /// An ordinary account and an API token of its own, the row inserted as SQL
@@ -126,9 +129,17 @@ pub(super) async fn hello(
 }
 
 pub(super) async fn jobs_fixture() -> Jobs {
-    let (dir, config, state) = test_app().await;
-    let mut config = config.clone();
+    jobs_fixture_with(|_| {}).await
+}
+
+/// The fixture over a configuration `adjust` changed first.
+pub(super) async fn jobs_fixture_with(adjust: impl FnOnce(&mut waveflow_server::Config)) -> Jobs {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = waveflow_server::Config::for_data_dir(dir.path().join("data"));
     config.workers.enabled = true;
+    adjust(&mut config);
+    let state = waveflow_server::initialize(&config).await.unwrap();
+    let catalogue = super::worker_catalogue::Catalogue::start(&state).await;
     let router = waveflow_server::app(&config, state.clone());
     let (admin, _api_token) = admin_with_api_token(&state, "jobs-admin").await;
     let admin_session = state
@@ -172,6 +183,7 @@ pub(super) async fn jobs_fixture() -> Jobs {
         library,
         worker,
         worker_token,
+        catalogue,
     };
     fixture
         .grant(&fixture.owner, &["job:acquire.release"])
@@ -205,17 +217,10 @@ pub(super) fn release(n: u128) -> uuid::Uuid {
     uuid::Uuid::from_u128(0x2000 + n)
 }
 
-/// An edition with two tracks.
-pub(super) fn edition(release: uuid::Uuid) -> serde_json::Value {
-    serde_json::json!({
-        "release_mbid": release,
-        "title": "Fixture Album",
-        "artist": "Fixture Artist",
-        "tracks": [
-            {"recording_mbid": uuid::Uuid::from_u128(0x3001), "position": 1, "title": "One", "length_ms": 200_000},
-            {"recording_mbid": uuid::Uuid::from_u128(0x3002), "position": 2, "title": "Two"},
-        ],
-    })
+/// An approval naming release `n`'s edition, which the fake MusicBrainz
+/// files under group `n`.
+pub(super) fn approval(release: uuid::Uuid) -> serde_json::Value {
+    serde_json::json!({ "release_mbid": release })
 }
 
 impl Jobs {
@@ -296,14 +301,10 @@ impl Jobs {
     /// A job asked for and approved: queued for a worker.
     pub async fn queued(&self, n: u128) -> String {
         let job = self.asked(group(n)).await;
-        self.decide(
-            &job,
-            "approve",
-            Some(serde_json::json!({"release": edition(release(n))})),
-        )
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
+        self.decide(&job, "approve", Some(approval(release(n))))
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
         job
     }
 
@@ -352,31 +353,54 @@ async fn a_request_waits_for_approval_and_approval_freezes_the_edition() {
     assert_eq!(pending[0]["requests"][0]["username"], "jobs-listener");
     assert!(pending[0]["payload"].is_null());
 
-    // A release job is approved with its edition, and a malformed one is
-    // refused: no tracks, a place taken twice.
+    // A release job is approved with its edition, and the server reads that
+    // edition itself: an approval naming none, for a request that named none,
+    // is refused, and so is one MusicBrainz lists with no tracks, or with a
+    // place taken twice.
     fx.decide(&job, "approve", None)
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
         .await;
-    let mut empty = edition(release(1));
-    empty["tracks"] = serde_json::json!([]);
-    fx.decide(&job, "approve", Some(serde_json::json!({"release": empty})))
+    let one = || (track(1), uuid::Uuid::from_u128(0x3001), "One".to_owned());
+    fx.catalogue.set(
+        release(1),
+        Reply::Release(release_json(release(1), group(1), &[])),
+    );
+    fx.decide(&job, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
         .await;
-    let mut twice = edition(release(1));
-    twice["tracks"][1]["position"] = serde_json::json!(1);
-    fx.decide(&job, "approve", Some(serde_json::json!({"release": twice})))
+    let mut twice = release_json(release(1), group(1), &[one(), one()]);
+    twice["media"][0]["tracks"][1]["id"] = serde_json::json!(track(2));
+    twice["media"][0]["tracks"][1]["position"] = serde_json::json!(1);
+    fx.catalogue.set(release(1), Reply::Release(twice));
+    fx.decide(&job, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
         .await;
+    // The edition as a client used to send it is no approval at all.
+    fx.decide(
+        &job,
+        "approve",
+        Some(serde_json::json!({"release": {"release_mbid": release(1)}})),
+    )
+    .await
+    .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+    .await;
+    fx.catalogue.set(
+        release(1),
+        Reply::Release(release_json(
+            release(1),
+            group(1),
+            &[
+                one(),
+                (track(2), uuid::Uuid::from_u128(0x3002), "Two".into()),
+            ],
+        )),
+    );
 
     let approved = fx
-        .decide(
-            &job,
-            "approve",
-            Some(serde_json::json!({"release": edition(release(1))})),
-        )
+        .decide(&job, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::OK)
         .await;
@@ -390,20 +414,21 @@ async fn a_request_waits_for_approval_and_approval_freezes_the_edition() {
         2
     );
     assert_eq!(approved["payload"]["release"]["tracks"][1]["disc"], 1);
+    // Frozen from what MusicBrainz answered, each track by its own identifier.
+    let frozen = &approved["payload"]["release"];
+    assert_eq!(frozen["tracks"][0]["track_mbid"], track(1).to_string());
+    assert_eq!(frozen["tracks"][1]["title"], "Two");
+    assert_eq!(frozen["artist"], "Fixture Artist & Guest");
     assert_eq!(
         approved["payload"]["release_group_mbid"],
         group(1).to_string()
     );
 
     // Approved once: a second approval has nothing to approve.
-    fx.decide(
-        &job,
-        "approve",
-        Some(serde_json::json!({"release": edition(release(1))})),
-    )
-    .await
-    .assert_status(StatusCode::CONFLICT)
-    .await;
+    fx.decide(&job, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
 
     // The member follows the job through their own request.
     let mine = fx.mine(&fx.listener).await;
@@ -440,7 +465,7 @@ async fn only_the_owner_or_a_manager_decides_and_the_rest_hear_404() {
         (
             "POST",
             format!("{jobs}/{job}/approve"),
-            Some(serde_json::json!({"release": edition(release(1))})),
+            Some(approval(release(1))),
         ),
         (
             "POST",
@@ -684,23 +709,24 @@ async fn a_request_without_an_edition_joins_only_a_single_live_one() {
     // The job a member asked for by edition takes that edition only, and two
     // live jobs never fetch one edition.
     let by_edition = second["job"]["id"].as_str().unwrap();
-    fx.decide(
-        by_edition,
-        "approve",
-        Some(serde_json::json!({"release": edition(release(1))})),
-    )
-    .await
-    .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
-    .await;
+    fx.decide(by_edition, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
     // The job that named no edition, approved with one another job already
     // fetches, joins that job: one acquisition for both (`worker_review`).
+    // For MusicBrainz, release 9 is the second edition of group 1.
+    fx.catalogue.set(
+        release(9),
+        Reply::Release(release_json(
+            release(9),
+            group(1),
+            &[(track(1), uuid::Uuid::from_u128(0x3001), "One".into())],
+        )),
+    );
     let group_job = waiting["job"]["id"].as_str().unwrap();
     let merged = fx
-        .decide(
-            group_job,
-            "approve",
-            Some(serde_json::json!({"release": edition(release(9))})),
-        )
+        .decide(group_job, "approve", Some(approval(release(9))))
         .await
         .assert_status(StatusCode::OK)
         .await;

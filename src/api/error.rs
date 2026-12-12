@@ -103,9 +103,19 @@ pub enum JobRefusal {
     /// `429 request_limit_reached`: as many live requests in the library as a
     /// member may have.
     RequestLimit,
-    /// `422 delivery_unavailable`: `succeeded` needs delivered files, which
-    /// this release cannot take yet.
+    /// `422 delivery_unavailable`: `succeeded` needs a manifest of delivered
+    /// files, which this release cannot read yet.
     DeliveryUnavailable,
+    /// `422 edition_not_in_group`: MusicBrainz files the edition under
+    /// another release group than the one the request named.
+    EditionNotInGroup,
+    /// `503 musicbrainz_unavailable`: MusicBrainz could not be asked.
+    CatalogueUnavailable,
+    /// `403 worker_delivery_not_granted`: the library does not grant this
+    /// worker `library:deliver`.
+    DeliveryNotGranted,
+    /// `409 library_closed`: the library has stopped accepting uploads.
+    LibraryClosed,
 }
 
 impl From<AuthError> for ApiError {
@@ -282,6 +292,26 @@ impl IntoResponse for ApiError {
                     "delivery_unavailable",
                     "This server cannot take delivered files yet",
                 ),
+                JobRefusal::EditionNotInGroup => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "edition_not_in_group",
+                    "This edition belongs to another release group",
+                ),
+                JobRefusal::CatalogueUnavailable => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "musicbrainz_unavailable",
+                    "MusicBrainz cannot be reached; try again later",
+                ),
+                JobRefusal::DeliveryNotGranted => (
+                    StatusCode::FORBIDDEN,
+                    "worker_delivery_not_granted",
+                    "This library does not take deliveries from this worker",
+                ),
+                JobRefusal::LibraryClosed => (
+                    StatusCode::CONFLICT,
+                    "library_closed",
+                    "This library does not accept uploads",
+                ),
             },
             Self::SignInThrottled => (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -311,6 +341,10 @@ pub(super) fn job_error(error: crate::services::JobError) -> ApiError {
         JobError::KindOff => ApiError::Job(JobRefusal::KindOff),
         JobError::RequestLimit => ApiError::Job(JobRefusal::RequestLimit),
         JobError::DeliveryUnavailable => ApiError::Job(JobRefusal::DeliveryUnavailable),
+        JobError::EditionNotInGroup => ApiError::Job(JobRefusal::EditionNotInGroup),
+        JobError::CatalogueUnavailable => ApiError::Job(JobRefusal::CatalogueUnavailable),
+        JobError::DeliveryNotGranted => ApiError::Job(JobRefusal::DeliveryNotGranted),
+        JobError::LibraryClosed => ApiError::Job(JobRefusal::LibraryClosed),
     }
 }
 

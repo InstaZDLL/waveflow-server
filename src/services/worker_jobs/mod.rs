@@ -5,15 +5,19 @@
 //! - **Requests** (`requests`): what a member asks for; several requests share
 //!   one job.
 //! - **Decisions** (`decisions`): an owner or a manager approves, refuses or
-//!   cancels a job, and approving a release freezes its edition.
+//!   cancels a job, and approving a release freezes its edition, which the
+//!   server reads from MusicBrainz itself (`edition`).
 //! - **The worker's side** (`claim`): claim, heartbeat, report. Every call
 //!   names its attempt, and checks again that the capability is declared,
 //!   granted and still held.
-//! - **The sweep** (`sweep`): a lease that ran out, an attempt past its limit.
+//! - **Delivery** (`delivery`): the receiving sessions an attempt opens, the
+//!   files it stages, and what clears them once the attempt is over.
+//! - **The sweep** (`sweep`): a lease that ran out, an attempt past its limit,
+//!   and the files of an attempt that ended.
 //!
-//! Handing a file over is the next step of RFC-033's order of work. Until it
-//! lands, a job runs end to end except for that: a worker reports `not_found`
-//! or `failed`, and `succeeded` waits for delivery.
+//! The manifest and the publication are the second half of RFC-033's step 3.
+//! Until they land a worker can stage files, but `succeeded` still waits: it
+//! reports `not_found` or `failed`, and what it staged is cleared.
 
 use super::*;
 use crate::storage::database::worker_jobs::{
@@ -22,12 +26,19 @@ use crate::storage::database::worker_jobs::{
 
 mod claim;
 mod decisions;
+mod delivery;
+mod edition;
 mod grants;
 mod requests;
 mod sweep;
 
 pub use claim::{HeartbeatAnswer, JobProgress, JobReport, ReportAnswer, WorkerJob, CLAIM_WAIT_MAX};
 pub use decisions::{JobDetail, JobEvent, JobPage, JobRequest, JobSummary, JobWorker};
+pub(in crate::services) use delivery::reserved_uploads;
+pub use delivery::{
+    DeliveryDecision, DeliveryOffers, DeliverySession, DeliveryVerdict, StagedFile,
+    DELIVERY_CEILING_RELEASE,
+};
 pub use grants::{JobPolicy, LibraryWorker};
 pub use requests::{NewRequest, RequestJob, RequestPage, WorkerRequestView};
 pub use sweep::JobSweep;
@@ -70,15 +81,6 @@ const TRACK_TITLE_MAX_CHARS: usize = 300;
 const TRACKS_MAX: usize = 500;
 const DETAIL_MAX_CHARS: usize = 1000;
 
-/// The body ceiling an approval carries: [`TRACKS_MAX`] tracks of 4 KiB each
-/// — a title of 300 characters, every one escaped as a surrogate pair, is
-/// 3,600 bytes, and the identifiers and keys fit in the rest — and 8 KiB for
-/// the edition's title and artist. The server-wide 16 KiB holds a few dozen
-/// tracks, short of an ordinary box set.
-pub fn approval_body_limit() -> usize {
-    TRACKS_MAX.saturating_mul(4096).saturating_add(8192)
-}
-
 /// Why a job operation was refused, beyond what every service can answer.
 #[derive(Debug, thiserror::Error)]
 pub enum JobError {
@@ -103,10 +105,24 @@ pub enum JobError {
     /// may.
     #[error("too many live requests")]
     RequestLimit,
-    /// `succeeded` needs a manifest of delivered files, and delivery is not
-    /// part of this release.
+    /// `succeeded` needs a manifest of delivered files, which this release
+    /// cannot read yet.
     #[error("delivery is not available yet")]
     DeliveryUnavailable,
+    /// The edition an approval names belongs to another release group than
+    /// the one the request named.
+    #[error("the edition is not of the release group asked for")]
+    EditionNotInGroup,
+    /// MusicBrainz could not be asked, or answered nothing usable: the
+    /// approval waits until it can be.
+    #[error("MusicBrainz cannot be reached")]
+    CatalogueUnavailable,
+    /// The library does not grant this worker `library:deliver`.
+    #[error("the library does not take deliveries from this worker")]
+    DeliveryNotGranted,
+    /// The library has stopped accepting uploads.
+    #[error("the library does not accept uploads")]
+    LibraryClosed,
 }
 
 impl From<sqlx::Error> for JobError {
@@ -115,10 +131,13 @@ impl From<sqlx::Error> for JobError {
     }
 }
 
-/// One track of a frozen edition.
+/// One track of a frozen edition, as MusicBrainz lists it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct ReleaseTrack {
-    /// The MusicBrainz recording.
+    /// The MusicBrainz track: this place on this edition, unique within it.
+    /// A delivery names the track it brings by this identifier.
+    pub track_mbid: Uuid,
+    /// The MusicBrainz recording, which one edition may list more than once.
     pub recording_mbid: Uuid,
     /// The medium, from one; one when absent.
     #[serde(default = "first_disc")]
@@ -134,9 +153,9 @@ fn first_disc() -> i64 {
     1
 }
 
-/// The edition an approval freezes into a release job (RFC-033 decision 4):
-/// the worker fetches this one and no other, and a delivery is checked against
-/// this tracklist.
+/// The edition an approval freezes into a release job (RFC-033 decision 4),
+/// as the server read it from MusicBrainz: the worker fetches this one and no
+/// other, and a delivery is checked against this tracklist.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct ReleaseEdition {
     /// The MusicBrainz release.
@@ -223,9 +242,9 @@ fn note_text(value: &str) -> Result<String, ServiceError> {
     }
 }
 
-/// Checks an edition's shape and returns it trimmed. Nothing in it is
-/// trusted for more than display and the delivery check: the worker reads it,
-/// never writes it.
+/// Checks an edition's shape and returns it trimmed: bounded however many
+/// tracks MusicBrainz lists, every place on it once. The worker reads it, never
+/// writes it.
 fn validated_edition(edition: &ReleaseEdition) -> Result<ReleaseEdition, ServiceError> {
     if edition.tracks.is_empty() || edition.tracks.len() > TRACKS_MAX {
         return Err(ServiceError::Invalid);
@@ -319,5 +338,13 @@ impl DomainServices {
     /// attempt ended and put its job back.
     pub(super) fn wake_claims(&self) {
         self.job_queued.notify_waiters();
+    }
+
+    /// After a write that may have ended attempts: the claims waiting look
+    /// again for a job it put back, and the files the attempts were handed
+    /// are cleared now rather than at the next tick of the sweep.
+    pub(in crate::services) fn attempts_ended(&self) {
+        self.wake_claims();
+        self.spawn_delivery_cleanup();
     }
 }

@@ -33,6 +33,10 @@ use crate::{api, services, storage::database};
         api::claim_worker_jobs,
         api::heartbeat_worker_job,
         api::report_worker_job,
+        api::offer_worker_delivery,
+        api::worker_delivery_session,
+        api::worker_delivery_chunk,
+        api::commit_worker_delivery,
     ),
     components(schemas(
         database::WorkerRecord,
@@ -57,6 +61,12 @@ use crate::{api, services, storage::database};
         services::JobReport,
         services::HeartbeatAnswer,
         services::ReportAnswer,
+        services::DeliveryOffers,
+        services::DeliveryDecision,
+        services::DeliverySession,
+        services::DeliveryVerdict,
+        services::StagedFile,
+        services::UploadOffer,
         api::GrantWorkerRequest,
         api::JobPoliciesRequest,
         api::ApproveJobRequest,
@@ -64,6 +74,7 @@ use crate::{api, services, storage::database};
         api::ClaimJobsAnswer,
         api::HeartbeatRequest,
         api::ReportRequest,
+        api::DeliveryVerdicts,
     ))
 )]
 struct WorkerApi;

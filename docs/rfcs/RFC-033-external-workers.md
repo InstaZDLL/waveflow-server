@@ -7,8 +7,12 @@
   registry, the worker token and `hello` (decisions 2 and 9, and the operator's
   switch of decision 10), with the administration panel. Step 2, grants and
   the queue (decisions 3 to 5), is
-  [#516](https://github.com/InstaZDLL/waveflow-server/pull/516); delivery and
-  the steps after it are still to come. The *Status* field above never flips
+  [#516](https://github.com/InstaZDLL/waveflow-server/pull/516). Step 3,
+  delivery, lands in two halves: the first — the edition read from
+  MusicBrainz, sessions bound to the attempt, the shared ceiling, staging and
+  what clears it — is the pull request of the branch `feat/worker-delivery`;
+  the manifest, the publication and the `auto` policy are still to come, as
+  are the steps after them. The *Status* field above never flips
   in this project; this line is the one that says what is running.
 - **Date**: 2026-12-11
 - **Authors**: the WaveFlow project
@@ -198,8 +202,18 @@ releases, with two tracklists, and a manifest can only be checked against one.
   is exactly one**; with none, or with several, it waits, `pending`, until the
   edition is chosen.
 - Choosing the edition freezes the job's release and a copy of its tracklist —
-  each track's MusicBrainz identifier, position, title and length — into the
-  payload. The worker fetches that edition and no other. Under `auto`, a job
+  each track's MusicBrainz identifier, its recording's, its medium and
+  position, its title and length — into the payload. The worker fetches that
+  edition and no other. The approval names the release and nothing more: the
+  server reads it from MusicBrainz through RFC-032's client, refuses it
+  (`422 edition_not_in_group`) unless MusicBrainz files it under the release
+  group the request named, and freezes the tracklist MusicBrainz lists. When
+  MusicBrainz cannot be asked, the approval answers `503
+  musicbrainz_unavailable` and the job stays pending. The client is built
+  whenever `WAVEFLOW_WORKERS` or `WAVEFLOW_MUSICBRAINZ` is on; RFC-032's pass
+  still answers to the second alone. The track identifier, not the
+  recording's, is what a manifest names: one edition may list a recording
+  twice, never a track. Under `auto`, a job
   moves to `queued` as soon as its edition and tracklist are frozen, and not
   before; under `manual`, the approver chooses the edition when approving.
 - Requests for two different editions of one group are two jobs, each with its
@@ -318,7 +332,13 @@ Any of them failing refuses the call. And the event that makes one fail — a
 cancellation, a refusal, a grant withdrawn, a token rotated, a worker disabled,
 a lease lost to another attempt — closes that attempt's open sessions at once,
 deletes their fragments and returns their reservations, without waiting for the
-worker to call again. The same holds for decision 7's audio tickets: a ticket
+worker to call again. Closing is immediate: a session is over the moment its
+attempt is no longer the job's, and every call checks that first; the next
+attempt's ceiling counts none of it. Its file is deleted right after the
+write that ended the attempt, in the background, and every fifteen seconds
+the job sweep deletes whatever is left — the row stays until the file is gone,
+since the row is what remembers it, so RFC-008's quota counts a file exactly as
+long as it occupies the disk. The same holds for decision 7's audio tickets: a ticket
 names the worker and the library, and redeeming it re-checks the grant as a
 member's ticket re-checks membership.
 
@@ -329,7 +349,11 @@ four tracks of twelve would leave four of them in the library.
 - **A whole file stays staged.** Once its hash checks, it stays in the working
   area under a name no walk indexes, as fragments already do (RFC-008 decision
   6), and is read there as RFC-008's commit reads a file, the chapter guard
-  included. What cannot be read is refused then, not at publication.
+  included. What cannot be read is refused then, not at publication. The name
+  is `.waveflow-managed/.delivery/<session>.<extension>`: the folder's leading
+  dot keeps every walk out, and the extension lets the file be read as a scan
+  would read it. An attempt opens at most one session per track of its
+  edition.
 - **The worker reports `succeeded` with a manifest**: the staged files and, for
   a release, the track of the release each one is.
 - **The server checks the manifest** against the frozen payload: every file was
@@ -593,16 +617,21 @@ Each step is one pull request and leaves the server working.
    except for handing a file over. The server cannot yet check that an
    edition belongs to the release group a member names: it takes both from
    the request and the approval.
-3. **Delivery**: before it, the server checks for itself that an approved
-   edition belongs to the job's release group, through RFC-032's client,
-   whatever client called — no file reaches a library on an edition and a
-   group that only a client vouched for. Then sessions bound to the attempt,
-   the shared ceiling, staging,
-   the manifest, the point of decision, reserved paths, publication and its
-   replay at boot, and decision 6's scenarios — after which the delivery
-   contract is declared settled. The reference worker of the suite imports
-   test files: the standard is proven without `yt-dlp` or BitTorrent. The
-   `auto` policy is offered from here.
+3. **Delivery**, in two pull requests, each leaving the server working:
+   - **3a.** Before anything is delivered, the server checks for itself that
+     an approved edition belongs to the job's release group, through RFC-032's
+     client, whatever client called — no file reaches a library on an edition
+     and a group that only a client vouched for. The approval names the
+     release, and the server freezes the tracklist MusicBrainz lists. Then
+     sessions bound to the attempt, the shared ceiling, staging, and what
+     clears an ended attempt's files. A worker can stage files; `succeeded`
+     still answers `delivery_unavailable`.
+   - **3b.** The manifest, the point of decision, reserved paths, publication
+     and its replay at boot, a blocked publication's retry and abandon, and
+     decision 6's scenarios — after which the delivery contract is declared
+     settled. The reference worker of the suite imports test files: the
+     standard is proven without `yt-dlp` or BitTorrent. The `auto` policy is
+     offered from here.
 4. **The request screens**: the catalogue search through RFC-032's client, and
    the web client's request, follow-up and approval screens — where #503's web
    work belongs.

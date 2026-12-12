@@ -8,13 +8,13 @@ use super::*;
 /// Lowercase hex, sixty-four characters. A client that sends anything else has
 /// a bug rather than a file the server declines, which is why this refuses the
 /// whole request instead of earning a verdict.
-fn clean_hash(value: &str) -> Option<String> {
+pub(in crate::services) fn clean_hash(value: &str) -> Option<String> {
     let value = value.trim().to_ascii_lowercase();
     (value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(value)
 }
 
 /// The extension the file will keep once it is stored, without its dot.
-fn clean_extension(value: &str) -> Option<String> {
+pub(in crate::services) fn clean_extension(value: &str) -> Option<String> {
     let value = value.trim().trim_start_matches('.').to_ascii_lowercase();
     crate::library::scanner::indexes_extension(&value).then_some(value)
 }
@@ -124,12 +124,9 @@ impl DomainServices {
         .bind(library_id.to_string())
         .fetch_one(&mut *tx)
         .await?;
-        let reserved: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(declared_size), 0) FROM upload_session WHERE library_id=?",
-        )
-        .bind(library_id.to_string())
-        .fetch_one(&mut *tx)
-        .await?;
+        // A worker's files count as a member's do (RFC-033 decision 6): they
+        // take the same disk, staged or still arriving.
+        let reserved = crate::services::worker_jobs::reserved_uploads(&mut tx, library_id).await?;
         let mut committed = used.saturating_add(reserved);
         let mut held: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE user_id=?")

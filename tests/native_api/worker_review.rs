@@ -1,94 +1,124 @@
 //! What a library's owner reviews and what outlives a member (RFC-033,
-//! step 2): an approval long enough for a box set, a job's standing requests,
-//! and the jobs an account deleted had kept alive. Over the fixture of
-//! `worker_jobs`.
+//! steps 2 and 3): an edition long enough for a box set, read from
+//! MusicBrainz and checked against the group asked for, a job's standing
+//! requests, and the jobs an account deleted had kept alive. Over the fixture
+//! of `worker_jobs`.
 
+use super::worker_catalogue::{release_json, Reply};
 use super::worker_jobs::*;
 use super::*;
 
-/// An edition of `count` tracks, each titled with `title_chars` characters
-/// that serialize as escaped surrogate pairs, the longest a title encodes.
+/// An edition of `count` tracks in group 1, each titled with `title_chars`
+/// characters.
 fn long_edition(count: usize, title_chars: usize) -> serde_json::Value {
     let title: String = "\u{1F3B5}".repeat(title_chars);
-    let tracks: Vec<_> = (1..=count)
+    let tracks: Vec<_> = (1..=count as u128)
         .map(|n| {
-            serde_json::json!({
-                "recording_mbid": uuid::Uuid::from_u128(0x5000 + n as u128),
-                "disc": 1 + (n - 1) / 999,
-                "position": 1 + (n - 1) % 999,
-                "title": title,
-                "length_ms": 200_000,
-            })
+            (
+                uuid::Uuid::from_u128(0x7000 + n),
+                uuid::Uuid::from_u128(0x5000 + n),
+                title.clone(),
+            )
         })
         .collect();
-    serde_json::json!({
-        "release_mbid": release(1),
-        "title": "Box Set",
-        "artist": "Fixture Artist",
-        "tracks": tracks,
-    })
-}
-
-/// The edition serialized as `serde_json` would, with every non-ASCII
-/// character escaped, the largest form a client may send.
-fn escaped(body: &serde_json::Value) -> String {
-    let plain = serde_json::to_string(body).unwrap();
-    let mut out = String::with_capacity(plain.len() * 6);
-    for c in plain.chars() {
-        if c.is_ascii() {
-            out.push(c);
-        } else {
-            let mut units = [0u16; 2];
-            for unit in c.encode_utf16(&mut units) {
-                out.push_str(&format!("\\u{unit:04X}"));
-            }
-        }
-    }
-    out
-}
-
-async fn post_raw(fx: &Jobs, uri: &str, body: String) -> axum::response::Response {
-    fx.router
-        .clone()
-        .oneshot(
-            Request::post(uri)
-                .header("authorization", format!("Bearer {}", fx.owner))
-                .header("content-type", "application/json")
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
-        .unwrap()
+    release_json(release(1), group(1), &tracks)
 }
 
 #[tokio::test]
-async fn an_approval_carries_a_full_box_set_and_no_more() {
+async fn an_approval_freezes_a_full_box_set_and_no_more() {
     let fx = jobs_fixture().await;
     let job = fx.asked(group(1)).await;
-    let approve = format!("/api/v2/libraries/{}/jobs/{job}/approve", fx.library);
 
-    // Past the tracks allowed: refused for what it says, not for its size.
-    let too_many = escaped(&serde_json::json!({"release": long_edition(501, 1)}));
-    post_raw(&fx, &approve, too_many)
+    // MusicBrainz lists more tracks than a job may carry: refused.
+    fx.catalogue
+        .set(release(1), Reply::Release(long_edition(501, 1)));
+    fx.decide(&job, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
         .await;
 
-    // Five hundred tracks of the longest titles, every character escaped:
-    // far past the server-wide 16 KiB, and accepted.
-    let full = escaped(&serde_json::json!({"release": long_edition(500, 300)}));
-    assert!(full.len() > 16 * 1024);
-    let approved = post_raw(&fx, &approve, full)
+    // Five hundred tracks with titles past the longest a job keeps: frozen,
+    // the titles cut rather than the approval refused.
+    fx.catalogue
+        .set(release(1), Reply::Release(long_edition(500, 400)));
+    let approved = fx
+        .decide(&job, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::OK)
         .await;
-    assert_eq!(
-        approved["payload"]["release"]["tracks"]
-            .as_array()
-            .unwrap()
-            .len(),
-        500
-    );
+    let tracks = approved["payload"]["release"]["tracks"].as_array().unwrap();
+    assert_eq!(tracks.len(), 500);
+    assert_eq!(tracks[499]["title"].as_str().unwrap().chars().count(), 300);
+}
+
+#[tokio::test]
+async fn an_edition_of_another_group_is_refused_and_the_job_waits() {
+    let fx = jobs_fixture().await;
+    let job = fx.asked(group(1)).await;
+    // Release 2 is, for MusicBrainz, an edition of group 2.
+    let refused = fx
+        .decide(&job, "approve", Some(approval(release(2))))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+    assert_eq!(refused["code"], "edition_not_in_group");
+    // An edition MusicBrainz does not know is no edition of anything.
+    fx.catalogue.set(release(1), Reply::Status(404));
+    fx.decide(&job, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+    // MusicBrainz out of reach: the approval waits until it can be asked.
+    fx.catalogue.set(release(1), Reply::Status(500));
+    let unreached = fx
+        .decide(&job, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::SERVICE_UNAVAILABLE)
+        .await;
+    assert_eq!(unreached["code"], "musicbrainz_unavailable");
+    let detail = fx.job(&job).await;
+    assert_eq!(detail["state"], "pending");
+    assert!(detail["payload"].is_null());
+}
+
+#[tokio::test]
+async fn musicbrainz_is_asked_only_for_a_decision_the_caller_may_make() {
+    let fx = jobs_fixture().await;
+    let job = fx.asked(group(1)).await;
+    let before = fx.catalogue.asked();
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/libraries/{}/jobs/{job}/approve", fx.library),
+        &fx.listener,
+        Some(approval(release(1))),
+    )
+    .await
+    .assert_status(StatusCode::NOT_FOUND)
+    .await;
+    // A request naming an edition, approved with another: refused before
+    // anything is sent.
+    let by_edition = fx
+        .ask(&fx.listener, group(3), Some(release(3)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await["job"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fx.decide(&by_edition, "approve", Some(approval(release(4))))
+        .await
+        .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+    assert_eq!(fx.catalogue.asked(), before);
+    // Named by the request, the edition needs no naming at approval.
+    let approved = fx
+        .decide(&by_edition, "approve", None)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(approved["release_mbid"], release(3).to_string());
+    assert_eq!(fx.catalogue.asked(), before + 1);
 }
 
 #[tokio::test]
@@ -212,11 +242,7 @@ async fn approving_a_job_with_an_edition_another_fetches_merges_their_requests()
     assert_eq!(c_on_b["job"]["id"], b_job.as_str());
 
     let into = fx
-        .decide(
-            &a_job,
-            "approve",
-            Some(serde_json::json!({"release": edition(release(1))})),
-        )
+        .decide(&a_job, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::OK)
         .await;
@@ -250,14 +276,10 @@ async fn approving_a_job_with_an_edition_another_fetches_merges_their_requests()
     assert_eq!(mine[0]["job"]["id"], b_job.as_str());
     assert_eq!(mine[0]["job"]["state"], "queued");
     // Approving the merged job again has nothing to approve.
-    fx.decide(
-        &a_job,
-        "approve",
-        Some(serde_json::json!({"release": edition(release(1))})),
-    )
-    .await
-    .assert_status(StatusCode::CONFLICT)
-    .await;
+    fx.decide(&a_job, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
 }
 
 #[tokio::test]
@@ -288,11 +310,7 @@ async fn a_merge_leaves_a_running_job_as_it_runs() {
         .await;
     let waiting = waiting["job"]["id"].as_str().unwrap().to_owned();
     let into = fx
-        .decide(
-            &waiting,
-            "approve",
-            Some(serde_json::json!({"release": edition(release(1))})),
-        )
+        .decide(&waiting, "approve", Some(approval(release(1))))
         .await
         .assert_status(StatusCode::OK)
         .await;
@@ -332,14 +350,10 @@ async fn a_merge_across_two_groups_is_refused() {
         .assert_status(StatusCode::CREATED)
         .await;
     let waiting = fx.asked(group(1)).await;
-    fx.decide(
-        &waiting,
-        "approve",
-        Some(serde_json::json!({"release": edition(release(1))})),
-    )
-    .await
-    .assert_status(StatusCode::CONFLICT)
-    .await;
+    fx.decide(&waiting, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
     assert_eq!(fx.job(&waiting).await["state"], "pending");
 }
 

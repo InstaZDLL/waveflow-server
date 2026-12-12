@@ -131,13 +131,23 @@ async fn granted(
     worker_id: Uuid,
     kind: &str,
 ) -> Result<bool, sqlx::Error> {
+    grants_capability(connection, library_id, worker_id, &format!("job:{kind}")).await
+}
+
+/// Whether a library grants a worker one capability, as its grant names it.
+pub(super) async fn grants_capability(
+    connection: &mut SqliteConnection,
+    library_id: Uuid,
+    worker_id: Uuid,
+    capability: &str,
+) -> Result<bool, sqlx::Error> {
     let found: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM library_worker_grant g, json_each(g.capabilities_json) c \
          WHERE g.library_id = ? AND g.worker_id = ? AND c.value = ?",
     )
     .bind(library_id.to_string())
     .bind(worker_id.to_string())
-    .bind(format!("job:{kind}"))
+    .bind(capability)
     .fetch_optional(connection)
     .await?;
     Ok(found.is_some())
@@ -145,7 +155,7 @@ async fn granted(
 
 /// The attempt a heartbeat or a report names, once it is known to be the
 /// job's and in force.
-struct HeldAttempt {
+pub(super) struct HeldAttempt {
     phase: Option<String>,
 }
 
@@ -421,6 +431,8 @@ impl DomainServices {
         )
         .await?;
         tx.commit().await?;
+        // What the attempt staged goes with it: nothing of it was published.
+        self.spawn_delivery_cleanup();
         Ok(ReportAnswer {
             job_id,
             state: report.outcome,
@@ -433,7 +445,7 @@ impl DomainServices {
 /// in force does not, and an attempt past its limit fails the job.
 ///
 /// On an error the caller commits, so what the check ended stays ended.
-async fn held_attempt(
+pub(super) async fn held_attempt(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     worker: &WorkerIdentity,
     job_id: Uuid,
@@ -511,7 +523,7 @@ impl DomainServices {
     /// restart left are not yet resumed: judged now, an attempt whose lease
     /// ran out while the server was down would be ended and counted. The
     /// worker hears 503 and calls again; the resume is retried at each sweep.
-    fn require_leases_resumed(&self) -> Result<(), ServiceError> {
+    pub(super) fn require_leases_resumed(&self) -> Result<(), ServiceError> {
         if self
             .leases_resumed
             .load(std::sync::atomic::Ordering::Acquire)
@@ -526,7 +538,7 @@ impl DomainServices {
     /// requeued, a job failed past its limit — is committed, and the claims
     /// waiting are woken for the job it may have put back; a database error is
     /// not, so a transition never lands without its trail.
-    async fn settle_refusal(
+    pub(super) async fn settle_refusal(
         &self,
         tx: sqlx::Transaction<'_, sqlx::Sqlite>,
         error: JobError,
@@ -536,7 +548,7 @@ impl DomainServices {
         }
         match tx.commit().await {
             Ok(()) => {
-                self.wake_claims();
+                self.attempts_ended();
                 error
             }
             Err(commit) => commit.into(),

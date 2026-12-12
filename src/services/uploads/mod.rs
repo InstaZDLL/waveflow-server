@@ -10,6 +10,9 @@ mod negotiate;
 mod sweep;
 mod transfer;
 
+pub(in crate::services) use negotiate::{clean_extension, clean_hash};
+pub(in crate::services) use sweep::staging_is_gone;
+
 /// The one directory in a library the server writes to.
 ///
 /// Inside the library root so the ordinary scan finds what lands there without
@@ -61,7 +64,7 @@ impl DomainServices {
         self.upload_locks.len()
     }
 
-    fn session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
         self.upload_locks
             .entry(session_id)
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))

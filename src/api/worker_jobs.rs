@@ -8,9 +8,9 @@
 
 use super::*;
 use crate::services::{
-    HeartbeatAnswer, JobDetail, JobPage, JobPolicy, JobProgress, JobReport, JobSummary,
-    LibraryWorker, NewRequest, Page, ReleaseEdition, ReportAnswer, RequestPage, WorkerJob,
-    WorkerRequestView,
+    DeliveryOffers, DeliverySession, DeliveryVerdict, HeartbeatAnswer, JobDetail, JobPage,
+    JobPolicy, JobProgress, JobReport, JobSummary, LibraryWorker, NewRequest, Page, ReportAnswer,
+    RequestPage, StagedFile, WorkerJob, WorkerRequestView,
 };
 
 /// What a library grants a worker.
@@ -53,12 +53,15 @@ pub struct RequestListQuery {
     pub cursor: Option<String>,
 }
 
-/// An approval. A release job needs its edition: the worker fetches that
-/// one, and a delivery is checked against its tracklist.
+/// An approval. A release job needs its edition, named by its MusicBrainz
+/// identifier; without one, the edition the request named. The server reads
+/// its tracklist from MusicBrainz: the worker fetches that edition, and a
+/// delivery is checked against that tracklist.
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ApproveJobRequest {
     #[serde(default)]
-    pub release: Option<ReleaseEdition>,
+    pub release_mbid: Option<Uuid>,
 }
 
 /// A claim.
@@ -220,7 +223,7 @@ pub async fn get_library_job(
 /// Approves a pending job, which queues it, with the edition it fetches. A
 /// job that named no edition, approved with one another live job already
 /// fetches, ends `merged` and its requests join that job, which is answered.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/approve", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), request_body = ApproveJobRequest, responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not pending, or another live job fetches this edition under another release group"), (status = 422, body = ErrorResponse, description = "No edition, a malformed one, or not the edition the request named")))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/approve", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), request_body = ApproveJobRequest, responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not pending, or another live job fetches this edition under another release group"), (status = 422, body = ErrorResponse, description = "No edition, one MusicBrainz does not know, not the edition the request named, or `edition_not_in_group`"), (status = 503, body = ErrorResponse, description = "`musicbrainz_unavailable`: MusicBrainz could not be asked; approve again later")))]
 pub async fn approve_library_job(
     State(state): State<AppState>,
     Path((library_id, job_id)): Path<(Uuid, Uuid)>,
@@ -230,10 +233,10 @@ pub async fn approve_library_job(
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .approve_job(user.id, library_id, job_id, request.release.as_ref())
+        .approve_job(user.id, library_id, job_id, request.release_mbid)
         .await
         .map(Json)
-        .map_err(service_error)
+        .map_err(job_error)
 }
 
 /// Refuses a job no worker holds yet.
@@ -374,10 +377,90 @@ pub async fn report_worker_job(
         .map_err(job_error)
 }
 
+/// What the server decided about each offered file.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeliveryVerdicts {
+    pub verdicts: Vec<DeliveryVerdict>,
+}
+
+/// Offers the attempt's files, and opens a receiving session for each one the
+/// server wants (RFC-033 decision 6). The job's files share one ceiling, and
+/// RFC-008's quota applies on top.
+#[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/uploads", tag = "workers", params(("job_id" = Uuid, Path)), request_body = DeliveryOffers, responses((status = 200, body = DeliveryVerdicts), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or `library_closed`"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
+pub async fn offer_worker_delivery(
+    State(state): State<AppState>,
+    Path(job_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(request): Json<DeliveryOffers>,
+) -> Result<Json<DeliveryVerdicts>, ApiError> {
+    let worker = authenticated_worker(&state, &headers).await?;
+    state
+        .services
+        .offer_delivery(&worker, job_id, &request)
+        .await
+        .map(|verdicts| Json(DeliveryVerdicts { verdicts }))
+        .map_err(job_error)
+}
+
+/// Where a receiving session stands. Only the worker it is bound to reads it.
+#[utoipa::path(get, path = "/api/v2/worker/uploads/{session_id}", tag = "workers", params(("session_id" = Uuid, Path)), responses((status = 200, body = DeliverySession), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or `library_closed`"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 503, body = ErrorResponse)))]
+pub async fn worker_delivery_session(
+    State(state): State<AppState>,
+    Path(session_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<DeliverySession>, ApiError> {
+    let worker = authenticated_worker(&state, &headers).await?;
+    state
+        .services
+        .delivery_session(&worker, session_id)
+        .await
+        .map(Json)
+        .map_err(job_error)
+}
+
+/// One fragment of a delivered file, at the size the session advertises.
+#[utoipa::path(put, path = "/api/v2/worker/uploads/{session_id}/chunks/{index}", tag = "workers", params(("session_id" = Uuid, Path), ("index" = i64, Path)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 200, body = DeliverySession), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, `library_closed`, a fragment out of order, or a file already staged"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
+pub async fn worker_delivery_chunk(
+    State(state): State<AppState>,
+    Path((session_id, index)): Path<(Uuid, i64)>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<DeliverySession>, ApiError> {
+    let worker = authenticated_worker(&state, &headers).await?;
+    state
+        .services
+        .receive_delivery_chunk(&worker, session_id, index, &body)
+        .await
+        .map(Json)
+        .map_err(job_error)
+}
+
+/// Ends a delivered file: its hash is checked and the file read, then it is
+/// staged until the job's manifest publishes it. A file that fails either is
+/// deleted with its session.
+#[utoipa::path(post, path = "/api/v2/worker/uploads/{session_id}/commit", tag = "workers", params(("session_id" = Uuid, Path)), responses((status = 200, body = StagedFile), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or `library_closed`"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse, description = "Incomplete, not the bytes announced, or not a file the catalogue can read"), (status = 503, body = ErrorResponse)))]
+pub async fn commit_worker_delivery(
+    State(state): State<AppState>,
+    Path(session_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<StagedFile>, ApiError> {
+    let worker = authenticated_worker(&state, &headers).await?;
+    state
+        .services
+        .commit_delivery(&worker, session_id)
+        .await
+        .map(Json)
+        .map_err(job_error)
+}
+
 /// The routes of the job surfaces. The worker's are mounted only while
 /// `WAVEFLOW_WORKERS` is on; the others are kept, so grants and policies can
 /// be prepared before workers are let in.
-pub(super) fn job_routes(router: Router<AppState>, workers_enabled: bool) -> Router<AppState> {
+pub(super) fn job_routes(
+    router: Router<AppState>,
+    workers_enabled: bool,
+    chunk_body_limit: usize,
+) -> Router<AppState> {
     let router = router
         .route(
             "/api/v2/libraries/{library_id}/workers",
@@ -401,9 +484,7 @@ pub(super) fn job_routes(router: Router<AppState>, workers_enabled: bool) -> Rou
         )
         .route(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/approve",
-            post(approve_library_job).layer(axum::extract::DefaultBodyLimit::max(
-                crate::services::approval_body_limit(),
-            )),
+            post(approve_library_job),
         )
         .route(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/refuse",
@@ -429,6 +510,23 @@ pub(super) fn job_routes(router: Router<AppState>, workers_enabled: bool) -> Rou
         .route(
             "/api/v2/worker/jobs/{job_id}/report",
             post(report_worker_job),
+        )
+        .route(
+            "/api/v2/worker/jobs/{job_id}/uploads",
+            post(offer_worker_delivery),
+        )
+        .route(
+            "/api/v2/worker/uploads/{session_id}",
+            get(worker_delivery_session),
+        )
+        .route(
+            "/api/v2/worker/uploads/{session_id}/chunks/{index}",
+            axum::routing::put(worker_delivery_chunk)
+                .layer(axum::extract::DefaultBodyLimit::max(chunk_body_limit)),
+        )
+        .route(
+            "/api/v2/worker/uploads/{session_id}/commit",
+            post(commit_worker_delivery),
         )
 }
 

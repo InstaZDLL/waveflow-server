@@ -10,7 +10,7 @@ use super::*;
 /// operator's disk carrying something nothing will ever look for again. Absent
 /// is success, and the ordinary case — this runs after crashes, and a session
 /// that never received a fragment has no file at all.
-pub(super) async fn staging_is_gone(path: &std::path::Path, session_id: Uuid) -> bool {
+pub(in crate::services) async fn staging_is_gone(path: &std::path::Path, session_id: Uuid) -> bool {
     match tokio::fs::remove_file(path).await {
         Ok(()) => true,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,

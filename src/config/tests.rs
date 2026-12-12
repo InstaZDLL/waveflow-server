@@ -880,3 +880,20 @@ fn musicbrainz_starts_off_and_bounds_its_timeout() {
     };
     assert!(longest.validate().is_ok());
 }
+
+/// RFC-033, step 3: workers on build the client, MusicBrainz's own switch off
+/// or not, and the operator's fields and timeout carry over.
+#[test]
+fn the_musicbrainz_client_is_built_for_workers_too() {
+    let mut config = super::Config::for_data_dir(PathBuf::from("data"));
+    assert!(!config.musicbrainz_client().enabled);
+    config.workers.enabled = true;
+    config.musicbrainz.request_timeout = Duration::from_secs(30);
+    let client = config.musicbrainz_client();
+    assert!(client.enabled);
+    assert!(!config.musicbrainz.enabled);
+    assert_eq!(client.request_timeout, Duration::from_secs(30));
+    config.workers.enabled = false;
+    config.musicbrainz.enabled = true;
+    assert!(config.musicbrainz_client().enabled);
+}
