@@ -1,9 +1,9 @@
 //! Clearing the files of attempts that ended (RFC-033 decision 6).
 //!
-//! A session is over the moment its attempt is no longer the job's, the job
-//! has left the states an attempt runs in, or the library no longer grants
-//! the worker `library:deliver`: no call acts on it from then, since each
-//! checks all three first. What is left is its file, which this deletes — the
+//! A session is over the moment it is closed, its attempt is no longer the
+//! job's, the job has left the states an attempt runs in, or the library no
+//! longer grants the worker `library:deliver`: no call acts on it from then,
+//! since each checks all four first. What is left is its file, which this deletes — the
 //! file first and the row after, so a file that will not go keeps the row
 //! that remembers it, and the next pass tries again.
 //!
@@ -69,7 +69,12 @@ impl DomainServices {
     ) {
         let lock = self.session_lock(session_id);
         let held = lock.lock().await;
-        let _ = tokio::fs::remove_file(root.join(delivery_relative(session_id, extension))).await;
+        match tokio::fs::remove_file(root.join(delivery_relative(session_id, extension))).await {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!(%error, session = %session_id, "a deleted library left a worker's file behind");
+            }
+            _ => {}
+        }
         drop(held);
         self.upload_locks.remove(&session_id);
     }
@@ -88,7 +93,8 @@ impl DomainServices {
                  FROM worker_upload_session s \
                  JOIN worker_job j ON j.id = s.job_id \
                  JOIN library l ON l.id = j.library_id \
-                 WHERE (j.attempt_id IS NOT s.attempt_id \
+                 WHERE (s.closed_at IS NOT NULL \
+                    OR j.attempt_id IS NOT s.attempt_id \
                     OR j.state NOT IN ('claimed', 'delivering') \
                     OR NOT EXISTS (SELECT 1 FROM library_worker_grant g, \
                                      json_each(g.capabilities_json) c \

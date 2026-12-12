@@ -1,7 +1,8 @@
 //! What a worker's files must survive beyond their attempt (RFC-033 decision
 //! 6): a library deleted or moved under them, a grant narrowed to the job
 //! alone, a delivery the worker never declared, a full batch of offers, a
-//! previous attempt's leftovers, and files that will not go.
+//! previous attempt's leftovers, files that will not go, a grant given
+//! back, and a member's expired reservation.
 
 use super::worker_delivery::{flac, staged_one};
 use super::worker_jobs::*;
@@ -193,4 +194,76 @@ async fn files_that_will_not_go_do_not_hide_the_others() {
     fx.state.services.sweep_deliveries().await.unwrap();
     assert!(!fx.delivered(&free, "flac").exists());
     assert_eq!(fx.sessions().await, 200);
+}
+
+/// `library:deliver` withdrawn closes the worker's sessions in the same
+/// transaction: given back before the cleanup could delete them — here, a
+/// file that will not go — the grant revives none of them, and the attempt
+/// sends the file again from the start.
+#[tokio::test]
+async fn a_grant_given_back_does_not_revive_its_sessions() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let (bytes, hash) = flac(fx._dir.path(), 450);
+    let size = bytes.len() as i64;
+    let first = fx.offer(&job, &attempt, &[(&hash, size, "flac")]).await;
+    let session = first[0]["session"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    std::fs::create_dir_all(fx.delivered(&session, "flac").join("held")).unwrap();
+    for granted in [
+        &["job:acquire.release"][..],
+        &["job:acquire.release", "library:deliver"][..],
+    ] {
+        fx.grant(&fx.owner, granted)
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+    }
+    fx.session_state(&session)
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .await;
+    let again = fx.offer(&job, &attempt, &[(&hash, size, "flac")]).await;
+    assert_eq!(again[0]["decision"], "accepted");
+    assert_ne!(again[0]["session"]["session_id"], session.as_str());
+    // Closed, the old session is the cleanup's as soon as its file will go;
+    // the new one is not.
+    std::fs::remove_dir_all(fx.delivered(&session, "flac")).unwrap();
+    fx.state.services.sweep_deliveries().await.unwrap();
+    assert_eq!(fx.sessions().await, 1);
+}
+
+/// A member's session past its time reserves nothing: an offer clears it
+/// before it counts what the library has left, as a member's negotiation does.
+#[tokio::test]
+async fn an_expired_members_session_reserves_nothing_for_a_worker() {
+    let quota = 1024 * 1024;
+    let fx = jobs_fixture_with(|config| config.uploads.library_quota_bytes = quota).await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let member: String = sqlx::query_scalar("SELECT id FROM account ORDER BY created_at LIMIT 1")
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, ?, 'flac', 0, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind("cd".repeat(32))
+    .bind(quota)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    let (bytes, hash) = flac(fx._dir.path(), 460);
+    let verdicts = fx
+        .offer(&job, &attempt, &[(&hash, bytes.len() as i64, "flac")])
+        .await;
+    assert_eq!(verdicts[0]["decision"], "accepted");
 }

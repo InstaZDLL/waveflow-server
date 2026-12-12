@@ -2057,13 +2057,15 @@ offer batch takes as many offers as a member's negotiation,
 
 A commit recomputes the hash and reads the file as a scan would; a file that
 is not the bytes announced, or not one the catalogue can read, answers
-**422** and is deleted with its session. A disk that cannot be read answers
-**503** and keeps the session: commit again. A staged file stays where no
-scan looks, visible nowhere, until the job publishes it; a commit repeated
-answers the same. When the attempt ends, by its report or otherwise, its
-sessions end with it, and their files are deleted; so do they when the
-library withdraws `library:deliver` alone, though the attempt runs on and
-starts its files over if granted again. A library's path cannot change while
+**422** and its session is closed and its file deleted: offer the file again
+to start over. A disk that cannot be read, while hashing or while reading the
+tags, answers **503** and keeps the session: commit again. A staged file
+stays where no scan looks, visible nowhere, until the job publishes it; a
+commit repeated answers the same. When the attempt ends, by its report or
+otherwise, its sessions end with it, and their files are deleted. So do they
+when the library withdraws `library:deliver` alone: the sessions are closed
+for good at once, though the attempt runs on and, granted again, starts its
+files over in new sessions. A library's path cannot change while
 a worker's files wait in it (**409** `conflict` on its `PATCH`), and a
 library deleted takes them with it.
 

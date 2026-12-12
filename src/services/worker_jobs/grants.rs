@@ -128,6 +128,25 @@ impl DomainServices {
             .await?;
         }
         let released = release_ungranted_attempts(&mut tx, library_id, worker_id).await?;
+        // `library:deliver` withdrawn closes the worker's sessions here for
+        // good, in this transaction: given back before the cleanup has run,
+        // the grant must not revive them. The attempt goes on, and opens new
+        // sessions once it may deliver again.
+        if !granted
+            .iter()
+            .any(|capability| capability == "library:deliver")
+        {
+            sqlx::query(
+                "UPDATE worker_upload_session SET closed_at = ? \
+                 WHERE closed_at IS NULL AND worker_id = ? \
+                   AND job_id IN (SELECT id FROM worker_job WHERE library_id = ?)",
+            )
+            .bind(now)
+            .bind(worker_id.to_string())
+            .bind(library_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        }
         audit(
             &mut tx,
             actor_id,
@@ -150,7 +169,7 @@ impl DomainServices {
         } else if !granted.is_empty() {
             self.wake_claims();
         }
-        // `library:deliver` withdrawn ends no attempt, but closes its
+        // `library:deliver` withdrawn ends no attempt, but closed its
         // sessions: their files go now.
         self.spawn_delivery_cleanup();
         Ok(worker)

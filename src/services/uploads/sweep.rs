@@ -74,7 +74,10 @@ impl DomainServices {
     /// Run before the writer gate is taken. File I/O has no business happening
     /// while the process-wide gate is held, and a session that expires during
     /// this sweep is one the next sweep gets.
-    pub(super) async fn sweep_expired_sessions(&self, now: i64) -> Result<(), ServiceError> {
+    pub(in crate::services) async fn sweep_expired_sessions(
+        &self,
+        now: i64,
+    ) -> Result<(), ServiceError> {
         let expired = sqlx::query(
             "SELECT s.id, s.library_id, s.declared_hash, s.extension, l.root_path \
              FROM upload_session s \

@@ -152,6 +152,11 @@ enrichment sends nothing yet, whatever they say.
 
 ### Fixed
 
+- **A fragment the disk refused is no longer confirmed.** A received
+  fragment was synced to disk without first collecting the result of its
+  write, and tokio holds such an error back for the next call: an upload could
+  be told a fragment was safe that the disk had refused. The write is flushed
+  first now, and a refused one answers 503 so the client sends it again.
 - **A listen no longer clears what is playing.** A listen counts some twenty
   seconds into a track, and it cleared the account's now-playing whatever
   track it was for: the track still playing left `GET /api/v2/now-playing`

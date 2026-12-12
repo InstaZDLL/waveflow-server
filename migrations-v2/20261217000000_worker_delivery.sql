@@ -11,6 +11,10 @@
 -- left `claimed` and `delivering`, or the library no longer grants the worker
 -- `library:deliver`: every call checks that first, so nothing acts on it from
 -- then, and the cleanup deletes its file and then its row.
+-- A session can also be closed outright, which no later change reopens: when
+-- the grant loses `library:deliver`, so that the grant given back while the
+-- cleanup has not yet run does not revive it, and when its commit refuses the
+-- file, so that a file that would not go is not offered again.
 -- The row stays while the file will not go, which is why nothing here
 -- cascades from the attempt: the row is what remembers the file.
 CREATE TABLE worker_upload_session (
@@ -30,13 +34,18 @@ CREATE TABLE worker_upload_session (
     next_chunk INTEGER NOT NULL DEFAULT 0 CHECK (next_chunk >= 0),
     -- When the commit staged the file: only a complete one is.
     staged_at INTEGER CHECK (staged_at IS NULL OR received_bytes = declared_size),
+    -- When the session was closed: no call finds it again, and the cleanup
+    -- deletes its file. Its size still counts against the library's quota
+    -- until then, since the file still takes the disk.
+    closed_at INTEGER,
     created_at INTEGER NOT NULL
 ) STRICT;
 
--- One session per file and attempt: a worker re-offering a file it was
--- sending is given its session back, never a second one.
+-- One open session per file and attempt: a worker re-offering a file it was
+-- sending is given its session back, never a second one. A closed session
+-- does not count, so the file can be sent again from the start.
 CREATE UNIQUE INDEX worker_upload_session_attempt_hash
-    ON worker_upload_session (attempt_id, declared_hash);
+    ON worker_upload_session (attempt_id, declared_hash) WHERE closed_at IS NULL;
 
 -- The ceiling and the cleanup read a job's sessions.
 CREATE INDEX worker_upload_session_job ON worker_upload_session (job_id);

@@ -274,3 +274,45 @@ fn a_scope_never_walks_a_server_folder() {
         );
     }
 }
+
+/// A worker's staged files wait in the managed folder's `.delivery`, which
+/// the walk never enters by its name; a link to it, or to one of its files,
+/// must not let the walk in either (RFC-033). The managed folder's other
+/// files, a member's published uploads, are still music.
+#[test]
+fn a_link_never_reaches_a_workers_staged_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    let managed = root.join(crate::services::uploads::MANAGED_DIR);
+    let staged = managed.join(crate::services::uploads::DELIVERY_DIR);
+    std::fs::create_dir_all(&staged).unwrap();
+    std::fs::write(staged.join("Staged.wav"), b"x").unwrap();
+    std::fs::write(managed.join("Published.wav"), b"x").unwrap();
+    if !(link(&staged, &root.join("Alias"))
+        && link(&staged.join("Staged.wav"), &root.join("Direct.wav")))
+    {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let walk = super::discover_audio(
+        &super::Reach {
+            root: &root,
+            follow_links: true,
+            link_roots: &[],
+            libraries: &[],
+            own_dirs: &crate::library::own_dirs::OwnDirs::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let found = names(&walk);
+    assert!(
+        found.iter().all(|name| !name.contains("Staged")),
+        "a staged file was read as music: {found:?}"
+    );
+    assert!(
+        found.iter().any(|name| name.ends_with("Published.wav")),
+        "{found:?}"
+    );
+    assert_eq!(walk.skipped_links, 2);
+}

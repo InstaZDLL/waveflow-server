@@ -6,6 +6,7 @@
 //! ended since the last fragment.
 
 use super::*;
+use crate::library::scanner::ReadFailure;
 use crate::services::uploads::staging_is_gone;
 
 /// A session as the code acting on it reads it.
@@ -43,7 +44,7 @@ async fn session_row(
     let row = sqlx::query(
         "SELECT job_id, attempt_id, declared_hash, declared_size, extension, next_chunk, \
                 received_bytes, staged_at \
-         FROM worker_upload_session WHERE id = ? AND worker_id = ?",
+         FROM worker_upload_session WHERE id = ? AND worker_id = ? AND closed_at IS NULL",
     )
     .bind(session_id.to_string())
     .bind(worker.id.to_string())
@@ -210,7 +211,13 @@ impl DomainServices {
             Ok(hash) if hash == session.declared_hash => {
                 match self.scanner.read_track_input(&job.root, &relative).await {
                     Ok(_) => None,
-                    Err(error) => {
+                    // The disk again, after the hash read the file whole: the
+                    // file may be fine, so the session and its file stay.
+                    Err(ReadFailure::Disk(error)) => {
+                        tracing::warn!(%error, "cannot read a delivered file");
+                        return Err(ServiceError::Unavailable.into());
+                    }
+                    Err(ReadFailure::Content(error)) => {
                         tracing::warn!(%error, "a delivered file is not one the catalogue can read");
                         Some(ServiceError::Invalid)
                     }
@@ -223,6 +230,9 @@ impl DomainServices {
             Err(_) => return Err(ServiceError::Unavailable.into()),
         };
         if let Some(refusal) = refusal {
+            // Closed before its file goes: a file that will not go is left to
+            // the cleanup, and its session is offered to no one again.
+            self.close_delivery(session_id).await?;
             if self.drop_delivery(session_id, &path).await {
                 drop(_held);
                 self.upload_locks.remove(&session_id);
@@ -248,6 +258,20 @@ impl DomainServices {
         .await?;
         tx.commit().await?;
         Ok(staged)
+    }
+
+    /// Closes a session for good: no call finds it again, and the cleanup
+    /// deletes its file if the caller does not.
+    async fn close_delivery(&self, session_id: Uuid) -> Result<(), ServiceError> {
+        let _writer = self.db.writer_guard().await;
+        sqlx::query(
+            "UPDATE worker_upload_session SET closed_at = ? WHERE id = ? AND closed_at IS NULL",
+        )
+        .bind(now_ms())
+        .bind(session_id.to_string())
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
     }
 
     /// Drops a session and its file: the file first, then the row, which is
@@ -297,5 +321,9 @@ async fn write_at(path: &std::path::Path, offset: i64, bytes: &[u8]) -> Result<(
         .await
         .map_err(unavailable)?;
     file.write_all(bytes).await.map_err(unavailable)?;
+    // Flushed first: tokio's `sync_data` keeps the error of a write still in
+    // flight for the next call and answers success, which would confirm a
+    // fragment the disk refused.
+    file.flush().await.map_err(unavailable)?;
     file.sync_data().await.map_err(unavailable)
 }

@@ -293,6 +293,7 @@ impl DomainServices {
             .ok_or(ServiceError::Conflict)?;
         let library = library_id.to_string();
         let deleted;
+        let root: PathBuf;
         let staging: Vec<String>;
         let deliveries: Vec<(String, String)>;
         let canvases: Vec<String>;
@@ -300,6 +301,15 @@ impl DomainServices {
         {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // Read again under the scan lock and the gate: the root read above
+            // may have moved since, and the files below live under this one.
+            root = PathBuf::from(
+                sqlx::query_scalar::<_, String>("SELECT root_path FROM library WHERE id = ?")
+                    .bind(&library)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or(ServiceError::NotFound)?,
+            );
             let (tracks, albums, artists): (i64, i64, i64) = sqlx::query_as(
                 "SELECT (SELECT COUNT(*) FROM track WHERE library_id = ?1), \
                         (SELECT COUNT(*) FROM album WHERE library_id = ?1), \
@@ -410,14 +420,13 @@ impl DomainServices {
         }
         // After the commit, and best effort: a file left behind is litter in
         // the server's own folder, and the rows that named it are gone.
-        let managed = settings.library.root_path.join(uploads::MANAGED_DIR);
+        let managed = root.join(uploads::MANAGED_DIR);
         for session in staging {
             let _ = tokio::fs::remove_file(managed.join(format!("{session}.part"))).await;
         }
         for (session, extension) in deliveries {
             if let Ok(session) = Uuid::parse_str(&session) {
-                self.forget_delivery(&settings.library.root_path, session, &extension)
-                    .await;
+                self.forget_delivery(&root, session, &extension).await;
             }
         }
         for hash in &canvases {

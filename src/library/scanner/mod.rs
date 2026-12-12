@@ -8,7 +8,7 @@ mod job;
 
 pub use discovery::IGNORE_FILE;
 pub(crate) use discovery::{normalised_scope, MAX_SCOPE_FOLDERS};
-pub(crate) use extract::extract_file;
+pub(crate) use extract::ReadFailure;
 
 /// What `waveflow-core` indexes and this server does not, yet. The core added
 /// WavPack and Monkey's Audio with its own decoders in v2.0.0, but here a file
@@ -148,19 +148,23 @@ impl ScanManager {
     /// only place left holding them. Read before anything is written, so a file
     /// that cannot be read refuses the whole operation rather than leaving a
     /// correction removed and its rows behind.
+    ///
+    /// A failure says whether the disk or the file is to blame, so that a
+    /// caller holding a file it may delete keeps it when the disk was.
     pub(crate) async fn read_track_input(
         &self,
         root_path: &std::path::Path,
         relative_path: &str,
-    ) -> Result<CatalogTrackInput, String> {
+    ) -> Result<CatalogTrackInput, ReadFailure> {
         let root = tokio::fs::canonicalize(root_path)
             .await
-            .map_err(|error| format!("library root: {error}"))?;
+            .map_err(|error| ReadFailure::Disk(format!("library root: {error}")))?;
         let path = root.join(relative_path);
         let artwork_dir = self.artwork_dir.clone();
-        let mut input = tokio::task::spawn_blocking(move || extract_file(&path, &artwork_dir))
-            .await
-            .map_err(|error| format!("extract worker failed: {error}"))??;
+        let mut input =
+            tokio::task::spawn_blocking(move || extract::read_file(&path, &artwork_dir))
+                .await
+                .map_err(|error| ReadFailure::Disk(format!("extract worker failed: {error}")))??;
         input.relative_path = relative_path.to_owned();
         Ok(input)
     }

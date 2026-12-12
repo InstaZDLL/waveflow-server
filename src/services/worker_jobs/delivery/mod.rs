@@ -18,7 +18,7 @@
 
 use super::claim::{grants_capability, held_attempt};
 use super::*;
-use crate::services::uploads::{clean_extension, clean_hash, MANAGED_DIR};
+use crate::services::uploads::{clean_extension, clean_hash, DELIVERY_DIR, MANAGED_DIR};
 use crate::storage::database::WorkerIdentity;
 
 mod cleanup;
@@ -29,11 +29,6 @@ pub(in crate::services) use cleanup::DeliveryCleanup;
 /// How many bytes one release job may deliver, across all its files
 /// (RFC-033 decision 5): ten gibibytes.
 pub const DELIVERY_CEILING_RELEASE: i64 = 10 * 1024 * 1024 * 1024;
-
-/// The folder of the working area that holds a worker's files, arriving or
-/// staged. Its name starts with a dot, so no walk enters it: a staged file is
-/// never indexed, whatever a scan meets while it waits.
-const DELIVERY_DIR: &str = ".delivery";
 
 /// The ceiling a job of `kind` delivers under, or `None` for a kind that
 /// delivers nothing yet.
@@ -205,7 +200,7 @@ impl DomainServices {
         if offers.offers.is_empty() || offers.offers.len() > self.uploads.batch_limit {
             return Err(ServiceError::Invalid.into());
         }
-        let mut cleaned = Vec::with_capacity(offers.offers.len());
+        let mut cleaned = Vec::new();
         let mut distinct = std::collections::HashSet::new();
         for offer in &offers.offers {
             let hash = clean_hash(&offer.full_hash).ok_or(ServiceError::Invalid)?;
@@ -215,6 +210,10 @@ impl DomainServices {
             cleaned.push((hash, offer.size_bytes, clean_extension(&offer.extension)));
         }
         self.require_leases_resumed()?;
+        // Members' sessions past their time reserve nothing: cleared first,
+        // before the gate, as a member's negotiation clears them. One that
+        // will not go keeps its reservation.
+        self.sweep_expired_sessions(now_ms()).await?;
         let _writer = self.db.writer_guard().await;
         // Read once the gate is held, as a heartbeat reads it.
         let now = now_ms();
@@ -231,7 +230,8 @@ impl DomainServices {
         let mut delivering: i64 = 0;
         for row in sqlx::query(
             "SELECT id, declared_hash, declared_size, next_chunk, received_bytes, staged_at \
-             FROM worker_upload_session WHERE job_id = ? AND attempt_id = ?",
+             FROM worker_upload_session \
+             WHERE job_id = ? AND attempt_id = ? AND closed_at IS NULL",
         )
         .bind(job_id.to_string())
         .bind(offers.attempt_id.to_string())
@@ -356,7 +356,7 @@ impl DomainServices {
             "UPDATE worker_job SET state = 'delivering', updated_at = ? \
              WHERE id = ? AND state = 'claimed' \
                AND EXISTS (SELECT 1 FROM worker_upload_session \
-                           WHERE job_id = ? AND attempt_id = ?)",
+                           WHERE job_id = ? AND attempt_id = ? AND closed_at IS NULL)",
         )
         .bind(now)
         .bind(job_id.to_string())
