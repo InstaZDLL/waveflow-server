@@ -864,3 +864,35 @@ async fn releasing_a_worker_refunds_no_attempt_it_had_already_lost() {
     assert_eq!(given_back["state"], "queued");
     assert_eq!(given_back["attempts"], 0);
 }
+
+#[tokio::test]
+async fn a_restart_costs_no_attempt_to_the_jobs_in_flight() {
+    let fx = jobs_fixture().await;
+    let job = fx.queued(1).await;
+    let attempt = fx.claim(1).await.remove(0);
+    // The server was down past the lease: nobody could heartbeat.
+    sqlx::query("UPDATE worker_job SET lease_expires_at = ? WHERE id = ?")
+        .bind(now_ms() - 600_000)
+        .bind(&job)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        fx.state
+            .services
+            .resume_worker_jobs(now_ms())
+            .await
+            .unwrap(),
+        1
+    );
+    let swept = fx.state.services.sweep_worker_jobs(now_ms()).await.unwrap();
+    assert_eq!(swept, waveflow_server::services::JobSweep::default());
+    // The worker picks up where it was, on the same attempt.
+    fx.heartbeat(&attempt, "downloading")
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    let held = fx.job(&job).await;
+    assert_eq!(held["state"], "claimed");
+    assert_eq!(held["attempts"], 1);
+}

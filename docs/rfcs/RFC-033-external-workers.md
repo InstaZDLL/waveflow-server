@@ -5,8 +5,10 @@
   [the order of the work](#the-order-of-the-work).
   [#514](https://github.com/InstaZDLL/waveflow-server/pull/514) is step 1: the
   registry, the worker token and `hello` (decisions 2 and 9, and the operator's
-  switch of decision 10), with the administration panel. Nothing is granted
-  yet: steps 2 onwards are still to come. The *Status* field above never flips
+  switch of decision 10), with the administration panel. Step 2, grants and
+  the queue (decisions 3 to 5), is
+  [#516](https://github.com/InstaZDLL/waveflow-server/pull/516); delivery and
+  the steps after it are still to come. The *Status* field above never flips
   in this project; this line is the one that says what is running.
 - **Date**: 2026-12-11
 - **Authors**: the WaveFlow project

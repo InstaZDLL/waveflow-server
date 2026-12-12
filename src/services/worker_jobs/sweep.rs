@@ -19,8 +19,16 @@ pub struct JobSweep {
 }
 
 impl DomainServices {
-    /// Starts the sweep: once now, then every fifteen seconds.
-    pub fn spawn_worker_job_sweeper(&self) {
+    /// Starts the sweep, once the attempts the last run left are resumed:
+    /// once now, then every fifteen seconds. Awaited before the server takes
+    /// a call, so no worker's first heartbeat after a restart finds a lease
+    /// the restart let run out.
+    pub async fn spawn_worker_job_sweeper(&self) {
+        match self.resume_worker_jobs(now_ms()).await {
+            Ok(0) => {}
+            Ok(resumed) => tracing::info!(resumed, "worker job leases resumed after a restart"),
+            Err(error) => tracing::warn!(%error, "could not resume the worker job leases"),
+        }
         let services = self.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(SWEEP_INTERVAL);
@@ -37,6 +45,31 @@ impl DomainServices {
                 }
             }
         });
+    }
+
+    /// Gives every attempt in progress a full lease from `now`. Run once at
+    /// boot: while the server was down no worker could heartbeat, so a lease
+    /// that ran out then says nothing about the worker, and counting it would
+    /// cost every job in flight an attempt for each restart. The six-hour
+    /// limit is left as it was, downtime included. Returns how many leases it
+    /// extended.
+    pub async fn resume_worker_jobs(&self, now: i64) -> Result<u64, ServiceError> {
+        let lease = JOB_LEASE.as_millis() as i64;
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        let resumed = sqlx::query(
+            "UPDATE worker_job SET lease_expires_at = ?, updated_at = ? \
+             WHERE state IN ('claimed', 'delivering') \
+               AND (lease_expires_at IS NULL OR lease_expires_at < ?)",
+        )
+        .bind(now + lease)
+        .bind(now)
+        .bind(now + lease)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(resumed)
     }
 
     /// Ends what has run out by `now`. Public so a test can sweep at a time

@@ -1004,10 +1004,14 @@ which stops the old one at once, as disabling or deleting the worker does.
 | --- | --- | --- |
 | `WAVEFLOW_WORKERS` | `false` | Mounts the routes a worker calls. Off, no worker can connect; the registry is still kept, so workers can be registered beforehand |
 
-**What it grants.** In this release, nothing beyond saying hello: the
-registry shows the software each worker runs, the capabilities it declared
-that the server recognises, and when it last connected. What a worker may do
-in a library is granted, in a later release, by that library's owners.
+**What it grants.** Nothing by itself. The registry shows the software each
+worker runs, the capabilities it declared that the server recognises, and when
+it last connected; what a worker may do in a library is granted by that
+library's owner or a manager, kind by kind, and a member may ask for a job of
+a kind only once the library allows it. A worker can then claim, run and
+report jobs, but not yet deliver files: a report of success is refused until
+delivery lands. Jobs in progress when the server stops keep their attempt:
+on boot, every lease is renewed from the moment the server is back.
 
 ## A music folder under SELinux
 

@@ -126,7 +126,7 @@ async fn serve(
     state.services.spawn_canvas_sweeper();
     // A worker that stops calling leaves its attempt held until its lease
     // runs out; this puts the job back, or ends it (RFC-033 decision 5).
-    state.services.spawn_worker_job_sweeper();
+    state.services.spawn_worker_job_sweeper().await;
     state.services.spawn_artwork_sweeper();
     state.services.spawn_library_event_purge();
     // The ID tokens kept for signing out of the provider, once their session
