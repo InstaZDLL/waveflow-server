@@ -1078,7 +1078,7 @@ Other user-data routes:
 | Favorites | `GET /api/v2/favorites`, `PUT/DELETE /api/v2/favorites/{track|album|artist}/{id}` |
 | Ratings | `GET /api/v2/ratings`, `PUT /api/v2/ratings/{track|album|artist}/{id}` with `rating` 0–5 |
 | Playback activity | `POST /api/v2/scrobbles`, `GET /api/v2/history`, `GET /api/v2/now-playing` |
-| Queue | `GET/PUT /api/v2/queue` (`track_ids` allows repeated tracks; maximum 400) |
+| Queue | `GET/PUT /api/v2/queue` (`track_ids` allows repeated tracks; maximum 400; optional `revision`, see below) |
 | Shares | `GET/POST /api/v2/shares`, `PATCH/DELETE /api/v2/shares/{id}` (1–400 tracks, repeats allowed; optional `max_visits` ≥ 1) |
 
 `POST /api/v2/scrobbles` takes `submission: false` for a track that starts
@@ -1104,6 +1104,46 @@ of them. An id that was never a track is still `404`. A replay is not a new
 write: the same mutation sent again with the `X-WaveFlow-Operation-Id` of one
 that succeeded before the files went answers as that one did, since the
 replay is recognised before availability is checked.
+
+**The queue carries a revision**
+([RFC-033](../rfcs/RFC-033-external-workers.md) decision 8), so that a write
+can name the queue it replaces and a device's queue sent late cannot erase the
+one another device left. `GET /api/v2/queue` answers it as `revision`, a
+counter that every write of the queue moves by exactly one, from whichever
+surface: this route, the web client and Subsonic's `savePlayQueue` alike. An
+account with no queue is answered `null`, and that is revision `0`; the first
+queue saved is `1`, and so is a queue saved before the revision existed. A
+queue cleared by a write is not `null`: it is an empty queue at its own
+revision.
+
+`PUT /api/v2/queue` takes an optional `revision`, the revision of the queue the
+write replaces:
+
+- **Named and current**: the queue is replaced, and its revision is now one
+  more than the one named, so the client knows what to name next without
+  reading again.
+- **Named and moved**: nothing is written, and the answer is `412` with the
+  code `queue_revision_moved`. Read the queue again and decide what to write:
+  the other device's queue is what is stored now.
+- **Not named**: the write replaces whatever is stored, as every write did
+  before the revision existed. DSub, Symfonium and the other Subsonic clients
+  go on as they did.
+
+A client that holds writes while offline names, in each, the revision it
+holds when it **sends** it, never one it predicts from a write still waiting:
+another device's write takes the very next number, and a predicted revision
+would then match it. After a `412`, the writes queued behind the refused one
+were built on a queue that is no longer there. A negative `revision` is
+`422`.
+
+A replay, the same `X-WaveFlow-Operation-Id` sent again with the same body,
+answers what the first answered, `204`, although its own write has since moved
+the revision past the one it names; the precondition is checked only for an
+operation the server has not seen. The same operation id with another
+`revision` is another request, `409 conflict`. A write refused with `412` is
+not recorded, so its operation id is free for the write the client decides on
+instead. The journal's `queue` event carries the revision the write left, in
+`payload.revision`.
 
 `POST /api/v2/shares` returns the bearer URL at creation and on an authenticated
 idempotent replay. Later list, snapshot and update responses omit it; only its
@@ -2089,6 +2129,7 @@ Native JSON errors use:
 | 409 | `worker_attempt_ended` | A worker's attempt no longer holds its job: drop the job, and claim again. |
 | 409 | `worker_hello_required` | Say `hello` under the current worker token before claiming. |
 | 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
+| 412 | `queue_revision_moved` | `PUT /api/v2/queue` named a revision the queue has moved past: nothing was written. Read the queue again and decide what to write. |
 | 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |
 | 422 | `delivery_unavailable` | A worker reported `succeeded` to a server that cannot take delivered files yet. |
 | 429 | `request_limit_reached` | The member has as many live requests in the library as one may; wait for some to end. |

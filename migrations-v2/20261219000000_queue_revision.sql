@@ -1,0 +1,12 @@
+-- RFC-033 decision 8 and issue #515: the queue carries a revision, so that a
+-- write can name the queue it replaces.
+--
+-- Every write of an account's queue, from the native route and from the
+-- Subsonic `savePlayQueue` alike, moves it by exactly one. A write that names
+-- a revision is refused when the stored one has moved since, which is how a
+-- client's empty queue sent late no longer erases what another device left.
+--
+-- An account with no queue row is read as revision 0, so every stored queue
+-- starts at 1: the queues saved before this migration take 1 too, which no
+-- client can have read as "no queue".
+ALTER TABLE play_queue ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1);

@@ -12,7 +12,8 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-`expires_at` on `now_playing` and `enrich` on `library`, and fourteen tables,
+`expires_at` on `now_playing`, `enrich` on `library` and `revision` on
+`play_queue`, and fourteen tables,
 `library_folder_disk_source`, `worker`, `library_worker_grant`,
 `library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`,
 `worker_upload_session`, and
@@ -24,6 +25,11 @@ Going back to 2.5.0 requires restoring a backup.
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
+
+**The queue gains a revision.** `GET /api/v2/queue` answers `revision`, and the
+journal's `queue` event carries it in its payload. `PUT /api/v2/queue` takes an
+optional `revision` and answers `412 queue_revision_moved` when the queue has
+moved past it; a write that names none is what it was.
 
 **Seven routes are new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
 artists by id, up to 500 of each, in the shapes of the browse routes.
@@ -105,6 +111,13 @@ enrichment sends nothing yet, whatever they say.
 
 ### Added
 
+- **A queue write can name the queue it replaces** (#515, RFC-033 decision 8).
+  A client that sent its empty queue late, after coming back online, erased
+  the queue another device had saved meanwhile: the last write won, whoever
+  wrote in between. The queue now has a revision, which every write moves by
+  one from every surface, Subsonic's `savePlayQueue` included, and
+  `PUT /api/v2/queue` refuses a write naming a revision the queue has moved
+  past, writing nothing. A replayed write still answers its first answer.
 - **Tracks, albums and artists by id, in one request.** The sync journal names
   favourites, ratings and history by id alone, and a native client had to read
   each one by its own request to show it: three hundred favourites, three
