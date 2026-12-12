@@ -999,7 +999,9 @@ release dates, covers and credits — from MusicBrainz
 version nothing runs yet**: the settings below are read and checked at boot,
 and the tables the enrichment will keep are created, but no request is sent
 and nothing in a library changes, whatever they say. The pass that uses them
-comes in a later version, with its own section here.
+comes in a later version, with its own section here. With `WAVEFLOW_WORKERS`
+on, the same client is built for approving a worker's job, which reads the
+edition approved from MusicBrainz ([External workers](#external-workers)).
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -1029,9 +1031,29 @@ worker runs, the capabilities it declared that the server recognises, and when
 it last connected; what a worker may do in a library is granted by that
 library's owner or a manager, kind by kind, and a member may ask for a job of
 a kind only once the library allows it. A worker can then claim, run and
-report jobs, but not yet deliver files: a report of success is refused until
-delivery lands. Jobs in progress when the server stops keep their attempt:
-on boot, every lease is renewed from the moment the server is back.
+report jobs, and hand files over to a library that grants it
+`library:deliver` and accepts uploads, but not yet publish them: a report of
+success is refused until the manifest lands. Jobs in progress when the server
+stops keep their attempt: on boot, every lease is renewed from the moment the
+server is back.
+
+**Approving reads MusicBrainz.** Approving a job that fetches a record names
+its edition, and the server reads that edition from MusicBrainz to check it
+belongs to the record asked for and to freeze its tracklist; with workers on,
+the MusicBrainz client is built whatever `WAVEFLOW_MUSICBRAINZ` says. If
+MusicBrainz cannot be reached, the approval says so and the job waits.
+
+**Files a worker hands over.** They arrive under the library's
+`.waveflow-managed/.delivery/` folder and stay there, staged, invisible to the
+catalogue and to every scan, until the job publishes them. They count against
+the library's upload quota (`WAVEFLOW_UPLOAD_LIBRARY_QUOTA_BYTES`) as a
+member's do, and one job delivers ten gibibytes at most. When the attempt that
+staged them ends — a report, a lease run out, a cancellation, a grant
+withdrawn, a worker disabled — they are deleted at once, and the job sweep
+deletes every fifteen seconds whatever could not be then. So are they when
+the library withdraws `library:deliver`, and when it is deleted. While a
+worker's files wait in a library, its path cannot be changed: cancel the job,
+or let it finish, first.
 
 ## A music folder under SELinux
 

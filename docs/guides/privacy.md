@@ -42,12 +42,14 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
   verdict, never with its URL or its body.
 
 The server never turns a request it receives into a request of its own, with
-four exceptions: an administrator subscribing to a podcast, or asking for an
+five exceptions: an administrator subscribing to a podcast, or asking for an
 episode, which an operator switches on; an account setting a radio
 station's image, which an operator can switch off; a member browsing the radio
-directory, which an operator switches on; and a sign-in through an
+directory, which an operator switches on; a library's owner or manager
+approving a worker's job, which reads one release from MusicBrainz and which
+an operator switches on; and a sign-in through an
 identity provider, which an operator switches on, and which asks that
-provider to vouch for the person signing in — all four below (the last under
+provider to vouch for the person signing in — all five below (the last under
 [Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
 station stream URLs are stored and handed to clients, never fetched; remote entries in
 an imported playlist are dropped; FFmpeg and ffprobe are only ever given local
@@ -188,6 +190,35 @@ asks nothing again.
 [Podcast covers and station images](#podcast-covers-and-station-images). The
 station's stream is still never fetched by the server. What was searched for
 is held in memory with the answer, and is not written to a log.
+
+## Approving a worker's job: MusicBrainz
+
+**Off by default.** On when `WAVEFLOW_WORKERS`
+([RFC-033](../rfcs/RFC-033-external-workers.md)) or `WAVEFLOW_MUSICBRAINZ`
+is set: either builds the one MusicBrainz client, and an approval reads
+through it whichever switch built it. RFC-032's enrichment, which
+`WAVEFLOW_MUSICBRAINZ` alone governs, sends nothing yet. With both off, an
+approval sends nothing and answers that MusicBrainz is unavailable.
+
+**When.** Only when a library's owner or a manager approves a job that fetches
+a record, and once per approval. Nothing runs at boot, at scan time or on a
+timer, and a caller who may not decide the job is refused before anything is
+sent.
+
+**What.** One request, with no credential:
+
+| Host | Request | Sent |
+| --- | --- | --- |
+| `musicbrainz.org` | `GET /ws/2/release/{mbid}` | The MusicBrainz identifier of the edition approved, and the fields asked for with it |
+
+The User-Agent is `WaveFlowServer/<version> ( https://github.com/InstaZDLL/waveflow-server )`,
+as MusicBrainz asks; nothing in it names the instance, the library or the
+person approving. The answer — the release, its group and its tracklist — is
+frozen into the job, where the worker reads it.
+
+**Pacing.** One request every 1.1 seconds at most, for the whole instance, as
+MusicBrainz asks; each bounded by `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS`
+(15).
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 

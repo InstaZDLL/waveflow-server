@@ -274,3 +274,83 @@ fn a_scope_never_walks_a_server_folder() {
         );
     }
 }
+
+/// A worker's staged files wait in the managed folder's `.delivery`, which
+/// the walk never enters by its name; a link to it, or to one of its files,
+/// must not let the walk in either (RFC-033). The managed folder's other
+/// files, a member's published uploads, are still music.
+#[test]
+fn a_link_never_reaches_a_workers_staged_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    let managed = root.join(crate::services::uploads::MANAGED_DIR);
+    let staged = managed.join(crate::services::uploads::DELIVERY_DIR);
+    std::fs::create_dir_all(&staged).unwrap();
+    std::fs::write(staged.join("Staged.wav"), b"x").unwrap();
+    std::fs::write(managed.join("Published.wav"), b"x").unwrap();
+    if !(link(&staged, &root.join("Alias"))
+        && link(&staged.join("Staged.wav"), &root.join("Direct.wav")))
+    {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let walk = super::discover_audio(
+        &super::Reach {
+            root: &root,
+            follow_links: true,
+            link_roots: &[],
+            libraries: &[],
+            own_dirs: &crate::library::own_dirs::OwnDirs::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let found = names(&walk);
+    assert!(
+        found.iter().all(|name| !name.contains("Staged")),
+        "a staged file was read as music: {found:?}"
+    );
+    assert!(
+        found.iter().any(|name| name.ends_with("Published.wav")),
+        "{found:?}"
+    );
+    assert_eq!(walk.skipped_links, 2);
+}
+
+/// The staging folder may itself be a link, to a folder elsewhere in the
+/// root: a link to that folder leads among the staged files all the same.
+#[test]
+fn a_link_reaches_no_staged_file_through_a_linked_staging_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    let managed = root.join(crate::services::uploads::MANAGED_DIR);
+    let stash = root.join(".stash");
+    std::fs::create_dir_all(&managed).unwrap();
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::write(stash.join("Staged.wav"), b"x").unwrap();
+    if !(link(
+        &stash,
+        &managed.join(crate::services::uploads::DELIVERY_DIR),
+    ) && link(&stash, &root.join("Alias")))
+    {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let walk = super::discover_audio(
+        &super::Reach {
+            root: &root,
+            follow_links: true,
+            link_roots: &[],
+            libraries: &[],
+            own_dirs: &crate::library::own_dirs::OwnDirs::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let found = names(&walk);
+    assert!(
+        found.iter().all(|name| !name.contains("Staged")),
+        "a staged file was read as music: {found:?}"
+    );
+    assert_eq!(walk.skipped_links, 1);
+}

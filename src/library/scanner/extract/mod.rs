@@ -131,8 +131,78 @@ pub(super) fn sidecar_options() -> fs::OpenOptions {
     options
 }
 
+/// Why a file could not be read into the catalogue: the disk, or the file.
+#[derive(Debug)]
+pub(crate) enum ReadFailure {
+    /// A read the system refused. The file may be sound, and reading it again
+    /// may work.
+    Disk(String),
+    /// The file itself: its tags will not parse, or the chapter guard
+    /// refused them. Reading it again changes nothing.
+    Content(String),
+}
+
+impl std::fmt::Display for ReadFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disk(message) | Self::Content(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<super::chapter_guard::Refusal> for ReadFailure {
+    fn from(refusal: super::chapter_guard::Refusal) -> Self {
+        match refusal {
+            super::chapter_guard::Refusal::ReadFailed => Self::Disk(refusal.to_string()),
+            _ => Self::Content(refusal.to_string()),
+        }
+    }
+}
+
+/// Whether an I/O error a parser met is the disk's. Not the end of the file
+/// arriving early — a truncated file — nor a seek or a read the file's own
+/// offsets and sizes made impossible: those are the file's, and reading it
+/// again would meet them again.
+fn disk_error(error: &std::io::Error) -> bool {
+    !matches!(
+        error.kind(),
+        std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::InvalidInput
+            | std::io::ErrorKind::InvalidData
+    )
+}
+
+/// A failure lofty reported, by what caused it ([`disk_error`]).
+fn lofty_failure(error: lofty::error::FileParseError) -> ReadFailure {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            if disk_error(io) {
+                return ReadFailure::Disk(format!("lofty: {error}: {io}"));
+            }
+        }
+        source = cause.source();
+    }
+    ReadFailure::Content(format!("lofty: {error}"))
+}
+
+/// A failure the DSD parser reported, by the same rule as lofty's.
+fn dsd_failure(error: waveflow_core::audio_format::dsd::parser::DsdError) -> ReadFailure {
+    use waveflow_core::audio_format::dsd::parser::DsdError;
+    match &error {
+        DsdError::Io(io) if disk_error(io) => ReadFailure::Disk(format!("dsd: {error}")),
+        _ => ReadFailure::Content(format!("dsd: {error}")),
+    }
+}
+
 pub(crate) fn extract_file(path: &Path, artwork_dir: &Path) -> Result<CatalogTrackInput, String> {
-    let metadata = fs::metadata(path).map_err(|error| format!("metadata: {error}"))?;
+    read_file(path, artwork_dir).map_err(|failure| failure.to_string())
+}
+
+/// [`extract_file`], saying whether a failure is the disk's or the file's.
+pub(crate) fn read_file(path: &Path, artwork_dir: &Path) -> Result<CatalogTrackInput, ReadFailure> {
+    let disk = |what: &str, error: std::io::Error| ReadFailure::Disk(format!("{what}: {error}"));
+    let metadata = fs::metadata(path).map_err(|error| disk("metadata", error))?;
     let size = metadata.len() as i64;
     let modified_at = metadata
         .modified()
@@ -141,9 +211,9 @@ pub(crate) fn extract_file(path: &Path, artwork_dir: &Path) -> Result<CatalogTra
         .map(|value| value.as_millis() as i64)
         .unwrap_or(0);
     let quick_hash =
-        waveflow_core::scanner::hash_file(path).map_err(|error| format!("quick hash: {error}"))?;
-    let full_hash = waveflow_core::scanner::hash_file_full(path)
-        .map_err(|error| format!("full hash: {error}"))?;
+        waveflow_core::scanner::hash_file(path).map_err(|error| disk("quick hash", error))?;
+    let full_hash =
+        waveflow_core::scanner::hash_file_full(path).map_err(|error| disk("full hash", error))?;
     let relative_path = path
         .file_name()
         .and_then(|v| v.to_str())
@@ -160,7 +230,7 @@ pub(crate) fn extract_file(path: &Path, artwork_dir: &Path) -> Result<CatalogTra
         // The DSD metadata reader hands an embedded ID3v2 blob to the `id3`
         // crate, which overflows the stack on nested chapter frames. Refuse
         // such a file before it is read rather than let it abort the process.
-        super::chapter_guard::check_dsd(path).map_err(|error| error.to_string())?;
+        super::chapter_guard::check_dsd(path)?;
         return extract_dsd(
             path,
             artwork_dir,
@@ -176,8 +246,8 @@ pub(crate) fn extract_file(path: &Path, artwork_dir: &Path) -> Result<CatalogTra
     // so a crafted tag of a few kilobytes overflows the stack and aborts the
     // process — a crash no `catch_unwind` can hold, and one the next scan of the
     // same file would repeat. Refuse the file here, before lofty sees it.
-    super::chapter_guard::check_file(path).map_err(|error| error.to_string())?;
-    let tagged = lofty::read_from_path(path).map_err(|error| format!("lofty: {error}"))?;
+    super::chapter_guard::check_file(path)?;
+    let tagged = lofty::read_from_path(path).map_err(lofty_failure)?;
     let props = tagged.properties();
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     let title = tag
@@ -272,7 +342,7 @@ fn extract_dsd(
     modified_at: i64,
     quick_hash: String,
     full_hash: String,
-) -> Result<CatalogTrackInput, String> {
+) -> Result<CatalogTrackInput, ReadFailure> {
     use waveflow_core::audio_format::dsd::{
         metadata::read_metadata,
         parser::{parse_dff, parse_dsf, DsdContainer},
@@ -282,11 +352,11 @@ fn extract_dsd(
         .and_then(|v| v.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut file = fs::File::open(path).map_err(|e| ReadFailure::Disk(e.to_string()))?;
     let layout = if ext == "dsf" {
-        parse_dsf(&mut file).map_err(|e| e.to_string())?
+        parse_dsf(&mut file).map_err(dsd_failure)?
     } else {
-        parse_dff(&mut file).map_err(|e| e.to_string())?
+        parse_dff(&mut file).map_err(dsd_failure)?
     };
     let meta = read_metadata(&mut file, layout.container).unwrap_or_default();
     let codec = layout

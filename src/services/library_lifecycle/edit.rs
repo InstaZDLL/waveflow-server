@@ -116,6 +116,21 @@ impl DomainServices {
         let scan_id = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // A worker's files wait under the root, named by the session that
+            // received them (RFC-033): moved away from them, the session
+            // would write and clear a folder that is not theirs.
+            if moved {
+                let delivering: Option<i64> = sqlx::query_scalar(
+                    "SELECT 1 FROM worker_upload_session s \
+                     JOIN worker_job j ON j.id = s.job_id WHERE j.library_id = ? LIMIT 1",
+                )
+                .bind(library_id.to_string())
+                .fetch_optional(&mut *tx)
+                .await?;
+                if delivering.is_some() {
+                    return Err(ServiceError::Conflict);
+                }
+            }
             let written = sqlx::query(
                 "UPDATE library SET name = COALESCE(?, name), \
                    root_path = COALESCE(?, root_path), \
@@ -278,12 +293,23 @@ impl DomainServices {
             .ok_or(ServiceError::Conflict)?;
         let library = library_id.to_string();
         let deleted;
+        let root: PathBuf;
         let staging: Vec<String>;
+        let deliveries: Vec<(String, String)>;
         let canvases: Vec<String>;
         let receipts: Vec<(Uuid, MutationReceipt)>;
         {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // Read again under the scan lock and the gate: the root read above
+            // may have moved since, and the files below live under this one.
+            root = PathBuf::from(
+                sqlx::query_scalar::<_, String>("SELECT root_path FROM library WHERE id = ?")
+                    .bind(&library)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or(ServiceError::NotFound)?,
+            );
             let (tracks, albums, artists): (i64, i64, i64) = sqlx::query_as(
                 "SELECT (SELECT COUNT(*) FROM track WHERE library_id = ?1), \
                         (SELECT COUNT(*) FROM album WHERE library_id = ?1), \
@@ -296,6 +322,15 @@ impl DomainServices {
                 .bind(&library)
                 .fetch_all(&mut *tx)
                 .await?;
+            // A worker's sessions cascade with the library's jobs: their files
+            // are named here, before nothing else would.
+            deliveries = sqlx::query_as(
+                "SELECT s.id, s.extension FROM worker_upload_session s \
+                 JOIN worker_job j ON j.id = s.job_id WHERE j.library_id = ?",
+            )
+            .bind(&library)
+            .fetch_all(&mut *tx)
+            .await?;
             // The loops the library's tracks carry: their links cascade, the
             // blobs do not, and another library may share them.
             canvases = sqlx::query_scalar(
@@ -385,9 +420,14 @@ impl DomainServices {
         }
         // After the commit, and best effort: a file left behind is litter in
         // the server's own folder, and the rows that named it are gone.
-        let managed = settings.library.root_path.join(uploads::MANAGED_DIR);
+        let managed = root.join(uploads::MANAGED_DIR);
         for session in staging {
             let _ = tokio::fs::remove_file(managed.join(format!("{session}.part"))).await;
+        }
+        for (session, extension) in deliveries {
+            if let Ok(session) = Uuid::parse_str(&session) {
+                self.forget_delivery(&root, session, &extension).await;
+            }
         }
         for hash in &canvases {
             self.release_canvas_blob(hash).await;

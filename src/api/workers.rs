@@ -317,6 +317,11 @@ pub fn workers_router(state: AppState, settings: WorkerSettings) -> Router {
     if settings.enabled {
         router = router.route("/api/v2/worker/hello", post(worker_hello));
     }
-    let router = super::worker_jobs::job_routes(router, settings.enabled);
+    let router = super::worker_jobs::job_routes(
+        router,
+        settings.enabled,
+        state.upload_batch_body_limit,
+        state.upload_chunk_body_limit,
+    );
     router.layer(Extension(settings)).with_state(state)
 }

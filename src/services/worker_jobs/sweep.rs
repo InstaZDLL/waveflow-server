@@ -3,7 +3,8 @@
 //! after its third attempt; an attempt past its limit fails `timed_out`.
 //!
 //! A worker's next call would find the same and end the attempt itself; the
-//! sweep is for the worker that never calls again.
+//! sweep is for the worker that never calls again. Each pass also clears the
+//! files of attempts that are over (`delivery::cleanup`).
 
 use super::*;
 use crate::storage::database::worker_jobs::fail_timed_out;
@@ -131,9 +132,15 @@ impl DomainServices {
             end_attempt(&mut tx, parse_id(job)?, "lease_expired", true, now).await?;
         }
         tx.commit().await?;
+        // Released before the cleanup, which takes the gate itself.
+        drop(_writer);
         if !lapsed.is_empty() {
             self.wake_claims();
         }
+        // The files of every attempt over, whatever ended it: this pass, a
+        // call since, or a restart before the cleanup ran. In the background,
+        // so a slow disk never holds up the next tick's leases.
+        self.spawn_delivery_cleanup();
         Ok(JobSweep {
             requeued_or_expired: lapsed.len(),
             timed_out: overdue.len(),

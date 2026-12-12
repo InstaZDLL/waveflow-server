@@ -10,6 +10,9 @@ mod negotiate;
 mod sweep;
 mod transfer;
 
+pub(in crate::services) use negotiate::{clean_extension, clean_hash};
+pub(in crate::services) use sweep::staging_is_gone;
+
 /// The one directory in a library the server writes to.
 ///
 /// Inside the library root so the ordinary scan finds what lands there without
@@ -18,6 +21,12 @@ mod transfer;
 /// a file the operator filed themselves, and collisions between two transfers
 /// problems that are never posed rather than problems that are solved.
 pub(crate) const MANAGED_DIR: &str = ".waveflow-managed";
+
+/// The folder of [`MANAGED_DIR`] that holds a worker's files, arriving or
+/// staged (RFC-033). Its name starts with a dot, so no walk enters it by its
+/// name; and no followed link leads the walk into it either, so a staged file
+/// is never indexed, whatever a scan meets while it waits.
+pub(crate) const DELIVERY_DIR: &str = ".delivery";
 
 /// Where a session's fragments accumulate: the destination directory itself,
 /// under a name carrying no audio extension.
@@ -61,7 +70,7 @@ impl DomainServices {
         self.upload_locks.len()
     }
 
-    fn session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
         self.upload_locks
             .entry(session_id)
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))

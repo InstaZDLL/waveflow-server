@@ -185,6 +185,10 @@ impl DomainServices {
             file.write_all(bytes)
                 .await
                 .map_err(|_| ServiceError::Unavailable)?;
+            // tokio's `sync_data` keeps the error of a write still in flight
+            // for the next call and answers success: flushed first, so a
+            // fragment the disk refused is not confirmed.
+            file.flush().await.map_err(|_| ServiceError::Unavailable)?;
             file.sync_data()
                 .await
                 .map_err(|_| ServiceError::Unavailable)?;

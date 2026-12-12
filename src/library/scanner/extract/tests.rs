@@ -1,6 +1,6 @@
 //! Unit tests of the tag readers and the lyrics sidecars.
 
-use super::{extended_tags, extract_file, read_sidecar, MAX_LYRICS_BYTES};
+use super::{extended_tags, extract_file, read_file, read_sidecar, ReadFailure, MAX_LYRICS_BYTES};
 use lofty::{
     prelude::ItemKey,
     tag::{Tag, TagType},
@@ -240,4 +240,62 @@ fn sidecar_lyrics_that_are_not_utf8_are_read_in_their_own_encoding() {
     bytes.extend_from_slice(b"[00:01]marked");
     std::fs::write(&marked, bytes).unwrap();
     assert_eq!(read_sidecar(&marked).as_deref(), Some("[00:01]marked"));
+}
+
+/// An I/O error the file's own bytes caused is the file's: a seek or a read
+/// its offsets made impossible, or its end arriving early.
+#[test]
+fn only_an_error_the_disk_made_is_the_disks() {
+    use std::io::{Error, ErrorKind};
+    for kind in [
+        ErrorKind::UnexpectedEof,
+        ErrorKind::InvalidInput,
+        ErrorKind::InvalidData,
+    ] {
+        assert!(!super::disk_error(&Error::from(kind)), "{kind:?}");
+    }
+    for kind in [
+        ErrorKind::PermissionDenied,
+        ErrorKind::NotFound,
+        ErrorKind::Other,
+    ] {
+        assert!(super::disk_error(&Error::from(kind)), "{kind:?}");
+    }
+}
+
+/// A failed read says whose fault it is: a file the system will not hand
+/// over is the disk's, and may read on a second try; a file whose bytes do
+/// not parse is the file's, truncated ones included, and never will.
+#[test]
+fn a_read_failure_names_the_disk_or_the_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let artwork = temp.path().join("artwork");
+    std::fs::create_dir_all(&artwork).unwrap();
+    let missing = temp.path().join("gone.flac");
+    assert!(matches!(
+        read_file(&missing, &artwork),
+        Err(ReadFailure::Disk(_))
+    ));
+    let garbage = temp.path().join("garbage.flac");
+    std::fs::write(&garbage, vec![0x5a; 4096]).unwrap();
+    assert!(matches!(
+        read_file(&garbage, &artwork),
+        Err(ReadFailure::Content(_))
+    ));
+    // Its stream marker, then the end of the file where a block header was due.
+    let truncated = temp.path().join("truncated.flac");
+    std::fs::write(&truncated, b"fLaC\0\0").unwrap();
+    let failure = read_file(&truncated, &artwork);
+    assert!(
+        matches!(failure, Err(ReadFailure::Content(_))),
+        "{failure:?}"
+    );
+    // The same for the DSD parser: its header cut short.
+    let truncated = temp.path().join("truncated.dsf");
+    std::fs::write(&truncated, b"DSD \x1c\0").unwrap();
+    let failure = read_file(&truncated, &artwork);
+    assert!(
+        matches!(failure, Err(ReadFailure::Content(_))),
+        "{failure:?}"
+    );
 }

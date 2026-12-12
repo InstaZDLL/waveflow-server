@@ -10,7 +10,7 @@ use super::*;
 /// operator's disk carrying something nothing will ever look for again. Absent
 /// is success, and the ordinary case — this runs after crashes, and a session
 /// that never received a fragment has no file at all.
-pub(super) async fn staging_is_gone(path: &std::path::Path, session_id: Uuid) -> bool {
+pub(in crate::services) async fn staging_is_gone(path: &std::path::Path, session_id: Uuid) -> bool {
     match tokio::fs::remove_file(path).await {
         Ok(()) => true,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
@@ -74,7 +74,10 @@ impl DomainServices {
     /// Run before the writer gate is taken. File I/O has no business happening
     /// while the process-wide gate is held, and a session that expires during
     /// this sweep is one the next sweep gets.
-    pub(super) async fn sweep_expired_sessions(&self, now: i64) -> Result<(), ServiceError> {
+    pub(in crate::services) async fn sweep_expired_sessions(
+        &self,
+        now: i64,
+    ) -> Result<(), ServiceError> {
         let expired = sqlx::query(
             "SELECT s.id, s.library_id, s.declared_hash, s.extension, l.root_path \
              FROM upload_session s \

@@ -602,14 +602,10 @@ async fn an_empty_claim_waits_and_wakes_when_a_job_is_queued() {
     });
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert!(!waiting.is_finished(), "an empty claim waits");
-    fx.decide(
-        &job,
-        "approve",
-        Some(serde_json::json!({"release": edition(release(1))})),
-    )
-    .await
-    .assert_status(StatusCode::OK)
-    .await;
+    fx.decide(&job, "approve", Some(approval(release(1))))
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
     let body = waiting.await.unwrap();
     assert_eq!(body["jobs"][0]["job_id"], job.as_str());
     assert!(started.elapsed() < std::time::Duration::from_secs(10));

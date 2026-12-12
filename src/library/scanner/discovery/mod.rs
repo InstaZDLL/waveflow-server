@@ -182,6 +182,18 @@ pub(super) struct Reach<'a> {
 }
 
 impl Reach<'_> {
+    /// Whether `target`, a canonical path, lies among a worker's files waiting
+    /// to be published (RFC-033): its name keeps the walk out, and a link to
+    /// it, or to one of its files, must not let the walk in. Compared with the
+    /// folder as written and as resolved, since a link may stand for the
+    /// folder, or for the managed one above it.
+    fn is_staged(&self, target: &Path) -> bool {
+        use crate::services::uploads::{DELIVERY_DIR, MANAGED_DIR};
+        let staging = self.root.join(MANAGED_DIR).join(DELIVERY_DIR);
+        target.starts_with(&staging)
+            || fs::canonicalize(&staging).is_ok_and(|resolved| target.starts_with(resolved))
+    }
+
     /// Whether a followed link may lead to `target`, a canonical path.
     fn admits_target(&self, target: &Path) -> bool {
         target.starts_with(self.root)
@@ -338,7 +350,9 @@ fn admit(
             Some(SkippedLink::NotFollowed)
         } else {
             match fs::canonicalize(path) {
-                Ok(target) if reach.own_dirs.keeps_out(root, &target) => {
+                Ok(target)
+                    if reach.own_dirs.keeps_out(root, &target) || reach.is_staged(&target) =>
+                {
                     Some(SkippedLink::ServerFolder)
                 }
                 Ok(target) if reach.admits_target(&target) => None,
@@ -358,7 +372,7 @@ fn admit(
         // at it, and is counted as skipped there.
         let target = fs::canonicalize(path).ok();
         let why = match &target {
-            Some(target) if reach.own_dirs.keeps_out(root, target) => {
+            Some(target) if reach.own_dirs.keeps_out(root, target) || reach.is_staged(target) => {
                 Some(SkippedLink::ServerFolder)
             }
             Some(target) if reach.admits_target(target) => None,

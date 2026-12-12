@@ -191,8 +191,9 @@ impl DomainServices {
             .map_err(name_taken)
             .and_then(written)?;
         if disabling {
-            // Its claims went back to the queue with it.
-            self.wake_claims();
+            // Its claims went back to the queue with it, and what its attempts
+            // were handed goes.
+            self.attempts_ended();
         }
         Ok(record)
     }
@@ -211,7 +212,7 @@ impl DomainServices {
             .rotate_worker_token(actor, worker_id, &hash, now_ms())
             .await?;
         let record = written(record)?;
-        self.wake_claims();
+        self.attempts_ended();
         Ok((record, secret))
     }
 
@@ -223,7 +224,7 @@ impl DomainServices {
     ) -> Result<(), ServiceError> {
         self.require_admin(actor.id).await?;
         written(self.db.delete_worker(actor, worker_id, now_ms()).await?)?;
-        self.wake_claims();
+        self.attempts_ended();
         Ok(())
     }
 
