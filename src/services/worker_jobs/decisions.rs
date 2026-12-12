@@ -1,0 +1,412 @@
+//! What a library's owner or manager decides about its jobs (RFC-033 decision
+//! 4): approve, refuse, cancel — and, for a release, which edition.
+
+use super::requests::optional_id;
+use super::*;
+
+/// The worker holding a job's attempt.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobWorker {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// A request on a job, as the review shows it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobRequest {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub username: Option<String>,
+    pub release_mbid: Option<Uuid>,
+    pub title: String,
+    pub artist: String,
+    pub note: String,
+    pub created_at: i64,
+    pub withdrawn_at: Option<i64>,
+}
+
+/// A job as its library's owner or manager reviews it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobSummary {
+    pub id: Uuid,
+    pub kind: String,
+    pub library_id: Uuid,
+    pub state: String,
+    pub release_group_mbid: Option<Uuid>,
+    pub release_mbid: Option<Uuid>,
+    /// What the worker reads, frozen at approval; `null` before.
+    #[schema(value_type = Option<Object>)]
+    pub payload: Option<serde_json::Value>,
+    pub attempts: i64,
+    pub worker: Option<JobWorker>,
+    pub phase: Option<String>,
+    pub progress_bytes: Option<i64>,
+    pub progress_total: Option<i64>,
+    pub error_code: Option<String>,
+    pub error_detail: Option<String>,
+    pub requests: Vec<JobRequest>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub queued_at: Option<i64>,
+    pub decided_at: Option<i64>,
+    pub finished_at: Option<i64>,
+}
+
+/// One transition in a job's trail.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobEvent {
+    pub occurred_at: i64,
+    pub kind: String,
+    /// The account that caused it; `null` for a worker or the server.
+    pub actor_user_id: Option<Uuid>,
+    pub worker_id: Option<Uuid>,
+    pub attempt_id: Option<String>,
+    #[schema(value_type = Object)]
+    pub details: serde_json::Value,
+}
+
+/// A job with its trail.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobDetail {
+    #[serde(flatten)]
+    pub job: JobSummary,
+    pub events: Vec<JobEvent>,
+}
+
+macro_rules! job_select {
+    () => {
+        "SELECT j.id, j.kind, j.library_id, j.state, j.release_group_mbid, j.release_mbid, \
+                j.payload_json, j.attempts, j.worker_id, w.name AS worker_name, \
+                j.progress_phase, j.progress_bytes, j.progress_total, j.error_code, \
+                j.error_detail, j.created_at, j.updated_at, j.queued_at, j.decided_at, \
+                j.finished_at \
+         FROM worker_job j LEFT JOIN worker w ON w.id = j.worker_id "
+    };
+}
+
+impl DomainServices {
+    /// A library's jobs, the newest first; `state` keeps one state only.
+    pub async fn library_jobs(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        state: Option<&str>,
+    ) -> Result<Vec<JobSummary>, ServiceError> {
+        let mut connection = self.db.pool().acquire().await?;
+        require_steward(&mut connection, actor_id, library_id).await?;
+        let rows = sqlx::query(concat!(
+            job_select!(),
+            "WHERE j.library_id = ? AND (? IS NULL OR j.state = ?) \
+             ORDER BY j.created_at DESC, j.id LIMIT 200"
+        ))
+        .bind(library_id.to_string())
+        .bind(state)
+        .bind(state)
+        .fetch_all(&mut *connection)
+        .await?;
+        let mut jobs = Vec::with_capacity(rows.len());
+        for row in rows {
+            jobs.push(summary_from_row(&mut connection, row).await?);
+        }
+        Ok(jobs)
+    }
+
+    /// One job of a library, with its trail.
+    pub async fn library_job(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<JobDetail, ServiceError> {
+        let mut connection = self.db.pool().acquire().await?;
+        require_steward(&mut connection, actor_id, library_id).await?;
+        let job = read_job(&mut connection, library_id, job_id).await?;
+        let rows = sqlx::query(
+            "SELECT occurred_at, kind, actor_user_id, worker_id, attempt_id, details_json \
+             FROM worker_job_event WHERE job_id = ? ORDER BY id",
+        )
+        .bind(job_id.to_string())
+        .fetch_all(&mut *connection)
+        .await?;
+        let mut events = Vec::with_capacity(rows.len());
+        for row in rows {
+            events.push(JobEvent {
+                occurred_at: row.try_get("occurred_at")?,
+                kind: row.try_get("kind")?,
+                actor_user_id: optional_id(row.try_get("actor_user_id")?)?,
+                worker_id: optional_id(row.try_get("worker_id")?)?,
+                attempt_id: row.try_get("attempt_id")?,
+                details: serde_json::from_str(&row.try_get::<String, _>("details_json")?)
+                    .unwrap_or_default(),
+            });
+        }
+        Ok(JobDetail { job, events })
+    }
+
+    /// Approves a pending job, which queues it. A release job is approved
+    /// with its edition: the edition and its tracklist are frozen into the
+    /// job, and the worker fetches that one and no other. A job a member
+    /// asked for by edition takes that edition only.
+    ///
+    /// Two live jobs never fetch one edition: approving with an edition that
+    /// another live job already names is a conflict.
+    pub async fn approve_job(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        job_id: Uuid,
+        edition: Option<&ReleaseEdition>,
+    ) -> Result<JobSummary, ServiceError> {
+        let now = now_ms();
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        require_steward(&mut tx, actor_id, library_id).await?;
+        let row = sqlx::query(
+            "SELECT kind, state, release_group_mbid, release_mbid FROM worker_job \
+             WHERE id = ? AND library_id = ?",
+        )
+        .bind(job_id.to_string())
+        .bind(library_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ServiceError::NotFound)?;
+        if row.try_get::<String, _>("state")? != "pending" {
+            return Err(ServiceError::Conflict);
+        }
+        let kind: String = row.try_get("kind")?;
+        if kind != KIND_ACQUIRE_RELEASE {
+            return Err(ServiceError::Invalid);
+        }
+        let edition = validated_edition(edition.ok_or(ServiceError::Invalid)?)?;
+        let asked: Option<Uuid> = optional_id(row.try_get("release_mbid")?)?;
+        if asked.is_some_and(|asked| asked != edition.release_mbid) {
+            return Err(ServiceError::Invalid);
+        }
+        let payload = serde_json::json!({
+            "release_group_mbid": optional_id(row.try_get("release_group_mbid")?)?,
+            "release": edition,
+        });
+        let updated = sqlx::query(
+            "UPDATE worker_job SET state = 'queued', subject = ?, release_mbid = ?, \
+               payload_json = ?, decided_by = ?, decided_at = ?, queued_at = ?, updated_at = ? \
+             WHERE id = ? AND state = 'pending'",
+        )
+        .bind(format!("release:{}", edition.release_mbid))
+        .bind(edition.release_mbid.to_string())
+        .bind(payload.to_string())
+        .bind(actor_id.to_string())
+        .bind(now)
+        .bind(now)
+        .bind(now)
+        .bind(job_id.to_string())
+        .execute(&mut *tx)
+        .await;
+        match updated {
+            Ok(_) => {}
+            // Another live job already fetches this edition.
+            Err(sqlx::Error::Database(ref db)) if db.is_unique_violation() => {
+                return Err(ServiceError::Conflict);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        job_event(
+            &mut tx,
+            job_id,
+            "approved",
+            JobActor::account(actor_id),
+            serde_json::json!({ "release_mbid": edition.release_mbid }),
+            now,
+        )
+        .await?;
+        audit(
+            &mut tx,
+            actor_id,
+            "worker_job.approved",
+            job_id,
+            serde_json::json!({ "library_id": library_id }),
+            now,
+        )
+        .await?;
+        let job = read_job(&mut tx, library_id, job_id).await?;
+        tx.commit().await?;
+        self.wake_claims();
+        Ok(job)
+    }
+
+    /// Refuses a job that no worker holds yet.
+    pub async fn refuse_job(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<JobSummary, ServiceError> {
+        self.stop_job(
+            actor_id,
+            library_id,
+            job_id,
+            "refused",
+            &["pending", "queued"],
+        )
+        .await
+    }
+
+    /// Cancels a job, even one a worker holds: its next heartbeat answers that
+    /// the job was stopped. A job publishing its files is past that point.
+    pub async fn cancel_job(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<JobSummary, ServiceError> {
+        self.stop_job(
+            actor_id,
+            library_id,
+            job_id,
+            "cancelled",
+            &["pending", "queued", "claimed", "delivering"],
+        )
+        .await
+    }
+
+    async fn stop_job(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        job_id: Uuid,
+        outcome: &str,
+        from: &[&str],
+    ) -> Result<JobSummary, ServiceError> {
+        let now = now_ms();
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        require_steward(&mut tx, actor_id, library_id).await?;
+        let state: String =
+            sqlx::query_scalar("SELECT state FROM worker_job WHERE id = ? AND library_id = ?")
+                .bind(job_id.to_string())
+                .bind(library_id.to_string())
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(ServiceError::NotFound)?;
+        if !from.contains(&state.as_str()) {
+            return Err(ServiceError::Conflict);
+        }
+        // The attempt's identifier and worker stay on the row, so the worker
+        // that held it hears that the job was stopped rather than that its
+        // attempt is unknown.
+        sqlx::query(
+            "UPDATE worker_job SET state = ?, lease_expires_at = NULL, decided_by = ?, \
+               decided_at = ?, finished_at = ?, updated_at = ? \
+             WHERE id = ?",
+        )
+        .bind(outcome)
+        .bind(actor_id.to_string())
+        .bind(now)
+        .bind(now)
+        .bind(now)
+        .bind(job_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+        job_event(
+            &mut tx,
+            job_id,
+            outcome,
+            JobActor::account(actor_id),
+            serde_json::json!({ "from": state }),
+            now,
+        )
+        .await?;
+        audit(
+            &mut tx,
+            actor_id,
+            &format!("worker_job.{outcome}"),
+            job_id,
+            serde_json::json!({ "library_id": library_id }),
+            now,
+        )
+        .await?;
+        let job = read_job(&mut tx, library_id, job_id).await?;
+        tx.commit().await?;
+        Ok(job)
+    }
+}
+
+async fn read_job(
+    connection: &mut SqliteConnection,
+    library_id: Uuid,
+    job_id: Uuid,
+) -> Result<JobSummary, ServiceError> {
+    let row = sqlx::query(concat!(
+        job_select!(),
+        "WHERE j.id = ? AND j.library_id = ?"
+    ))
+    .bind(job_id.to_string())
+    .bind(library_id.to_string())
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(ServiceError::NotFound)?;
+    summary_from_row(connection, row).await
+}
+
+async fn summary_from_row(
+    connection: &mut SqliteConnection,
+    row: sqlx::sqlite::SqliteRow,
+) -> Result<JobSummary, ServiceError> {
+    let id = parse_id(&row.try_get::<String, _>("id")?)?;
+    let requests = sqlx::query(
+        "SELECT r.id, r.user_id, a.username, r.release_mbid, r.title, r.artist, r.note, \
+                r.created_at, r.withdrawn_at \
+         FROM worker_request r LEFT JOIN account a ON a.id = r.user_id \
+         WHERE r.job_id = ? ORDER BY r.created_at, r.id",
+    )
+    .bind(id.to_string())
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .map(|request| {
+        Ok(JobRequest {
+            id: parse_id(&request.try_get::<String, _>("id")?)?,
+            user_id: parse_id(&request.try_get::<String, _>("user_id")?)?,
+            username: request.try_get("username")?,
+            release_mbid: optional_id(request.try_get("release_mbid")?)?,
+            title: request.try_get("title")?,
+            artist: request.try_get("artist")?,
+            note: request.try_get("note")?,
+            created_at: request.try_get("created_at")?,
+            withdrawn_at: request.try_get("withdrawn_at")?,
+        })
+    })
+    .collect::<Result<Vec<_>, ServiceError>>()?;
+    let worker = match optional_id(row.try_get("worker_id")?)? {
+        Some(worker_id) => Some(JobWorker {
+            id: worker_id,
+            name: row
+                .try_get::<Option<String>, _>("worker_name")?
+                .unwrap_or_default(),
+        }),
+        None => None,
+    };
+    Ok(JobSummary {
+        id,
+        kind: row.try_get("kind")?,
+        library_id: parse_id(&row.try_get::<String, _>("library_id")?)?,
+        state: row.try_get("state")?,
+        release_group_mbid: optional_id(row.try_get("release_group_mbid")?)?,
+        release_mbid: optional_id(row.try_get("release_mbid")?)?,
+        payload: row
+            .try_get::<Option<String>, _>("payload_json")?
+            .and_then(|json| serde_json::from_str(&json).ok()),
+        attempts: row.try_get("attempts")?,
+        worker,
+        phase: row.try_get("progress_phase")?,
+        progress_bytes: row.try_get("progress_bytes")?,
+        progress_total: row.try_get("progress_total")?,
+        error_code: row.try_get("error_code")?,
+        error_detail: row.try_get("error_detail")?,
+        requests,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+        queued_at: row.try_get("queued_at")?,
+        decided_at: row.try_get("decided_at")?,
+        finished_at: row.try_get("finished_at")?,
+    })
+}

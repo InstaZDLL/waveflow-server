@@ -1865,15 +1865,127 @@ The answer names the version agreed on — the first the worker offered that the
 server speaks, or `null` when there is none — every version the server speaks,
 the declared capabilities it `recognised` and those it does not (`unknown`,
 ignored rather than refused, so a newer worker runs against an older server),
-and `max_jobs`. Protocols and capabilities are spelled in lower-case ASCII,
+`max_jobs`, and `libraries`: what is in force, library by library — what each
+library grants the worker that it has just declared. Protocols and capabilities are spelled in lower-case ASCII,
 digits and `:._-`; at most 8 protocols and 64 capabilities. The server records
 the software, the recognised capabilities and the time, which the registry
 shows as `last_seen_at`.
 
 `1-draft` may still change between releases, until the conformance suite
 settles version 1. Registering grants nothing: what a worker may do in a
-library or an account is granted by the people concerned, in a later release.
-With `WAVEFLOW_WORKERS` off, `/api/v2/worker/hello` answers **404**.
+library is granted by that library's owner or a manager, below; what it may do
+in an account waits for the `accounts` extension. With `WAVEFLOW_WORKERS` off,
+the routes under `/api/v2/worker/` answer **404**; the others stay, so a
+library can be prepared before workers are let in.
+
+#### Grants and policies
+
+A library's owner or a manager decides what each worker may do there, and what
+a new job of each kind needs. Anyone else — a listener, an administrator who
+is not a member, a stranger — is answered **404**, as for a library they
+cannot see.
+
+| Route | Effect |
+|---|---|
+| `GET /api/v2/libraries/{library_id}/workers` | every registered worker, with what it `declared` in its last `hello`, what this library `granted` it, and what is `in_force`: both, the worker enabled |
+| `GET /api/v2/libraries/{library_id}/workers/{worker_id}` | one of them |
+| `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` | `capabilities`: `catalog:read`, `audio:read`, `library:deliver`, `request:create`, `job:<kind>`; an empty list withdraws the grant |
+| `GET /api/v2/libraries/{library_id}/job-policies` | the policy of each kind this release offers |
+| `PUT /api/v2/libraries/{library_id}/job-policies` | `policies`: `[{"kind": "acquire.release", "policy": "manual"}]`; a kind left out keeps its own |
+
+A capability is in force only when the worker declared it in its last `hello`
+under its current token, the library grants it, and the worker is enabled;
+every call a worker makes checks all three again. Narrowing or withdrawing a
+grant ends at once the attempts the worker holds there on what it no longer
+covers. A policy is `off`, where nobody can ask for the kind, or `manual`,
+where the owner or a manager approves each job; every kind starts `off`.
+`auto`, queued without approval, waits for delivery. This release offers one
+kind, `acquire.release`. Grants and policy changes are in the audit trail.
+
+#### Requests and jobs
+
+A member asks for a record; the server keeps the request and the job apart, so
+two members asking for one record make two requests on one job.
+
+| Route | Effect |
+|---|---|
+| `POST /api/v2/requests` | `library_id`, `kind`, `release_group_mbid`, optionally `release_mbid`, a `title` and an `artist` to show, a `note`; **201** with the request and its job |
+| `GET /api/v2/requests` | the caller's requests, the newest first, each with its job's `state`, edition, phase and error |
+| `DELETE /api/v2/requests/{request_id}` | withdraws it; **204** |
+| `GET /api/v2/libraries/{library_id}/jobs` | the library's jobs, the newest first, each with its requests; `?state=pending` keeps one state |
+| `GET /api/v2/libraries/{library_id}/jobs/{job_id}` | one job and its trail of `events` |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/approve` | queues a `pending` job with its edition |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/refuse` | ends a job no worker holds yet |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/cancel` | ends a job, even one a worker holds |
+
+A request names a release group, and an edition when the member chose one. One
+naming the edition joins the live job for it; one that does not joins the live
+job for an edition of that group only if there is exactly one, and otherwise
+waits on its own `pending` job until the edition is chosen. A member has at
+most 20 live requests in a library (**429** `request_limit_reached`), cannot
+ask twice for what they already asked (**409** `conflict`), and cannot ask for
+a kind the library has `off` (**409** `job_kind_off`). A member withdraws
+their request, never the job; a job left with no request before any worker
+claimed it is cancelled.
+
+Approving a release job carries the edition and its tracklist, which the job
+freezes: the worker fetches that edition and no other, and a delivery will be
+checked against that tracklist.
+
+```json
+{
+  "release": {
+    "release_mbid": "…",
+    "title": "Album",
+    "artist": "Artist",
+    "tracks": [
+      {"recording_mbid": "…", "disc": 1, "position": 1, "title": "One", "length_ms": 201000}
+    ]
+  }
+}
+```
+
+From 1 to 500 tracks, `disc` 1 when absent, no place taken twice; a job asked
+for by edition takes that edition only (**422** otherwise), and an edition
+another live job already fetches answers **409**. A job is `pending`,
+`queued`, `claimed`, then ends `succeeded`, `not_found`, `failed`, `refused`,
+`cancelled` or `expired`; `delivering` and `publishing` belong to delivery.
+Every decision is in the audit trail, and every transition in the job's own.
+
+#### Claim, heartbeat, report
+
+| Route | Effect |
+|---|---|
+| `POST /api/v2/worker/jobs/claim` | `kinds`, `count` (1 to 16, 1 when absent), `wait_seconds` (up to 30, 30 when absent); `jobs`, oldest first |
+| `POST /api/v2/worker/jobs/{job_id}/heartbeat` | `attempt_id`, `phase` (`searching`, `downloading`, `converting`, `delivering`), `done` and `total`; the new `lease_expires_at` |
+| `POST /api/v2/worker/jobs/{job_id}/report` | `attempt_id`, `outcome` (`succeeded`, `not_found`, `failed`), `error_code`, `detail` |
+
+A claim hands over queued jobs of the kinds named that the worker declared and
+a library grants it, never more than `max_jobs` leaves room for: a worker
+already holding that many is answered an empty list at once. With nothing to
+hand over, the claim waits up to `wait_seconds` for a job to be queued. A
+worker that has not said `hello` under its current token is answered **409**
+`worker_hello_required`. Each job carries its `attempt_id`, its `payload` — for
+`acquire.release`, the frozen edition under `release` — its `attempt` number,
+`lease_expires_at`, `attempt_deadline` and `heartbeat_interval_ms`.
+
+Heartbeat every `heartbeat_interval_ms`, half the two-minute lease; only a
+change of phase reaches the job's trail. **409** `worker_attempt_ended` means
+the attempt no longer holds the job — its lease ran out, a grant was
+withdrawn, the worker was disabled or given a new token — so drop it; **410**
+`worker_job_stopped` means the job was cancelled, or failed past its limit,
+so stop. A lease that runs out puts the job back in the queue, and after its
+third attempt the job ends `expired`; an attempt released because of the
+worker's grant or registration does not count. An attempt running six hours
+ends the job `failed` with `timed_out`.
+
+A report ends the attempt. `failed` needs an `error_code` — `unavailable`,
+`quality_unavailable`, `rejected_content`, `timed_out` or `internal` — and
+`not_found` may carry one; `detail` is free text of up to 1,000 characters,
+shown to the people reviewing the job. The same report repeated answers what
+the first did; a different one for the same attempt answers **409**
+`conflict`. `succeeded` answers **422** `delivery_unavailable` in this
+release: it needs delivered files, which the next step of RFC-033 brings.
 
 ## Errors and retry rules
 
@@ -1892,6 +2004,12 @@ Native JSON errors use:
 | 404 | `not_found` | Treat the resource as missing or inaccessible. |
 | 409 | `conflict` | The operation ID was reused for another intent; reconcile and use a new ID only for a genuinely new operation. |
 | 409 | `cursor_expired` | Discard the sync projection and take a fresh snapshot. |
+| 409 | `worker_attempt_ended` | A worker's attempt no longer holds its job: drop the job, and claim again. |
+| 409 | `worker_hello_required` | Say `hello` under the current worker token before claiming. |
+| 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
+| 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |
+| 422 | `delivery_unavailable` | A worker reported `succeeded` to a server that cannot take delivered files yet. |
+| 429 | `request_limit_reached` | The member has as many live requests in the library as one may; wait for some to end. |
 | 409 | `share_address_missing` | Only inside Home Assistant, on a server with no `WAVEFLOW_PUBLIC_URL` (RFC-030): no share was made, since its link would have no address anyone outside the panel could open. Set the public URL, or create the share from the server's own address. |
 | 422 | `validation_error` | Correct the request; retrying it unchanged cannot succeed. |
 | 429 | media response | Back off and honour `Retry-After`; a transcode concurrency limit was reached. |

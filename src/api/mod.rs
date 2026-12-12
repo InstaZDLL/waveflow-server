@@ -55,6 +55,7 @@ mod transcoding_profiles;
 mod uploads;
 mod users;
 mod web_session;
+mod worker_jobs;
 mod workers;
 
 pub(crate) use access::*;
@@ -90,6 +91,7 @@ pub use transcoding_profiles::*;
 pub use uploads::*;
 pub use users::*;
 pub use web_session::*;
+pub use worker_jobs::*;
 pub use workers::*;
 
 const WEB_REFRESH_COOKIE: &str = "waveflow-refresh";

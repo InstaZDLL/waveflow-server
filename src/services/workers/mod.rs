@@ -95,6 +95,17 @@ pub struct WorkerHelloAnswer {
     pub unknown: Vec<String>,
     /// How many jobs it may hold at once.
     pub max_jobs: i64,
+    /// What is in force, library by library: what a library grants it that
+    /// it has just declared. A library that grants it nothing it declared is
+    /// not listed.
+    pub libraries: Vec<WorkerLibraryGrant>,
+}
+
+/// What one library lets a worker do, as far as the worker declared it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct WorkerLibraryGrant {
+    pub library_id: Uuid,
+    pub capabilities: Vec<String>,
 }
 
 impl DomainServices {
@@ -252,6 +263,33 @@ impl DomainServices {
             // Disabled, deleted or given a new token since its token was
             // checked: answered as the token itself would now be.
             .ok_or(ServiceError::NotFound)?;
+        let grants = sqlx::query(
+            "SELECT library_id, capabilities_json FROM library_worker_grant \
+             WHERE worker_id = ? ORDER BY library_id",
+        )
+        .bind(record.id.to_string())
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut libraries = Vec::with_capacity(grants.len());
+        for grant in grants {
+            let granted: Vec<String> =
+                serde_json::from_str(&grant.try_get::<String, _>("capabilities_json")?)
+                    .unwrap_or_default();
+            let capabilities: Vec<String> = granted
+                .into_iter()
+                .filter(|capability| recognised.contains(capability))
+                .collect();
+            if capabilities.is_empty() {
+                continue;
+            }
+            libraries.push(WorkerLibraryGrant {
+                library_id: grant
+                    .try_get::<String, _>("library_id")?
+                    .parse()
+                    .map_err(|_| ServiceError::Invalid)?,
+                capabilities,
+            });
+        }
         Ok(WorkerHelloAnswer {
             worker_id: record.id,
             worker_name: record.name,
@@ -260,6 +298,7 @@ impl DomainServices {
             recognised,
             unknown,
             max_jobs: record.max_jobs,
+            libraries,
         })
     }
 }

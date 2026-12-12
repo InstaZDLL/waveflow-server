@@ -10,6 +10,10 @@ use crate::{
     storage::database, storage::sync,
 };
 
+mod workers;
+
+use workers::WorkerDocs;
+
 pub const OPENAPI_JSON_PATH: &str = "/openapi.json";
 pub const SCALAR_PATH: &str = "/reference";
 
@@ -172,12 +176,6 @@ pub const SCALAR_PATH: &str = "/reference";
         api::get_radio_station,
         api::create_radio_station,
         api::radio_directory_status,
-        api::list_workers,
-        api::register_worker,
-        api::update_worker,
-        api::rotate_worker_token,
-        api::delete_worker,
-        api::worker_hello,
         api::radio_directory_stations,
         api::radio_directory_tags,
         api::radio_directory_countries,
@@ -325,8 +323,6 @@ pub const SCALAR_PATH: &str = "/reference";
         api::WorkerWithSecret,
         api::WorkerSoftware,
         api::WorkerHelloRequest,
-        database::WorkerRecord,
-        services::WorkerHelloAnswer,
         services::TranscodingProfileItem,
         services::TranscodingProfiles,
         services::UpdateStatus,
@@ -427,7 +423,7 @@ pub const SCALAR_PATH: &str = "/reference";
         media::CanvasResponse,
         api::LibraryEventAckRequest
     )),
-    modifiers(&SecurityAddon, &SourceOffer),
+    modifiers(&WorkerDocs, &SecurityAddon, &SourceOffer),
     tags(
         (name = "probes", description = "Process and SQLite health"),
         (name = "authentication", description = "Local WaveFlow sessions")

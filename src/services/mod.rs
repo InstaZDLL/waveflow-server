@@ -70,6 +70,9 @@ pub struct DomainServices {
     /// no business happening while the process-wide gate is held — the same
     /// reason `upload_locks` exists.
     canvas_locks: Arc<dashmap::DashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Wakes the workers whose claim waits on an empty queue (RFC-033
+    /// decision 5): notified when a job is queued or put back.
+    job_queued: Arc<tokio::sync::Notify>,
     scrobbling: crate::config::ScrobbleLimits,
     /// The destinations this process knows how to reach.
     ///
@@ -235,6 +238,7 @@ mod track_metadata;
 mod transcoding_profiles;
 mod update_check;
 pub(crate) mod uploads;
+mod worker_jobs;
 mod workers;
 
 mod access;
@@ -351,9 +355,15 @@ pub use statistics::{
 };
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
+pub use worker_jobs::{
+    HeartbeatAnswer, JobDetail, JobError, JobEvent, JobPolicy, JobProgress, JobReport, JobRequest,
+    JobSummary, JobWorker, LibraryWorker, NewRequest, ReleaseEdition, ReleaseTrack, ReportAnswer,
+    RequestJob, WorkerJob, WorkerRequestView, CLAIM_WAIT_MAX, JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES,
+    JOB_LEASE, JOB_PHASES, MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
+};
 pub use workers::{
-    WorkerHello, WorkerHelloAnswer, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS, MAX_WORKER_MAX_JOBS,
-    WORKER_CAPABILITIES, WORKER_PROTOCOLS, WORKER_TOKEN_PREFIX,
+    WorkerHello, WorkerHelloAnswer, WorkerLibraryGrant, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS,
+    MAX_WORKER_MAX_JOBS, WORKER_CAPABILITIES, WORKER_PROTOCOLS, WORKER_TOKEN_PREFIX,
 };
 
 impl DomainServices {
@@ -386,6 +396,7 @@ impl DomainServices {
             ffprobe_path: config.ffprobe_path.clone(),
             ffmpeg_path: config.ffmpeg_path.clone(),
             canvas_locks: Arc::new(dashmap::DashMap::new()),
+            job_queued: Arc::new(tokio::sync::Notify::new()),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),
             provider_roles: config
