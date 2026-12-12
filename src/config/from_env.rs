@@ -8,6 +8,7 @@ use super::env::{parse_bool_env, parse_env, parse_positive_env, read_trimmed_env
 use super::laptop::Platform;
 use super::limits::{validate_canvas, validate_uploads};
 use super::metadata::{parse_lyrics_settings, parse_metadata_settings};
+use super::musicbrainz::parse_musicbrainz_settings;
 use super::pid::{
     parse_pid_spec, PidSpecKind, DEFAULT_PID_ALBUM, DEFAULT_PID_ARTIST, DEFAULT_PID_TRACK,
 };
@@ -253,6 +254,7 @@ impl Config {
         let lyrics = parse_lyrics_settings()?;
         let podcasts = parse_podcast_settings(&data_dir)?;
         let radio_directory = parse_radio_directory_settings()?;
+        let musicbrainz = parse_musicbrainz_settings()?;
         let workers = parse_worker_settings()?;
         let remote_artwork = RemoteArtworkSettings {
             enabled: parse_bool_env("WAVEFLOW_REMOTE_ARTWORK", true)?,
@@ -372,6 +374,7 @@ impl Config {
             podcasts,
             remote_artwork,
             radio_directory,
+            musicbrainz,
             update_check,
             workers,
             allowed_origins,

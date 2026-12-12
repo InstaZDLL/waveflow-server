@@ -11,6 +11,7 @@ mod ingress;
 mod laptop;
 mod limits;
 mod metadata;
+mod musicbrainz;
 mod oidc;
 mod pid;
 mod podcasts;
@@ -25,6 +26,7 @@ pub use ingress::{IngressSettings, DEFAULT_INGRESS_PEER};
 pub use laptop::{load_laptop_env, LAPTOP_ENV_FILE};
 pub use limits::{CanvasLimits, LibraryEventRetention, UploadLimits};
 pub use metadata::{LyricsSettings, MetadataSettings};
+pub use musicbrainz::{MusicBrainzFields, MusicBrainzSettings};
 pub use oidc::{is_loopback, OidcSettings, TokenAuthMethod, DEFAULT_OIDC_NAME};
 pub use podcasts::{PodcastSettings, RemoteArtworkSettings};
 pub use radio::RadioDirectorySettings;
@@ -305,6 +307,9 @@ pub struct Config {
     pub remote_artwork: RemoteArtworkSettings,
     /// Stations found on radio-browser.info. See [`RadioDirectorySettings`].
     pub radio_directory: RadioDirectorySettings,
+    /// Completing the library from MusicBrainz — RFC-032. See
+    /// [`MusicBrainzSettings`].
+    pub musicbrainz: MusicBrainzSettings,
     /// Telling an administrator a new version is out — RFC-028. See
     /// [`UpdateCheckSettings`].
     pub update_check: UpdateCheckSettings,
@@ -407,6 +412,7 @@ impl std::fmt::Debug for Config {
             .field("podcasts", &self.podcasts)
             .field("remote_artwork", &self.remote_artwork)
             .field("radio_directory", &self.radio_directory)
+            .field("musicbrainz", &self.musicbrainz)
             .field("update_check", &self.update_check)
             .field("workers", &self.workers)
             .field("allowed_origins", &self.allowed_origins)

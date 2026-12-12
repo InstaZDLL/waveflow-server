@@ -811,3 +811,72 @@ fn the_update_address_is_https_or_plain_on_loopback_only() {
         assert!(validate_base_url(raw).is_err(), "{raw}");
     }
 }
+
+/// RFC-032 decision 2: every field by default, a subset when named, and a
+/// typo or a repeat refuses to boot.
+#[test]
+fn musicbrainz_fields_are_read_strictly() {
+    use super::MusicBrainzFields;
+    assert_eq!(
+        MusicBrainzFields::parse("").unwrap(),
+        MusicBrainzFields::ALL
+    );
+    assert_eq!(
+        MusicBrainzFields::parse(" , ").unwrap(),
+        MusicBrainzFields::ALL
+    );
+    assert_eq!(
+        MusicBrainzFields::parse(" dates ,covers").unwrap(),
+        MusicBrainzFields {
+            genres: false,
+            dates: true,
+            covers: true,
+            credits: false,
+        }
+    );
+    assert!(MusicBrainzFields::parse("genres,genres").is_err());
+    assert!(MusicBrainzFields::parse("genre").is_err());
+    assert!(MusicBrainzFields::parse("Genres").is_err());
+    // Unset is the default; bytes that are not UTF-8 never become it.
+    assert_eq!(
+        MusicBrainzFields::from_env(Err(std::env::VarError::NotPresent)).unwrap(),
+        MusicBrainzFields::ALL
+    );
+    assert!(
+        MusicBrainzFields::from_env(Err(std::env::VarError::NotUnicode(
+            std::ffi::OsString::from("genres")
+        )))
+        .is_err()
+    );
+    assert_eq!(
+        MusicBrainzFields::from_env(Ok("dates".to_owned())).unwrap(),
+        MusicBrainzFields {
+            genres: false,
+            dates: true,
+            covers: false,
+            credits: false,
+        }
+    );
+}
+
+/// RFC-032 decision 2: off through an upgrade, and the timeout bounded like
+/// the radio directory's.
+#[test]
+fn musicbrainz_starts_off_and_bounds_its_timeout() {
+    let settings = super::MusicBrainzSettings::off();
+    assert!(!settings.enabled);
+    assert_eq!(settings.fields, super::MusicBrainzFields::ALL);
+    assert!(settings.validate().is_ok());
+    for seconds in [0, 121] {
+        let settings = super::MusicBrainzSettings {
+            request_timeout: Duration::from_secs(seconds),
+            ..super::MusicBrainzSettings::off()
+        };
+        assert!(settings.validate().is_err(), "{seconds} s was accepted");
+    }
+    let longest = super::MusicBrainzSettings {
+        request_timeout: super::MusicBrainzSettings::MAX_REQUEST_TIMEOUT,
+        ..super::MusicBrainzSettings::off()
+    };
+    assert!(longest.validate().is_ok());
+}

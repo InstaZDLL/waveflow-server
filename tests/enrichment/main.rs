@@ -1,4 +1,5 @@
-//! Metadata enrichment's cache and engine — RFC-011 decisions 3, 5, 6 and 9.
+//! Metadata enrichment's cache and engine — RFC-011 decisions 3, 5, 6 and 9 —
+//! and the MusicBrainz client of RFC-032 (`musicbrainz`).
 //!
 //! Every test points the engine at a fake Last.fm on a loopback listener of its
 //! own; the suite never reaches a real provider. The fake counts what it is
@@ -39,6 +40,7 @@ mod artist_info;
 mod banners;
 mod image_search;
 mod lastfm;
+mod musicbrainz;
 mod portraits;
 mod similar_songs;
 
