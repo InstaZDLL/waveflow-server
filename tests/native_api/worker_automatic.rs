@@ -111,3 +111,30 @@ async fn auto_waits_for_musicbrainz_and_for_the_policy() {
     fx.approve_automatically().await;
     assert_eq!(fx.job(&job).await["state"], "queued");
 }
+
+#[tokio::test]
+async fn auto_passes_over_an_edition_musicbrainz_cannot_answer() {
+    let fx = jobs_fixture().await;
+    fx.set_policy("auto").await;
+    // The oldest waiting edition gets no usable answer, now or later.
+    fx.catalogue.set(release(1), Reply::Status(503));
+    let stuck = fx
+        .ask(&fx.listener, group(1), Some(release(1)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    let next = fx
+        .ask(&fx.listener, group(2), Some(release(2)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    assert_eq!(fx.approve_automatically().await, 1);
+    assert_eq!(
+        fx.job(stuck["job"]["id"].as_str().unwrap()).await["state"],
+        "pending"
+    );
+    assert_eq!(
+        fx.job(next["job"]["id"].as_str().unwrap()).await["state"],
+        "queued"
+    );
+}

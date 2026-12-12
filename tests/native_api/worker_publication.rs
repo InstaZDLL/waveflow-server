@@ -557,3 +557,58 @@ async fn an_abandoned_publication_deletes_its_own_files_and_no_others() {
         .assert_status(StatusCode::CONFLICT)
         .await;
 }
+
+#[tokio::test]
+async fn abandoning_spares_a_file_another_publication_counts_on() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    // Two jobs deliver the same first file; each stops on its second.
+    let mut blocked = Vec::new();
+    for (n, second) in [(1, 520), (2, 560)] {
+        let (job, attempt) = fx.claimed(n).await;
+        let shared = staged_one(&fx, &job, &attempt, 300).await;
+        let other = staged_one(&fx, &job, &attempt, second).await;
+        std::fs::create_dir_all(fx.final_path(&other).await).unwrap();
+        let shared_path = fx.final_path(&shared).await;
+        fx.succeed(&job, &attempt, &[(1, &shared), (2, &other)])
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+        fx.publish(false).await;
+        assert_eq!(
+            fx.job(&job).await["publication_blocked"],
+            "final_path_taken"
+        );
+        blocked.push((job, shared_path));
+    }
+    // The first moved the shared file into place; the second found it there.
+    let (first, shared_path) = &blocked[0];
+    assert_eq!(shared_path, &blocked[1].1);
+    fx.publication(first, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(shared_path.is_file());
+}
+
+#[tokio::test]
+async fn abandoning_keeps_a_file_replaced_since_the_move() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert!(moved.is_file());
+    // Someone else's bytes at the path the job moved its file to.
+    std::fs::write(&moved, b"put there since").unwrap();
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(std::fs::read(&moved).unwrap(), b"put there since");
+}

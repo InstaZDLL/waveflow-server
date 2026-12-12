@@ -2177,8 +2177,10 @@ stops the publication. The job stays `publishing`, with
 visible and nothing that was there before is overwritten or deleted. It is
 tried again at every boot. The owner or a manager can **retry** it once the
 cause is gone, which publishes the whole manifest in the background, or
-**abandon** it: the files the publication moved are deleted, unless a track of
-the library holds one by now, its staged files go with them, and the job ends
+**abandon** it: the files the publication moved are deleted while they still
+hold the delivered bytes and nothing else counts on them (a track of the
+library, another publication of the same bytes, a member's upload of them),
+its staged files go with them, and the job ends
 `failed` with `error_code` `publication_abandoned` and the reason in
 `error_detail`. A file that will not go answers **503** and leaves the job
 blocked: abandon again. Both answer **409** `conflict` for a job that is not

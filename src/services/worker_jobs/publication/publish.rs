@@ -55,15 +55,30 @@ impl DomainServices {
     /// Publishes, in the background, every job waiting in `publishing`, and
     /// the blocked ones too when `blocked_too` — at boot, where RFC-033 tries
     /// them again. A pass already running is left to finish: the sweep's next
-    /// tick takes what it missed.
+    /// tick takes what it missed, and the blocked ones too until a pass over
+    /// them has completed.
     pub(in crate::services) fn spawn_publications(&self, blocked_too: bool) {
+        use std::sync::atomic::Ordering;
+        if blocked_too {
+            self.publications.blocked_owed.store(true, Ordering::SeqCst);
+        }
         let Ok(running) = self.publications.running.clone().try_lock_owned() else {
             return;
         };
+        let blocked_too = self.publications.blocked_owed.load(Ordering::SeqCst);
         let services = self.clone();
         tokio::spawn(async move {
-            if let Err(error) = services.publish_waiting(blocked_too).await {
-                tracing::warn!(%error, "could not publish what the workers delivered");
+            match services.publish_waiting(blocked_too).await {
+                Ok(_) if blocked_too => {
+                    services
+                        .publications
+                        .blocked_owed
+                        .store(false, Ordering::SeqCst);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "could not publish what the workers delivered");
+                }
             }
             drop(running);
         });
@@ -131,22 +146,28 @@ impl DomainServices {
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
 
-        // Every file to its final path first. Each rename is recorded as it
-        // is made, so abandoning the job later deletes those and no others.
+        // Every file to its final path first. A move is recorded before it is
+        // made, so a stop between the two still leaves the file this job's to
+        // take back: abandoning deletes those whose bytes are still the
+        // delivered ones, and nothing that was already there.
         for entry in &staged {
+            let free = match tokio::fs::symlink_metadata(root.join(&entry.relative_path)).await {
+                Ok(_) => false,
+                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            };
+            if free {
+                let _writer = self.db.writer_guard().await;
+                sqlx::query(
+                    "UPDATE worker_publication_file SET renamed = 1 \
+                     WHERE job_id = ? AND track_mbid = ?",
+                )
+                .bind(job_id.to_string())
+                .bind(&entry.track_mbid)
+                .execute(self.db.pool())
+                .await?;
+            }
             match place(&root, entry).await {
-                Ok(Placed::Renamed) => {
-                    let _writer = self.db.writer_guard().await;
-                    sqlx::query(
-                        "UPDATE worker_publication_file SET renamed = 1 \
-                         WHERE job_id = ? AND track_mbid = ?",
-                    )
-                    .bind(job_id.to_string())
-                    .bind(&entry.track_mbid)
-                    .execute(self.db.pool())
-                    .await?;
-                }
-                Ok(Placed::Found) => {}
+                Ok(Placed::Renamed | Placed::Found) => {}
                 Err(blocked) => {
                     self.block_publication(job_id, blocked, &entry.track_mbid)
                         .await?;

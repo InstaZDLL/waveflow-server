@@ -277,6 +277,7 @@ impl DomainServices {
         page: Page,
     ) -> Result<RequestPage, ServiceError> {
         let (after_at, after_id) = page.after_bounds();
+        let mut read = self.db.pool().begin().await?;
         let rows = sqlx::query(concat!(
             request_select!(),
             "WHERE r.user_id = ? \
@@ -291,17 +292,19 @@ impl DomainServices {
         .bind(after_at)
         .bind(after_id)
         .bind(page.limit + 1)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *read)
         .await?;
         let mut requests = rows
             .into_iter()
             .map(request_from_row)
             .collect::<Result<Vec<_>, _>>()?;
-        let mut connection = self.db.pool().acquire().await?;
-        for request in &mut requests {
-            request.job.delivery = delivery_of(&mut connection, request.job.id).await?;
-        }
         let next_cursor = page.next(&mut requests, |request| (request.created_at, request.id));
+        // In the same read as the jobs' states, so a job never shows a
+        // manifest its state says was not accepted yet.
+        for request in &mut requests {
+            request.job.delivery = delivery_of(&mut read, request.job.id).await?;
+        }
+        read.commit().await?;
         Ok(RequestPage {
             requests,
             next_cursor,

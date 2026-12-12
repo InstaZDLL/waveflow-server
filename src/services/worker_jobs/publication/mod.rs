@@ -66,6 +66,10 @@ pub struct JobDelivery {
 #[derive(Default)]
 pub(in crate::services) struct Publications {
     running: Arc<tokio::sync::Mutex<()>>,
+    /// A pass over the blocked publications is owed: set at boot, cleared by
+    /// the first pass that completes, so a boot pass that failed is taken up
+    /// again at the sweep's next tick.
+    blocked_owed: std::sync::atomic::AtomicBool,
 }
 
 /// What a job's manifest delivered, or `None` for a job no manifest was

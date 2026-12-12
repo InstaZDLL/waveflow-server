@@ -18,6 +18,11 @@ use super::*;
 /// tick takes the rest.
 const PASS: i64 = 50;
 
+/// How many editions in a row MusicBrainz may leave unanswered before a pass
+/// takes it for the service being out of reach rather than for those
+/// editions.
+const UNANSWERED_MAX: usize = 3;
+
 impl DomainServices {
     /// Approves, in the background, the jobs waiting in libraries that approve
     /// on their own. A pass already running is left to finish, and the next
@@ -55,6 +60,9 @@ impl DomainServices {
         .fetch_all(self.db.pool())
         .await?;
         let mut queued = 0;
+        // An answer the server cannot act on is about that edition; several
+        // in a row, about MusicBrainz, and the next tick tries again.
+        let mut unanswered = 0;
         for row in waiting {
             let job_id = parse_id(&row.try_get::<String, _>("id")?)?;
             let release = parse_id(&row.try_get::<String, _>("release_mbid")?)?;
@@ -64,20 +72,26 @@ impl DomainServices {
                 Ok(edition) => Ok(edition),
                 Err(JobError::EditionNotInGroup) => Err("edition_not_in_group"),
                 Err(JobError::Service(ServiceError::Invalid)) => Err("edition_unknown"),
-                // MusicBrainz cannot be asked now: the next tick tries again.
-                Err(JobError::CatalogueUnavailable) => break,
+                Err(JobError::CatalogueUnavailable) => {
+                    unanswered += 1;
+                    if unanswered == UNANSWERED_MAX {
+                        break;
+                    }
+                    continue;
+                }
                 Err(JobError::Service(error)) => return Err(error),
                 Err(_) => break,
             };
+            unanswered = 0;
             if self
                 .decide_automatically(job_id, release, group, decision)
                 .await?
             {
+                // At once: a claim waiting now takes it, whatever the rest
+                // of the pass meets.
+                self.wake_claims();
                 queued += 1;
             }
-        }
-        if queued > 0 {
-            self.wake_claims();
         }
         Ok(queued)
     }

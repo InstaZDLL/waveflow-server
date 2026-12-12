@@ -53,7 +53,8 @@ impl DomainServices {
     }
 
     /// Abandons a blocked publication: the files it moved to their final
-    /// paths are deleted, unless a track of the library holds one by now, and
+    /// paths are deleted while they hold the delivered bytes and nothing else
+    /// counts on them, and
     /// its staged files go with its sessions; the job ends `failed` with
     /// `publication_abandoned`. Nothing of it was ever visible.
     pub async fn abandon_publication(
@@ -64,29 +65,61 @@ impl DomainServices {
     ) -> Result<JobSummary, ServiceError> {
         // No publication runs while this one is taken apart.
         let _running = self.publications.running.clone().lock_owned().await;
-        let (root, moved) = {
-            let mut connection = self.db.pool().acquire().await?;
-            blocked_publication(&mut connection, actor_id, library_id, job_id).await?;
-            let root: String = sqlx::query_scalar("SELECT root_path FROM library WHERE id = ?")
-                .bind(library_id.to_string())
-                .fetch_one(&mut *connection)
-                .await?;
-            let moved: Vec<String> = sqlx::query_scalar(
-                "SELECT f.relative_path FROM worker_publication_file f \
-                 WHERE f.job_id = ? AND f.renamed = 1 \
-                   AND NOT EXISTS (SELECT 1 FROM track t \
-                                   WHERE t.library_id = ? AND t.relative_path = f.relative_path)",
-            )
-            .bind(job_id.to_string())
+        let now = now_ms();
+        // The gate is held from the check to the last deletion, so no track
+        // and no member's session for these bytes can appear in between: a
+        // member negotiating the same file now either opened its session
+        // before, and the file is kept, or brings its own bytes after.
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        let blocked = blocked_publication(&mut tx, actor_id, library_id, job_id).await?;
+        let root: String = sqlx::query_scalar("SELECT root_path FROM library WHERE id = ?")
             .bind(library_id.to_string())
-            .fetch_all(&mut *connection)
+            .fetch_one(&mut *tx)
             .await?;
-            (std::path::PathBuf::from(root), moved)
-        };
-        // The files first: one that will not go leaves the job blocked, and
-        // the owner or manager can abandon it again.
-        for relative in &moved {
-            match tokio::fs::remove_file(root.join(relative)).await {
+        let root = std::path::PathBuf::from(root);
+        // Only what this publication moved there itself, and only while
+        // nothing else counts on it: a track of the library, another job
+        // publishing the same bytes, or a member's upload of them.
+        let moved: Vec<(String, String)> = sqlx::query_as(
+            "SELECT f.relative_path, f.full_hash FROM worker_publication_file f \
+             WHERE f.job_id = ?1 AND f.renamed = 1 \
+               AND NOT EXISTS (SELECT 1 FROM track t \
+                               WHERE t.library_id = ?2 AND t.relative_path = f.relative_path) \
+               AND NOT EXISTS (SELECT 1 FROM worker_publication_file o \
+                               JOIN worker_job oj ON oj.id = o.job_id \
+                               WHERE oj.library_id = ?2 AND oj.state = 'publishing' \
+                                 AND o.job_id <> f.job_id AND o.relative_path = f.relative_path) \
+               AND NOT EXISTS (SELECT 1 FROM upload_session u \
+                               WHERE u.library_id = ?2 AND u.declared_hash = f.full_hash)",
+        )
+        .bind(job_id.to_string())
+        .bind(library_id.to_string())
+        .fetch_all(&mut *tx)
+        .await?;
+        // The files first: one that will not go leaves the job blocked, the
+        // transaction unwritten, and the owner or manager can abandon it
+        // again.
+        for (relative, full_hash) in &moved {
+            let path = root.join(relative);
+            // Only the bytes delivered: a file put there since is not this
+            // publication's, and a move recorded but never made left none.
+            let hashed = {
+                let path = path.clone();
+                tokio::task::spawn_blocking(move || waveflow_core::scanner::hash_file_full(&path))
+                    .await
+                    .map_err(|_| ServiceError::Unavailable)?
+            };
+            match hashed {
+                Ok(hash) if &hash == full_hash => {}
+                Ok(_) => continue,
+                Err(_) if !path.is_file() => continue,
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "cannot read a file of an abandoned publication");
+                    return Err(ServiceError::Unavailable);
+                }
+            }
+            match tokio::fs::remove_file(&path).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
@@ -95,10 +128,6 @@ impl DomainServices {
                 }
             }
         }
-        let now = now_ms();
-        let _writer = self.db.writer_guard().await;
-        let mut tx = self.db.begin_write(&_writer).await?;
-        let blocked = blocked_publication(&mut tx, actor_id, library_id, job_id).await?;
         sqlx::query(
             "UPDATE worker_job SET state = 'failed', error_code = 'publication_abandoned', \
                error_detail = ?, publication_blocked = NULL, publication_blocked_at = NULL, \
