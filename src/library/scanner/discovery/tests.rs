@@ -316,3 +316,41 @@ fn a_link_never_reaches_a_workers_staged_files() {
     );
     assert_eq!(walk.skipped_links, 2);
 }
+
+/// The staging folder may itself be a link, to a folder elsewhere in the
+/// root: a link to that folder leads among the staged files all the same.
+#[test]
+fn a_link_reaches_no_staged_file_through_a_linked_staging_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    let managed = root.join(crate::services::uploads::MANAGED_DIR);
+    let stash = root.join(".stash");
+    std::fs::create_dir_all(&managed).unwrap();
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::write(stash.join("Staged.wav"), b"x").unwrap();
+    if !(link(
+        &stash,
+        &managed.join(crate::services::uploads::DELIVERY_DIR),
+    ) && link(&stash, &root.join("Alias")))
+    {
+        eprintln!("skipped: this system will not let the test make a symbolic link");
+        return;
+    }
+    let walk = super::discover_audio(
+        &super::Reach {
+            root: &root,
+            follow_links: true,
+            link_roots: &[],
+            libraries: &[],
+            own_dirs: &crate::library::own_dirs::OwnDirs::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let found = names(&walk);
+    assert!(
+        found.iter().all(|name| !name.contains("Staged")),
+        "a staged file was read as music: {found:?}"
+    );
+    assert_eq!(walk.skipped_links, 1);
+}

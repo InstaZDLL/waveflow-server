@@ -184,10 +184,14 @@ pub(super) struct Reach<'a> {
 impl Reach<'_> {
     /// Whether `target`, a canonical path, lies among a worker's files waiting
     /// to be published (RFC-033): its name keeps the walk out, and a link to
-    /// it, or to one of its files, must not let the walk in.
+    /// it, or to one of its files, must not let the walk in. Compared with the
+    /// folder as written and as resolved, since a link may stand for the
+    /// folder, or for the managed one above it.
     fn is_staged(&self, target: &Path) -> bool {
         use crate::services::uploads::{DELIVERY_DIR, MANAGED_DIR};
-        target.starts_with(self.root.join(MANAGED_DIR).join(DELIVERY_DIR))
+        let staging = self.root.join(MANAGED_DIR).join(DELIVERY_DIR);
+        target.starts_with(&staging)
+            || fs::canonicalize(&staging).is_ok_and(|resolved| target.starts_with(resolved))
     }
 
     /// Whether a followed link may lead to `target`, a canonical path.

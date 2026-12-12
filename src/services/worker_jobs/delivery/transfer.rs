@@ -150,10 +150,13 @@ impl DomainServices {
         {
             return Err(self.settle_refusal(tx, error).await);
         }
+        // Closed while the bytes were written — a grant withdrawn and given
+        // back — it is gone, whatever the check above found.
+        session_row(&mut tx, worker, session_id).await?;
         let received = session.received_bytes + expected;
         let moved = sqlx::query(
             "UPDATE worker_upload_session SET next_chunk = ?, received_bytes = ? \
-             WHERE id = ? AND next_chunk = ? AND staged_at IS NULL",
+             WHERE id = ? AND next_chunk = ? AND staged_at IS NULL AND closed_at IS NULL",
         )
         .bind(index + 1)
         .bind(received)
@@ -248,9 +251,12 @@ impl DomainServices {
         {
             return Err(self.settle_refusal(tx, error).await);
         }
+        // As for a fragment: closed while the file was read, it stages nothing.
+        session_row(&mut tx, worker, session_id).await?;
         sqlx::query(
             "UPDATE worker_upload_session SET staged_at = ? \
-             WHERE id = ? AND staged_at IS NULL AND received_bytes = declared_size",
+             WHERE id = ? AND staged_at IS NULL AND received_bytes = declared_size \
+               AND closed_at IS NULL",
         )
         .bind(now)
         .bind(session_id.to_string())

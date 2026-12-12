@@ -174,6 +174,17 @@ fn lofty_failure(error: lofty::error::FileParseError) -> ReadFailure {
     ReadFailure::Content(format!("lofty: {error}"))
 }
 
+/// A failure the DSD parser reported, by the same rule as lofty's.
+fn dsd_failure(error: waveflow_core::audio_format::dsd::parser::DsdError) -> ReadFailure {
+    use waveflow_core::audio_format::dsd::parser::DsdError;
+    match &error {
+        DsdError::Io(io) if io.kind() != std::io::ErrorKind::UnexpectedEof => {
+            ReadFailure::Disk(format!("dsd: {error}"))
+        }
+        _ => ReadFailure::Content(format!("dsd: {error}")),
+    }
+}
+
 pub(crate) fn extract_file(path: &Path, artwork_dir: &Path) -> Result<CatalogTrackInput, String> {
     read_file(path, artwork_dir).map_err(|failure| failure.to_string())
 }
@@ -333,9 +344,9 @@ fn extract_dsd(
         .to_ascii_lowercase();
     let mut file = fs::File::open(path).map_err(|e| ReadFailure::Disk(e.to_string()))?;
     let layout = if ext == "dsf" {
-        parse_dsf(&mut file).map_err(|e| ReadFailure::Content(e.to_string()))?
+        parse_dsf(&mut file).map_err(dsd_failure)?
     } else {
-        parse_dff(&mut file).map_err(|e| ReadFailure::Content(e.to_string()))?
+        parse_dff(&mut file).map_err(dsd_failure)?
     };
     let meta = read_metadata(&mut file, layout.container).unwrap_or_default();
     let codec = layout

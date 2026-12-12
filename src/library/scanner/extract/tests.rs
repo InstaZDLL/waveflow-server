@@ -269,4 +269,12 @@ fn a_read_failure_names_the_disk_or_the_file() {
         matches!(failure, Err(ReadFailure::Content(_))),
         "{failure:?}"
     );
+    // The same for the DSD parser: its header cut short.
+    let truncated = temp.path().join("truncated.dsf");
+    std::fs::write(&truncated, b"DSD \x1c\0").unwrap();
+    let failure = read_file(&truncated, &artwork);
+    assert!(
+        matches!(failure, Err(ReadFailure::Content(_))),
+        "{failure:?}"
+    );
 }
