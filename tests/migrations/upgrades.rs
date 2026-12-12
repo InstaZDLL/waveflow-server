@@ -268,6 +268,36 @@ async fn every_released_schema_upgrades_with_the_rows_it_was_holding() {
             Some((waveflow_server::media::OutputFormat::Opus, 96)),
             "{tag}"
         );
+
+        // A queue saved before the revision existed reads as revision 1, not
+        // as the 0 that means "no queue": a write naming 0 would otherwise
+        // replace it as though it were not there (#515).
+        let queue = state
+            .services
+            .queue(account)
+            .await
+            .expect("queue")
+            .unwrap_or_else(|| panic!("{tag}: the queue did not survive"));
+        assert_eq!(
+            (queue.revision, queue.songs.len()),
+            (1, 1),
+            "{tag}: the queue's revision"
+        );
+        assert!(matches!(
+            state
+                .services
+                .save_queue_with_context(
+                    account,
+                    &[],
+                    None,
+                    0,
+                    None,
+                    Some(0),
+                    waveflow_server::storage::sync::MutationContext::server_generated(),
+                )
+                .await,
+            Err(waveflow_server::services::ServiceError::QueueRevisionMoved)
+        ));
         let mut connection = state.db.pool().acquire().await.expect("connection");
         assert_eq!(
             count(

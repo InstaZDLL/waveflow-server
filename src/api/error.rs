@@ -80,6 +80,10 @@ pub enum ApiError {
     /// The account has sent the radio directory as many questions as an hour
     /// allows; what this server already holds is still answered.
     DirectoryBudgetSpent,
+    /// A queue write named the revision it replaces, and the queue has moved
+    /// since (RFC-033 decision 8): nothing was written, and the client reads
+    /// the queue again before deciding what to write.
+    QueueRevisionMoved,
     /// A job operation refused for a reason of its own (RFC-033 decisions 4
     /// and 5), each with its own code so a worker or a client can act on it.
     Job(JobRefusal),
@@ -250,6 +254,11 @@ impl IntoResponse for ApiError {
                 "radio_directory_station_changed",
                 "The station changed in the directory; find it again",
             ),
+            Self::QueueRevisionMoved => (
+                StatusCode::PRECONDITION_FAILED,
+                "queue_revision_moved",
+                "The queue changed since the revision this write names; read it again",
+            ),
             Self::DirectoryBudgetSpent => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "radio_directory_budget_spent",
@@ -375,6 +384,7 @@ pub(super) fn service_error(error: crate::services::ServiceError) -> ApiError {
         ServiceError::Conflict => ApiError::Conflict,
         ServiceError::Busy => ApiError::TooManyRequests,
         ServiceError::RoleManagedByProvider => ApiError::RoleManagedByProvider,
+        ServiceError::QueueRevisionMoved => ApiError::QueueRevisionMoved,
         ServiceError::Unavailable => ApiError::Unavailable,
         ServiceError::Database(error) => db_error(error),
         ServiceError::Security(error) => {

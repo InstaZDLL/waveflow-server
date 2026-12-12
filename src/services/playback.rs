@@ -305,11 +305,25 @@ impl DomainServices {
             current,
             position_ms,
             client,
+            None,
             MutationContext::server_generated(),
         )
         .await
     }
 
+    /// Replaces the account's queue, the one implementation behind the native
+    /// route and Subsonic's `savePlayQueue`.
+    ///
+    /// `expected_revision` is the precondition of RFC-033 decision 8: when it
+    /// is given and the stored queue's revision is another, nothing is written
+    /// and [`ServiceError::QueueRevisionMoved`] answers. No stored queue is
+    /// revision `0`. Without it the write replaces whatever is stored, as
+    /// every write did before the revision existed. Either way a write that
+    /// lands moves the revision by exactly one.
+    ///
+    /// The precondition is checked after the operation is claimed, so a
+    /// replayed operation answers what it answered the first time even though
+    /// its own write has since moved the revision past the one it names.
     #[allow(clippy::too_many_arguments)]
     pub async fn save_queue_with_context(
         &self,
@@ -318,18 +332,21 @@ impl DomainServices {
         current: Option<Uuid>,
         position_ms: i64,
         client: Option<&str>,
+        expected_revision: Option<i64>,
         context: MutationContext,
     ) -> Result<(), ServiceError> {
-        let intent = MutationIntent::new(
-            "save",
-            &format!("queue:{user_id}"),
-            &serde_json::json!({
-                "track_ids": ids,
-                "current": current,
-                "position_ms": position_ms,
-                "client": client,
-            }),
-        );
+        let mut intent_payload = serde_json::json!({
+            "track_ids": ids,
+            "current": current,
+            "position_ms": position_ms,
+            "client": client,
+        });
+        // Only when given: an operation sent without a revision keeps the
+        // intent it had before the field existed, so its replay still matches.
+        if let Some(revision) = expected_revision {
+            intent_payload["revision"] = revision.into();
+        }
+        let intent = MutationIntent::new("save", &format!("queue:{user_id}"), &intent_payload);
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         if let OperationClaim::Replayed(receipt) = self
@@ -344,8 +361,19 @@ impl DomainServices {
         if ids.len() > MAX_QUEUE_TRACKS {
             return Err(ServiceError::Invalid);
         }
-        if position_ms < 0 {
+        if position_ms < 0 || expected_revision.is_some_and(|revision| revision < 0) {
             return Err(ServiceError::Invalid);
+        }
+        if let Some(expected) = expected_revision {
+            let stored =
+                sqlx::query_scalar::<_, i64>("SELECT revision FROM play_queue WHERE user_id=?")
+                    .bind(user_id.to_string())
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .unwrap_or(0);
+            if stored != expected {
+                return Err(ServiceError::QueueRevisionMoved);
+            }
         }
         // A track whose file went is left out rather than refused: the client
         // keeps it in the queue it holds, and refusing the whole queue left it
@@ -364,8 +392,20 @@ impl DomainServices {
             current => (current, position_ms),
         };
         let ids = ids.as_slice();
-        sqlx::query("INSERT INTO play_queue (user_id, current_track_id, position_ms, changed_by, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET current_track_id=excluded.current_track_id, position_ms=excluded.position_ms, changed_by=excluded.changed_by, updated_at=excluded.updated_at")
-            .bind(user_id.to_string()).bind(current.map(|id| id.to_string())).bind(position_ms).bind(client).bind(now_ms()).execute(&mut *tx).await?;
+        let revision = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO play_queue (user_id, current_track_id, position_ms, changed_by, updated_at, revision) \
+             VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT (user_id) DO UPDATE SET \
+             current_track_id=excluded.current_track_id, position_ms=excluded.position_ms, \
+             changed_by=excluded.changed_by, updated_at=excluded.updated_at, \
+             revision=play_queue.revision+1 RETURNING revision",
+        )
+        .bind(user_id.to_string())
+        .bind(current.map(|id| id.to_string()))
+        .bind(position_ms)
+        .bind(client)
+        .bind(now_ms())
+        .fetch_one(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM play_queue_track WHERE user_id=?")
             .bind(user_id.to_string())
             .execute(&mut *tx)
@@ -395,6 +435,7 @@ impl DomainServices {
                     "current": current,
                     "position_ms": position_ms,
                     "client": client,
+                    "revision": revision,
                 }),
                 Some(user_id),
             )
@@ -405,8 +446,13 @@ impl DomainServices {
     }
 
     pub async fn queue(&self, user_id: Uuid) -> Result<Option<QueueItem>, ServiceError> {
-        let mut connection = self.db.pool().acquire().await?;
-        self.queue_on(&mut connection, user_id).await
+        // One snapshot for the row and its tracks: read apart, a write landing
+        // in between answered the new tracks under the old revision, and the
+        // revision then named a queue nobody was shown.
+        let mut read = self.db.pool().begin().await?;
+        let queue = self.queue_on(&mut read, user_id).await?;
+        read.commit().await?;
+        Ok(queue)
     }
 
     pub(super) async fn queue_on(
@@ -414,7 +460,7 @@ impl DomainServices {
         connection: &mut SqliteConnection,
         user_id: Uuid,
     ) -> Result<Option<QueueItem>, ServiceError> {
-        let row = sqlx::query("SELECT current_track_id, position_ms, changed_by, updated_at FROM play_queue WHERE user_id=?")
+        let row = sqlx::query("SELECT current_track_id, position_ms, changed_by, updated_at, revision FROM play_queue WHERE user_id=?")
             .bind(user_id.to_string()).fetch_optional(&mut *connection).await?;
         let Some(row) = row else {
             return Ok(None);
@@ -443,6 +489,7 @@ impl DomainServices {
             position_ms: row.try_get("position_ms")?,
             changed_by: row.try_get("changed_by")?,
             updated_at: row.try_get("updated_at")?,
+            revision: row.try_get("revision")?,
             songs,
         }))
     }

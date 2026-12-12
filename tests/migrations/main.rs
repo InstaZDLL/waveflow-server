@@ -261,6 +261,16 @@ async fn seed_an_installation(connection: &mut SqliteConnection) {
                VALUES (?, ?, 1, 1000)",
             vec![ACCOUNT, TRACK],
         ),
+        (
+            "INSERT INTO play_queue (user_id, current_track_id, position_ms, changed_by, \
+                                     updated_at) \
+               VALUES (?, ?, 0, 'upgrade-client', 1000)",
+            vec![ACCOUNT, TRACK],
+        ),
+        (
+            "INSERT INTO play_queue_track (user_id, track_id, position) VALUES (?, ?, 0)",
+            vec![ACCOUNT, TRACK],
+        ),
     ] {
         let mut query = sqlx::query(statement);
         for bind in binds {

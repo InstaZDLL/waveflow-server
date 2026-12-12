@@ -21,6 +21,13 @@ pub struct SaveQueueRequest {
     #[serde(default)]
     pub position_ms: i64,
     pub client: Option<String>,
+    /// The revision of the queue this write replaces, as `GET /api/v2/queue`
+    /// gave it (`0` when it gave `null`), or one more than the revision a
+    /// write of this client named and saw succeed. When the stored queue's
+    /// revision is another, nothing is written and the answer is `412`
+    /// `queue_revision_moved`. Left out, the write replaces whatever is
+    /// stored, as it always did.
+    pub revision: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -127,7 +134,10 @@ pub async fn get_queue(
         .map_err(service_error)
 }
 
-#[utoipa::path(put, path = "/api/v2/queue", tag = "user-data", request_body = SaveQueueRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+/// Replaces the account's queue. 412 `queue_revision_moved` when the body
+/// names a `revision` and the stored queue has moved since: nothing was
+/// written, and the client reads the queue again before deciding.
+#[utoipa::path(put, path = "/api/v2/queue", tag = "user-data", request_body = SaveQueueRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "The operation id was used for another request", body = ErrorResponse), (status = 412, description = "The queue changed since the revision the body names", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn save_queue(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -143,6 +153,7 @@ pub async fn save_queue(
             request.current,
             request.position_ms,
             request.client.as_deref(),
+            request.revision,
             context,
         )
         .await

@@ -181,6 +181,10 @@ pub enum ServiceError {
     /// provider sets (RFC-031 decision 6).
     #[error("the role is managed by the identity provider")]
     RoleManagedByProvider,
+    /// A queue write named the revision it replaces, and the stored queue has
+    /// moved since (RFC-033 decision 8): nothing was written.
+    #[error("the queue changed since the revision the write names")]
+    QueueRevisionMoved,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]

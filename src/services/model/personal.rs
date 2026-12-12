@@ -116,6 +116,10 @@ pub struct QueueItem {
     pub position_ms: i64,
     pub changed_by: Option<String>,
     pub updated_at: i64,
+    /// How many times the queue has been written, from any surface: a write
+    /// that names it is refused once it has moved (RFC-033 decision 8). No
+    /// stored queue reads as `0`, so the first one saved is `1`.
+    pub revision: i64,
     pub songs: Vec<SongItem>,
 }
 
