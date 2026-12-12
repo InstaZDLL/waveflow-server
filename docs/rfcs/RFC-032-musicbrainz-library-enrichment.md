@@ -1,10 +1,12 @@
 # RFC-032 — Completing the library from MusicBrainz
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The pull requests are listed here as they
-  land, in [the order of the work](#the-order-of-the-work). The *Status* field
-  above never flips in this project; this line is the one that says what is
-  running.
+- **Implemented by**: step 1 (the settings, the client and the tables) in
+  [#517](https://github.com/InstaZDLL/waveflow-server/pull/517); the album
+  pass and everything after it are not built yet. The pull requests are listed
+  here as they land, in [the order of the work](#the-order-of-the-work). The
+  *Status* field above never flips in this project; this line is the one that
+  says what is running.
 - **Date**: 2026-12-11
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-002](RFC-002-waveflow-server-v2.md),
