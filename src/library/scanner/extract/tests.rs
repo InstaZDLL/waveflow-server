@@ -242,6 +242,27 @@ fn sidecar_lyrics_that_are_not_utf8_are_read_in_their_own_encoding() {
     assert_eq!(read_sidecar(&marked).as_deref(), Some("[00:01]marked"));
 }
 
+/// An I/O error the file's own bytes caused is the file's: a seek or a read
+/// its offsets made impossible, or its end arriving early.
+#[test]
+fn only_an_error_the_disk_made_is_the_disks() {
+    use std::io::{Error, ErrorKind};
+    for kind in [
+        ErrorKind::UnexpectedEof,
+        ErrorKind::InvalidInput,
+        ErrorKind::InvalidData,
+    ] {
+        assert!(!super::disk_error(&Error::from(kind)), "{kind:?}");
+    }
+    for kind in [
+        ErrorKind::PermissionDenied,
+        ErrorKind::NotFound,
+        ErrorKind::Other,
+    ] {
+        assert!(super::disk_error(&Error::from(kind)), "{kind:?}");
+    }
+}
+
 /// A failed read says whose fault it is: a file the system will not hand
 /// over is the disk's, and may read on a second try; a file whose bytes do
 /// not parse is the file's, truncated ones included, and never will.

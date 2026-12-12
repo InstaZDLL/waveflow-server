@@ -159,13 +159,25 @@ impl From<super::chapter_guard::Refusal> for ReadFailure {
     }
 }
 
-/// A failure lofty reported, by what caused it: an I/O error is the disk's,
-/// unless it is the end of the file arriving early — a truncated file.
+/// Whether an I/O error a parser met is the disk's. Not the end of the file
+/// arriving early — a truncated file — nor a seek or a read the file's own
+/// offsets and sizes made impossible: those are the file's, and reading it
+/// again would meet them again.
+fn disk_error(error: &std::io::Error) -> bool {
+    !matches!(
+        error.kind(),
+        std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::InvalidInput
+            | std::io::ErrorKind::InvalidData
+    )
+}
+
+/// A failure lofty reported, by what caused it ([`disk_error`]).
 fn lofty_failure(error: lofty::error::FileParseError) -> ReadFailure {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&error);
     while let Some(cause) = source {
         if let Some(io) = cause.downcast_ref::<std::io::Error>() {
-            if io.kind() != std::io::ErrorKind::UnexpectedEof {
+            if disk_error(io) {
                 return ReadFailure::Disk(format!("lofty: {error}: {io}"));
             }
         }
@@ -178,9 +190,7 @@ fn lofty_failure(error: lofty::error::FileParseError) -> ReadFailure {
 fn dsd_failure(error: waveflow_core::audio_format::dsd::parser::DsdError) -> ReadFailure {
     use waveflow_core::audio_format::dsd::parser::DsdError;
     match &error {
-        DsdError::Io(io) if io.kind() != std::io::ErrorKind::UnexpectedEof => {
-            ReadFailure::Disk(format!("dsd: {error}"))
-        }
+        DsdError::Io(io) if disk_error(io) => ReadFailure::Disk(format!("dsd: {error}")),
         _ => ReadFailure::Content(format!("dsd: {error}")),
     }
 }
