@@ -166,8 +166,22 @@ impl DomainServices {
                 .execute(self.db.pool())
                 .await?;
             }
-            match place(&root, entry).await {
-                Ok(Placed::Renamed | Placed::Found) => {}
+            let placed = place(&root, entry).await;
+            if free && !matches!(placed, Ok(Placed::Renamed)) {
+                // Free when looked at, yet this job did not move its file
+                // there: whatever is there now is someone else's.
+                let _writer = self.db.writer_guard().await;
+                sqlx::query(
+                    "UPDATE worker_publication_file SET renamed = 0 \
+                     WHERE job_id = ? AND track_mbid = ?",
+                )
+                .bind(job_id.to_string())
+                .bind(&entry.track_mbid)
+                .execute(self.db.pool())
+                .await?;
+            }
+            match placed {
+                Ok(_) => {}
                 Err(blocked) => {
                     self.block_publication(job_id, blocked, &entry.track_mbid)
                         .await?;
