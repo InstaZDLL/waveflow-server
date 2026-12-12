@@ -592,9 +592,8 @@ async fn an_attempt_reported_leaves_nothing_staged() {
     .await
     .assert_status(StatusCode::OK)
     .await;
-    // Over at once: no call acts on the session again, and its file goes
-    // without waiting for the sweep.
-    fx.assert_over(&id, "worker_attempt_ended").await;
+    // Its file goes without waiting for the sweep, and without another call:
+    // asking about the session would set the cleanup off itself.
     fx.cleared().await;
     assert!(!fx.delivered(&id, "flac").exists());
     assert_eq!(fx.sessions().await, 0);
@@ -614,8 +613,52 @@ async fn a_job_cancelled_mid_delivery_clears_what_was_staged() {
         .await
         .assert_status(StatusCode::OK)
         .await;
-    fx.assert_over(&id, "worker_job_stopped").await;
     fx.cleared().await;
+    assert!(!fx.delivered(&id, "flac").exists());
+    fx.session_state(&id)
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .await;
+}
+
+#[tokio::test]
+async fn a_session_is_over_as_soon_as_its_attempt_is() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let id = staged_one(&fx, &job, &attempt, 375).await;
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/worker/jobs/{job}/report"),
+        &fx.worker_token,
+        Some(serde_json::json!({"attempt_id": attempt, "outcome": "failed", "error_code": "internal"})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    // Whether or not the cleanup got there first, nothing acts on it.
+    fx.assert_over(&id, "worker_attempt_ended").await;
+    fx.chunk(&id, 0, &[0; 10]).await;
+    fx.cleared().await;
+}
+
+#[tokio::test]
+async fn a_replaced_attempt_leaves_nothing_behind_on_a_job_still_held() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let id = staged_one(&fx, &job, &attempt, 425).await;
+    // Another attempt holds the job, which never left `delivering`: what the
+    // first one staged is no one's any more.
+    sqlx::query("UPDATE worker_job SET attempt_id = ? WHERE id = ?")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&job)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(fx.job(&job).await["state"], "delivering");
+    assert_eq!(fx.state.services.sweep_deliveries().await.unwrap(), 1);
     assert!(!fx.delivered(&id, "flac").exists());
     assert_eq!(fx.sessions().await, 0);
 }
