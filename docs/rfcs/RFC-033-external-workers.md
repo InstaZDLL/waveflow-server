@@ -10,7 +10,8 @@
   [#516](https://github.com/InstaZDLL/waveflow-server/pull/516). Step 3,
   delivery, lands in two halves: the first — the edition read from
   MusicBrainz, sessions bound to the attempt, the shared ceiling, staging and
-  what clears it — is the pull request of the branch `feat/worker-delivery`;
+  what clears it — is
+  [#518](https://github.com/InstaZDLL/waveflow-server/pull/518);
   the manifest, the publication and the `auto` policy are still to come, as
   are the steps after them. The *Status* field above never flips
   in this project; this line is the one that says what is running.
