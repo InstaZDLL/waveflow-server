@@ -13,7 +13,10 @@
   what clears it — is
   [#518](https://github.com/InstaZDLL/waveflow-server/pull/518);
   the manifest, the publication and the `auto` policy are still to come, as
-  are the steps after them. The *Status* field above never flips
+  are the steps after them. The queue's revision of decision 8, which the
+  native route returns and accepts, is
+  [#520](https://github.com/InstaZDLL/waveflow-server/pull/520);
+  `account:queue` itself is still to come. The *Status* field above never flips
   in this project; this line is the one that says what is running.
 - **Date**: 2026-12-11
 - **Authors**: the WaveFlow project
