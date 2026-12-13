@@ -60,7 +60,8 @@ pub struct JobSummary {
     /// Once a manifest was accepted: what it delivered of the edition.
     pub delivery: Option<JobDelivery>,
     /// Why a publication stopped, while the job stays `publishing`:
-    /// `final_path_taken`, `file_missing`, `unreadable` or `disk_error`.
+    /// `final_path_taken`, `file_missing`, `unreadable`, `file_changed`,
+    /// `disk_error` or `server_error`.
     /// `null` while it runs or once it is done.
     pub publication_blocked: Option<String>,
     pub publication_blocked_at: Option<i64>,

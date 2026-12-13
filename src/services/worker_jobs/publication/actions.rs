@@ -65,6 +65,52 @@ impl DomainServices {
     ) -> Result<JobSummary, ServiceError> {
         // No publication runs while this one is taken apart.
         let _running = self.publications.running.clone().lock_owned().await;
+        // Read before the gate, as a member's commit and the publication
+        // read theirs: hashing what a release delivered takes the time of
+        // its size, and every write of the instance would wait behind it.
+        // `Some` is a file still holding the delivered bytes, as it stood
+        // when read; `None`, one that is absent or holds others.
+        let (root, candidates) = {
+            let mut connection = self.db.pool().acquire().await?;
+            blocked_publication(&mut connection, actor_id, library_id, job_id).await?;
+            let root: String = sqlx::query_scalar("SELECT root_path FROM library WHERE id = ?")
+                .bind(library_id.to_string())
+                .fetch_one(&mut *connection)
+                .await?;
+            let candidates = moved_files(&mut connection, library_id, job_id, now_ms()).await?;
+            (std::path::PathBuf::from(root), candidates)
+        };
+        let mut read: std::collections::HashMap<String, Option<Stamp>> =
+            std::collections::HashMap::new();
+        for (relative, full_hash) in candidates {
+            let path = root.join(&relative);
+            let stood = match tokio::fs::symlink_metadata(&path).await {
+                Ok(meta) => stamp(&meta),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    read.insert(relative, None);
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "cannot look at a file of an abandoned publication");
+                    return Err(ServiceError::Unavailable);
+                }
+            };
+            let hashed =
+                tokio::task::spawn_blocking(move || waveflow_core::scanner::hash_file_full(&path))
+                    .await
+                    .map_err(|_| ServiceError::Unavailable)?;
+            match hashed {
+                Ok(hash) => read.insert(relative, (hash == full_hash).then_some(stood)),
+                // Gone between the look and the read.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    read.insert(relative, None)
+                }
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "cannot read a file of an abandoned publication");
+                    return Err(ServiceError::Unavailable);
+                }
+            };
+        }
         let now = now_ms();
         // The gate is held from the check to the last deletion, so no track
         // and no member's session for these bytes can appear in between: a
@@ -73,34 +119,7 @@ impl DomainServices {
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         let blocked = blocked_publication(&mut tx, actor_id, library_id, job_id).await?;
-        let root: String = sqlx::query_scalar("SELECT root_path FROM library WHERE id = ?")
-            .bind(library_id.to_string())
-            .fetch_one(&mut *tx)
-            .await?;
-        let root = std::path::PathBuf::from(root);
-        // Only what this publication moved there itself, and only while
-        // nothing else counts on it: a track of the library, another job
-        // publishing the same bytes, or a member's upload of them still
-        // running. An expired one is the sweep's, which spares a file a
-        // publication holds: whichever of the two lets go last deletes it.
-        let moved: Vec<(String, String)> = sqlx::query_as(
-            "SELECT f.relative_path, f.full_hash FROM worker_publication_file f \
-             WHERE f.job_id = ?1 AND f.renamed = 1 \
-               AND NOT EXISTS (SELECT 1 FROM track t \
-                               WHERE t.library_id = ?2 AND t.relative_path = f.relative_path) \
-               AND NOT EXISTS (SELECT 1 FROM worker_publication_file o \
-                               JOIN worker_job oj ON oj.id = o.job_id \
-                               WHERE oj.library_id = ?2 AND oj.state = 'publishing' \
-                                 AND o.job_id <> f.job_id AND o.relative_path = f.relative_path) \
-               AND NOT EXISTS (SELECT 1 FROM upload_session u \
-                               WHERE u.library_id = ?2 AND u.declared_hash = f.full_hash \
-                                 AND u.expires_at > ?3)",
-        )
-        .bind(job_id.to_string())
-        .bind(library_id.to_string())
-        .bind(now)
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = moved_files(&mut tx, library_id, job_id, now).await?;
         // A file this publication moved that another one, publishing the same
         // bytes, found in place: taking it back becomes that one's charge.
         sqlx::query(
@@ -145,25 +164,24 @@ impl DomainServices {
             // Only the bytes delivered: a file put there since is not this
             // publication's, and a move recorded but never made left none.
             // Absent is the one failure that means nothing to delete.
-            match tokio::fs::symlink_metadata(&path).await {
-                Ok(_) => {}
+            let stands = match tokio::fs::symlink_metadata(&path).await {
+                Ok(meta) => stamp(&meta),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => {
                     tracing::warn!(%error, job = %job_id, "cannot look at a file of an abandoned publication");
                     return Err(ServiceError::Unavailable);
                 }
-            }
-            let hashed = {
-                let path = path.clone();
-                tokio::task::spawn_blocking(move || waveflow_core::scanner::hash_file_full(&path))
-                    .await
-                    .map_err(|_| ServiceError::Unavailable)?
             };
-            match hashed {
-                Ok(hash) if &hash == full_hash => {}
-                Ok(_) => continue,
-                Err(error) => {
-                    tracing::warn!(%error, job = %job_id, "cannot read a file of an abandoned publication");
+            match read.get(relative) {
+                // The file that was read, untouched since.
+                Some(Some(stood)) if *stood == stands => {}
+                // Other bytes, or a file that came or changed after the
+                // read: not this publication's to delete.
+                Some(_) => continue,
+                // Become this job's to take back while the others were
+                // read, and never read itself: abandoning again reads it.
+                None => {
+                    tracing::warn!(job = %job_id, "a publication's files changed hands while it was abandoned");
                     return Err(ServiceError::Unavailable);
                 }
             }
@@ -216,6 +234,47 @@ impl DomainServices {
         self.spawn_delivery_cleanup();
         Ok(job)
     }
+}
+
+/// A file as it stood when looked at: its length and when it was written.
+/// Enough to tell, under the gate, that the file hashed before it is the one
+/// still there, without reading it again.
+type Stamp = (u64, Option<std::time::SystemTime>);
+
+fn stamp(meta: &std::fs::Metadata) -> Stamp {
+    (meta.len(), meta.modified().ok())
+}
+
+/// The files `job_id` moved to their final paths that nothing else counts
+/// on, with the hash each was delivered under. Only what this publication
+/// moved there itself, and only while nothing else counts on it: a track of
+/// the library, another job publishing the same bytes, or a member's upload
+/// of them still running. An expired one is the sweep's, which spares a file
+/// a publication holds: whichever of the two lets go last deletes it.
+async fn moved_files(
+    connection: &mut SqliteConnection,
+    library_id: Uuid,
+    job_id: Uuid,
+    now: i64,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT f.relative_path, f.full_hash FROM worker_publication_file f \
+         WHERE f.job_id = ?1 AND f.renamed = 1 \
+           AND NOT EXISTS (SELECT 1 FROM track t \
+                           WHERE t.library_id = ?2 AND t.relative_path = f.relative_path) \
+           AND NOT EXISTS (SELECT 1 FROM worker_publication_file o \
+                           JOIN worker_job oj ON oj.id = o.job_id \
+                           WHERE oj.library_id = ?2 AND oj.state = 'publishing' \
+                             AND o.job_id <> f.job_id AND o.relative_path = f.relative_path) \
+           AND NOT EXISTS (SELECT 1 FROM upload_session u \
+                           WHERE u.library_id = ?2 AND u.declared_hash = f.full_hash \
+                             AND u.expires_at > ?3)",
+    )
+    .bind(job_id.to_string())
+    .bind(library_id.to_string())
+    .bind(now)
+    .fetch_all(&mut *connection)
+    .await
 }
 
 /// The reason a job of `library_id` is blocked, once `actor_id` is known to

@@ -24,6 +24,9 @@ enum Blocked {
     FileChanged,
     /// The disk refused: a rename, a read, a folder.
     DiskError,
+    /// The server failed at it, its log says how: the database refused a
+    /// track, typically.
+    ServerError,
 }
 
 impl Blocked {
@@ -34,6 +37,7 @@ impl Blocked {
             Self::Unreadable => "unreadable",
             Self::FileChanged => "file_changed",
             Self::DiskError => "disk_error",
+            Self::ServerError => "server_error",
         }
     }
 }
@@ -109,8 +113,22 @@ impl DomainServices {
         .await?;
         let mut published = 0;
         for job_id in jobs {
-            if self.publish_job(parse_id(&job_id)?).await? {
-                published += 1;
+            let job_id = parse_id(&job_id)?;
+            match self.publish_job(job_id).await {
+                Ok(true) => published += 1,
+                Ok(false) => {}
+                // One job's failure is its own. Blocked, so the jobs after it
+                // still publish, its owner sees it, and no later pass reads
+                // its files again to fail the same way.
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "a publication failed");
+                    if let Err(error) = self
+                        .block_publication(job_id, Blocked::ServerError, None)
+                        .await
+                    {
+                        tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
+                    }
+                }
             }
         }
         Ok(published)
@@ -179,7 +197,7 @@ impl DomainServices {
             match place(&root, entry).await {
                 Ok(_) => {}
                 Err(blocked) => {
-                    self.block_publication(job_id, blocked, &entry.track_mbid)
+                    self.block_publication(job_id, blocked, Some(&entry.track_mbid))
                         .await?;
                     return Ok(false);
                 }
@@ -197,7 +215,7 @@ impl DomainServices {
             {
                 // What is read is what lands: it must be what was accepted.
                 Ok(input) if input.full_hash != entry.full_hash => {
-                    self.block_publication(job_id, Blocked::FileChanged, &entry.track_mbid)
+                    self.block_publication(job_id, Blocked::FileChanged, Some(&entry.track_mbid))
                         .await?;
                     return Ok(false);
                 }
@@ -213,10 +231,51 @@ impl DomainServices {
                             Blocked::Unreadable
                         }
                     };
-                    self.block_publication(job_id, blocked, &entry.track_mbid)
+                    self.block_publication(job_id, blocked, Some(&entry.track_mbid))
                         .await?;
                     return Ok(false);
                 }
+            }
+        }
+
+        // The tracks the manifest found in the library, read too: a row says
+        // what the last scan saw, and the file may have gone or changed
+        // since. Hashed only, since nothing of them is written.
+        let held: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT f.track_mbid, f.full_hash, t.relative_path \
+             FROM worker_publication_file f LEFT JOIN track t ON t.id = f.track_id \
+             WHERE f.job_id = ? AND f.session_id IS NULL ORDER BY f.position",
+        )
+        .bind(job_id.to_string())
+        .fetch_all(self.db.pool())
+        .await?;
+        for (track_mbid, full_hash, relative_path) in &held {
+            let blocked = match relative_path {
+                None => Some(Blocked::FileMissing),
+                Some(relative_path) => {
+                    let path = root.join(relative_path);
+                    let hashed = tokio::task::spawn_blocking(move || {
+                        waveflow_core::scanner::hash_file_full(&path)
+                    })
+                    .await
+                    .map_err(|_| ServiceError::Unavailable)?;
+                    match hashed {
+                        Ok(hash) if &hash == full_hash => None,
+                        Ok(_) => Some(Blocked::FileChanged),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            Some(Blocked::FileMissing)
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, job = %job_id, "cannot read a track a publication counts on");
+                            Some(Blocked::DiskError)
+                        }
+                    }
+                }
+            };
+            if let Some(blocked) = blocked {
+                self.block_publication(job_id, blocked, Some(track_mbid))
+                    .await?;
+                return Ok(false);
             }
         }
 
@@ -252,8 +311,25 @@ impl DomainServices {
             } else {
                 Blocked::FileMissing
             };
-            self.block_publication(job_id, blocked, &track_mbid).await?;
+            self.block_publication(job_id, blocked, Some(&track_mbid))
+                .await?;
             return Ok(false);
+        }
+        // What was read is still there, looked at under the gate: a member's
+        // commit that fails on the same bytes takes its file back under it
+        // too, so it either left before this look, and the kept copy serves
+        // a retry, or finds the track written and leaves the file.
+        for (entry, input) in staged.iter().zip(&inputs) {
+            let there = tokio::fs::symlink_metadata(root.join(&entry.relative_path))
+                .await
+                .is_ok_and(|meta| meta.is_file() && meta.len() == input.file_size as u64);
+            if !there {
+                drop(tx);
+                drop(_writer);
+                self.block_publication(job_id, Blocked::FileMissing, Some(&entry.track_mbid))
+                    .await?;
+                return Ok(false);
+            }
         }
         let now = now_ms();
         let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
@@ -287,6 +363,17 @@ impl DomainServices {
             .bind(job_id.to_string())
             .bind(&entry.track_mbid)
             .execute(&mut *tx)
+            .await?;
+        }
+        // What the catalogue derives from its tracks, as a scan closes: the
+        // albums' credits, the artists' counts and their index, without
+        // which a new artist is in no listing and no search until a scan.
+        if !staged.is_empty() {
+            crate::storage::database::Database::consolidate_sort_names_in(&mut tx, library_id)
+                .await?;
+            crate::storage::database::Database::consolidate_catalog_derivations_in(
+                &mut tx, library_id,
+            )
             .await?;
         }
         // The sessions' files are the tracks' files now. Closed rather than
@@ -334,12 +421,13 @@ impl DomainServices {
     }
 
     /// Marks a publication blocked, with the reason and the file it stopped
-    /// at. The job stays `publishing`, its reservations and files kept.
+    /// at, when it stopped at one. The job stays `publishing`, its
+    /// reservations and files kept.
     async fn block_publication(
         &self,
         job_id: Uuid,
         blocked: Blocked,
-        track_mbid: &str,
+        track_mbid: Option<&str>,
     ) -> Result<(), ServiceError> {
         let now = now_ms();
         let _writer = self.db.writer_guard().await;

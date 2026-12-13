@@ -193,21 +193,24 @@ impl Database {
             }
             // A track written at this path since the walk looked, by a
             // publication or a member's upload: the same file, so its row.
-            let since: Option<CatalogApply> = if apply.existing_id.is_none() {
-                let id: Option<String> = sqlx::query_scalar(
-                    "SELECT id FROM track WHERE library_id = ? AND relative_path = ?",
-                )
-                .bind(library_id.to_string())
-                .bind(&apply.input.relative_path)
-                .fetch_optional(&mut *tx)
-                .await?;
-                id.and_then(|id| id.parse().ok()).map(|id| CatalogApply {
+            // That holds for a file the walk took for another track's, moved
+            // here: the row at the path keeps its identity, and the one that
+            // was to move stays where it was, for the scan to settle.
+            let at_path: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM track WHERE library_id = ? AND relative_path = ?",
+            )
+            .bind(library_id.to_string())
+            .bind(&apply.input.relative_path)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let since = at_path
+                .and_then(|id| id.parse::<Uuid>().ok())
+                .filter(|id| apply.existing_id != Some(*id))
+                .map(|id| CatalogApply {
                     existing_id: Some(id),
+                    moved: false,
                     ..apply.clone()
-                })
-            } else {
-                None
-            };
+                });
             outcomes.push(
                 Self::apply_catalog_track_in_transaction(
                     &mut tx,

@@ -145,6 +145,15 @@ async fn a_manifest_publishes_every_file_at_once() {
     assert_eq!(summary["delivery"]["missing"], serde_json::json!([]));
     assert!(summary["publication_blocked"].is_null());
     assert_eq!(fx.tracks().await, 2);
+    // What a scan derives from its tracks is there with them: their artist
+    // is in the listings.
+    let credited: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM artist_role_stats WHERE library_id = ?")
+            .bind(fx.library.to_string())
+            .fetch_one(fx.state.db.pool())
+            .await
+            .unwrap();
+    assert!(credited > 0);
     // The sessions go, and their locks with them, just after their rows.
     fx.cleared().await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -829,4 +838,84 @@ async fn a_staged_copy_outlives_the_file_found_in_its_place() {
     fx.cleared().await;
     assert!(!fx.delivered(&sessions[0], "flac").exists());
     assert!(found.is_file());
+}
+
+#[tokio::test]
+async fn a_held_track_whose_file_changed_unseen_blocks_the_publication() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let staged = staged_one(&fx, &job, &attempt, 300).await;
+    let other = staged_one(&fx, &job, &attempt, 360).await;
+    let held = held_copy(&fx, &other, "held.flac").await;
+    // Replaced on disk, and no scan has seen it: the row still says the
+    // bytes the manifest accepted.
+    std::fs::copy(
+        fx.delivered(&staged, "flac"),
+        fx.library_root().join("held.flac"),
+    )
+    .unwrap();
+    fx.report_raw(
+        &job,
+        serde_json::json!({
+            "attempt_id": attempt,
+            "outcome": "succeeded",
+            "manifest": [
+                {"track_mbid": track(1), "session_id": staged},
+                {"track_mbid": track(2), "track_id": held},
+            ],
+        }),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "publishing");
+    assert_eq!(summary["publication_blocked"], "file_changed");
+    assert_eq!(fx.tracks().await, 1);
+}
+
+#[tokio::test]
+async fn a_publication_that_fails_is_blocked_and_the_next_one_publishes() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (failing, attempt, sessions) = fx.staged(1, 1).await;
+    // The database refuses that job's track, as a constraint would.
+    let name = fx.final_path(&sessions[0]).await;
+    let name = name.file_name().unwrap().to_str().unwrap().to_owned();
+    for statement in [
+        "CREATE TABLE refused_path (path TEXT NOT NULL)",
+        "CREATE TRIGGER refused BEFORE INSERT ON track \
+         WHEN NEW.relative_path IN (SELECT path FROM refused_path) \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    ] {
+        sqlx::query(statement)
+            .execute(fx.state.db.pool())
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO refused_path (path) VALUES (?)")
+        .bind(format!(".waveflow-managed/{name}"))
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    fx.succeed(&failing, &attempt, &[(1, &sessions[0])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.edition_of(2, 1);
+    let (next, attempt) = fx.claimed(2).await;
+    let session = staged_one(&fx, &next, &attempt, 520).await;
+    fx.succeed(&next, &attempt, &[(1, &session)])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    // Both in one pass, the failing one first.
+    fx.publish(true).await;
+    let summary = fx.job(&failing).await;
+    assert_eq!(summary["state"], "publishing");
+    assert_eq!(summary["publication_blocked"], "server_error");
+    assert_eq!(fx.job(&next).await["state"], "succeeded");
+    assert_eq!(fx.tracks().await, 1);
 }

@@ -304,20 +304,36 @@ impl DomainServices {
                 // index is per member. A sweep that removed it could delete a
                 // live track's file to clean up a stranger's failure. Moving
                 // the file back needs no such judgement.
-                let put_back = tokio::fs::rename(&final_path, &staging).await.is_ok();
-                if !put_back {
-                    if let Err(error) = tokio::fs::remove_file(&final_path).await {
-                        tracing::error!(
-                            %error,
-                            file = %relative,
-                            "a file the catalogue cannot read is stuck in the library"
-                        );
-                        // Neither moved nor removed. The session is kept, and
-                        // the sweep reaches the final name too — under guards,
-                        // since that name is the hash rather than this
-                        // session's own — so the file does not outlive the row
-                        // that remembers it.
-                        return Err(ServiceError::Unavailable);
+                //
+                // Under the writer gate, and not at all when something else
+                // holds that name: a track of the library, or a worker's
+                // publication of the same bytes, which found this file in
+                // place and may have read it. A publication writes its
+                // tracks under this gate after looking at its files, so the
+                // file leaves before that look or stays for the track.
+                {
+                    let _writer = self.db.writer_guard().await;
+                    if !self
+                        .final_name_is_held(target.library_id, &relative)
+                        .await?
+                    {
+                        let put_back = tokio::fs::rename(&final_path, &staging).await.is_ok();
+                        if !put_back {
+                            if let Err(error) = tokio::fs::remove_file(&final_path).await {
+                                tracing::error!(
+                                    %error,
+                                    file = %relative,
+                                    "a file the catalogue cannot read is stuck in the library"
+                                );
+                                // Neither moved nor removed. The session is
+                                // kept, and the sweep reaches the final name
+                                // too — under guards, since that name is the
+                                // hash rather than this session's own — so the
+                                // file does not outlive the row that remembers
+                                // it.
+                                return Err(ServiceError::Unavailable);
+                            }
+                        }
                     }
                 }
                 // Removes the staging file if it is back, and keeps the session
@@ -389,6 +405,38 @@ impl DomainServices {
             track_id: parse_uuid(track_id)?,
             full_hash: hash,
         })
+    }
+
+    /// Whether something other than a member's session holds the final name
+    /// `relative` in `library_id`: an available track, or a worker's
+    /// publication counting on the bytes it found there. The publication
+    /// then has the file to take back, should it be abandoned, as when the
+    /// sweep spares one for it. The caller holds the writer gate.
+    async fn final_name_is_held(
+        &self,
+        library_id: Uuid,
+        relative: &str,
+    ) -> Result<bool, ServiceError> {
+        let tracked: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM track \
+                           WHERE library_id = ? AND relative_path = ? AND is_available = 1)",
+        )
+        .bind(library_id.to_string())
+        .bind(relative)
+        .fetch_one(self.db.pool())
+        .await?;
+        let handed = sqlx::query(
+            "UPDATE worker_publication_file SET renamed = 1 \
+             WHERE relative_path = ? \
+               AND job_id IN (SELECT id FROM worker_job \
+                              WHERE library_id = ? AND state = 'publishing')",
+        )
+        .bind(relative)
+        .bind(library_id.to_string())
+        .execute(self.db.pool())
+        .await?
+        .rows_affected();
+        Ok(tracked != 0 || handed != 0)
     }
 
     /// Drops a session and whatever it had accumulated.

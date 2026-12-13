@@ -2172,9 +2172,12 @@ again, and its tracks appear once.
 
 A final path that holds other bytes, a file that cannot be moved or read, or
 one that is no longer the bytes the manifest accepted (a staged file replaced,
-a held track whose file changed), stops the publication. The job stays
-`publishing`, with `publication_blocked` saying why — `final_path_taken`,
-`file_missing`, `unreadable`, `file_changed` or `disk_error` — and `publication_blocked_at`; nothing of it is
+a held track whose file changed or went, read on the disk itself and not from
+what the last scan saw), stops the publication. So does a failure of the
+server's own while it writes the tracks, which stops that job and no other.
+The job stays `publishing`, with `publication_blocked` saying why —
+`final_path_taken`, `file_missing`, `unreadable`, `file_changed`, `disk_error`
+or `server_error` — and `publication_blocked_at`; nothing of it is
 visible and nothing that was there before is overwritten or deleted. It is
 tried again at every boot. The owner or a manager can **retry** it once the
 cause is gone, which publishes the whole manifest in the background, or

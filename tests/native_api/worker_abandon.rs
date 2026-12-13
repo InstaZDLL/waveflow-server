@@ -311,3 +311,89 @@ async fn a_members_stuck_file_a_publication_found_is_handed_to_it() {
         .await;
     assert!(!found.exists());
 }
+
+#[tokio::test]
+async fn a_members_failed_commit_leaves_a_file_a_publication_counts_on() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(
+        fx.job(&job).await["publication_blocked"],
+        "final_path_taken"
+    );
+    // A member sends bytes the catalogue cannot read, under the very name a
+    // file of that publication has: its read fails where the worker's did
+    // not, as a disk can make it.
+    let bytes = b"MZ this is not audio, whatever it is called".to_vec();
+    let hash = blake3::hash(&bytes).to_hex().to_string();
+    let relative = format!(".waveflow-managed/{hash}.flac");
+    sqlx::query(
+        "UPDATE worker_publication_file SET relative_path = ?, full_hash = ?, renamed = 0 \
+         WHERE job_id = ? AND session_id = ?",
+    )
+    .bind(&relative)
+    .bind(&hash)
+    .bind(&job)
+    .bind(&sessions[0])
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    let offered = send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/libraries/{}/uploads", fx.library),
+        &fx.owner,
+        Some(serde_json::json!({ "offers": [{
+            "full_hash": hash,
+            "size_bytes": bytes.len(),
+            "extension": "flac",
+        }] })),
+    )
+    .await;
+    let session = json_body(offered).await["verdicts"][0]["session"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let member = |request: axum::http::request::Builder, body: Body| {
+        let router = fx.router.clone();
+        let request = request
+            .header("authorization", format!("Bearer {}", fx.owner))
+            .header("content-type", "application/octet-stream")
+            .body(body)
+            .unwrap();
+        async move { router.oneshot(request).await.unwrap().status() }
+    };
+    assert_eq!(
+        member(
+            Request::put(format!("/api/v2/uploads/{session}/chunks/0")),
+            Body::from(bytes)
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        member(
+            Request::post(format!("/api/v2/uploads/{session}/commit")),
+            Body::empty()
+        )
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    // The file stays for the publication, which now has it to take back.
+    assert!(fx.library_root().join(&relative).is_file());
+    let renamed: i64 = sqlx::query_scalar(
+        "SELECT renamed FROM worker_publication_file WHERE job_id = ? AND session_id = ?",
+    )
+    .bind(&job)
+    .bind(&sessions[0])
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(renamed, 1);
+}
