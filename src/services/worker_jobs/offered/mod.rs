@@ -18,7 +18,9 @@
 //! starts; a worker at work claims and heartbeats, and writing each of those
 //! calls down would take the writer's turn for a hint. A restart forgets who
 //! was heard: every worker reads as offline until its next call, which a
-//! waiting one makes within a claim's wait.
+//! waiting one makes within a claim's wait. What is kept is who called in the
+//! last five minutes and nobody else, so it is as large as the workers at
+//! work and no larger.
 
 use serde::Serialize;
 use sqlx::Row;
@@ -38,9 +40,14 @@ const WORKER_ONLINE: std::time::Duration = std::time::Duration::from_secs(5 * 60
 pub(in crate::services) struct WorkersHeard(std::sync::Mutex<std::collections::HashMap<Uuid, i64>>);
 
 impl WorkersHeard {
-    /// Notes that `worker` called at `now`.
+    /// Notes that `worker` called at `now`, and forgets every worker not
+    /// heard for as long as one counts as online: such a sighting says
+    /// nothing any more, and a worker deleted since would otherwise be kept
+    /// for as long as the server runs.
     pub(in crate::services) fn heard(&self, worker: Uuid, now: i64) {
+        let oldest = now - WORKER_ONLINE.as_millis() as i64;
         let mut heard = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        heard.retain(|_, at| *at >= oldest);
         heard.insert(worker, now);
     }
 
@@ -151,3 +158,6 @@ impl DomainServices {
         Ok(RequestCapabilities { libraries })
     }
 }
+
+#[cfg(test)]
+mod tests;
