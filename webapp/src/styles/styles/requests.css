@@ -1,0 +1,148 @@
+/* Maintenance › Requests (RFC-033): a library's jobs, what it grants each
+   worker, and the dialog an edition is chosen in. Lists, badges and panels
+   are the shared ones; what is here is only what those do not say. */
+
+.jobs-review {
+  display: grid;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+
+.jobs-count {
+  font-weight: 400;
+}
+
+/* A title, a name or a note is somebody else's text, of any length and
+   sometimes with no space in it. */
+.job-about,
+.job-worker,
+.edition-tracks li {
+  overflow-wrap: anywhere;
+}
+
+.job-about {
+  gap: var(--space-1);
+}
+
+.jobs-incomplete,
+.edition-failed {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+/* What a member wrote with a request: theirs, so not dimmed like the rest. */
+.job-note {
+  font-style: italic;
+}
+
+.job-row progress {
+  width: min(16rem, 100%);
+}
+
+.job-missing summary {
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.job-missing ol {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-6);
+  font-size: var(--text-sm);
+}
+
+/* One kind to a row, its choice under its name: the choices are sentences,
+   and a sentence beside a name does not fit half a page. */
+.job-policies li {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.job-policies select {
+  width: 100%;
+  min-width: 0;
+}
+
+.job-workers li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.job-worker {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.job-capabilities {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.job-capabilities label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.job-capabilities input {
+  margin: 0;
+}
+
+/* Under the capability it is about, not under its box. */
+.job-capabilities small {
+  grid-column: 2;
+}
+
+.edition-dialog[open] {
+  width: min(40rem, calc(100vw - 2rem));
+}
+
+.edition-list label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.edition-list label > span {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.edition-paste {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.edition-paste label {
+  font-size: var(--text-sm);
+}
+
+.edition-tracks h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.edition-tracks ol {
+  margin: 0;
+  padding-inline-start: var(--space-8);
+}
+
+.edition-tracks li {
+  padding-block: var(--space-1);
+}
+
+.edition-tracks li small {
+  margin-inline-start: var(--space-3);
+}

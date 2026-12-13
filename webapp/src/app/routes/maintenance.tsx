@@ -14,6 +14,7 @@ import {
   isQualityVerdict,
   QualityPage,
 } from "../../pages/maintenance/quality-page";
+import { RequestsPage } from "../../pages/maintenance/requests-page";
 import { authedRoute } from "./root";
 
 /**
@@ -72,6 +73,12 @@ export const qualityRoute = createRoute({
     const { verdict } = qualityRoute.useSearch();
     return <QualityPage verdict={verdict} />;
   },
+});
+
+export const requestsRoute = createRoute({
+  getParentRoute: () => maintenanceRoute,
+  path: "/requests",
+  component: RequestsPage,
 });
 
 // Their addresses before they moved under Maintenance, redirected as the

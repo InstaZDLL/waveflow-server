@@ -25,7 +25,8 @@ type Section = {
   to:
     | "/maintenance/attention"
     | "/maintenance/missing"
-    | "/maintenance/quality";
+    | "/maintenance/quality"
+    | "/maintenance/requests";
   labelKey: TranslationKey;
   /** Whether this account may use the section in the active library. */
   visible: (library: Library | undefined, role: string | undefined) => boolean;
@@ -47,6 +48,14 @@ const SECTIONS: Section[] = [
   },
   // Every member reads the quality of the files (RFC-016).
   { to: "/maintenance/quality", labelKey: "nav.quality", visible: () => true },
+  // What members ask the library for is its owners' and managers' to decide
+  // (RFC-033). Last, so that the section Maintenance opens on stays the one
+  // it opened on before.
+  {
+    to: "/maintenance/requests",
+    labelKey: "nav.requests",
+    visible: (library) => mayCorrectTracks(library),
+  },
 ];
 
 /** The sections this account may use in this library, in the menu's order. */

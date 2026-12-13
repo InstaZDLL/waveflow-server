@@ -37,6 +37,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.group.listen": "Escuchar",
   "nav.missing": "Archivos ausentes",
   "nav.maintenance": "Mantenimiento",
+  "nav.requests": "Solicitudes",
   "nav.stats": "Estadísticas",
   "nav.podcasts": "Pódcasts",
   "notFound.title": "Aquí reina el silencio",

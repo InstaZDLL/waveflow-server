@@ -1,0 +1,350 @@
+// A library's requests (RFC-033) as its owners and managers reach them: the
+// workers it grants, the policy of each kind, its jobs and their decisions,
+// and the catalogue search an edition is chosen from.
+
+import type { Route } from "@playwright/test";
+
+export type MockLibraryWorker = {
+  worker_id: string;
+  name: string;
+  description: string;
+  disabled: boolean;
+  last_seen_at: number | null;
+  declared: string[];
+  granted: string[];
+  in_force: string[];
+};
+
+export type MockRelease = {
+  release_mbid: string;
+  title: string;
+  artist: string;
+  date: string | null;
+  country: string | null;
+  status: string | null;
+  track_count: number | null;
+  release_group: {
+    release_group_mbid: string;
+    title: string | null;
+    primary_type: string | null;
+    secondary_types: string[];
+    first_release_date: string | null;
+  };
+};
+
+export type MockJob = {
+  id: string;
+  kind: string;
+  library_id: string;
+  state: string;
+  release_group_mbid: string | null;
+  release_mbid: string | null;
+  payload: unknown;
+  attempts: number;
+  worker: { id: string; name: string } | null;
+  phase: string | null;
+  progress_bytes: number | null;
+  progress_total: number | null;
+  error_code: string | null;
+  error_detail: string | null;
+  requests: {
+    id: string;
+    user_id: string;
+    username: string | null;
+    release_mbid: string | null;
+    title: string;
+    artist: string;
+    note: string;
+    created_at: number;
+    withdrawn_at: number | null;
+  }[];
+  withdrawn_requests: number;
+  created_at: number;
+  updated_at: number;
+  queued_at: number | null;
+  decided_at: number | null;
+  finished_at: number | null;
+  merged_into: string | null;
+  delivery: unknown;
+  publication_blocked: string | null;
+  publication_blocked_at: number | null;
+};
+
+export const GROUP = "11111111-1111-4111-8111-111111111111";
+export const OTHER_GROUP = "22222222-2222-4222-8222-222222222222";
+export const STANDARD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+export const DELUXE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+export const ELSEWHERE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+/** The state, put back by `resetJobs` before every test. */
+export const jobs = {
+  policies: [] as { kind: string; policy: string }[],
+  workers: [] as MockLibraryWorker[],
+  list: [] as MockJob[],
+  /** Every release MusicBrainz knows, whatever its group. */
+  releases: [] as MockRelease[],
+  /** MusicBrainz cannot be asked while this is set. */
+  catalogueDown: false,
+  /** The status the next decision is refused with, once. */
+  refuseNext: null as number | null,
+  /** The state the job that decision was about is found in afterwards. */
+  movedTo: null as string | null,
+  /** Every write, as `METHOD path body`, so one click can be told from two. */
+  writes: [] as string[],
+  /** Every search, as its query string. */
+  searches: [] as string[],
+};
+
+export function resetJobs() {
+  jobs.policies = [];
+  jobs.workers = [];
+  jobs.list = [];
+  jobs.releases = [
+    release(STANDARD, GROUP, "Fixture Album", "1999-03-01", 2),
+    release(DELUXE, GROUP, "Fixture Album (Deluxe)", "2009", 3),
+    release(ELSEWHERE, OTHER_GROUP, "Another Record", "2001", 1),
+  ];
+  jobs.catalogueDown = false;
+  jobs.refuseNext = null;
+  jobs.movedTo = null;
+  jobs.writes = [];
+  jobs.searches = [];
+}
+
+export function release(
+  mbid: string,
+  group: string,
+  title: string,
+  date: string,
+  tracks: number,
+): MockRelease {
+  return {
+    release_mbid: mbid,
+    title,
+    artist: "Fixture Artist",
+    date,
+    country: "FR",
+    status: "Official",
+    track_count: tracks,
+    release_group: {
+      release_group_mbid: group,
+      title: "Fixture Album",
+      primary_type: "Album",
+      secondary_types: [],
+      first_release_date: "1999",
+    },
+  };
+}
+
+/** A worker that declared what a release job needs, granted nothing yet. */
+export function fetcher(name: string): MockLibraryWorker {
+  return {
+    worker_id: `worker-${name}`,
+    name,
+    description: "Finds records",
+    disabled: false,
+    last_seen_at: 1_700_000_100_000,
+    declared: ["job:acquire.release", "library:deliver"],
+    granted: [],
+    in_force: [],
+  };
+}
+
+/** A job one member asked for, waiting for a decision. */
+export function pendingJob(id: string, title: string): MockJob {
+  return {
+    id,
+    kind: "acquire.release",
+    library_id: "library-1",
+    state: "pending",
+    release_group_mbid: GROUP,
+    release_mbid: null,
+    payload: null,
+    attempts: 0,
+    worker: null,
+    phase: null,
+    progress_bytes: null,
+    progress_total: null,
+    error_code: null,
+    error_detail: null,
+    requests: [
+      {
+        id: `${id}-request`,
+        user_id: "user-mina",
+        username: "mina",
+        release_mbid: null,
+        title,
+        artist: "Fixture Artist",
+        note: "For the road trip",
+        created_at: 1_700_000_000_000,
+        withdrawn_at: null,
+      },
+    ],
+    withdrawn_requests: 0,
+    created_at: 1_700_000_000_000,
+    updated_at: 1_700_000_000_000,
+    queued_at: null,
+    decided_at: null,
+    finished_at: null,
+    merged_into: null,
+    delivery: null,
+    publication_blocked: null,
+    publication_blocked_at: null,
+  };
+}
+
+function tracks(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    track_mbid: `track-${index + 1}`,
+    recording_mbid: `recording-${index + 1}`,
+    disc: 1,
+    position: index + 1,
+    title: `Track ${index + 1}`,
+    length_ms: 200_000 + index * 1000,
+  }));
+}
+
+const SEARCH = "/api/v2/catalog-search/releases";
+const LIBRARY =
+  /^\/api\/v2\/libraries\/([^/]+)\/(workers|job-policies|jobs)(?:\/(.+))?$/;
+
+async function catalogue(route: Route, url: URL) {
+  if (jobs.catalogueDown) {
+    await route.fulfill({
+      status: 503,
+      json: { code: "musicbrainz_unavailable", error: "unavailable" },
+    });
+    return;
+  }
+  if (url.pathname === SEARCH) {
+    jobs.searches.push(url.search);
+    const group = url.searchParams.get("release_group");
+    await route.fulfill({
+      json: {
+        releases: jobs.releases.filter(
+          (candidate) =>
+            group === null ||
+            candidate.release_group.release_group_mbid === group,
+        ),
+      },
+    });
+    return;
+  }
+  const mbid = url.pathname.slice(SEARCH.length + 1);
+  const found = jobs.releases.find(
+    (candidate) => candidate.release_mbid === mbid,
+  );
+  if (!found) {
+    await route.fulfill({ status: 404, json: { error: "not found" } });
+    return;
+  }
+  await route.fulfill({
+    json: { ...found, tracks: tracks(found.track_count ?? 0) },
+  });
+}
+
+/** Applies a decision to a job as the server would. */
+function decide(job: MockJob, decision: string, body: unknown) {
+  if (decision === "approve") {
+    const named = (body as { release_mbid?: string } | null)?.release_mbid;
+    job.state = "queued";
+    job.release_mbid = named ?? job.release_mbid;
+    job.queued_at = job.updated_at;
+  } else if (decision === "refuse") job.state = "refused";
+  else if (decision === "cancel") job.state = "cancelled";
+  else if (decision === "publication/retry") job.publication_blocked = null;
+  else if (decision === "publication/abandon") {
+    job.state = "failed";
+    job.error_code = "publication_abandoned";
+    // The reason it had stopped for, as the server keeps it.
+    job.error_detail = job.publication_blocked;
+    job.publication_blocked = null;
+  }
+}
+
+/** Answers the routes above; `false` for any other path. */
+export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
+  if (url.pathname === SEARCH || url.pathname.startsWith(`${SEARCH}/`)) {
+    await catalogue(route, url);
+    return true;
+  }
+  const match = LIBRARY.exec(url.pathname);
+  if (!match) return false;
+  const [, , resource, rest] = match;
+  const method = route.request().method();
+  const body: unknown =
+    method === "GET" ? null : route.request().postDataJSON();
+  if (method !== "GET") {
+    jobs.writes.push(
+      `${method} ${url.pathname}${body ? ` ${JSON.stringify(body)}` : ""}`,
+    );
+  }
+  if (resource === "job-policies") {
+    if (method === "PUT") {
+      for (const sent of (body as { policies: typeof jobs.policies })
+        .policies) {
+        jobs.policies = [
+          ...jobs.policies.filter((policy) => policy.kind !== sent.kind),
+          sent,
+        ];
+      }
+    }
+    await route.fulfill({ json: jobs.policies });
+    return true;
+  }
+  if (resource === "workers") {
+    if (!rest) {
+      await route.fulfill({ json: jobs.workers });
+      return true;
+    }
+    const worker = jobs.workers.find(
+      (candidate) => candidate.worker_id === rest,
+    );
+    if (!worker) {
+      await route.fulfill({ status: 404, json: { error: "not found" } });
+      return true;
+    }
+    if (method === "PUT") {
+      worker.granted = [
+        ...(body as { capabilities: string[] }).capabilities,
+      ].sort();
+      // In force is what is declared, granted, and the worker enabled.
+      worker.in_force = worker.disabled
+        ? []
+        : worker.granted.filter((held) => worker.declared.includes(held));
+    }
+    await route.fulfill({ json: worker });
+    return true;
+  }
+  if (!rest) {
+    // Every state, or the one asked for.
+    const state = url.searchParams.get("state");
+    await route.fulfill({
+      json: {
+        jobs: jobs.list.filter(
+          (candidate) => state === null || candidate.state === state,
+        ),
+        next_cursor: null,
+      },
+    });
+    return true;
+  }
+  const [id, ...decision] = rest.split("/");
+  const job = jobs.list.find((candidate) => candidate.id === id);
+  if (!job) {
+    await route.fulfill({ status: 404, json: { error: "not found" } });
+    return true;
+  }
+  if (jobs.refuseNext !== null) {
+    const status = jobs.refuseNext;
+    jobs.refuseNext = null;
+    // Refused because it had moved on: the next reading shows where to.
+    if (jobs.movedTo !== null) job.state = jobs.movedTo;
+    jobs.movedTo = null;
+    await route.fulfill({ status, json: { error: "refused" } });
+    return true;
+  }
+  decide(job, decision.join("/"), body);
+  await route.fulfill({ json: job });
+  return true;
+}

@@ -29,6 +29,8 @@ const MAINTENANCE_SECTIONS = [
     heading: "Missing files",
   },
   { link: "Quality", path: "/maintenance/quality", heading: "Quality" },
+  // An owner's and a manager's (RFC-033); `requests.spec.ts` is about it.
+  { link: "Requests", path: "/maintenance/requests", heading: "Requests" },
 ];
 
 /**
@@ -94,13 +96,12 @@ test("opens every section of Maintenance from its menu", async ({
   }
   await expectNoWcagViolations(page);
 
-  // Back to the section opened before the last.
+  // Back to the section opened before the last: the menu's last one.
+  const before = MAINTENANCE_SECTIONS[MAINTENANCE_SECTIONS.length - 1];
   await page.goBack();
-  await expect(page).toHaveURL(
-    (url) => url.pathname === "/maintenance/quality",
-  );
+  await expect(page).toHaveURL((url) => url.pathname === before.path);
   await expect(
-    page.getByRole("heading", { name: "Quality", exact: true }),
+    page.getByRole("heading", { name: before.heading, exact: true }),
   ).toBeVisible();
 });
 
