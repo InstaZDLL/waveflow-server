@@ -11,9 +11,11 @@
   delivery, lands in two halves: the first — the edition read from
   MusicBrainz, sessions bound to the attempt, the shared ceiling, staging and
   what clears it — is
-  [#518](https://github.com/InstaZDLL/waveflow-server/pull/518);
-  the manifest, the publication and the `auto` policy are still to come, as
-  are the steps after them. The queue's revision of decision 8, which the
+  [#518](https://github.com/InstaZDLL/waveflow-server/pull/518); the second
+  — the manifest, the point of decision, reserved paths, the publication with
+  its replay, retry and abandonment, and the `auto` policy — is
+  [#521](https://github.com/InstaZDLL/waveflow-server/pull/521). The steps
+  after it are still to come. The queue's revision of decision 8, which the
   native route returns and accepts, is
   [#520](https://github.com/InstaZDLL/waveflow-server/pull/520);
   `account:queue` itself is still to come. The *Status* field above never flips
