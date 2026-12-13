@@ -1032,16 +1032,35 @@ it last connected; what a worker may do in a library is granted by that
 library's owner or a manager, kind by kind, and a member may ask for a job of
 a kind only once the library allows it. A worker can then claim, run and
 report jobs, and hand files over to a library that grants it
-`library:deliver` and accepts uploads, but not yet publish them: a report of
-success is refused until the manifest lands. Jobs in progress when the server
-stops keep their attempt: on boot, every lease is renewed from the moment the
-server is back.
+`library:deliver` and accepts uploads; a report of success names the files it
+delivered, and the server publishes them together. Jobs in progress when the
+server stops keep their attempt: on boot, every lease is renewed from the
+moment the server is back.
+
+**Where a library decides.** In the web client, under Maintenance › Requests,
+for the library's owners and managers, whether or not they administer the
+server. Three things are set there. *Asking for records*: off, as every
+library starts; each request waiting for an approval; or queued at once when
+the request names its edition. *Workers in this library*: one tick for each
+thing a worker declared, none ticked until somebody does; a release job needs
+both "Fetch albums and other releases" and "Deliver files to this library".
+And the jobs: approved with the edition to fetch, refused, stopped, and for a
+publication that stopped, tried again or abandoned. Members cannot ask from
+the web client yet; a request is made through `POST /api/v2/requests`.
 
 **Approving reads MusicBrainz.** Approving a job that fetches a record names
 its edition, and the server reads that edition from MusicBrainz to check it
 belongs to the record asked for and to freeze its tracklist; with workers on,
 the MusicBrainz client is built whatever `WAVEFLOW_MUSICBRAINZ` says. If
 MusicBrainz cannot be reached, the approval says so and the job waits.
+
+**So does choosing the edition.** The list an approver chooses from is a
+search of MusicBrainz by the title and artist the request gave, kept to the
+record's release group. MusicBrainz answers twenty-five releases at most, so a
+record with more editions does not show them all: the approver pastes the
+address of the release's page on musicbrainz.org instead. Every search takes
+a turn of the one request every 1.1 seconds the whole server is allowed,
+shared with approvals; one search runs at a time for an account.
 
 **Files a worker hands over.** They arrive under the library's
 `.waveflow-managed/.delivery/` folder and stay there, staged, invisible to the
