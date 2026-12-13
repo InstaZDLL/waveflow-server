@@ -203,12 +203,23 @@ async fn deleting_an_account_abandons_the_jobs_only_it_kept_alive() {
     .await;
     assert_eq!(claimed["jobs"][0]["job_id"], started.as_str());
 
-    let dated = fx.job(&shared).await["updated_at"].as_i64().unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    // Dated ahead of the clock, which is what a job last written in this
+    // very millisecond is to a removal that reads the clock no later.
+    let dated = now_ms() + 60_000;
+    for job in [&shared, &alone] {
+        sqlx::query("UPDATE worker_job SET updated_at = ? WHERE id = ?")
+            .bind(dated)
+            .bind(job)
+            .execute(fx.state.db.pool())
+            .await
+            .unwrap();
+    }
     delete_account(&fx, "jobs-listener").await;
 
     let ended = fx.job(&alone).await;
     assert_eq!(ended["state"], "cancelled");
+    // Cancelled after it was dated again: its date did not go back.
+    assert!(ended["updated_at"].as_i64().unwrap() > dated);
     let last = ended["events"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["kind"], "abandoned");
     // The job two had asked for stays, with one of them, and is dated again:

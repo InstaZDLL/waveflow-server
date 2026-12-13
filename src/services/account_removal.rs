@@ -45,9 +45,10 @@ impl DomainServices {
             crate::storage::database::worker_jobs::jobs_requested_by(&mut tx, &id).await?;
         // A job says who asked for it and how many withdrew, and loses this
         // account from both: it is dated again, as nothing else that takes a
-        // request off a job leaves it looking older than it was.
+        // request off a job leaves it looking older than it was. Past the
+        // date it had, even within the same millisecond.
         sqlx::query(
-            "UPDATE worker_job SET updated_at = ? \
+            "UPDATE worker_job SET updated_at = MAX(updated_at + 1, ?) \
              WHERE id IN (SELECT job_id FROM worker_request WHERE user_id = ?)",
         )
         .bind(now_ms())
