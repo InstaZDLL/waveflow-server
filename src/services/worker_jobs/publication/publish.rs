@@ -114,30 +114,36 @@ impl DomainServices {
         let mut published = 0;
         let mut failed = None;
         for job_id in jobs {
-            let job_id = parse_id(&job_id)?;
-            match self.publish_job(job_id).await {
-                Ok(true) => published += 1,
-                Ok(false) => {}
-                // One job's failure is its own, and the jobs after it still
-                // publish. What the database refused it would refuse again:
-                // the job is blocked, so its owner sees it and no later pass
-                // reads its files to fail the same way.
-                Err(error) if refused_by_the_database(&error) => {
-                    tracing::warn!(%error, job = %job_id, "a publication failed");
-                    if let Err(error) = self
-                        .block_publication(job_id, Blocked::ServerError, None)
-                        .await
-                    {
-                        tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
-                    }
+            let Ok(job_id) = parse_id(&job_id) else {
+                continue;
+            };
+            let error = match self.publish_job(job_id).await {
+                Ok(done) => {
+                    self.publications.ran(job_id);
+                    published += usize::from(done);
+                    continue;
                 }
-                // Anything else may pass, a lock, a full disk or a pool that
-                // timed out: the pass has failed, and the next one takes the
-                // job again.
-                Err(error) => {
-                    tracing::warn!(%error, job = %job_id, "a publication could not run");
-                    failed.get_or_insert(error);
-                }
+                Err(error) => error,
+            };
+            // One job's failure is its own, and the jobs after it still
+            // publish. A cause that may pass is left to the next pass, a few
+            // times: the pass has failed, and takes the job again.
+            if may_pass(&error) && self.publications.failed_again(job_id) < PASSES_MAX {
+                tracing::warn!(%error, job = %job_id, "a publication could not run");
+                failed.get_or_insert(error);
+                continue;
+            }
+            // Anything else would fail the same way, and so does a cause
+            // that does not pass: the job is blocked, where its owner sees
+            // it and can retry or abandon it, and no later pass reads its
+            // files to fail again. Left to run, it could be neither.
+            self.publications.ran(job_id);
+            tracing::warn!(%error, job = %job_id, "a publication failed");
+            if let Err(error) = self
+                .block_publication(job_id, Blocked::ServerError, None)
+                .await
+            {
+                tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
             }
         }
         match failed {
@@ -418,7 +424,9 @@ impl DomainServices {
 
     /// Marks a publication blocked, with the reason and the file it stopped
     /// at, when it stopped at one. The job stays `publishing`, its
-    /// reservations and files kept.
+    /// reservations and files kept. One already blocked for that reason is
+    /// left as it is: a pass that tries it again and stops the same way has
+    /// nothing new to record.
     async fn block_publication(
         &self,
         job_id: Uuid,
@@ -429,12 +437,11 @@ impl DomainServices {
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         let marked = sqlx::query(
-            "UPDATE worker_job SET publication_blocked = ?, publication_blocked_at = ?, \
-               updated_at = ? \
-             WHERE id = ? AND state = 'publishing'",
+            "UPDATE worker_job SET publication_blocked = ?1, publication_blocked_at = ?2, \
+               updated_at = ?2 \
+             WHERE id = ?3 AND state = 'publishing' AND publication_blocked IS NOT ?1",
         )
         .bind(blocked.code())
-        .bind(now)
         .bind(now)
         .bind(job_id.to_string())
         .execute(&mut *tx)
@@ -462,17 +469,22 @@ impl DomainServices {
     }
 }
 
-/// Whether the database refused a statement for what it says: a constraint
-/// or a trigger (`SQLITE_CONSTRAINT`), a value too large (`SQLITE_TOOBIG`) or
-/// of the wrong type (`SQLITE_MISMATCH`), in the low byte of the code. The
-/// same statement meets the same refusal. Anything else may pass: a lock, a
-/// disk that is full, a pool that timed out.
-fn refused_by_the_database(error: &ServiceError) -> bool {
+/// How many passes in a row a job may fail for a cause that may pass before
+/// it is blocked like any other failure.
+const PASSES_MAX: u8 = 3;
+
+/// Whether a failure may pass by itself: a lock, memory, an interruption, a
+/// disk error or a full disk as SQLite reports them (`SQLITE_BUSY`,
+/// `SQLITE_LOCKED`, `SQLITE_NOMEM`, `SQLITE_INTERRUPT`, `SQLITE_IOERR`,
+/// `SQLITE_FULL`, in the low byte of the code), or a pool that timed out.
+/// Everything else is the same statement meeting the same refusal.
+fn may_pass(error: &ServiceError) -> bool {
     match error {
         ServiceError::Database(sqlx::Error::Database(refusal)) => refusal
             .code()
             .and_then(|code| code.parse::<i64>().ok())
-            .is_some_and(|code| matches!(code & 0xff, 18..=20)),
+            .is_some_and(|code| matches!(code & 0xff, 5 | 6 | 7 | 9 | 10 | 13)),
+        ServiceError::Database(sqlx::Error::PoolTimedOut | sqlx::Error::Io(_)) => true,
         _ => false,
     }
 }

@@ -68,6 +68,63 @@ pub(in crate::services) struct Publications {
     /// the first pass that completes, so a boot pass that failed is taken up
     /// again at the sweep's next tick.
     blocked_owed: std::sync::atomic::AtomicBool,
+    /// How many passes in a row each job failed for a cause that may pass.
+    /// In memory: a restart counts again.
+    failures: std::sync::Mutex<std::collections::HashMap<Uuid, u8>>,
+    /// The jobs an abandonment is under way for.
+    abandoning: std::sync::Mutex<std::collections::HashSet<Uuid>>,
+}
+
+impl Publications {
+    /// Counts one more failed pass of `job_id`, and returns how many in a row.
+    fn failed_again(&self, job_id: Uuid) -> u8 {
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let count = failures.entry(job_id).or_insert(0);
+        *count = count.saturating_add(1);
+        *count
+    }
+
+    /// Forgets the failed passes of a job that ran, or was blocked.
+    fn ran(&self, job_id: Uuid) {
+        self.failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&job_id);
+    }
+}
+
+/// An abandonment under way, for as long as this is held.
+struct Abandoning {
+    publications: Arc<Publications>,
+    job_id: Uuid,
+}
+
+impl Abandoning {
+    /// `None` when one is already under way for that job.
+    fn begin(publications: &Arc<Publications>, job_id: Uuid) -> Option<Self> {
+        publications
+            .abandoning
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(job_id)
+            .then(|| Self {
+                publications: Arc::clone(publications),
+                job_id,
+            })
+    }
+}
+
+impl Drop for Abandoning {
+    fn drop(&mut self) {
+        self.publications
+            .abandoning
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.job_id);
+    }
 }
 
 /// What a job's manifest delivered, or `None` for a job no manifest was

@@ -485,15 +485,40 @@ async fn an_abandonment_outlives_the_request_that_asked_for_it() {
     .fetch_one(fx.state.db.pool())
     .await
     .unwrap();
-    // The request gives up at once, as one that timed out is dropped.
-    let asked = fx.state.services.abandon_publication(
-        owner.parse().unwrap(),
-        fx.library,
-        job.parse().unwrap(),
-    );
-    assert!(tokio::time::timeout(std::time::Duration::ZERO, asked)
+    let abandon = || {
+        fx.state.services.abandon_publication(
+            owner.parse().unwrap(),
+            fx.library,
+            job.parse().unwrap(),
+        )
+    };
+    // Another writer holds the database, so the abandonment waits before it
+    // deletes anything.
+    let mut writer = fx.state.db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *writer)
         .await
-        .is_err());
+        .unwrap();
+    // The request is dropped once the abandonment has started, as one that
+    // timed out is.
+    {
+        let mut asked = std::pin::pin!(abandon());
+        loop {
+            assert!(futures_util::poll!(asked.as_mut()).is_pending());
+            // Set going and not yet run: this task has not yielded since.
+            if fx.state.services.abandonments_under_way() > 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+    // Asked again while it runs: a conflict, not the same reads queued again.
+    let again = tokio::time::timeout(std::time::Duration::from_secs(2), abandon()).await;
+    assert!(matches!(again, Ok(Err(ServiceError::Conflict))));
+    assert_eq!(fx.job(&job).await["state"], "publishing");
+    assert!(moved.is_file());
+    sqlx::query("ROLLBACK").execute(&mut *writer).await.unwrap();
+    drop(writer);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while fx.job(&job).await["state"] != "failed" {
         assert!(

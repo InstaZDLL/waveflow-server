@@ -61,21 +61,47 @@ impl DomainServices {
     /// Run apart from the call that asked for it: reading what a release
     /// delivered can outlast a request, and one that timed out and was
     /// dropped midway would read everything again at every attempt. The
-    /// abandonment goes on to its end, and the job then says so.
+    /// abandonment goes on to its end; the job then reads `failed`, or still
+    /// blocked if a file would not go. One at a time for a job: a second call
+    /// while the first reads is a conflict, not the same reads queued again.
     pub async fn abandon_publication(
         &self,
         actor_id: Uuid,
         library_id: Uuid,
         job_id: Uuid,
     ) -> Result<JobSummary, ServiceError> {
+        // Refused here, before anything is set going.
+        {
+            let mut connection = self.db.pool().acquire().await?;
+            blocked_publication(&mut connection, actor_id, library_id, job_id).await?;
+        }
+        let Some(under_way) = Abandoning::begin(&self.publications, job_id) else {
+            return Err(ServiceError::Conflict);
+        };
         let services = self.clone();
         tokio::spawn(async move {
-            services
+            let _under_way = under_way;
+            let ended = services
                 .abandon_publication_now(actor_id, library_id, job_id)
-                .await
+                .await;
+            // The call that asked may be gone: said here, or nowhere.
+            if let Err(error) = &ended {
+                tracing::warn!(%error, job = %job_id, "an abandonment did not complete, and the job stays blocked");
+            }
+            ended
         })
         .await
         .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    /// How many abandonments are under way. Public so a test can tell one
+    /// has started.
+    pub fn abandonments_under_way(&self) -> usize {
+        self.publications
+            .abandoning
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     async fn abandon_publication_now(
@@ -258,12 +284,12 @@ impl DomainServices {
     }
 }
 
-/// A file as it stood when looked at: its length and when it was written,
-/// and on Unix its inode and when that last changed, which a replacement
-/// moves even where it restores the rest. Enough to tell, under the gate,
-/// that the file hashed before it is the one still there, without reading it
-/// again.
-type Stamp = (u64, Option<std::time::SystemTime>, Option<(u64, i64, i64)>);
+/// A file as it stood when looked at: its length and when it was written.
+/// Enough to tell, under the gate, that the file hashed before it is the one
+/// still there, without reading it again. Not its inode nor its change time:
+/// a network or FUSE mount may number the same file anew between two looks,
+/// and a tool that only touches its attributes moves the other.
+type Stamp = (u64, Option<std::time::SystemTime>);
 
 /// What abandoning found at a final path when it read it, before the gate.
 enum Read {
@@ -276,14 +302,7 @@ enum Read {
 }
 
 fn stamp(meta: &std::fs::Metadata) -> Stamp {
-    #[cfg(unix)]
-    let inode = {
-        use std::os::unix::fs::MetadataExt;
-        Some((meta.ino(), meta.ctime(), meta.ctime_nsec()))
-    };
-    #[cfg(not(unix))]
-    let inode = None;
-    (meta.len(), meta.modified().ok(), inode)
+    (meta.len(), meta.modified().ok())
 }
 
 /// The files `job_id` moved to their final paths that nothing else counts
