@@ -203,13 +203,21 @@ async fn deleting_an_account_abandons_the_jobs_only_it_kept_alive() {
     .await;
     assert_eq!(claimed["jobs"][0]["job_id"], started.as_str());
 
+    let dated = fx.job(&shared).await["updated_at"].as_i64().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     delete_account(&fx, "jobs-listener").await;
 
     let ended = fx.job(&alone).await;
     assert_eq!(ended["state"], "cancelled");
     let last = ended["events"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["kind"], "abandoned");
-    assert_eq!(fx.job(&shared).await["state"], "pending");
+    // The job two had asked for stays, with one of them, and is dated again:
+    // who asked changed, and a reader tells its later reading by that date.
+    let kept = fx.job(&shared).await;
+    assert_eq!(kept["state"], "pending");
+    assert_eq!(kept["requests"].as_array().unwrap().len(), 1);
+    assert_eq!(kept["requests"][0]["username"], "jobs-owner");
+    assert!(kept["updated_at"].as_i64().unwrap() > dated);
     assert_eq!(fx.job(&started).await["state"], "claimed");
 }
 
