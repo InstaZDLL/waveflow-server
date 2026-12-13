@@ -785,3 +785,36 @@ async fn a_scan_that_walked_before_a_publication_writes_over_its_track() {
     assert_eq!(outcomes.len(), 1);
     assert_eq!(fx.tracks().await, 1);
 }
+
+#[tokio::test]
+async fn a_staged_copy_outlives_the_file_found_in_its_place() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    // A member's commit of the same bytes, not yet catalogued.
+    let found = fx.final_path(&sessions[0]).await;
+    std::fs::copy(fx.delivered(&sessions[0], "flac"), &found).unwrap();
+    let obstacle = fx.final_path(&sessions[1]).await;
+    std::fs::create_dir_all(&obstacle).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(
+        fx.job(&job).await["publication_blocked"],
+        "final_path_taken"
+    );
+    // That commit fails and takes its file back.
+    std::fs::remove_file(&found).unwrap();
+    std::fs::remove_dir(&obstacle).unwrap();
+    fx.publication(&job, "retry", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(fx.job(&job).await["state"], "succeeded");
+    assert_eq!(fx.tracks().await, 2);
+    assert!(found.is_file());
+    assert!(!fx.delivered(&sessions[0], "flac").exists());
+}

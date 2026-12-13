@@ -153,7 +153,9 @@ impl DomainServices {
         // Every file to its final path first. A move is recorded before it is
         // made, so a stop between the two still leaves the file this job's to
         // take back: abandoning deletes those whose bytes are still the
-        // delivered ones, and nothing that was already there.
+        // delivered ones and that nothing else holds. A staged copy whose
+        // bytes were found in place is kept until the tracks are written:
+        // the file found may be a member's commit that has yet to hold.
         for entry in &staged {
             let free = match tokio::fs::symlink_metadata(root.join(&entry.relative_path)).await {
                 Ok(_) => false,
@@ -170,21 +172,11 @@ impl DomainServices {
                 .execute(self.db.pool())
                 .await?;
             }
-            let placed = place(&root, entry).await;
-            if free && !matches!(placed, Ok(Placed::Renamed)) {
-                // Free when looked at, yet this job did not move its file
-                // there: whatever is there now is someone else's.
-                let _writer = self.db.writer_guard().await;
-                sqlx::query(
-                    "UPDATE worker_publication_file SET renamed = 0 \
-                     WHERE job_id = ? AND track_mbid = ?",
-                )
-                .bind(job_id.to_string())
-                .bind(&entry.track_mbid)
-                .execute(self.db.pool())
-                .await?;
-            }
-            match placed {
+            // A mark left on a file a member's commit put there in between
+            // costs nothing: abandoning spares a file a track or a member's
+            // session still holds, and a member's sweep may have handed the
+            // file to this publication meanwhile, which a reset would undo.
+            match place(&root, entry).await {
                 Ok(_) => {}
                 Err(blocked) => {
                     self.block_publication(job_id, blocked, &entry.track_mbid)
@@ -337,6 +329,14 @@ impl DomainServices {
         )
         .await?;
         tx.commit().await?;
+        // The staged copies kept because their bytes were found in place.
+        for entry in &staged {
+            if let Err(error) = tokio::fs::remove_file(root.join(&entry.staged_path)).await {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%error, job = %job_id, "cannot drop a staged copy of a published file");
+                }
+            }
+        }
         // Their locks go with them: no cleanup will meet these sessions again.
         for session in published {
             if let Ok(session) = session.parse::<Uuid>() {
@@ -403,7 +403,8 @@ async fn track_at(
 
 /// Brings one staged file to its final path. Never overwrites and never
 /// deletes a file the job did not stage: a final path already holding the
-/// same bytes is reused and the staged copy dropped; one holding anything
+/// same bytes is reused, the staged copy kept until the tracks are written;
+/// one holding anything
 /// else blocks the publication.
 async fn place(root: &std::path::Path, entry: &StagedEntry) -> Result<Placed, Blocked> {
     let staged = root.join(&entry.staged_path);
@@ -434,14 +435,6 @@ async fn place(root: &std::path::Path, entry: &StagedEntry) -> Result<Placed, Bl
                 Err(error) => {
                     tracing::warn!(%error, "cannot read a final path to compare it");
                     return Err(Blocked::DiskError);
-                }
-            }
-            if staged_there {
-                if let Err(error) = tokio::fs::remove_file(&staged).await {
-                    if error.kind() != std::io::ErrorKind::NotFound {
-                        tracing::warn!(%error, "cannot drop a staged copy already in place");
-                        return Err(Blocked::DiskError);
-                    }
                 }
             }
             Ok(Placed::Found)
