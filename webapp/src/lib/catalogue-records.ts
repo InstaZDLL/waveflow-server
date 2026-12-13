@@ -125,8 +125,8 @@ export function requestIsLive(request: MemberRequest): boolean {
 
 /**
  * One list from two readings of the member's requests, each request once:
- * as `fresh` has it where both do, since that reading is the one kept up to
- * date and the other was taken once.
+ * as `fresh` has it where both do, since that reading is taken every few
+ * seconds and the other every minute.
  */
 export function mergedRequests(
   older: MemberRequest[],

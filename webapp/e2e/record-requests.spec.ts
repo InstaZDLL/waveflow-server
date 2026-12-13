@@ -83,6 +83,9 @@ async function searched(page: Page, needle: string) {
   return section;
 }
 
+/** How often the older requests are read again while cards show them. */
+const OLDER_REFRESH_MS = 60_000;
+
 const LOOK = "Look on MusicBrainz";
 const SET_ASIDE =
   "1 record looks like one the library already has and is not listed.";
@@ -300,14 +303,16 @@ test("says what became of a request older than a hundred others", async ({
   page,
 }) => {
   offering();
+  const old = memberRequest("old", "Post", "pending", {
+    release_group_mbid: OTHER_POST_GROUP,
+  });
   jobs.mine = [
     ...Array.from({ length: 100 }, (_, at) =>
       memberRequest(`ended-${at}`, `Ended ${at}`, "refused"),
     ),
-    memberRequest("old", "Post", "pending", {
-      release_group_mbid: OTHER_POST_GROUP,
-    }),
+    old,
   ];
+  await page.clock.install();
   // The older requests are still on their way when the cards are drawn.
   let arrive = () => {};
   jobs.olderRequestsHeld = new Promise<void>((resolve) => {
@@ -328,6 +333,15 @@ test("says what became of a request older than a hundred others", async ({
   // The other record, which nobody asked for, is offered now that is known.
   await expect(
     section.getByRole("button", { name: "Request: Post — Björk" }),
+  ).toBeVisible();
+
+  // Refused meanwhile: the older requests are read again while their cards
+  // are shown, and the record can be asked for once more.
+  old.job.state = "refused";
+  await page.clock.fastForward(OLDER_REFRESH_MS);
+  await expect(kelly).toContainText("Refused");
+  await expect(
+    kelly.getByRole("button", { name: "Request: Post — Paul Kelly" }),
   ).toBeVisible();
 });
 
@@ -353,6 +367,36 @@ test("puts the way to requests in the rail once the library takes them", async (
   // is set.
   jobs.offered = [{ kind: "acquire.release", worker_online: true }];
   await policy.selectOption("manual");
+  await expect(entry).toBeVisible();
+});
+
+/**
+ * The same, while the rail's first reading of what is offered is still on
+ * its way: asked before the change, its answer is the old one, and it is
+ * given up rather than waited for.
+ */
+test("does not keep an answer asked before the library changed", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the rail is the desktop's");
+  let answer = () => {};
+  jobs.capabilitiesHeld = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.goto("/maintenance/requests");
+  const entry = page
+    .getByRole("navigation")
+    .getByRole("link", { name: "My requests" });
+  const policy = page.getByRole("combobox", {
+    name: "Albums and other releases",
+  });
+  await expect(policy).toHaveValue("off");
+  jobs.offered = [{ kind: "acquire.release", worker_online: true }];
+  await policy.selectOption("manual");
+  await expect(policy).toHaveValue("manual");
+  // The first reading answers at last, with nothing offered, as when it
+  // was asked.
+  answer();
   await expect(entry).toBeVisible();
 });
 

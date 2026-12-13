@@ -114,6 +114,11 @@ export const jobs = {
   },
   /** The signed-in member's own requests, the newest first. */
   mine: [] as MockMemberRequest[],
+  /**
+   * What the next reading of what the library offers waits for, once, with
+   * the answer it had when it was asked.
+   */
+  capabilitiesHeld: null as Promise<void> | null,
   /** What a page of the member's requests after the first waits for. */
   olderRequestsHeld: null as Promise<void> | null,
   /** What the next request is refused with, once. */
@@ -137,6 +142,7 @@ export function resetJobs() {
   jobs.offered = [];
   jobs.found = { artists: [], albums: [], songs: [] };
   jobs.mine = [];
+  jobs.capabilitiesHeld = null;
   jobs.olderRequestsHeld = null;
   jobs.refuseRequest = null;
   jobs.afterWorkersRead = null;
@@ -371,11 +377,18 @@ const REQUESTS = "/api/v2/requests";
 async function memberRoutes(route: Route, url: URL): Promise<boolean> {
   const method = route.request().method();
   if (url.pathname === "/api/v2/capabilities") {
-    await route.fulfill({
-      json: {
-        libraries: [{ library_id: "library-1", job_kinds: jobs.offered }],
-      },
-    });
+    const json = {
+      libraries: [{ library_id: "library-1", job_kinds: jobs.offered }],
+    };
+    const held = jobs.capabilitiesHeld;
+    if (held !== null) {
+      jobs.capabilitiesHeld = null;
+      await held;
+      // The page may have given this reading up meanwhile.
+      await route.fulfill({ json }).catch(() => {});
+      return true;
+    }
+    await route.fulfill({ json });
     return true;
   }
   if (url.pathname === "/api/v2/search") {

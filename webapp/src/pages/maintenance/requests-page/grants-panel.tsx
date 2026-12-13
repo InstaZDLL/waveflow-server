@@ -102,9 +102,13 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
       void client.invalidateQueries({ queryKey: key });
       // What the library offers its members follows from what its workers
       // are granted: the rail and the search page read it again.
-      void client.invalidateQueries({
-        queryKey: requestCapabilitiesQuery().queryKey,
-      });
+      // A reading still on its way is given up first: it was asked before
+      // the change, and where it is the first one an invalidation would
+      // wait for its answer and keep it.
+      const offers = requestCapabilitiesQuery().queryKey;
+      await client.cancelQueries({ queryKey: offers });
+      if (generation !== sessionGeneration) return;
+      void client.invalidateQueries({ queryKey: offers });
     } catch {
       setFailed(true);
     } finally {

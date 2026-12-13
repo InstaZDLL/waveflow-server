@@ -74,15 +74,21 @@ export const catalogueRecordsQuery = (title: string, artist: string) =>
 /** How many older pages of the caller's requests are read in one go. */
 const OLDER_REQUEST_PAGES = 20;
 
+/** How often those older pages are read again while a screen shows them. */
+const OLDER_REQUESTS_REFRESH_MS = 60_000;
+
 /**
  * The caller's requests after `cursor`, every page of them up to twenty:
  * the ones the list above has not read. A screen that says whether a record
  * is already asked for needs them, since a request still waiting can be
- * older than a hundred that ended. Not read on a clock: its key begins as
- * the list's does, so a request made or withdrawn reads it again, and so
- * does whatever tells the cache that the catalogue changed. A request made
- * moves the cursor, and what was read under the one before stays on screen
- * until the reading under the new one arrives.
+ * older than a hundred that ended. Read again every minute while a screen
+ * shows it, more slowly than the list above since it can be twenty pages:
+ * an old request refused or delivered meanwhile is said, and a refused
+ * one's record offered again. Its key begins as the list's does, so a request made or
+ * withdrawn reads it again at once. A request made moves the cursor, and
+ * what was read under the one before stays on screen until the reading
+ * under the new one arrives; the caller tells the two apart by
+ * `isPlaceholderData`.
  *
  * Past twenty pages the reading stops, and says nothing of it: a record
  * whose standing request is older than two thousand others is offered, the
@@ -104,6 +110,7 @@ export const olderRequestsQuery = (cursor: string | null) =>
     },
     enabled: cursor !== null,
     staleTime: JOBS_REFRESH_MS,
+    refetchInterval: OLDER_REQUESTS_REFRESH_MS,
     placeholderData: keepPreviousData,
   });
 

@@ -102,10 +102,17 @@ export function RecordRequests({
   });
   // Whether every request has been read, or could not be: until then a
   // card offers nothing, and after a failure of either reading the server
-  // is the one to say that a record is already asked for.
+  // is the one to say that a record is already asked for. What was read
+  // under another cursor is shown meanwhile and proves nothing: a request
+  // that just left the first page is in neither reading until the new one
+  // arrives. A reading that has failed is tried again every minute, and is
+  // counted as failed while it is: the buttons do not leave for each try.
   const requestsRead =
     (mine.data !== undefined || mine.isError) &&
-    (after === null || older.data !== undefined || older.isError);
+    (after === null ||
+      (older.data !== undefined && !older.isPlaceholderData) ||
+      older.isError ||
+      older.errorUpdateCount > 0);
   const standing = useMemo(
     () =>
       requestsByRecord(
