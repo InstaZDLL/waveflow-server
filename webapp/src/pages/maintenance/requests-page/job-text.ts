@@ -22,11 +22,13 @@ export function jobGroup(job: Job): JobGroup {
 /**
  * Whether one reading of a job is later than another, told from what each
  * says and not from when it arrived, since two answers can cross on their
- * way. The job's own date settles it when it moved. A request that joins a
- * job, or is withdrawn from it, changes who asked without moving that date:
- * then the requests ever made settle it, and the ones withdrawn after them.
- * Both counts only grow under one date, since an account removed with its
- * requests dates the job again.
+ * way. The job's own date settles it when the job was written: the server
+ * moves it forward at every write of a job, and never back. A request that
+ * joins a job, or is withdrawn while another stands, changes who asked
+ * without writing the job: then the requests ever made settle it, and the
+ * ones withdrawn after them. Both counts only grow under one date, since an
+ * account removed with its requests dates the job again. A worker renamed
+ * or deleted is told by neither, and shows in the next reading.
  */
 function later(job: Job, than: Job): boolean {
   if (job.updated_at !== than.updated_at) {
