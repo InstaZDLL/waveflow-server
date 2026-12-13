@@ -19,6 +19,9 @@ enum Blocked {
     FileMissing,
     /// The file no longer reads as the scan reads it.
     Unreadable,
+    /// The file is not the bytes the manifest accepted: a staged file
+    /// replaced, or a held track whose file changed since.
+    FileChanged,
     /// The disk refused: a rename, a read, a folder.
     DiskError,
 }
@@ -29,6 +32,7 @@ impl Blocked {
             Self::FinalPathTaken => "final_path_taken",
             Self::FileMissing => "file_missing",
             Self::Unreadable => "unreadable",
+            Self::FileChanged => "file_changed",
             Self::DiskError => "disk_error",
         }
     }
@@ -199,6 +203,12 @@ impl DomainServices {
                 .read_track_input(&root, &entry.relative_path)
                 .await
             {
+                // What is read is what lands: it must be what was accepted.
+                Ok(input) if input.full_hash != entry.full_hash => {
+                    self.block_publication(job_id, Blocked::FileChanged, &entry.track_mbid)
+                        .await?;
+                    return Ok(false);
+                }
                 Ok(input) => inputs.push(input),
                 Err(failure) => {
                     let blocked = match failure {
@@ -229,23 +239,28 @@ impl DomainServices {
         if state.as_deref() != Some("publishing") {
             return Ok(false);
         }
-        // A track the manifest found in the library must still be there: a
-        // scan may have found its file gone since.
-        let lost: Option<String> = sqlx::query_scalar(
-            "SELECT f.track_mbid FROM worker_publication_file f \
+        // A track the manifest found in the library must still be there, with
+        // the bytes it had: a scan may have found its file gone, or changed.
+        let lost: Option<(String, i64)> = sqlx::query_as(
+            "SELECT f.track_mbid, t.id IS NOT NULL AND t.is_available = 1 \
+             FROM worker_publication_file f \
              LEFT JOIN track t ON t.id = f.track_id \
              WHERE f.job_id = ? AND f.session_id IS NULL \
-               AND (t.id IS NULL OR t.is_available = 0) \
+               AND (t.id IS NULL OR t.is_available = 0 OR t.full_hash <> f.full_hash) \
              ORDER BY f.position LIMIT 1",
         )
         .bind(job_id.to_string())
         .fetch_optional(&mut *tx)
         .await?;
-        if let Some(track_mbid) = lost {
+        if let Some((track_mbid, there)) = lost {
             drop(tx);
             drop(_writer);
-            self.block_publication(job_id, Blocked::FileMissing, &track_mbid)
-                .await?;
+            let blocked = if there == 1 {
+                Blocked::FileChanged
+            } else {
+                Blocked::FileMissing
+            };
+            self.block_publication(job_id, blocked, &track_mbid).await?;
             return Ok(false);
         }
         let now = now_ms();

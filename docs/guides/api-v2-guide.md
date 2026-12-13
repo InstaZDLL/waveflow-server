@@ -2170,10 +2170,11 @@ the same file uploaded by a member in the meantime — is reused and no second
 track appears. A server stopped in the middle publishes the job when it boots
 again, and its tracks appear once.
 
-A final path that holds other bytes, or a file that cannot be moved or read,
-stops the publication. The job stays `publishing`, with
-`publication_blocked` saying why — `final_path_taken`, `file_missing`,
-`unreadable` or `disk_error` — and `publication_blocked_at`; nothing of it is
+A final path that holds other bytes, a file that cannot be moved or read, or
+one that is no longer the bytes the manifest accepted (a staged file replaced,
+a held track whose file changed), stops the publication. The job stays
+`publishing`, with `publication_blocked` saying why — `final_path_taken`,
+`file_missing`, `unreadable`, `file_changed` or `disk_error` — and `publication_blocked_at`; nothing of it is
 visible and nothing that was there before is overwritten or deleted. It is
 tried again at every boot. The owner or a manager can **retry** it once the
 cause is gone, which publishes the whole manifest in the background, or

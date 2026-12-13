@@ -716,10 +716,6 @@ async fn a_track_restored_by_a_publication_survives_a_scan_already_running() {
         .unwrap()
         .to_string_lossy()
         .replace('\\', "/");
-    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
     // The library once had this very file, unstamped, long gone.
     let earlier = uuid::Uuid::new_v4().to_string();
     sqlx::query(
@@ -749,9 +745,23 @@ async fn a_track_restored_by_a_publication_survives_a_scan_already_running() {
     .execute(fx.state.db.pool())
     .await
     .unwrap();
+    // Both before the report, which sets the publication going.
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
     fx.publish(false).await;
     assert_eq!(fx.job(&job).await["state"], "succeeded");
+    // The scan records its start once its walk is done, after the
+    // publication.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    sqlx::query("UPDATE scan_job SET started_at = ? WHERE id = ?")
+        .bind(now_ms())
+        .bind(scan.to_string())
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
     // The publication revived the old row; the scan's end leaves it be.
     fx.state
         .db
@@ -827,4 +837,129 @@ async fn a_members_stuck_upload_leaves_a_publications_file_alone() {
         .unwrap();
     assert_eq!(left, 0, "the sweep ran");
     assert!(moved.is_file());
+    // Another member's session for those bytes, expired: the sweep's to
+    // clean, not a reason for the abandonment to keep the file.
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(!moved.exists());
+}
+
+#[tokio::test]
+async fn a_staged_file_replaced_before_the_publication_blocks_it() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    // Another valid file where the first was staged.
+    let (other, _) = flac(fx._dir.path(), 999);
+    std::fs::write(fx.delivered(&sessions[0], "flac"), other).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "publishing");
+    assert_eq!(summary["publication_blocked"], "file_changed");
+    assert_eq!(fx.tracks().await, 0);
+}
+
+#[tokio::test]
+async fn a_held_track_changed_before_the_publication_blocks_it() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let staged = staged_one(&fx, &job, &attempt, 300).await;
+    let other = staged_one(&fx, &job, &attempt, 360).await;
+    let held = held_copy(&fx, &other, "held.flac").await;
+    let obstacle = fx.final_path(&staged).await;
+    std::fs::create_dir_all(&obstacle).unwrap();
+    fx.report_raw(
+        &job,
+        serde_json::json!({
+            "attempt_id": attempt,
+            "outcome": "succeeded",
+            "manifest": [
+                {"track_mbid": track(1), "session_id": staged},
+                {"track_mbid": track(2), "track_id": held},
+            ],
+        }),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    fx.publish(false).await;
+    // A scan found other bytes at the held track's path since.
+    sqlx::query("UPDATE track SET full_hash = ? WHERE id = ?")
+        .bind("e".repeat(64))
+        .bind(&held)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    std::fs::remove_dir(&obstacle).unwrap();
+    fx.publication(&job, "retry", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(fx.job(&job).await["publication_blocked"], "file_changed");
+}
+
+#[tokio::test]
+async fn a_scan_that_walked_before_a_publication_writes_over_its_track() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 1).await;
+    let path = fx.final_path(&sessions[0]).await;
+    let relative = path
+        .strip_prefix(fx.library_root())
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    fx.succeed(&job, &attempt, &[(1, &sessions[0])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(fx.tracks().await, 1);
+    // A scan that met the file before the publication's track existed, so
+    // it knows no track there, writes its batch only now.
+    let scan = fx
+        .state
+        .db
+        .create_scan_job(fx.library, None, "manual")
+        .await
+        .unwrap();
+    let mut input = catalog_input(1, "Walked Artist");
+    input.relative_path = relative;
+    let outcomes = fx
+        .state
+        .db
+        .apply_catalog_tracks(
+            fx.library,
+            scan,
+            &[waveflow_server::storage::catalog::CatalogApply {
+                input,
+                existing_id: None,
+                moved: false,
+                origin_device_id: None,
+            }],
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(fx.tracks().await, 1);
 }

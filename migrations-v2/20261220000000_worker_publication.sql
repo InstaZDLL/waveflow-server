@@ -23,7 +23,9 @@ CREATE TABLE worker_publication_file (
     session_id TEXT,
     staged_path TEXT,
     relative_path TEXT,
-    full_hash TEXT CHECK (full_hash IS NULL OR length(full_hash) = 64),
+    -- The bytes accepted: the staged file's, or those the held track had when
+    -- the manifest was accepted, which the publication checks again.
+    full_hash TEXT NOT NULL CHECK (length(full_hash) = 64),
     -- Set once the publication itself moved the file to its final path, never
     -- when it found the same bytes already there: abandoning a publication
     -- deletes only the files it moved.
@@ -33,8 +35,7 @@ CREATE TABLE worker_publication_file (
     -- manager's ordinary action, and the record of the job stays.
     track_id TEXT,
     CHECK ((session_id IS NULL) = (relative_path IS NULL)
-       AND (session_id IS NULL) = (staged_path IS NULL)
-       AND (session_id IS NULL) = (full_hash IS NULL)),
+       AND (session_id IS NULL) = (staged_path IS NULL)),
     CHECK (session_id IS NOT NULL OR track_id IS NOT NULL),
     PRIMARY KEY (job_id, track_mbid)
 ) STRICT;

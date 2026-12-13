@@ -191,13 +191,30 @@ impl Database {
                 outcomes.push(ApplyOutcome::Reserved);
                 continue;
             }
+            // A track written at this path since the walk looked, by a
+            // publication or a member's upload: the same file, so its row.
+            let since: Option<CatalogApply> = if apply.existing_id.is_none() {
+                let id: Option<String> = sqlx::query_scalar(
+                    "SELECT id FROM track WHERE library_id = ? AND relative_path = ?",
+                )
+                .bind(library_id.to_string())
+                .bind(&apply.input.relative_path)
+                .fetch_optional(&mut *tx)
+                .await?;
+                id.and_then(|id| id.parse().ok()).map(|id| CatalogApply {
+                    existing_id: Some(id),
+                    ..apply.clone()
+                })
+            } else {
+                None
+            };
             outcomes.push(
                 Self::apply_catalog_track_in_transaction(
                     &mut tx,
                     self.pid(),
                     library_id,
                     Some(scan_id),
-                    apply,
+                    since.as_ref().unwrap_or(apply),
                     &decisions,
                     now,
                 )

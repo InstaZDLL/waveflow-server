@@ -80,7 +80,9 @@ impl DomainServices {
         let root = std::path::PathBuf::from(root);
         // Only what this publication moved there itself, and only while
         // nothing else counts on it: a track of the library, another job
-        // publishing the same bytes, or a member's upload of them.
+        // publishing the same bytes, or a member's upload of them still
+        // running. An expired one is the sweep's, which spares a file a
+        // publication holds: whichever of the two lets go last deletes it.
         let moved: Vec<(String, String)> = sqlx::query_as(
             "SELECT f.relative_path, f.full_hash FROM worker_publication_file f \
              WHERE f.job_id = ?1 AND f.renamed = 1 \
@@ -91,10 +93,12 @@ impl DomainServices {
                                WHERE oj.library_id = ?2 AND oj.state = 'publishing' \
                                  AND o.job_id <> f.job_id AND o.relative_path = f.relative_path) \
                AND NOT EXISTS (SELECT 1 FROM upload_session u \
-                               WHERE u.library_id = ?2 AND u.declared_hash = f.full_hash)",
+                               WHERE u.library_id = ?2 AND u.declared_hash = f.full_hash \
+                                 AND u.expires_at > ?3)",
         )
         .bind(job_id.to_string())
         .bind(library_id.to_string())
+        .bind(now)
         .fetch_all(&mut *tx)
         .await?;
         // A file this publication moved that another one, publishing the same

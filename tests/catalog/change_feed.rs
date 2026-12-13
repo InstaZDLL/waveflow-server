@@ -67,14 +67,16 @@ async fn a_row_that_never_came_from_a_scan_is_swept_only_if_it_predates_it() {
             .unwrap();
     }
 
-    // The scan that will do the sweeping, and the moment it began.
+    // The scan that will do the sweeping, and the moment it was asked for:
+    // its `started_at` is written once its walk is done, after a file
+    // received in the meantime, so the walk's bound is its creation.
     let sweeper = state
         .db
         .create_scan_job(library, Some(owner), "manual")
         .await
         .unwrap();
     state.db.start_scan_job(sweeper, 0, false).await.unwrap();
-    let started_at: i64 = sqlx::query_scalar("SELECT started_at FROM scan_job WHERE id=?")
+    let started_at: i64 = sqlx::query_scalar("SELECT created_at FROM scan_job WHERE id=?")
         .bind(sweeper.to_string())
         .fetch_one(state.db.pool())
         .await
@@ -83,9 +85,10 @@ async fn a_row_that_never_came_from_a_scan_is_swept_only_if_it_predates_it() {
     // Both rows lose their scan stamp — the state a received file is written
     // in — and are placed either side of the moment the walk began.
     sqlx::query(
-        "UPDATE track SET last_seen_scan_id=NULL, created_at=? \
+        "UPDATE track SET last_seen_scan_id=NULL, created_at=?, updated_at=? \
          WHERE library_id=? AND full_hash=?",
     )
+    .bind(started_at - 1)
     .bind(started_at - 1)
     .bind(library.to_string())
     .bind(format!("{:064x}", 0x9001))
@@ -93,9 +96,10 @@ async fn a_row_that_never_came_from_a_scan_is_swept_only_if_it_predates_it() {
     .await
     .unwrap();
     sqlx::query(
-        "UPDATE track SET last_seen_scan_id=NULL, created_at=? \
+        "UPDATE track SET last_seen_scan_id=NULL, created_at=?, updated_at=? \
          WHERE library_id=? AND full_hash=?",
     )
+    .bind(started_at + 1)
     .bind(started_at + 1)
     .bind(library.to_string())
     .bind(format!("{:064x}", 0x9002))

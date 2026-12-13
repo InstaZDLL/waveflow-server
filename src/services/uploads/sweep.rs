@@ -181,6 +181,13 @@ impl DomainServices {
         // its track inserted and its session deleted in a single transaction —
         // answered "no track yet" to the first and "no session any more" to the
         // second, and the sweep deleted the file of the track just committed.
+        //
+        // The gate is held from the question to the deletion, one unlink, the
+        // exception to running this sweep's file work outside it: a worker's
+        // manifest is accepted under the gate, so it lands either before the
+        // question, which then spares the file, or after the deletion, and its
+        // publication moves its own copy into the free name.
+        let _writer = self.db.writer_guard().await;
         let others: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
                  OR EXISTS(SELECT 1 FROM upload_session \
