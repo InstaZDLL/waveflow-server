@@ -5,7 +5,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { grantLibraryWorker, type LibraryWorker } from "../../../api";
+import {
+  grantLibraryWorker,
+  type LibraryWorker,
+  listLibraryWorkers,
+} from "../../../api";
 import { libraryWorkersQuery } from "../../../api/queries";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 
@@ -32,16 +36,29 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
   const [failed, setFailed] = useState(false);
   const heading = useId();
 
-  async function grant(worker: LibraryWorker, capabilities: string[]) {
+  async function grant(workerId: string, capability: string, give: boolean) {
     setBusy(true);
     setFailed(false);
     try {
+      const key = libraryWorkersQuery(libraryId).queryKey;
+      // The server replaces the whole grant, so it is read again first and
+      // sent back with this one change: what another manager took away
+      // since this screen was drawn is not handed back with it. A change
+      // made between this reading and the write is still written over.
+      // Asked outright and not through the cache, which would hand back a
+      // reading already on its way, or wait for the network to come back.
+      const workers = await listLibraryWorkers(libraryId);
+      const held = workers.find(
+        (candidate) => candidate.worker_id === workerId,
+      )?.granted;
+      if (!held) throw new Error("the worker is no longer listed");
       const granted = await grantLibraryWorker(
         libraryId,
-        worker.worker_id,
-        capabilities,
+        workerId,
+        give
+          ? [...new Set([...held, capability])]
+          : held.filter((other) => other !== capability),
       );
-      const key = libraryWorkersQuery(libraryId).queryKey;
       // The row says what the server answered; a reading asked before the
       // change is cancelled, since it would write the old grant back.
       await client.cancelQueries({ queryKey: key });
@@ -50,6 +67,8 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
           candidate.worker_id === granted.worker_id ? granted : candidate,
         ),
       );
+      // Read again, for an answer that arrives out of its order.
+      void client.invalidateQueries({ queryKey: key });
     } catch {
       setFailed(true);
     } finally {
@@ -74,7 +93,9 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
                 key={worker.worker_id}
                 worker={worker}
                 busy={busy}
-                onGrant={(capabilities) => void grant(worker, capabilities)}
+                onGrant={(capability, give) =>
+                  void grant(worker.worker_id, capability, give)
+                }
               />
             ))}
           </ul>
@@ -98,7 +119,8 @@ function WorkerGrants({
 }: {
   worker: LibraryWorker;
   busy: boolean;
-  onGrant: (capabilities: string[]) => void;
+  /** One capability, given or taken back. */
+  onGrant: (capability: string, give: boolean) => void;
 }) {
   const { t, locale } = useI18n();
   // What it declared, and what it is still granted though it no longer
@@ -138,13 +160,7 @@ function WorkerGrants({
                 <input
                   type="checkbox"
                   checked={granted}
-                  onChange={() =>
-                    onGrant(
-                      granted
-                        ? worker.granted.filter((held) => held !== capability)
-                        : [...worker.granted, capability],
-                    )
-                  }
+                  onChange={() => onGrant(capability, !granted)}
                 />
                 <span>{label ? t(label) : capability}</span>
                 {

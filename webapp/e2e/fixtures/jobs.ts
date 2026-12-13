@@ -89,6 +89,10 @@ export const jobs = {
   refuseNext: null as number | null,
   /** The state the job that decision was about is found in afterwards. */
   movedTo: null as string | null,
+  /** What a decision waits for before it is answered, as on MusicBrainz. */
+  held: null as Promise<void> | null,
+  /** What the lookup of one edition waits for before it is answered. */
+  lookupHeld: null as Promise<void> | null,
   /** Every write, as `METHOD path body`, so one click can be told from two. */
   writes: [] as string[],
   /** Every search, as its query string. */
@@ -107,6 +111,8 @@ export function resetJobs() {
   jobs.catalogueDown = false;
   jobs.refuseNext = null;
   jobs.movedTo = null;
+  jobs.held = null;
+  jobs.lookupHeld = null;
   jobs.writes = [];
   jobs.searches = [];
 }
@@ -209,6 +215,9 @@ const LIBRARY =
   /^\/api\/v2\/libraries\/([^/]+)\/(workers|job-policies|jobs)(?:\/(.+))?$/;
 
 async function catalogue(route: Route, url: URL) {
+  if (url.pathname !== SEARCH && jobs.lookupHeld !== null) {
+    await jobs.lookupHeld;
+  }
   if (jobs.catalogueDown) {
     await route.fulfill({
       status: 503,
@@ -335,6 +344,7 @@ export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
     await route.fulfill({ status: 404, json: { error: "not found" } });
     return true;
   }
+  if (jobs.held !== null) await jobs.held;
   if (jobs.refuseNext !== null) {
     const status = jobs.refuseNext;
     jobs.refuseNext = null;

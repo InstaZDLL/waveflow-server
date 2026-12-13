@@ -5,6 +5,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   getCatalogueRelease,
   getJobPolicies,
+  type Job,
   type JobState,
   listLibraryJobs,
   listLibraryWorkers,
@@ -33,14 +34,24 @@ export const jobPoliciesQuery = (libraryId: string) =>
   });
 
 /**
+ * Jobs as one answer of the server listed them, and when it arrived. The
+ * same job is read by several queries a moment apart, and what one says can
+ * be older than what another does.
+ */
+export type JobReading = { jobs: Job[]; readAt: number };
+
+/**
  * A library's jobs, the newest first, a page at a time: the server hands a
- * cursor back until the last page.
+ * cursor back until the last page. Each page is a reading of its own, since
+ * an older page is asked for long after the first.
  */
 export const libraryJobsQuery = (libraryId: string) =>
   infiniteQueryOptions({
     queryKey: ["library-jobs", libraryId, "all"],
     queryFn: ({ pageParam, signal }) =>
-      listLibraryJobs(libraryId, { cursor: pageParam }, signal),
+      listLibraryJobs(libraryId, { cursor: pageParam }, signal).then(
+        (page) => ({ ...page, readAt: Date.now() }),
+      ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchInterval: JOBS_REFRESH_MS,
@@ -57,7 +68,9 @@ export const libraryJobsInStateQuery = (libraryId: string, state: JobState) =>
   queryOptions({
     queryKey: ["library-jobs", libraryId, state],
     queryFn: ({ signal }) =>
-      listLibraryJobs(libraryId, { state }, signal).then((page) => page.jobs),
+      listLibraryJobs(libraryId, { state }, signal).then(
+        (page): JobReading => ({ jobs: page.jobs, readAt: Date.now() }),
+      ),
     refetchInterval: JOBS_REFRESH_MS,
   });
 

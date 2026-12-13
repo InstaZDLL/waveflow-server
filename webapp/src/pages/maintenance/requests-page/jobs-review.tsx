@@ -67,9 +67,9 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
   const jobs = useMemo(
     () =>
       mergedJobs(
-        listing.data?.pages.flatMap((page) => page.jobs) ?? [],
-        pending.data ?? [],
-        publishing.data ?? [],
+        ...(listing.data?.pages ?? []),
+        ...(pending.data ? [pending.data] : []),
+        ...(publishing.data ? [publishing.data] : []),
       ),
     [listing.data, pending.data, publishing.data],
   );

@@ -19,6 +19,12 @@ import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
 
+/** A release MusicBrainz does not list. */
+const UNKNOWN = "9f1c2b7e-5a4d-4c3b-8e2f-0a1b2c3d4e5f";
+
+/** How often the lists are read again while they are on screen. */
+const ONE_REFRESH_MS = 15_000;
+
 /**
  * The two settings a library changes once: whether records can be asked for,
  * and what each worker may do in it. Each choice reaches the server once, as
@@ -72,6 +78,45 @@ test("turns requests on and grants a worker", async ({ page }) => {
     'PUT /api/v2/libraries/library-1/workers/worker-old {"capabilities":[]}',
   ]);
   await expectNoWcagViolations(page);
+});
+
+/**
+ * A grant is written whole, and the screen may be older than the server:
+ * what another manager took away since it was drawn is not handed back with
+ * the one change made here.
+ */
+test("changes one capability without handing back what was taken away", async ({
+  page,
+}) => {
+  const worker = {
+    ...fetcher("fetcher"),
+    granted: ["job:acquire.release", "library:deliver"],
+    in_force: ["job:acquire.release", "library:deliver"],
+  };
+  jobs.workers = [worker];
+  await page.goto("/maintenance/requests");
+  const row = page
+    .locator(".job-grants")
+    .getByRole("listitem")
+    .filter({ hasText: "fetcher" });
+  const fetch = row.getByRole("checkbox", {
+    name: "Fetch albums and other releases",
+  });
+  const deliver = row.getByRole("checkbox", {
+    name: "Deliver files to this library",
+  });
+  await expect(fetch).toBeChecked();
+  await expect(deliver).toBeChecked();
+
+  // Taken back from another screen, since this one was drawn.
+  worker.granted = ["job:acquire.release"];
+  worker.in_force = ["job:acquire.release"];
+  await fetch.click();
+  await expect(fetch).not.toBeChecked();
+  await expect(deliver).not.toBeChecked();
+  expect(jobs.writes).toEqual([
+    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":[]}',
+  ]);
 });
 
 /**
@@ -147,6 +192,17 @@ test("takes a pasted edition, and refuses one of another record", async ({
     "This edition belongs to another record than the one that was asked for.",
   );
   await expect(approve).toBeDisabled();
+
+  // One MusicBrainz does not know: an approval would be refused the same,
+  // and asking again would change nothing.
+  await paste.fill(`https://musicbrainz.org/release/${UNKNOWN}`);
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "MusicBrainz knows no such release.",
+  );
+  await expect(approve).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Try again" })).toHaveCount(
+    0,
+  );
 
   await paste.fill(`https://musicbrainz.org/release/${STANDARD}/cover-art`);
   await expect(dialog.getByText("2 tracks — Fixture Album")).toBeVisible();
@@ -367,6 +423,105 @@ test("says when MusicBrainz cannot be asked", async ({ page }) => {
   await dialog.getByRole("button", { name: "Try again" }).click();
   await expect(dialog.getByRole("radio")).toHaveCount(2);
   await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+  // An edition is not approved before it has been asked about: the button
+  // waits for its tracks, or for MusicBrainz to be said unreachable. Then it
+  // can be sent, since an approval waits far longer than a lookup, and the
+  // tracks can be asked for again.
+  const approve = dialog.getByRole("button", {
+    name: "Approve with this edition",
+  });
+  let answer = () => {};
+  jobs.lookupHeld = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  jobs.catalogueDown = true;
+  await dialog.getByRole("radio", { name: /Deluxe/ }).check();
+  await expect(approve).toBeDisabled();
+  answer();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "MusicBrainz cannot be asked right now. Try again in a moment.",
+  );
+  await expect(approve).toBeEnabled();
+  jobs.catalogueDown = false;
+  jobs.lookupHeld = null;
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog.getByText("Track 3")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(approve).toBeEnabled();
+  expect(jobs.writes).toEqual([]);
+});
+
+/**
+ * A job refused from another screen is still listed here until the next
+ * reading. Approving it is refused at once, and the reading that follows
+ * takes the dialog away: the page is where the refusal is said.
+ */
+test("says on the page that the job an edition was chosen for had moved on", async ({
+  page,
+}) => {
+  jobs.list = [pendingJob("job-1", "Fixture Album")];
+  await page.goto("/maintenance/requests");
+  await page.getByRole("button", { name: "Approve: Fixture Album" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edition of Fixture Album" });
+  await dialog.getByRole("radio", { name: /Deluxe/ }).check();
+  await expect(dialog.getByText("Track 3")).toBeVisible();
+
+  jobs.refuseNext = 409;
+  jobs.movedTo = "refused";
+  await dialog
+    .getByRole("button", { name: "Approve with this edition" })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".jobs-review").getByRole("alert")).toHaveText(
+    "This request had already moved on. The list has been read again.",
+  );
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Fixture Album" }),
+  ).toContainText("Refused");
+});
+
+/**
+ * An approval waits on MusicBrainz, and the job can be decided from another
+ * screen meanwhile: the next reading takes the dialog away with the job it
+ * was about. What the server then answers is still said, on the page.
+ */
+test("says what became of an approval whose dialog the list took away", async ({
+  page,
+}) => {
+  const job = pendingJob("job-1", "Fixture Album");
+  jobs.list = [job];
+  await page.clock.install();
+  await page.goto("/maintenance/requests");
+  await page.getByRole("button", { name: "Approve: Fixture Album" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edition of Fixture Album" });
+  await dialog.getByRole("radio", { name: /Deluxe/ }).check();
+  await expect(dialog.getByText("Track 3")).toBeVisible();
+
+  let answer = () => {};
+  jobs.held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  // Not the refusal of a job that moved on, which is the page's to say
+  // wherever the dialog is: one the dialog would have said itself.
+  jobs.refuseNext = 503;
+  await dialog
+    .getByRole("button", { name: "Approve with this edition" })
+    .click();
+  await expect.poll(() => jobs.writes).toHaveLength(1);
+  // Refused from another screen while this approval waits.
+  job.state = "refused";
+  job.updated_at += 1;
+  await page.clock.fastForward(ONE_REFRESH_MS);
+  await expect(dialog).toHaveCount(0);
+  // The review's own alerts: the player has one of its own to raise.
+  const review = page.locator(".jobs-review");
+  await expect(review.getByRole("alert")).toHaveCount(0);
+
+  answer();
+  await expect(review.getByRole("alert")).toHaveText(
+    "That could not be done. The list has been read again.",
+  );
 });
 
 /**

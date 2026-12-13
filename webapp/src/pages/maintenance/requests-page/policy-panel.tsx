@@ -38,13 +38,13 @@ export function PolicyPanel({ libraryId }: { libraryId: string }) {
       // The server answers every policy of the library: what it says is what
       // is shown, whatever a reading asked before this change brings back.
       const saved = await putJobPolicies(libraryId, [{ kind, policy }]);
-      await client.cancelQueries({
-        queryKey: jobPoliciesQuery(libraryId).queryKey,
-      });
-      client.setQueryData<JobPolicy[]>(
-        jobPoliciesQuery(libraryId).queryKey,
-        saved,
-      );
+      const key = jobPoliciesQuery(libraryId).queryKey;
+      await client.cancelQueries({ queryKey: key });
+      client.setQueryData<JobPolicy[]>(key, saved);
+      // And the server is read again: an answer says what was true when it
+      // was written, and two changes can be answered out of their order,
+      // one of them asked from this panel before it was last put up.
+      void client.invalidateQueries({ queryKey: key });
     } catch {
       setFailed(true);
     } finally {

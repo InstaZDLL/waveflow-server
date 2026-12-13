@@ -151,7 +151,11 @@ describe("several readings of one library's jobs", () => {
     const fresh = job({ id: "a", state: "queued", updated_at: 9 });
     const other = job({ id: "b", created_at: 7 });
 
-    const listed = mergedJobs([stale, other], [fresh], [stale]);
+    const listed = mergedJobs(
+      { jobs: [stale, other], readAt: 3 },
+      { jobs: [fresh], readAt: 1 },
+      { jobs: [stale], readAt: 2 },
+    );
 
     // The newest job first, and the job read three times only once.
     expect(listed.map((each) => each.id)).toEqual(["b", "a"]);
@@ -162,8 +166,31 @@ describe("several readings of one library's jobs", () => {
     // Older than everything the first page of the whole list holds.
     const old = job({ id: "old", created_at: 0 });
 
-    expect(mergedJobs([job({ id: "new", created_at: 9 })], [old])).toHaveLength(
-      2,
-    );
+    expect(
+      mergedJobs(
+        { jobs: [job({ id: "new", created_at: 9 })], readAt: 1 },
+        { jobs: [old], readAt: 1 },
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("take the reading that arrived last where the job's date says nothing", () => {
+    // A request withdrawn while another stands moves who asked, and not the
+    // job's own date.
+    const before = job({ withdrawn_requests: 0 });
+    const after = job({ requests: [], withdrawn_requests: 1 });
+
+    for (const readings of [
+      [
+        { jobs: [before], readAt: 1 },
+        { jobs: [after], readAt: 2 },
+      ],
+      [
+        { jobs: [after], readAt: 2 },
+        { jobs: [before], readAt: 1 },
+      ],
+    ]) {
+      expect(mergedJobs(...readings)[0]?.withdrawn_requests).toBe(1);
+    }
   });
 });

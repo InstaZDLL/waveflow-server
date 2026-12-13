@@ -48,13 +48,14 @@ export function EditionDialog({
   onClose: () => void;
   /** An approval was answered, either way: the list is to be read again. */
   onSettled: () => void;
-  /** An approval was refused after the dialog had been closed. */
+  /** An approval was refused, and the dialog is not there to say so. */
   onProblem: (problem: TranslationKey) => void;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   // An approval may wait on MusicBrainz for minutes, and the dialog can be
-  // closed meanwhile: its answer is then the page's to show.
+  // closed meanwhile, or taken off the page because the job was decided from
+  // another screen: its answer is then the page's to show.
   const closed = useRef(false);
   const titleId = useId();
   const pasteId = useId();
@@ -84,10 +85,25 @@ export function EditionDialog({
   const elsewhere =
     detail.data !== undefined &&
     detail.data.release_group.release_group_mbid !== group;
+  // MusicBrainz knows no such release, or lists it in a way no edition is
+  // frozen from: an approval would be answered the same.
+  const unfit =
+    detail.error instanceof ApiError &&
+    (detail.error.status === 404 || detail.error.status === 422);
+  // Asked for and not answered yet. An edition MusicBrainz could not be
+  // asked about is neither: an approval waits on it far longer than a
+  // lookup does, so it can still be sent, with the failure said above it.
+  const unread = chosen !== null && !detail.data && !detail.error;
 
   useEffect(() => {
     const node = dialog.current;
     if (node && !node.open) node.showModal();
+    // Taking a dialog off the page fires no `close`. Set back on the way in,
+    // for the mount React repeats in development.
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
   }, []);
 
   async function approve() {
@@ -98,8 +114,14 @@ export function EditionDialog({
       await approveLibraryJob(libraryId, job.id, chosen);
       dialog.current?.close();
     } catch (cause) {
-      if (closed.current) onProblem(refusal(cause));
-      else setProblem(refusal(cause));
+      const said = refusal(cause);
+      // A job that moved on is no longer this dialog's to decide, and the
+      // list read again below takes the dialog away: the page says it. Told
+      // before the dialog is closed, whose `close` event comes later.
+      const moved = said === "jobs.changed";
+      if (moved || closed.current) onProblem(said);
+      else setProblem(said);
+      if (moved) dialog.current?.close();
     } finally {
       setBusy(false);
       // Whatever was answered, the list shown may no longer be the server's.
@@ -247,19 +269,27 @@ export function EditionDialog({
             </ol>
           </section>
         ) : detail.error ? (
-          <p className="error" role="alert">
-            {t(
-              detail.error instanceof ApiError
-                ? detail.error.code === "musicbrainz_unavailable"
-                  ? "jobs.catalogueDown"
-                  : detail.error.status === 404
-                    ? "jobs.edition.unknown"
-                    : detail.error.status === 422
-                      ? "jobs.edition.refused"
-                      : "common.loadError"
-                : "common.loadError",
+          <div className="edition-failed">
+            <p className="error" role="alert">
+              {t(
+                detail.error instanceof ApiError
+                  ? detail.error.code === "musicbrainz_unavailable"
+                    ? "jobs.catalogueDown"
+                    : detail.error.status === 404
+                      ? "jobs.edition.unknown"
+                      : detail.error.status === 422
+                        ? "jobs.edition.refused"
+                        : "common.loadError"
+                  : "common.loadError",
+              )}
+            </p>
+            {unfit ? null : (
+              // Asking again can only help where MusicBrainz was not reached.
+              <button type="button" onClick={() => void detail.refetch()}>
+                {t("jobs.retry")}
+              </button>
             )}
-          </p>
+          </div>
         ) : (
           <Waiting />
         )
@@ -273,7 +303,9 @@ export function EditionDialog({
       <div className="actions">
         <button
           type="button"
-          disabled={busy || !chosen || elsewhere}
+          // Not before the edition has been shown or said to be unreadable,
+          // and not one an approval would refuse.
+          disabled={busy || !chosen || unread || unfit || elsewhere}
           onClick={() => void approve()}
         >
           {t("jobs.edition.approve")}
