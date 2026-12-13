@@ -464,3 +464,43 @@ async fn abandoning_takes_back_a_file_a_session_for_another_name_does_not_hold()
         );
     }
 }
+
+#[tokio::test]
+async fn an_abandonment_outlives_the_request_that_asked_for_it() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert!(moved.is_file());
+    let owner: String = sqlx::query_scalar(
+        "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+    )
+    .bind(fx.library.to_string())
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    // The request gives up at once, as one that timed out is dropped.
+    let asked = fx.state.services.abandon_publication(
+        owner.parse().unwrap(),
+        fx.library,
+        job.parse().unwrap(),
+    );
+    assert!(tokio::time::timeout(std::time::Duration::ZERO, asked)
+        .await
+        .is_err());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while fx.job(&job).await["state"] != "failed" {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the abandonment ended"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!moved.exists());
+}

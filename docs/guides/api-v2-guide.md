@@ -2188,7 +2188,10 @@ library, another publication of the same bytes, a member's upload of them),
 its staged files go with them, and the job ends
 `failed` with `error_code` `publication_abandoned` and the reason in
 `error_detail`. A file that will not go, or that changed while the server
-read it, answers **503** and leaves the job blocked: abandon again. Both answer **409** `conflict` for a job that is not
+read it, answers **503** and leaves the job blocked: abandon again. The
+server reads every file it moved before deleting it, so abandoning a large
+delivery can outlast the request: it answers **408** and goes on to its end,
+after which the job reads `failed`. Both answer **409** `conflict` for a job that is not
 blocked, and both are in the audit trail.
 
 A job, and every request on it, says what the manifest delivered under

@@ -57,7 +57,28 @@ impl DomainServices {
     /// counts on them, and
     /// its staged files go with its sessions; the job ends `failed` with
     /// `publication_abandoned`. Nothing of it was ever visible.
+    ///
+    /// Run apart from the call that asked for it: reading what a release
+    /// delivered can outlast a request, and one that timed out and was
+    /// dropped midway would read everything again at every attempt. The
+    /// abandonment goes on to its end, and the job then says so.
     pub async fn abandon_publication(
+        &self,
+        actor_id: Uuid,
+        library_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<JobSummary, ServiceError> {
+        let services = self.clone();
+        tokio::spawn(async move {
+            services
+                .abandon_publication_now(actor_id, library_id, job_id)
+                .await
+        })
+        .await
+        .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn abandon_publication_now(
         &self,
         actor_id: Uuid,
         library_id: Uuid,
@@ -237,10 +258,12 @@ impl DomainServices {
     }
 }
 
-/// A file as it stood when looked at: its length and when it was written.
-/// Enough to tell, under the gate, that the file hashed before it is the one
-/// still there, without reading it again.
-type Stamp = (u64, Option<std::time::SystemTime>);
+/// A file as it stood when looked at: its length and when it was written,
+/// and on Unix its inode and when that last changed, which a replacement
+/// moves even where it restores the rest. Enough to tell, under the gate,
+/// that the file hashed before it is the one still there, without reading it
+/// again.
+type Stamp = (u64, Option<std::time::SystemTime>, Option<(u64, i64, i64)>);
 
 /// What abandoning found at a final path when it read it, before the gate.
 enum Read {
@@ -253,7 +276,14 @@ enum Read {
 }
 
 fn stamp(meta: &std::fs::Metadata) -> Stamp {
-    (meta.len(), meta.modified().ok())
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.ino(), meta.ctime(), meta.ctime_nsec()))
+    };
+    #[cfg(not(unix))]
+    let inode = None;
+    (meta.len(), meta.modified().ok(), inode)
 }
 
 /// The files `job_id` moved to their final paths that nothing else counts

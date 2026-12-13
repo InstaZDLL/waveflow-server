@@ -131,8 +131,9 @@ impl DomainServices {
                         tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
                     }
                 }
-                // Anything else may pass, a lock or a pool that timed out:
-                // the pass has failed, and the next one takes the job again.
+                // Anything else may pass, a lock, a full disk or a pool that
+                // timed out: the pass has failed, and the next one takes the
+                // job again.
                 Err(error) => {
                     tracing::warn!(%error, job = %job_id, "a publication could not run");
                     failed.get_or_insert(error);
@@ -461,15 +462,17 @@ impl DomainServices {
     }
 }
 
-/// Whether the database refused a statement for what it says, a constraint
-/// or a trigger, as against a lock that passes (`SQLITE_BUSY`,
-/// `SQLITE_LOCKED`, in the low byte of the code) or a pool that timed out.
+/// Whether the database refused a statement for what it says: a constraint
+/// or a trigger (`SQLITE_CONSTRAINT`), a value too large (`SQLITE_TOOBIG`) or
+/// of the wrong type (`SQLITE_MISMATCH`), in the low byte of the code. The
+/// same statement meets the same refusal. Anything else may pass: a lock, a
+/// disk that is full, a pool that timed out.
 fn refused_by_the_database(error: &ServiceError) -> bool {
     match error {
-        ServiceError::Database(sqlx::Error::Database(refusal)) => !refusal
+        ServiceError::Database(sqlx::Error::Database(refusal)) => refusal
             .code()
             .and_then(|code| code.parse::<i64>().ok())
-            .is_some_and(|code| matches!(code & 0xff, 5 | 6)),
+            .is_some_and(|code| matches!(code & 0xff, 18..=20)),
         _ => false,
     }
 }
