@@ -2010,9 +2010,11 @@ statement that writes a job moves it forward, never back and never by
 nothing. Who asked can change without the job being written, when a request
 joins it, or is withdrawn while another stands. Of two readings with the same
 `updated_at`, the later one has more requests ever made (the standing ones
-and `withdrawn_requests` together), or as many and more withdrawn. The worker
-a job names is the one thing neither tells: renamed or deleted, it changes
-in the next reading and dates nothing.
+and `withdrawn_requests` together), or as many and more withdrawn. Two
+things neither tells. The worker a job names, renamed or deleted, changes in
+the next reading and dates nothing. And a job's trail of `events` can grow
+with nothing else of the job changing, as when a merge brings a job requests
+from members who had already asked it: the trail is read from the job itself.
 
 A request names a release group, and an edition when the member chose one. One
 naming the edition joins the live job for it, provided that job is for the
