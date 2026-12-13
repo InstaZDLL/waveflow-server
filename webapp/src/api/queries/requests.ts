@@ -71,6 +71,9 @@ export const catalogueRecordsQuery = (title: string, artist: string) =>
     queryFn: ({ signal }) =>
       searchCatalogueReleases({ title, artist: artist || undefined }, signal),
     staleTime: CATALOGUE_FRESH_MS,
+    // Kept as long as it is fresh: with no screen observing it, the cache
+    // would drop it after its five minutes and the question be asked again.
+    gcTime: CATALOGUE_FRESH_MS,
   });
 
 /**

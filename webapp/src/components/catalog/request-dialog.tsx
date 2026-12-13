@@ -19,6 +19,13 @@ function refusal(cause: unknown): TranslationKey {
   return "requests.error.failed";
 }
 
+/**
+ * How long a request is waited for. The dialog cannot be left while one is
+ * on its way, so the wait has an end: past it the request is given up, and
+ * said not to have been sent.
+ */
+const REQUEST_WAIT_MS = 30_000;
+
 /** What tells a record from another of the same name, on one line. */
 export function recordLine(record: CatalogueRecord): string {
   return [record.artist, record.year, ...record.kinds]
@@ -64,14 +71,19 @@ export function RequestDialog({
     sending.current = true;
     setBusy(true);
     setProblem(null);
+    const wait = new AbortController();
+    const waited = window.setTimeout(() => wait.abort(), REQUEST_WAIT_MS);
     try {
-      await requestRecord({
-        libraryId,
-        releaseGroup: record.releaseGroup,
-        title: record.title,
-        artist: record.artist,
-        note: note.trim(),
-      });
+      await requestRecord(
+        {
+          libraryId,
+          releaseGroup: record.releaseGroup,
+          title: record.title,
+          artist: record.artist,
+          note: note.trim(),
+        },
+        wait.signal,
+      );
       onAsked();
       sending.current = false;
       dialog.current?.close();
@@ -79,8 +91,13 @@ export function RequestDialog({
       const said = refusal(cause);
       setProblem(said);
       // Already asked: the list that says so is read again under the dialog.
-      if (said === "requests.error.already") onAsked();
+      // And where the server said nothing, a failure of the network or a
+      // wait given up, it may have taken the request all the same.
+      if (said === "requests.error.already" || !(cause instanceof ApiError)) {
+        onAsked();
+      }
     } finally {
+      window.clearTimeout(waited);
       sending.current = false;
       setBusy(false);
     }

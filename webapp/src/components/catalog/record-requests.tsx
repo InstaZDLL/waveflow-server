@@ -132,18 +132,24 @@ export function RecordRequests({
       ),
     [mine.data, older.data, libraryId],
   );
-  // The requests seen under way since the library was last asked. One of
-  // them delivered since is newer than what the library answered: its
-  // record is the library's now, whatever that answer holds, until the
+  // The requests already delivered when the library was asked: the ones
+  // the first whole reading after its answer shows as such. One delivered
+  // since, whether it was seen under way or was made and delivered while
+  // this screen was not reading, is newer than what the library answered:
+  // its record is the library's now, whatever that answer holds, until the
   // member looks again.
-  const [seenLive, setSeenLive] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const live = [...standing.values()]
-    .filter(requestIsLive)
-    .map((request) => request.id);
-  if (live.some((id) => !seenLive.has(id))) {
-    setSeenLive(new Set([...seenLive, ...live]));
+  const [settled, setSettled] = useState<ReadonlySet<string> | null>(null);
+  const wholeRead =
+    mine.data !== undefined &&
+    (after === null || (older.data !== undefined && !older.isPlaceholderData));
+  if (answer !== null && wholeRead && settled === null) {
+    setSettled(
+      new Set(
+        [...standing.values()]
+          .filter((request) => request.job.state === "succeeded")
+          .map((request) => request.id),
+      ),
+    );
   }
   const known = useMemo(() => recordsOf(answer?.releases ?? []), [answer]);
   const missing = useMemo(
@@ -199,12 +205,15 @@ export function RecordRequests({
     setFailure(null);
     setAnswer(null);
     setAll(false);
-    setSeenLive(new Set());
     try {
       const releases = await client.fetchQuery(
         catalogueRecordsQuery(next.title, next.artist),
       );
       const held = await libraryHoldings(next.title, recordsOf(releases));
+      // What was delivered before this answer is counted anew, unless the
+      // library could not be asked: what it held before is all that is
+      // known then, and a record delivered since stays one it holds.
+      if (held !== null) setSettled(null);
       setAnswer({ ...next, releases, held });
     } catch (cause) {
       setFailure(cause);
@@ -292,7 +301,8 @@ export function RecordRequests({
             const delivered =
               request !== undefined &&
               state === "succeeded" &&
-              seenLive.has(request.id);
+              settled !== null &&
+              !settled.has(request.id);
             return (
               <li key={record.releaseGroup} className="record-item">
                 <div className="cover cover-fallback" aria-hidden="true">

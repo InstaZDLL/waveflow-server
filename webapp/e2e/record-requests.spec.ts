@@ -89,6 +89,9 @@ const OLDER_REFRESH_MS = 60_000;
 /** How often the member's latest requests are read again. */
 const REQUESTS_REFRESH_MS = 15_000;
 
+/** How long a request is waited for before it is given up. */
+const REQUEST_WAIT_MS = 30_000;
+
 const LOOK = "Look on MusicBrainz";
 const SET_ASIDE =
   "1 record looks like one the library already has and is not listed.";
@@ -175,9 +178,9 @@ test("asks the library for a record it does not have", async ({
 });
 
 /**
- * The artist narrows the question, and each question is asked once, on its
- * button. Another search of the library starts the section over. A request
- * that ended can be made again; one under way cannot.
+ * The artist narrows the question, and MusicBrainz is asked each question
+ * once, on its button. Another search of the library starts the section
+ * over. A request that ended can be made again; one under way cannot.
  */
 test("narrows by artist, asks only when asked, and offers a record again once a request ended", async ({
   page,
@@ -204,8 +207,12 @@ test("narrows by artist, asks only when asked, and offers a record again once a 
     kelly.getByRole("button", { name: "Request: Post — Paul Kelly" }),
   ).toBeVisible();
 
-  // The same question is not asked twice.
+  // Asked again, the same question reads the library again and not
+  // MusicBrainz, whose answer is kept.
+  const held = jobs.librarySearches.length;
   await look.click();
+  await expect.poll(() => jobs.librarySearches.length).toBe(held + 1);
+  await expect(cards).toHaveCount(2);
   expect(jobs.searches).toHaveLength(1);
   await section
     .getByRole("textbox", { name: "Artist (optional)" })
@@ -403,7 +410,9 @@ test("does not keep an answer asked before the library changed", async ({
   // The entry is there while that reading is still out: it was not waited
   // for.
   await expect(entry).toBeVisible();
+  // And once its answer has left the server, the old one changes nothing.
   answer();
+  await expect.poll(() => jobs.capabilitiesAnswered).toBe(true);
   await expect(entry).toBeVisible();
 });
 
@@ -540,38 +549,58 @@ test("asks the library for a name without the signs it does not index", async ({
 
 /**
  * A record delivered while its card is shown is not offered: what the
- * library answered is older than the delivery. Looking again reads the
- * library again, at once and without MusicBrainz, and the record is set
- * aside as one it holds.
+ * library answered is older than the delivery, whether the request was
+ * seen under way or was made elsewhere and delivered between two readings.
+ * Looking again reads the library again, at once and without MusicBrainz:
+ * the record it holds is set aside, and the one it does not hold, delivered
+ * before that look, is offered again.
  */
 test("does not offer a record delivered since the library was asked", async ({
   page,
 }) => {
   offering();
-  const asked = memberRequest("fetched", "Homogenic", "claimed", {
-    release_group_mbid: HOMOGENIC_GROUP,
+  const fetched = memberRequest("fetched", "Post", "claimed", {
+    release_group_mbid: OTHER_POST_GROUP,
   });
-  jobs.mine = [asked];
+  jobs.mine = [fetched];
   await page.clock.install();
-  const section = await searched(page, "homogenic");
+  const section = await searched(page, "post");
   const look = section.getByRole("button", { name: LOOK });
   await look.click();
-  const card = section.getByRole("listitem");
-  await expect(card).toContainText("Being fetched");
+  const cards = section.getByRole("listitem");
+  const kelly = cards.filter({ hasText: "Paul Kelly" });
+  const bjork = cards.filter({ hasText: "Björk" });
+  await expect(kelly).toContainText("Being fetched");
+  await expect(bjork.getByRole("button")).toBeVisible();
 
-  asked.job.state = "succeeded";
-  jobs.found = {
-    artists: [],
-    albums: [{ ...albums[0], id: "delivered", title: "Homogenic" }],
-    songs: [],
-  };
+  fetched.job.state = "succeeded";
+  jobs.mine = [
+    memberRequest("elsewhere", "Post", "succeeded", {
+      release_group_mbid: POST_GROUP,
+    }),
+    fetched,
+  ];
+  jobs.found = { artists: [], albums: [albums[0]], songs: [] };
   await page.clock.fastForward(REQUESTS_REFRESH_MS);
-  await expect(card).toContainText("Added to the library");
-  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(kelly).toContainText("Added to the library");
+  await expect(bjork).toContainText("Added to the library");
+  await expect(cards.getByRole("button")).toHaveCount(0);
+
+  // A look that cannot ask the library knows no more than before: the two
+  // records stay delivered since it was last read, and are not offered.
+  jobs.holdingsDown = true;
+  await look.click();
+  await expect(section.getByRole("alert")).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  await expect(cards.getByRole("button")).toHaveCount(0);
+  jobs.holdingsDown = false;
 
   await look.click();
   await expect(section.getByText(SET_ASIDE)).toBeVisible();
-  await expect(card).toHaveCount(0);
+  await expect(cards).toHaveCount(1);
+  await expect(
+    kelly.getByRole("button", { name: "Request: Post — Paul Kelly" }),
+  ).toBeVisible();
   expect(jobs.searches).toHaveLength(1);
 });
 
@@ -616,6 +645,13 @@ test("keeps the dialog while its request is on its way", async ({ page }) => {
     .getByRole("button", { name: "Request: Homogenic — Björk" })
     .click();
   const dialog = page.getByRole("dialog", { name: "Ask for Homogenic" });
+  // How often the dialog was closed under the member, whoever opened it
+  // again: the first Escape is refused, so at most the second does it.
+  await dialog.evaluate((node) => {
+    node.addEventListener("close", () => {
+      node.dataset.closed = String(Number(node.dataset.closed ?? 0) + 1);
+    });
+  });
   await dialog.getByRole("button", { name: "Send the request" }).click();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -623,10 +659,53 @@ test("keeps the dialog while its request is on its way", async ({ page }) => {
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.mouse.click(5, 5);
   await expect(dialog).toBeVisible();
+  expect(Number((await dialog.getAttribute("data-closed")) ?? 0)).toBeLessThan(
+    2,
+  );
+  // However a browser closes it under the member, it comes back.
+  await dialog.evaluate((node: HTMLDialogElement) => node.close());
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   expect(jobs.mine).toEqual([]);
 
   answer();
   await expect(dialog).toHaveCount(0);
+  await expect(section.getByRole("listitem")).toContainText(
+    "Awaiting approval",
+  );
+});
+
+/**
+ * The dialog cannot be left while its request is on its way, so that wait
+ * has an end. Past it the request is said not to have been sent and the
+ * dialog can be closed; the server may have taken it all the same, and the
+ * list says so when it has.
+ */
+test("gives up a request the server does not answer", async ({ page }) => {
+  offering();
+  let answer = () => {};
+  jobs.requestHeld = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.clock.install();
+  const section = await searched(page, "homogenic");
+  await section.getByRole("button", { name: LOOK }).click();
+  await section
+    .getByRole("button", { name: "Request: Homogenic — Björk" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask for Homogenic" });
+  await dialog.getByRole("button", { name: "Send the request" }).click();
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeDisabled();
+  await page.clock.fastForward(REQUEST_WAIT_MS);
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "The request could not be sent.",
+  );
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+
+  answer();
+  await expect.poll(() => jobs.mine.length).toBe(1);
+  await page.clock.fastForward(REQUESTS_REFRESH_MS);
   await expect(section.getByRole("listitem")).toContainText(
     "Awaiting approval",
   );

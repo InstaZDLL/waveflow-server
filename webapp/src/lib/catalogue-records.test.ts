@@ -222,6 +222,11 @@ describe("indexedWords", () => {
     expect(indexedWords("ビョーク 포스트")).toBe("ビョーク 포스트");
   });
 
+  it("cuts a needle where the server would, before it drops a word", () => {
+    const long = `${"a".repeat(254)} (Deluxe Edition)`;
+    expect(indexedWords(long)).toBe("a".repeat(254));
+  });
+
   it("is empty when no word is left", () => {
     expect(indexedWords("÷")).toBe("");
     expect(indexedWords(" & ")).toBe("");

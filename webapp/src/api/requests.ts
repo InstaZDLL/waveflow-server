@@ -96,9 +96,10 @@ export type RecordRequest = {
  * Asks a library for a record. The edition is left to whoever approves:
  * the request names the release group alone.
  */
-export const requestRecord = (request: RecordRequest) =>
+export const requestRecord = (request: RecordRequest, signal?: AbortSignal) =>
   call<MemberRequest>("/api/v2/requests", {
     method: "POST",
+    signal,
     body: JSON.stringify({
       library_id: request.libraryId,
       kind: RELEASE_KIND,

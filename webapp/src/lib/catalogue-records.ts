@@ -89,15 +89,21 @@ export function sameRecord(
   return local.includes(wanted) || wanted.includes(local);
 }
 
+/** How much of a needle the server's search reads. */
+const NEEDLE_MAX = 256;
+
 /**
  * A needle as the library's search can be asked it: its words that hold a
- * letter or a digit. The index keeps no other character and the server asks
- * for every word it is sent, so one made of signs alone, the "&" of "Simon &
- * Garfunkel", is in no row and takes the whole answer with it. Empty when
- * no word is left: such a needle finds nothing, and is not to be sent.
+ * letter or a digit. The index is made of those and the server asks for
+ * every word it is sent, so one made of signs alone, the "&" of "Simon &
+ * Garfunkel", is in no row and takes the whole answer with it. Cut first
+ * to what the server reads, which would otherwise cut it after this and
+ * could leave the opening sign of a word as the last one. Empty when no
+ * word is left: such a needle finds nothing, and is not to be sent.
  */
 export function indexedWords(needle: string): string {
   return needle
+    .slice(0, NEEDLE_MAX)
     .split(/\s+/u)
     .filter((word) => /[\p{L}\p{N}]/u.test(word))
     .join(" ");

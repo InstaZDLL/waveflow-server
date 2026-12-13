@@ -125,6 +125,8 @@ export const jobs = {
   capabilitiesHeld: null as Promise<void> | null,
   /** Whether a reading has taken that wait, its answer made already. */
   capabilitiesTaken: false,
+  /** Whether that reading was answered since, or found given up. */
+  capabilitiesAnswered: false,
   /** What a request waits for before the server answers it. */
   requestHeld: null as Promise<void> | null,
   /** What a page of the member's requests after the first waits for. */
@@ -152,6 +154,7 @@ export function resetJobs() {
   jobs.mine = [];
   jobs.capabilitiesHeld = null;
   jobs.capabilitiesTaken = false;
+  jobs.capabilitiesAnswered = false;
   jobs.requestHeld = null;
   jobs.librarySearches = [];
   jobs.holdingsDown = false;
@@ -399,6 +402,7 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
       await held;
       // The page may have given this reading up meanwhile.
       await route.fulfill({ json }).catch(() => {});
+      jobs.capabilitiesAnswered = true;
       return true;
     }
     await route.fulfill({ json });
@@ -431,7 +435,7 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
     const unanswerable = needle
       .split(/\s+/)
       .filter(Boolean)
-      .some((word) => words(word).length === 0);
+      .some((word) => !/[\p{L}\p{N}]/u.test(word));
     const named = (thing: unknown) => {
       const held = thing as Record<string, string | null | undefined>;
       if (unanswerable) return false;
@@ -496,7 +500,8 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
       },
     );
     jobs.mine = [made, ...jobs.mine];
-    await route.fulfill({ status: 201, json: made });
+    // The page may have given the request up while it was held.
+    await route.fulfill({ status: 201, json: made }).catch(() => {});
     return true;
   }
   if (url.pathname.startsWith(`${REQUESTS}/`) && method === "DELETE") {
