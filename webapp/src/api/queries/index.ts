@@ -54,6 +54,15 @@ export {
   smartPlaylistsQuery,
 } from "./collections";
 export {
+  catalogueEditionsQuery,
+  catalogueReleaseQuery,
+  JOBS_REFRESH_MS,
+  jobPoliciesQuery,
+  libraryJobsInStateQuery,
+  libraryJobsQuery,
+  libraryWorkersQuery,
+} from "./jobs";
+export {
   favoriteTracksQuery,
   historyTracksQuery,
   mixesQuery,
