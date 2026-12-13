@@ -664,3 +664,77 @@ async fn committing_an_unfinished_transfer_does_not_destroy_it() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(committed["full_hash"], blake3_of(&bytes));
 }
+
+/// And it stays when the name is not this session's alone.
+///
+/// The final name is the hash, so a track of the library may be using that
+/// file, and another member's commit of the same bytes may sit between its
+/// rename and its track. Taking the file back to clean up one failed read
+/// would leave either with a row and no file.
+#[tokio::test]
+async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
+    for holder in ["a track", "another member's session"] {
+        let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 4096).await;
+        let fixture = fixture(&config, &state, "contested-name").await;
+        state
+            .db
+            .set_library_accepts_uploads(fixture.owner, fixture.library, true, now_ms())
+            .await
+            .unwrap();
+        let bytes = b"MZ this is not audio, whatever it is called".to_vec();
+        let hash = blake3_of(&bytes);
+        let relative = format!(".waveflow-managed/{hash}.flac");
+        let session = open_session(&config, &state, &fixture, &bytes, "flac").await;
+        if holder == "a track" {
+            sqlx::query(
+                "INSERT INTO track (id, library_id, relative_path, file_size, file_modified_at, \
+                   quick_hash, full_hash, title, duration_ms, is_available, created_at, updated_at) \
+                 VALUES (?, ?, ?, 1, 1, ?, ?, 'Held', 1, 1, 1, 1)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(fixture.library.to_string())
+            .bind(&relative)
+            .bind(&hash)
+            .bind(&hash)
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+        } else {
+            let (other, _token) = admin_with_api_token(&state, "contesting-member").await;
+            sqlx::query(
+                "INSERT INTO upload_session \
+                   (id, library_id, user_id, declared_hash, declared_size, extension, \
+                    created_at, expires_at) \
+                 VALUES (?, ?, ?, ?, 1, 'flac', 1, ?)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(fixture.library.to_string())
+            .bind(other.to_string())
+            .bind(&hash)
+            .bind(now_ms() + 3_600_000)
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+        }
+        let (status, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &bytes).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (committed, _) = commit(&config, &state, &fixture.token, &session).await;
+
+        assert_eq!(committed, StatusCode::UNPROCESSABLE_ENTITY);
+        let root = state
+            .db
+            .library_for_user(fixture.owner, fixture.library)
+            .await
+            .unwrap()
+            .unwrap()
+            .root_path;
+        assert!(root.join(&relative).is_file(), "held by {holder}");
+        let own: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE id = ?")
+            .bind(&session)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(own, 0, "the session lets go, held by {holder}");
+    }
+}

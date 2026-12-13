@@ -275,7 +275,7 @@ pub async fn retry_library_job_publication(
 /// Abandons a publication that stopped: the files the job staged and moved
 /// are deleted, and only those, and the job ends `failed` with
 /// `publication_abandoned`.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not publishing, or its publication is not blocked"), (status = 503, body = ErrorResponse, description = "A file the publication moved would not go: the job stays blocked, and the call can be made again")))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not publishing, or its publication is not blocked"), (status = 503, body = ErrorResponse, description = "A file the publication moved would not go, or changed while it was read: the job stays blocked, and the call can be made again")))]
 pub async fn abandon_library_job_publication(
     State(state): State<AppState>,
     Path((library_id, job_id)): Path<(Uuid, Uuid)>,

@@ -68,8 +68,6 @@ impl DomainServices {
         // Read before the gate, as a member's commit and the publication
         // read theirs: hashing what a release delivered takes the time of
         // its size, and every write of the instance would wait behind it.
-        // `Some` is a file still holding the delivered bytes, as it stood
-        // when read; `None`, one that is absent or holds others.
         let (root, candidates) = {
             let mut connection = self.db.pool().acquire().await?;
             blocked_publication(&mut connection, actor_id, library_id, job_id).await?;
@@ -80,14 +78,13 @@ impl DomainServices {
             let candidates = moved_files(&mut connection, library_id, job_id, now_ms()).await?;
             (std::path::PathBuf::from(root), candidates)
         };
-        let mut read: std::collections::HashMap<String, Option<Stamp>> =
-            std::collections::HashMap::new();
+        let mut read: std::collections::HashMap<String, Read> = std::collections::HashMap::new();
         for (relative, full_hash) in candidates {
             let path = root.join(&relative);
             let stood = match tokio::fs::symlink_metadata(&path).await {
                 Ok(meta) => stamp(&meta),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    read.insert(relative, None);
+                    read.insert(relative, Read::Absent);
                     continue;
                 }
                 Err(error) => {
@@ -100,10 +97,11 @@ impl DomainServices {
                     .await
                     .map_err(|_| ServiceError::Unavailable)?;
             match hashed {
-                Ok(hash) => read.insert(relative, (hash == full_hash).then_some(stood)),
+                Ok(hash) if hash == full_hash => read.insert(relative, Read::Delivered(stood)),
+                Ok(_) => read.insert(relative, Read::Other(stood)),
                 // Gone between the look and the read.
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    read.insert(relative, None)
+                    read.insert(relative, Read::Absent)
                 }
                 Err(error) => {
                     tracing::warn!(%error, job = %job_id, "cannot read a file of an abandoned publication");
@@ -174,14 +172,15 @@ impl DomainServices {
             };
             match read.get(relative) {
                 // The file that was read, untouched since.
-                Some(Some(stood)) if *stood == stands => {}
-                // Other bytes, or a file that came or changed after the
-                // read: not this publication's to delete.
-                Some(_) => continue,
-                // Become this job's to take back while the others were
-                // read, and never read itself: abandoning again reads it.
-                None => {
-                    tracing::warn!(job = %job_id, "a publication's files changed hands while it was abandoned");
+                Some(Read::Delivered(stood)) if *stood == stands => {}
+                // Other bytes when read, and still those: not this
+                // publication's to delete.
+                Some(Read::Other(stood)) if *stood == stands => continue,
+                // Written or replaced since it was read, or become this
+                // job's to take back meanwhile and never read: nothing says
+                // what it holds now. Abandoning again reads it.
+                _ => {
+                    tracing::warn!(job = %job_id, "a file of a publication changed while it was abandoned");
                     return Err(ServiceError::Unavailable);
                 }
             }
@@ -240,6 +239,16 @@ impl DomainServices {
 /// Enough to tell, under the gate, that the file hashed before it is the one
 /// still there, without reading it again.
 type Stamp = (u64, Option<std::time::SystemTime>);
+
+/// What abandoning found at a final path when it read it, before the gate.
+enum Read {
+    /// The delivered bytes, in a file that stood so.
+    Delivered(Stamp),
+    /// Other bytes, in a file that stood so.
+    Other(Stamp),
+    /// No file.
+    Absent,
+}
 
 fn stamp(meta: &std::fs::Metadata) -> Stamp {
     (meta.len(), meta.modified().ok())

@@ -45,7 +45,8 @@ CREATE INDEX worker_publication_file_path ON worker_publication_file (relative_p
     WHERE relative_path IS NOT NULL;
 
 -- A publication that cannot go on stays `publishing` and says why: one of
--- `final_path_taken`, `file_missing`, `unreadable` or `disk_error`. It is
--- tried again at boot, or when an owner or a manager asks; NULL while it runs.
+-- `final_path_taken`, `file_missing`, `unreadable`, `file_changed`,
+-- `disk_error` or `server_error`. It is tried again at boot, or when an owner
+-- or a manager asks; NULL while it runs.
 ALTER TABLE worker_job ADD COLUMN publication_blocked TEXT;
 ALTER TABLE worker_job ADD COLUMN publication_blocked_at INTEGER;

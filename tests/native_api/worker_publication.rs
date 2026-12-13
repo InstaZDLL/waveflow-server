@@ -880,10 +880,31 @@ async fn a_held_track_whose_file_changed_unseen_blocks_the_publication() {
 async fn a_publication_that_fails_is_blocked_and_the_next_one_publishes() {
     let fx = jobs_fixture().await;
     fx.open_for_delivery().await;
+    // Two jobs, each stopped at its file, so that one pass takes both.
     let (failing, attempt, sessions) = fx.staged(1, 1).await;
-    // The database refuses that job's track, as a constraint would.
-    let name = fx.final_path(&sessions[0]).await;
-    let name = name.file_name().unwrap().to_str().unwrap().to_owned();
+    let refused = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(&refused).unwrap();
+    fx.succeed(&failing, &attempt, &[(1, &sessions[0])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.edition_of(2, 1);
+    let (next, attempt) = fx.claimed(2).await;
+    let session = staged_one(&fx, &next, &attempt, 520).await;
+    let obstacle = fx.final_path(&session).await;
+    std::fs::create_dir_all(&obstacle).unwrap();
+    fx.succeed(&next, &attempt, &[(1, &session)])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    for job in [&failing, &next] {
+        assert_eq!(fx.job(job).await["publication_blocked"], "final_path_taken");
+    }
+    std::fs::remove_dir(&refused).unwrap();
+    std::fs::remove_dir(&obstacle).unwrap();
+    // The database refuses the first job's track, as a constraint would.
+    let name = refused.file_name().unwrap().to_str().unwrap().to_owned();
     for statement in [
         "CREATE TABLE refused_path (path TEXT NOT NULL)",
         "CREATE TRIGGER refused BEFORE INSERT ON track \
@@ -900,18 +921,12 @@ async fn a_publication_that_fails_is_blocked_and_the_next_one_publishes() {
         .execute(fx.state.db.pool())
         .await
         .unwrap();
-    fx.succeed(&failing, &attempt, &[(1, &sessions[0])])
+    sqlx::query("UPDATE worker_job SET updated_at = 0 WHERE id = ?")
+        .bind(&failing)
+        .execute(fx.state.db.pool())
         .await
-        .assert_status(StatusCode::OK)
-        .await;
-    fx.edition_of(2, 1);
-    let (next, attempt) = fx.claimed(2).await;
-    let session = staged_one(&fx, &next, &attempt, 520).await;
-    fx.succeed(&next, &attempt, &[(1, &session)])
-        .await
-        .assert_status(StatusCode::OK)
-        .await;
-    // Both in one pass, the failing one first.
+        .unwrap();
+    // One pass over both, the failing one first.
     fx.publish(true).await;
     let summary = fx.job(&failing).await;
     assert_eq!(summary["state"], "publishing");

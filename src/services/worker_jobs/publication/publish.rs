@@ -112,15 +112,17 @@ impl DomainServices {
         .fetch_all(self.db.pool())
         .await?;
         let mut published = 0;
+        let mut failed = None;
         for job_id in jobs {
             let job_id = parse_id(&job_id)?;
             match self.publish_job(job_id).await {
                 Ok(true) => published += 1,
                 Ok(false) => {}
-                // One job's failure is its own. Blocked, so the jobs after it
-                // still publish, its owner sees it, and no later pass reads
-                // its files again to fail the same way.
-                Err(error) => {
+                // One job's failure is its own, and the jobs after it still
+                // publish. What the database refused it would refuse again:
+                // the job is blocked, so its owner sees it and no later pass
+                // reads its files to fail the same way.
+                Err(error) if refused_by_the_database(&error) => {
                     tracing::warn!(%error, job = %job_id, "a publication failed");
                     if let Err(error) = self
                         .block_publication(job_id, Blocked::ServerError, None)
@@ -129,9 +131,18 @@ impl DomainServices {
                         tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
                     }
                 }
+                // Anything else may pass, a lock or a pool that timed out:
+                // the pass has failed, and the next one takes the job again.
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "a publication could not run");
+                    failed.get_or_insert(error);
+                }
             }
         }
-        Ok(published)
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(published),
+        }
     }
 
     /// Publishes one job's manifest; whether the job ended `succeeded`.
@@ -315,22 +326,6 @@ impl DomainServices {
                 .await?;
             return Ok(false);
         }
-        // What was read is still there, looked at under the gate: a member's
-        // commit that fails on the same bytes takes its file back under it
-        // too, so it either left before this look, and the kept copy serves
-        // a retry, or finds the track written and leaves the file.
-        for (entry, input) in staged.iter().zip(&inputs) {
-            let there = tokio::fs::symlink_metadata(root.join(&entry.relative_path))
-                .await
-                .is_ok_and(|meta| meta.is_file() && meta.len() == input.file_size as u64);
-            if !there {
-                drop(tx);
-                drop(_writer);
-                self.block_publication(job_id, Blocked::FileMissing, Some(&entry.track_mbid))
-                    .await?;
-                return Ok(false);
-            }
-        }
         let now = now_ms();
         let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
         for (entry, input) in staged.iter().zip(inputs) {
@@ -450,7 +445,12 @@ impl DomainServices {
                 job_id,
                 "publication_blocked",
                 JobActor::default(),
-                serde_json::json!({ "reason": blocked.code(), "track_mbid": track_mbid }),
+                match track_mbid {
+                    Some(track_mbid) => {
+                        serde_json::json!({ "reason": blocked.code(), "track_mbid": track_mbid })
+                    }
+                    None => serde_json::json!({ "reason": blocked.code() }),
+                },
                 now,
             )
             .await?;
@@ -458,6 +458,19 @@ impl DomainServices {
         tx.commit().await?;
         tracing::warn!(job = %job_id, reason = blocked.code(), "a publication is blocked");
         Ok(())
+    }
+}
+
+/// Whether the database refused a statement for what it says, a constraint
+/// or a trigger, as against a lock that passes (`SQLITE_BUSY`,
+/// `SQLITE_LOCKED`, in the low byte of the code) or a pool that timed out.
+fn refused_by_the_database(error: &ServiceError) -> bool {
+    match error {
+        ServiceError::Database(sqlx::Error::Database(refusal)) => !refusal
+            .code()
+            .and_then(|code| code.parse::<i64>().ok())
+            .is_some_and(|code| matches!(code & 0xff, 5 | 6)),
+        _ => false,
     }
 }
 

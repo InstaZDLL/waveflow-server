@@ -2174,7 +2174,8 @@ A final path that holds other bytes, a file that cannot be moved or read, or
 one that is no longer the bytes the manifest accepted (a staged file replaced,
 a held track whose file changed or went, read on the disk itself and not from
 what the last scan saw), stops the publication. So does a failure of the
-server's own while it writes the tracks, which stops that job and no other.
+server's own while it writes the tracks, when the database refuses one: that
+job stops and no other.
 The job stays `publishing`, with `publication_blocked` saying why —
 `final_path_taken`, `file_missing`, `unreadable`, `file_changed`, `disk_error`
 or `server_error` — and `publication_blocked_at`; nothing of it is
@@ -2186,8 +2187,8 @@ hold the delivered bytes and nothing else counts on them (a track of the
 library, another publication of the same bytes, a member's upload of them),
 its staged files go with them, and the job ends
 `failed` with `error_code` `publication_abandoned` and the reason in
-`error_detail`. A file that will not go answers **503** and leaves the job
-blocked: abandon again. Both answer **409** `conflict` for a job that is not
+`error_detail`. A file that will not go, or that changed while the server
+read it, answers **503** and leaves the job blocked: abandon again. Both answer **409** `conflict` for a job that is not
 blocked, and both are in the audit trail.
 
 A job, and every request on it, says what the manifest delivered under

@@ -306,17 +306,25 @@ impl DomainServices {
                 // the file back needs no such judgement.
                 //
                 // Under the writer gate, and not at all when something else
-                // holds that name: a track of the library, or a worker's
-                // publication of the same bytes, which found this file in
-                // place and may have read it. A publication writes its
-                // tracks under this gate after looking at its files, so the
-                // file leaves before that look or stays for the track.
+                // holds that name: a track of the library, another member's
+                // session for the same bytes, whose commit may be between
+                // its rename and its track, or a worker's publication of
+                // them, which found this file in place and may have read it.
                 {
                     let _writer = self.db.writer_guard().await;
-                    if !self
-                        .final_name_is_held(target.library_id, &relative)
+                    if self
+                        .final_name_is_held(target.library_id, &relative, &hash, session_id)
                         .await?
                     {
+                        // Let go in the hold that left the file: a session
+                        // still there a moment later would have an abandoned
+                        // publication spare the file for it, and it would
+                        // then leave the file to nobody.
+                        sqlx::query("DELETE FROM upload_session WHERE id=?")
+                            .bind(session_id.to_string())
+                            .execute(self.db.pool())
+                            .await?;
+                    } else {
                         let put_back = tokio::fs::rename(&final_path, &staging).await.is_ok();
                         if !put_back {
                             if let Err(error) = tokio::fs::remove_file(&final_path).await {
@@ -407,8 +415,9 @@ impl DomainServices {
         })
     }
 
-    /// Whether something other than a member's session holds the final name
-    /// `relative` in `library_id`: an available track, or a worker's
+    /// Whether something other than session `session_id` holds the final
+    /// name `relative` in `library_id`: an available track, another member's
+    /// session for the same bytes, as the sweep asks, or a worker's
     /// publication counting on the bytes it found there. The publication
     /// then has the file to take back, should it be abandoned, as when the
     /// sweep spares one for it. The caller holds the writer gate.
@@ -416,13 +425,19 @@ impl DomainServices {
         &self,
         library_id: Uuid,
         relative: &str,
+        declared_hash: &str,
+        session_id: Uuid,
     ) -> Result<bool, ServiceError> {
         let tracked: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track \
-                           WHERE library_id = ? AND relative_path = ? AND is_available = 1)",
+                           WHERE library_id = ?1 AND relative_path = ?2 AND is_available = 1) \
+                 OR EXISTS(SELECT 1 FROM upload_session \
+                           WHERE library_id = ?1 AND declared_hash = ?3 AND id <> ?4)",
         )
         .bind(library_id.to_string())
         .bind(relative)
+        .bind(declared_hash)
+        .bind(session_id.to_string())
         .fetch_one(self.db.pool())
         .await?;
         let handed = sqlx::query(
