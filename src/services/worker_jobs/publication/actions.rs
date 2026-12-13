@@ -141,11 +141,13 @@ impl DomainServices {
             // and the file may be the one it just moved into place.
             let expired: Vec<String> = sqlx::query_scalar(
                 "SELECT id FROM upload_session \
-                 WHERE library_id = ? AND declared_hash = ? AND expires_at <= ?",
+                 WHERE library_id = ?1 AND declared_hash = ?2 AND expires_at <= ?3 \
+                   AND substr(?4, -length(extension) - 1) = '.' || extension",
             )
             .bind(library_id.to_string())
             .bind(full_hash)
             .bind(now)
+            .bind(relative)
             .fetch_all(&mut *tx)
             .await?;
             let committing = expired.iter().any(|id| {
@@ -258,8 +260,9 @@ fn stamp(meta: &std::fs::Metadata) -> Stamp {
 /// on, with the hash each was delivered under. Only what this publication
 /// moved there itself, and only while nothing else counts on it: a track of
 /// the library, another job publishing the same bytes, or a member's upload
-/// of them still running. An expired one is the sweep's, which spares a file
-/// a publication holds: whichever of the two lets go last deletes it.
+/// of them still running, under the extension that leads to this name. An
+/// expired one is the sweep's, which spares a file a publication holds:
+/// whichever of the two lets go last deletes it.
 async fn moved_files(
     connection: &mut SqliteConnection,
     library_id: Uuid,
@@ -277,6 +280,8 @@ async fn moved_files(
                              AND o.job_id <> f.job_id AND o.relative_path = f.relative_path) \
            AND NOT EXISTS (SELECT 1 FROM upload_session u \
                            WHERE u.library_id = ?2 AND u.declared_hash = f.full_hash \
+                             AND substr(f.relative_path, -length(u.extension) - 1) \
+                                 = '.' || u.extension \
                              AND u.expires_at > ?3)",
     )
     .bind(job_id.to_string())

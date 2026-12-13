@@ -397,3 +397,60 @@ async fn a_members_failed_commit_leaves_a_file_a_publication_counts_on() {
     .unwrap();
     assert_eq!(renamed, 1);
 }
+
+#[tokio::test]
+async fn abandoning_takes_back_a_file_a_session_for_another_name_does_not_hold() {
+    // The same bytes under another extension lead to another final name: a
+    // member's session for them, live or still committing, holds nothing of
+    // this publication's.
+    for expires_in in [3_600_000, -3_600_000] {
+        let fx = jobs_fixture().await;
+        fx.open_for_delivery().await;
+        let (job, attempt, sessions) = fx.staged(1, 2).await;
+        let moved = fx.final_path(&sessions[0]).await;
+        std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+        fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+        fx.publish(false).await;
+        assert!(moved.is_file());
+        let hash: String = sqlx::query_scalar(
+            "SELECT full_hash FROM worker_publication_file WHERE job_id = ? AND position = 0",
+        )
+        .bind(&job)
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+        let member: String = sqlx::query_scalar(
+            "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+        )
+        .bind(fx.library.to_string())
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+        let session = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO upload_session \
+               (id, library_id, user_id, declared_hash, declared_size, extension, \
+                created_at, expires_at) \
+             VALUES (?, ?, ?, ?, 1, 'mp3', 1, ?)",
+        )
+        .bind(session.to_string())
+        .bind(fx.library.to_string())
+        .bind(&member)
+        .bind(&hash)
+        .bind(now_ms() + expires_in)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+        let lock = fx.state.services.upload_session_lock(session);
+        let _committing = lock.lock().await;
+
+        fx.publication(&job, "abandon", &fx.owner)
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+        assert!(!moved.exists(), "a session expiring in {expires_in} ms");
+    }
+}

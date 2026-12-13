@@ -313,7 +313,7 @@ impl DomainServices {
                 {
                     let _writer = self.db.writer_guard().await;
                     if self
-                        .final_name_is_held(target.library_id, &relative, &hash, session_id)
+                        .final_name_is_held(&target, &relative, &hash, session_id)
                         .await?
                     {
                         // Let go in the hold that left the file: a session
@@ -416,28 +416,36 @@ impl DomainServices {
     }
 
     /// Whether something other than session `session_id` holds the final
-    /// name `relative` in `library_id`: an available track, another member's
-    /// session for the same bytes, as the sweep asks, or a worker's
-    /// publication counting on the bytes it found there. The publication
-    /// then has the file to take back, should it be abandoned, as when the
-    /// sweep spares one for it. The caller holds the writer gate.
+    /// name `relative` in the target's library: an available track, another
+    /// member's session that leads to that name, or a worker's publication
+    /// counting on the bytes it found there. The publication then has the
+    /// file to take back, should it be abandoned, as when the sweep spares
+    /// one for it. The caller holds the writer gate.
+    ///
+    /// Another session holds the name only under the same extension: the
+    /// name is the hash and the extension, and a session for the same bytes
+    /// under another one would never look at this file, which would then
+    /// outlive every row that remembers it.
     async fn final_name_is_held(
         &self,
-        library_id: Uuid,
+        target: &SessionTarget,
         relative: &str,
         declared_hash: &str,
         session_id: Uuid,
     ) -> Result<bool, ServiceError> {
+        let library_id = target.library_id;
         let tracked: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track \
                            WHERE library_id = ?1 AND relative_path = ?2 AND is_available = 1) \
                  OR EXISTS(SELECT 1 FROM upload_session \
-                           WHERE library_id = ?1 AND declared_hash = ?3 AND id <> ?4)",
+                           WHERE library_id = ?1 AND declared_hash = ?3 AND id <> ?4 \
+                             AND extension = ?5)",
         )
         .bind(library_id.to_string())
         .bind(relative)
         .bind(declared_hash)
         .bind(session_id.to_string())
+        .bind(&target.extension)
         .fetch_one(self.db.pool())
         .await?;
         let handed = sqlx::query(

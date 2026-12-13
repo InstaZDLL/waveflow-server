@@ -673,7 +673,13 @@ async fn committing_an_unfinished_transfer_does_not_destroy_it() {
 /// would leave either with a row and no file.
 #[tokio::test]
 async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
-    for holder in ["a track", "another member's session"] {
+    for (holder, extension, stays) in [
+        ("a track", "", true),
+        ("another member's session", "flac", true),
+        // The same bytes under another extension lead to another name:
+        // that session would never look at this file.
+        ("a session for another name", "mp3", false),
+    ] {
         let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 4096).await;
         let fixture = fixture(&config, &state, "contested-name").await;
         state
@@ -705,12 +711,13 @@ async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
                 "INSERT INTO upload_session \
                    (id, library_id, user_id, declared_hash, declared_size, extension, \
                     created_at, expires_at) \
-                 VALUES (?, ?, ?, ?, 1, 'flac', 1, ?)",
+                 VALUES (?, ?, ?, ?, 1, ?, 1, ?)",
             )
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(fixture.library.to_string())
             .bind(other.to_string())
             .bind(&hash)
+            .bind(extension)
             .bind(now_ms() + 3_600_000)
             .execute(state.db.pool())
             .await
@@ -729,7 +736,7 @@ async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
             .unwrap()
             .unwrap()
             .root_path;
-        assert!(root.join(&relative).is_file(), "held by {holder}");
+        assert_eq!(root.join(&relative).is_file(), stays, "held by {holder}");
         let own: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE id = ?")
             .bind(&session)
             .fetch_one(state.db.pool())
