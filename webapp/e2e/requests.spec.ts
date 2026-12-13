@@ -29,6 +29,9 @@ const CONFLICT =
 /** What the page says of a job that was no longer to decide. */
 const MOVED_ON = "This request had already moved on.";
 
+/** What the page says of a page of older requests that was not read. */
+const OLDER_FAILED = "Older requests could not be read.";
+
 /** What the page says when its lists may be cut short. */
 const CUT =
   "The lists below may be missing older requests. They are under “Older requests”, below the lists.";
@@ -641,6 +644,46 @@ test("says when the lists may be missing older requests", async ({ page }) => {
   }));
   await page.reload();
   await expect(review.getByText(CUT)).toBeVisible();
+});
+
+/**
+ * The list stays on screen once it has been read, so a page of older
+ * requests that could not be read leaves it as it was. The page says that
+ * page was not read, for as long as it is not, and the button asks again.
+ */
+test("says when older requests could not be read", async ({ page }) => {
+  jobs.list = [
+    ...Array.from({ length: 100 }, (_, at) =>
+      pendingJob(`waiting-${at}`, `Record ${at}`),
+    ),
+    { ...pendingJob("over", "Over"), state: "refused" },
+  ];
+  let down = true;
+  await page.route(/\/jobs\?.*cursor=/, (route) =>
+    down ? route.fulfill({ status: 500, json: {} }) : route.fallback(),
+  );
+  await page.clock.install();
+  await page.goto("/maintenance/requests");
+  const review = page.locator(".jobs-review");
+  const older = review.getByRole("button", { name: "Older requests" });
+  await expect(review.locator(".jobs-decide .jobs-count")).toHaveText("100");
+  await expect(review.getByRole("alert")).toHaveCount(0);
+  await older.click();
+  await expect(review.getByRole("alert")).toHaveText(OLDER_FAILED);
+
+  // The list read again on its own does not read that page, and does not
+  // take back what was said of it. A request refused meanwhile is how the
+  // test knows that reading has been shown.
+  jobs.list[0].state = "refused";
+  jobs.list[0].updated_at += 1;
+  await page.clock.fastForward(ONE_REFRESH_MS);
+  await expect(review.locator(".jobs-decide .jobs-count")).toHaveText("99");
+  await expect(review.getByRole("alert")).toHaveText(OLDER_FAILED);
+
+  down = false;
+  await older.click();
+  await expect(review.locator(".jobs-done .jobs-count")).toHaveText("2");
+  await expect(review.getByRole("alert")).toHaveCount(0);
 });
 
 /**

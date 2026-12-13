@@ -8,6 +8,7 @@ import {
   type JobPolicy,
   type JobPolicyValue,
   putJobPolicies,
+  sessionGeneration,
 } from "../../../api";
 import { jobPoliciesQuery } from "../../../api/queries";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
@@ -37,9 +38,14 @@ export function PolicyPanel({ libraryId }: { libraryId: string }) {
     try {
       // The server answers every policy of the library: what it says is what
       // is shown, whatever a reading asked before this change brings back.
+      const generation = sessionGeneration;
       const saved = await putJobPolicies(libraryId, [{ kind, policy }]);
+      // Signed out, and somebody else in, while the server answered: the
+      // answer was the account's that is gone, and the cache is the other's.
+      if (generation !== sessionGeneration) return;
       const key = jobPoliciesQuery(libraryId).queryKey;
       await client.cancelQueries({ queryKey: key });
+      if (generation !== sessionGeneration) return;
       client.setQueryData<JobPolicy[]>(key, saved);
       // And the server is read again: an answer says what was true when it
       // was written, and two changes can be answered out of their order,

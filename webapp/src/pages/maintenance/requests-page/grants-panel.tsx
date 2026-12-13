@@ -68,6 +68,7 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
       // The row says what the server answered; a reading asked before the
       // change is cancelled, since it would write the old grant back.
       await client.cancelQueries({ queryKey: key });
+      if (generation !== sessionGeneration) return;
       client.setQueryData<LibraryWorker[]>(key, (current) =>
         current?.map((candidate) =>
           candidate.worker_id === granted.worker_id ? granted : candidate,

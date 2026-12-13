@@ -102,6 +102,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.cut":
     "Negli elenchi qui sotto possono mancare richieste precedenti. Sono sotto «Richieste precedenti», dopo gli elenchi.",
   "jobs.older": "Richieste precedenti",
+  "jobs.olderFailed": "Le richieste precedenti non sono state lette.",
   "jobs.actionFailed": "Non è stato possibile.",
   "jobs.catalogueDown":
     "MusicBrainz non può essere interrogato in questo momento. Riprova tra poco.",

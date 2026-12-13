@@ -87,6 +87,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
     "部分请求无法读取。下方列表可能缺少待决定的请求或已停止的发布。",
   "jobs.cut": "下方列表可能缺少更早的请求。它们在列表下方的“更早的请求”中。",
   "jobs.older": "更早的请求",
+  "jobs.olderFailed": "无法读取更早的请求。",
   "jobs.actionFailed": "无法完成此操作。",
   "jobs.catalogueDown": "目前无法查询 MusicBrainz。请稍后再试。",
   "jobs.changed": "此请求的状态已发生变化。",

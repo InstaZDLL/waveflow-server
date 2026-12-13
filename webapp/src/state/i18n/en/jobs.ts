@@ -96,6 +96,7 @@ export const jobs = {
   "jobs.cut":
     "The lists below may be missing older requests. They are under “Older requests”, below the lists.",
   "jobs.older": "Older requests",
+  "jobs.olderFailed": "Older requests could not be read.",
   "jobs.actionFailed": "That could not be done.",
   "jobs.catalogueDown":
     "MusicBrainz cannot be asked right now. Try again in a moment.",

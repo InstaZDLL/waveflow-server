@@ -82,6 +82,11 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
     Boolean(pending.data?.next_cursor || publishing.data?.next_cursor);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
+  // Whether the page of older requests last asked for could not be read.
+  // Kept here and not read off the query: the list is read again every few
+  // seconds, the pages it holds and no further, and that reading succeeding
+  // would take the failure away while the page is still unread.
+  const [olderFailed, setOlderFailed] = useState(false);
   // The job whose edition is being chosen, by id: the list is read again
   // under the dialog, and the job it shows is the list's.
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -180,11 +185,21 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
           </section>
         );
       })}
+      {listing.hasNextPage && olderFailed ? (
+        // The lists stay as they were, and the button asks again.
+        <p className="error" role="alert">
+          {t("jobs.olderFailed")}
+        </p>
+      ) : null}
       {listing.hasNextPage ? (
         <button
           type="button"
           disabled={listing.isFetchingNextPage}
-          onClick={() => void listing.fetchNextPage()}
+          onClick={() =>
+            void listing
+              .fetchNextPage()
+              .then((read) => setOlderFailed(read.isFetchNextPageError))
+          }
         >
           {t("jobs.older")}
         </button>

@@ -99,6 +99,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.cut":
     "下の一覧には、以前のリクエストが表示されていない可能性があります。一覧の下にある「以前のリクエスト」から表示できます。",
   "jobs.older": "以前のリクエスト",
+  "jobs.olderFailed": "以前のリクエストを読み込めませんでした。",
   "jobs.actionFailed": "実行できませんでした。",
   "jobs.catalogueDown":
     "現在 MusicBrainz に問い合わせできません。しばらくしてからもう一度お試しください。",

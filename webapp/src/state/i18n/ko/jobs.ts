@@ -93,6 +93,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.cut":
     "아래 목록에 이전 요청이 빠져 있을 수 있습니다. 목록 아래의 ‘이전 요청’에서 볼 수 있습니다.",
   "jobs.older": "이전 요청",
+  "jobs.olderFailed": "이전 요청을 읽지 못했습니다.",
   "jobs.actionFailed": "수행하지 못했습니다.",
   "jobs.catalogueDown":
     "지금은 MusicBrainz에 문의할 수 없습니다. 잠시 후 다시 시도하세요.",
