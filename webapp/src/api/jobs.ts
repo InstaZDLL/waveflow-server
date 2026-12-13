@@ -133,15 +133,27 @@ const job = (libraryId: string, jobId: string) =>
 export const listLibraryWorkers = (libraryId: string) =>
   call<LibraryWorker[]>(`${library(libraryId)}/workers`);
 
-/** Replaces what the library grants a worker; an empty list grants nothing. */
+/**
+ * Replaces what the library grants a worker; an empty list grants nothing.
+ * `expected` is the grant as it was read, the worker's `granted`: when it is
+ * no longer the grant, the server writes nothing and answers 412
+ * `worker_grant_moved`, so a change made on an old reading does not hand
+ * back what was taken away.
+ */
 export const grantLibraryWorker = (
   libraryId: string,
   workerId: string,
   capabilities: string[],
+  expected?: string[],
 ) =>
   call<LibraryWorker>(
     `${library(libraryId)}/workers/${encodeURIComponent(workerId)}`,
-    { method: "PUT", body: JSON.stringify({ capabilities }) },
+    {
+      method: "PUT",
+      body: JSON.stringify(
+        expected ? { capabilities, expected } : { capabilities },
+      ),
+    },
   );
 
 export const getJobPolicies = (libraryId: string) =>

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
 import {
+  ApiError,
   grantLibraryWorker,
   type LibraryWorker,
   listLibraryWorkers,
@@ -29,6 +30,13 @@ const CAPABILITY_LABEL: Record<string, TranslationKey> = {
   "request:create": "jobs.capability.requestCreate",
 };
 
+/**
+ * How many times one change is made on a grant that moves under it. A grant
+ * moves when another manager writes it, which two people do not do three
+ * times in the moment between a reading and a write.
+ */
+const GRANT_TRIES = 3;
+
 export function GrantsPanel({ libraryId }: { libraryId: string }) {
   const { t } = useI18n();
   const client = useQueryClient();
@@ -43,28 +51,41 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
     try {
       const key = libraryWorkersQuery(libraryId).queryKey;
       // The server replaces the whole grant, so it is read again first and
-      // sent back with this one change: what another manager took away
-      // since this screen was drawn is not handed back with it. A change
-      // made between this reading and the write is still written over.
+      // sent back with this one change, and with what was read: what
+      // another manager took away since this screen was drawn is not handed
+      // back with it, and the server writes nothing if the grant moved
+      // between this reading and the write. The one change is then made
+      // again on the grant as it stands, a few times at most.
       // Asked outright and not through the cache, which would hand back a
       // reading already on its way, or wait for the network to come back.
       const generation = sessionGeneration;
-      const workers = await listLibraryWorkers(libraryId);
-      // Signed out, and somebody else in, while the grant was read: the
-      // change was the account's that is gone, and is not written as theirs.
-      if (generation !== sessionGeneration) return;
-      const held = workers.find(
-        (candidate) => candidate.worker_id === workerId,
-      )?.granted;
-      if (!held) throw new Error("the worker is no longer listed");
-      const granted = await grantLibraryWorker(
-        libraryId,
-        workerId,
-        give
-          ? [...new Set([...held, capability])]
-          : held.filter((other) => other !== capability),
-      );
-      if (generation !== sessionGeneration) return;
+      let granted: LibraryWorker | undefined;
+      for (let tries = 1; !granted; tries += 1) {
+        const workers = await listLibraryWorkers(libraryId);
+        // Signed out, and somebody else in, while the grant was read: the
+        // change was the account's that is gone, and is not written as
+        // theirs.
+        if (generation !== sessionGeneration) return;
+        const held = workers.find(
+          (candidate) => candidate.worker_id === workerId,
+        )?.granted;
+        if (!held) throw new Error("the worker is no longer listed");
+        try {
+          granted = await grantLibraryWorker(
+            libraryId,
+            workerId,
+            give
+              ? [...new Set([...held, capability])]
+              : held.filter((other) => other !== capability),
+            held,
+          );
+        } catch (cause) {
+          const moved =
+            cause instanceof ApiError && cause.code === "worker_grant_moved";
+          if (!moved || tries >= GRANT_TRIES) throw cause;
+        }
+        if (generation !== sessionGeneration) return;
+      }
       // The row says what the server answered; a reading asked before the
       // change is cancelled, since it would write the old grant back.
       await client.cancelQueries({ queryKey: key });

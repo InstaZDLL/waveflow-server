@@ -540,3 +540,188 @@ async fn no_sweep_runs_while_the_leases_cannot_be_resumed() {
     assert_eq!(held["state"], "claimed");
     assert_eq!(held["attempts"], 1);
 }
+
+/// A grant is replaced whole. A manager who changes one capability sends the
+/// others back as they read them, so a write built on an old reading says
+/// what it read, and is refused without writing when that is no longer the
+/// grant: what another manager took away meanwhile is not handed back.
+#[tokio::test]
+async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
+    let fx = jobs_fixture().await;
+    let path = format!("/api/v2/libraries/{}/workers/{}", fx.library, fx.worker);
+    let put = |capabilities: serde_json::Value, expected: serde_json::Value| {
+        send_json(
+            &fx.router,
+            "PUT",
+            &path,
+            &fx.owner,
+            Some(serde_json::json!({"capabilities": capabilities, "expected": expected})),
+        )
+    };
+    let granted = || async {
+        send_json(&fx.router, "GET", &path, &fx.owner, None)
+            .await
+            .assert_status(StatusCode::OK)
+            .await["granted"]
+            .clone()
+    };
+
+    // The fixture grants the worker its one kind of job. A write that read
+    // something else is refused, and one that read that is taken.
+    assert_eq!(granted().await, serde_json::json!(["job:acquire.release"]));
+    let refused = put(
+        serde_json::json!(["library:deliver", "job:acquire.release"]),
+        serde_json::json!(["catalog:read"]),
+    )
+    .await
+    .assert_status(StatusCode::PRECONDITION_FAILED)
+    .await;
+    assert_eq!(refused["code"], "worker_grant_moved");
+    assert_eq!(granted().await, serde_json::json!(["job:acquire.release"]));
+    put(
+        serde_json::json!(["library:deliver", "job:acquire.release"]),
+        serde_json::json!(["job:acquire.release"]),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+
+    // One manager takes `library:deliver` away, having read both: the
+    // reading is told as a set, in whatever order and however often.
+    let narrowed = put(
+        serde_json::json!(["job:acquire.release"]),
+        serde_json::json!(["library:deliver", "job:acquire.release", "library:deliver"]),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(
+        narrowed["granted"],
+        serde_json::json!(["job:acquire.release"])
+    );
+
+    // Another, who had read both too, adds `catalog:read` to what they
+    // read: refused, and `library:deliver` stays taken away.
+    put(
+        serde_json::json!(["catalog:read", "job:acquire.release", "library:deliver"]),
+        serde_json::json!(["job:acquire.release", "library:deliver"]),
+    )
+    .await
+    .assert_status(StatusCode::PRECONDITION_FAILED)
+    .await;
+    assert_eq!(granted().await, serde_json::json!(["job:acquire.release"]));
+
+    // Read again, the same change lands on the grant as it stands.
+    put(
+        serde_json::json!(["catalog:read", "job:acquire.release"]),
+        serde_json::json!(["job:acquire.release"]),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(
+        granted().await,
+        serde_json::json!(["catalog:read", "job:acquire.release"])
+    );
+
+    // Withdrawing everything is a write like another: an old reading is
+    // refused, and the grant stays.
+    put(
+        serde_json::json!([]),
+        serde_json::json!(["job:acquire.release"]),
+    )
+    .await
+    .assert_status(StatusCode::PRECONDITION_FAILED)
+    .await;
+    assert_eq!(
+        granted().await,
+        serde_json::json!(["catalog:read", "job:acquire.release"])
+    );
+
+    // Withdrawn, there is no grant left: that reads as the grant of
+    // nothing, and is expected as such.
+    put(
+        serde_json::json!([]),
+        serde_json::json!(["catalog:read", "job:acquire.release"]),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    put(
+        serde_json::json!(["catalog:read"]),
+        serde_json::json!(["job:acquire.release"]),
+    )
+    .await
+    .assert_status(StatusCode::PRECONDITION_FAILED)
+    .await;
+    assert_eq!(granted().await, serde_json::json!([]));
+    put(serde_json::json!(["catalog:read"]), serde_json::json!([]))
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+
+    // A caller that says nothing of what it read replaces the grant as
+    // before.
+    fx.grant(&fx.owner, &["library:deliver"])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(granted().await, serde_json::json!(["library:deliver"]));
+    // And so does one that sends no reading by name.
+    send_json(
+        &fx.router,
+        "PUT",
+        &path,
+        &fx.owner,
+        Some(serde_json::json!({"capabilities": ["catalog:read"], "expected": null})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(granted().await, serde_json::json!(["catalog:read"]));
+
+    // Two managers who read the same grant and write at once: the reading
+    // is compared in the transaction that writes, so one of them is taken
+    // and the other refused, whichever comes first.
+    put(
+        serde_json::json!(["job:acquire.release", "library:deliver"]),
+        serde_json::json!(["catalog:read"]),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let read = serde_json::json!(["job:acquire.release", "library:deliver"]);
+    let (one, other) = tokio::join!(
+        put(serde_json::json!(["library:deliver"]), read.clone()),
+        put(serde_json::json!(["job:acquire.release"]), read.clone()),
+    );
+    let mut answers = [one.status(), other.status()];
+    answers.sort();
+    assert_eq!(answers, [StatusCode::OK, StatusCode::PRECONDITION_FAILED]);
+    assert_eq!(granted().await.as_array().unwrap().len(), 1);
+    put(serde_json::json!(["catalog:read"]), granted().await)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+
+    // Whether a reading is still the grant is told to a steward of the
+    // library and about a worker that exists, and to nobody else: a listener
+    // and an unknown worker hear 404 whatever they say they read.
+    for expected in [serde_json::json!(["catalog:read"]), serde_json::json!([])] {
+        let body = serde_json::json!({"capabilities": ["audio:read"], "expected": expected});
+        send_json(&fx.router, "PUT", &path, &fx.listener, Some(body.clone()))
+            .await
+            .assert_status(StatusCode::NOT_FOUND)
+            .await;
+        let nobody = format!(
+            "/api/v2/libraries/{}/workers/{}",
+            fx.library,
+            uuid::Uuid::from_u128(0xdead)
+        );
+        send_json(&fx.router, "PUT", &nobody, &fx.owner, Some(body))
+            .await
+            .assert_status(StatusCode::NOT_FOUND)
+            .await;
+    }
+    assert_eq!(granted().await, serde_json::json!(["catalog:read"]));
+}

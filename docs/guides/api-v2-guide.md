@@ -1929,7 +1929,7 @@ cannot see.
 |---|---|
 | `GET /api/v2/libraries/{library_id}/workers` | every registered worker, with what it `declared` in its last `hello`, what this library `granted` it, and what is `in_force`: both, the worker enabled |
 | `GET /api/v2/libraries/{library_id}/workers/{worker_id}` | one of them |
-| `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` | `capabilities`: `catalog:read`, `audio:read`, `library:deliver`, `request:create`, `job:<kind>`; an empty list withdraws the grant |
+| `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` | `capabilities`: `catalog:read`, `audio:read`, `library:deliver`, `request:create`, `job:<kind>`; an empty list withdraws the grant. Optional `expected`: the `granted` the caller read, or **412** and nothing written |
 | `GET /api/v2/libraries/{library_id}/job-policies` | the policy of each kind this release offers |
 | `PUT /api/v2/libraries/{library_id}/job-policies` | `policies`: `[{"kind": "acquire.release", "policy": "manual"}]`; a kind left out keeps its own |
 
@@ -1937,7 +1937,14 @@ A capability is in force only when the worker declared it in its last `hello`
 under its current token, the library grants it, and the worker is enabled;
 every call a worker makes checks all three again. Narrowing or withdrawing a
 grant ends at once the attempts the worker holds there on what it no longer
-covers. A policy is `off`, where nobody can ask for the kind, `manual`,
+covers. The grant is replaced whole: a client that changes one capability
+sends the others back as it read them, and would hand back one that another
+manager took away in between. So it sends what it read as `expected`, the
+worker's `granted`, compared as a set with the grant as it stands in the
+transaction that writes: when the two differ the answer is **412**
+(`worker_grant_moved`), nothing is written, and the client reads the worker
+again and makes its change on that. A body without `expected` replaces the grant
+whatever it was. A policy is `off`, where nobody can ask for the kind, `manual`,
 where the owner or a manager approves each job, or `auto`, where the library
 approves on its own; every kind starts `off`. Under `auto`, a job whose
 request named its edition is queued as soon as the server has read that
@@ -2270,6 +2277,7 @@ Native JSON errors use:
 | 409 | `worker_hello_required` | Say `hello` under the current worker token before claiming. |
 | 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
 | 412 | `queue_revision_moved` | `PUT /api/v2/queue` named a revision the queue has moved past: nothing was written. Read the queue again and decide what to write. |
+| 412 | `worker_grant_moved` | `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` named a grant that is no longer the library's: nothing was written. Read the worker again and make the change on what it is granted now. |
 | 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |
 | 429 | `request_limit_reached` | The member has as many live requests in the library as one may; wait for some to end. |
 | 409 | `share_address_missing` | Only inside Home Assistant, on a server with no `WAVEFLOW_PUBLIC_URL` (RFC-030): no share was made, since its link would have no address anyone outside the panel could open. Set the public URL, or create the share from the server's own address. |

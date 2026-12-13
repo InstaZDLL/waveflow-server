@@ -193,6 +193,11 @@ pub enum ServiceError {
     /// moved since (RFC-033 decision 8): nothing was written.
     #[error("the queue changed since the revision the write names")]
     QueueRevisionMoved,
+    /// A write of a worker's grant said what grant it replaces, and that is
+    /// no longer the library's grant (RFC-033 decision 3): nothing was
+    /// written.
+    #[error("the grant changed since the one the write names")]
+    WorkerGrantMoved,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]

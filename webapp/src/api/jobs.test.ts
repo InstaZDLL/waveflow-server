@@ -81,6 +81,8 @@ describe("a library's jobs", () => {
 
     await grantLibraryWorker("lib", "worker", ["job:acquire.release"]);
     await putJobPolicies("lib", [{ kind: "acquire.release", policy: "auto" }]);
+    // Built on a reading, a grant says what was read.
+    await grantLibraryWorker("lib", "worker", [], ["job:acquire.release"]);
 
     expect(sent[0]).toEqual({
       url: "/api/v2/libraries/lib/workers/worker",
@@ -89,6 +91,10 @@ describe("a library's jobs", () => {
     });
     expect(sent[1]?.body).toEqual({
       policies: [{ kind: "acquire.release", policy: "auto" }],
+    });
+    expect(sent[2]?.body).toEqual({
+      capabilities: [],
+      expected: ["job:acquire.release"],
     });
   });
 });

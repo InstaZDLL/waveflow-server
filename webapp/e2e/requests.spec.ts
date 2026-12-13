@@ -87,9 +87,9 @@ test("turns requests on and grants a worker", async ({ page }) => {
 
   expect(jobs.writes).toEqual([
     'PUT /api/v2/libraries/library-1/job-policies {"policies":[{"kind":"acquire.release","policy":"manual"}]}',
-    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":["job:acquire.release"]}',
-    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":["job:acquire.release","library:deliver"]}',
-    'PUT /api/v2/libraries/library-1/workers/worker-old {"capabilities":[]}',
+    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":["job:acquire.release"],"expected":[]}',
+    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":["job:acquire.release","library:deliver"],"expected":["job:acquire.release"]}',
+    'PUT /api/v2/libraries/library-1/workers/worker-old {"capabilities":[],"expected":["catalog:read"]}',
   ]);
   await expectNoWcagViolations(page);
 });
@@ -129,8 +129,63 @@ test("changes one capability without handing back what was taken away", async ({
   await expect(fetch).not.toBeChecked();
   await expect(deliver).not.toBeChecked();
   expect(jobs.writes).toEqual([
-    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":[]}',
+    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":[],"expected":["job:acquire.release"]}',
   ]);
+});
+
+/**
+ * Between the reading a change is made on and its write, another manager can
+ * still move the grant. The write says what was read, the server refuses one
+ * built on a grant that is no longer, and the one change is made again on
+ * the grant as it stands: what the other took away stays taken away.
+ */
+test("makes its one change again on a grant that moved under it", async ({
+  page,
+}) => {
+  const both = ["job:acquire.release", "library:deliver"];
+  const worker = { ...fetcher("fetcher"), granted: both, in_force: both };
+  jobs.workers = [worker];
+  await page.goto("/maintenance/requests");
+  const grants = page.locator(".job-grants");
+  const row = grants.getByRole("listitem").filter({ hasText: "fetcher" });
+  const fetch = row.getByRole("checkbox", {
+    name: "Fetch albums and other releases",
+  });
+  const deliver = row.getByRole("checkbox", {
+    name: "Deliver files to this library",
+  });
+  await expect(fetch).toBeChecked();
+  await expect(deliver).toBeChecked();
+
+  // Another manager takes the delivery away once, right after the reading.
+  jobs.afterWorkersRead = () => {
+    jobs.afterWorkersRead = null;
+    worker.granted = ["job:acquire.release"];
+    worker.in_force = ["job:acquire.release"];
+  };
+  await fetch.click();
+  await expect(fetch).not.toBeChecked();
+  await expect(deliver).not.toBeChecked();
+  expect(jobs.writes).toEqual([
+    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":["library:deliver"],"expected":["job:acquire.release","library:deliver"]}',
+    'PUT /api/v2/libraries/library-1/workers/worker-fetcher {"capabilities":[],"expected":["job:acquire.release"]}',
+  ]);
+  await expect(grants.getByRole("alert")).toHaveCount(0);
+
+  // A grant that moves under every reading: the change is given up after
+  // three tries, said, and nothing was written.
+  jobs.writes.length = 0;
+  let turn = 0;
+  jobs.afterWorkersRead = () => {
+    turn += 1;
+    worker.granted = turn % 2 ? both : [];
+    worker.in_force = worker.granted;
+  };
+  await deliver.click();
+  await expect(grants.getByRole("alert")).toHaveText(
+    "The grant could not be saved.",
+  );
+  expect(jobs.writes).toHaveLength(3);
 });
 
 /**

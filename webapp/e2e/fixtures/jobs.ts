@@ -93,6 +93,11 @@ export const jobs = {
   held: null as Promise<void> | null,
   /** What the lookup of one edition waits for before it is answered. */
   lookupHeld: null as Promise<void> | null,
+  /**
+   * What another manager does to the grants each time the workers have been
+   * read, until the test takes it away.
+   */
+  afterWorkersRead: null as (() => void) | null,
   /** Every write, as `METHOD path body`, so one click can be told from two. */
   writes: [] as string[],
   /** Every search, as its query string. */
@@ -109,6 +114,7 @@ export function resetJobs() {
     release(ELSEWHERE, OTHER_GROUP, "Another Record", "2001", 1),
   ];
   jobs.catalogueDown = false;
+  jobs.afterWorkersRead = null;
   jobs.refuseNext = null;
   jobs.movedTo = null;
   jobs.held = null;
@@ -306,6 +312,7 @@ export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
   if (resource === "workers") {
     if (!rest) {
       await route.fulfill({ json: jobs.workers });
+      jobs.afterWorkersRead?.();
       return true;
     }
     const worker = jobs.workers.find(
@@ -316,9 +323,19 @@ export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
       return true;
     }
     if (method === "PUT") {
-      worker.granted = [
-        ...(body as { capabilities: string[] }).capabilities,
-      ].sort();
+      const sent = body as { capabilities: string[]; expected?: string[] };
+      // Built on a reading that is no longer the grant: nothing is written.
+      if (
+        sent.expected &&
+        [...sent.expected].sort().join() !== [...worker.granted].sort().join()
+      ) {
+        await route.fulfill({
+          status: 412,
+          json: { code: "worker_grant_moved", message: "The grant changed" },
+        });
+        return true;
+      }
+      worker.granted = [...sent.capabilities].sort();
       // In force is what is declared, granted, and the worker enabled.
       worker.in_force = worker.disabled
         ? []

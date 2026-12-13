@@ -20,6 +20,13 @@ pub struct GrantWorkerRequest {
     /// `library:deliver`, `request:create` and `job:<kind>`. An empty list
     /// withdraws the grant.
     pub capabilities: Vec<String>,
+    /// The grant as the caller last read it, the `granted` of the worker.
+    /// When it is given and is no longer what the library grants, nothing is
+    /// written and the answer is 412: the grant is replaced whole, and one
+    /// built on an old reading would hand back what was taken away since.
+    /// Left out, the grant is replaced whatever it was.
+    #[serde(default)]
+    pub expected: Option<Vec<String>>,
 }
 
 /// The policies to set; a kind left out keeps its own.
@@ -139,7 +146,7 @@ pub async fn get_library_worker(
 /// Sets what this library grants a worker. Narrowing or withdrawing a grant
 /// ends, at once, the attempts the worker holds here on what it no longer
 /// covers.
-#[utoipa::path(put, path = "/api/v2/libraries/{library_id}/workers/{worker_id}", tag = "workers", params(("library_id" = Uuid, Path), ("worker_id" = Uuid, Path)), request_body = GrantWorkerRequest, responses((status = 200, body = LibraryWorker), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse, description = "A capability that is not a library capability of the core")))]
+#[utoipa::path(put, path = "/api/v2/libraries/{library_id}/workers/{worker_id}", tag = "workers", params(("library_id" = Uuid, Path), ("worker_id" = Uuid, Path)), request_body = GrantWorkerRequest, responses((status = 200, body = LibraryWorker), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 412, body = ErrorResponse, description = "`expected` was given and is no longer the grant: nothing was written"), (status = 422, body = ErrorResponse, description = "A capability that is not a library capability of the core")))]
 pub async fn grant_library_worker(
     State(state): State<AppState>,
     Path((library_id, worker_id)): Path<(Uuid, Uuid)>,
@@ -149,7 +156,13 @@ pub async fn grant_library_worker(
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .grant_worker(user.id, library_id, worker_id, &request.capabilities)
+        .grant_worker(
+            user.id,
+            library_id,
+            worker_id,
+            &request.capabilities,
+            request.expected.as_deref(),
+        )
         .await
         .map(Json)
         .map_err(service_error)

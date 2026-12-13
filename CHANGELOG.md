@@ -145,6 +145,15 @@ enrichment sends nothing yet, whatever they say.
   address, refused, or stopped; a publication that stopped says why and is
   tried again or abandoned. Members ask from the web client in the second
   half; until then a request is made through the API.
+- **A grant write can name the grant it replaces** (RFC-033 decision 3).
+  `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` replaces a worker's
+  whole grant, so a manager who changed one capability from a reading another
+  manager had since narrowed handed back what was taken away. The body takes
+  an optional `expected`, the grant as it was read: when that is no longer
+  the grant, nothing is written and the answer is 412
+  `worker_grant_moved`. A body without it
+  replaces the grant as before. The web client sends it, and makes its one
+  change again on the grant as it stands.
 - **A queue write can name the queue it replaces** (#515, RFC-033 decision 8).
   A client that sent its empty queue late, after coming back online, erased
   the queue another device had saved meanwhile: the last write won, whoever

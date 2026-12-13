@@ -75,12 +75,20 @@ impl DomainServices {
     /// A grant narrowed or withdrawn ends, in the same transaction, the
     /// attempts the worker holds here on kinds it no longer covers: the next
     /// call the worker makes finds its attempt gone.
+    ///
+    /// The grant is replaced whole, so a caller that changes one capability
+    /// sends back the others as it read them, and would hand back one that
+    /// another manager took away in between. `expected` is the grant as the
+    /// caller read it: when it is given and is no longer the grant stored,
+    /// nothing is written and the answer is [`ServiceError::WorkerGrantMoved`]. The
+    /// two are compared in the transaction that writes, as sets.
     pub async fn grant_worker(
         &self,
         actor_id: Uuid,
         library_id: Uuid,
         worker_id: Uuid,
         capabilities: &[String],
+        expected: Option<&[String]>,
     ) -> Result<LibraryWorker, ServiceError> {
         let mut granted: Vec<String> = Vec::with_capacity(capabilities.len());
         for capability in capabilities {
@@ -102,6 +110,26 @@ impl DomainServices {
             .await?;
         if exists.is_none() {
             return Err(ServiceError::NotFound);
+        }
+        if let Some(expected) = expected {
+            let stored: Option<String> = sqlx::query_scalar(
+                "SELECT capabilities_json FROM library_worker_grant \
+                 WHERE library_id = ? AND worker_id = ?",
+            )
+            .bind(library_id.to_string())
+            .bind(worker_id.to_string())
+            .fetch_optional(&mut *tx)
+            .await?;
+            // No row is the grant of nothing, as the reading says it.
+            let mut held = stored.map(|json| string_list(&json)).unwrap_or_default();
+            held.sort();
+            held.dedup();
+            let mut expected = expected.to_vec();
+            expected.sort();
+            expected.dedup();
+            if held != expected {
+                return Err(ServiceError::WorkerGrantMoved);
+            }
         }
         if granted.is_empty() {
             sqlx::query("DELETE FROM library_worker_grant WHERE library_id = ? AND worker_id = ?")
