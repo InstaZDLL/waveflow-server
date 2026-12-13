@@ -113,7 +113,10 @@ export function translate(
       ? candidate
       : candidate[values.count === 1 ? "one" : "other"];
   for (const [name, replacement] of Object.entries(values)) {
-    value = value.replaceAll(`{${name}}`, String(replacement));
+    // Through a function, which puts the value in as it is: given as a
+    // string, `$&` and `$$` in it are instructions to the replacement, and
+    // a value can be what somebody typed, a title or a note.
+    value = value.replaceAll(`{${name}}`, () => String(replacement));
   }
   return value;
 }
