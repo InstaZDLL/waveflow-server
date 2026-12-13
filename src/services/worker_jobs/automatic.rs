@@ -23,17 +23,23 @@ const PASS: i64 = 50;
 /// editions.
 const UNANSWERED_MAX: usize = 3;
 
+/// The jobs whose edition MusicBrainz left unanswered, with when it last
+/// did. A pass asks about the others first, so an edition that never answers
+/// does not hold back the jobs after it, and it is asked about again once
+/// they are done. In memory: a restart asks in the queue's order again.
+pub(in crate::services) type Unanswered = std::collections::HashMap<Uuid, i64>;
+
 impl DomainServices {
     /// Approves, in the background, the jobs waiting in libraries that approve
     /// on their own. A pass already running is left to finish, and the next
     /// tick of the sweep takes what it missed.
     pub(in crate::services) fn spawn_automatic_approvals(&self) {
-        let Ok(running) = self.automatic_approvals.clone().try_lock_owned() else {
+        let Ok(mut running) = self.automatic_approvals.clone().try_lock_owned() else {
             return;
         };
         let services = self.clone();
         tokio::spawn(async move {
-            if let Err(error) = services.approve_waiting().await {
+            if let Err(error) = services.approve_waiting(&mut running).await {
                 tracing::warn!(%error, "could not approve the jobs of libraries that approve on their own");
             }
             drop(running);
@@ -44,11 +50,13 @@ impl DomainServices {
     /// if there is one. Returns how many it queued. Public so a test can run
     /// it at a time of its choosing.
     pub async fn approve_automatically(&self) -> Result<usize, ServiceError> {
-        let _running = self.automatic_approvals.clone().lock_owned().await;
-        self.approve_waiting().await
+        let mut running = self.automatic_approvals.clone().lock_owned().await;
+        self.approve_waiting(&mut running).await
     }
 
-    async fn approve_waiting(&self) -> Result<usize, ServiceError> {
+    async fn approve_waiting(&self, unanswered: &mut Unanswered) -> Result<usize, ServiceError> {
+        let now = now_ms();
+        let window = PASS + unanswered.len() as i64;
         let waiting = sqlx::query(
             "SELECT j.id, j.release_mbid, j.release_group_mbid FROM worker_job j \
              JOIN library_job_policy p ON p.library_id = j.library_id AND p.kind = j.kind \
@@ -56,25 +64,43 @@ impl DomainServices {
                AND j.release_mbid IS NOT NULL AND j.release_group_mbid IS NOT NULL \
              ORDER BY j.created_at, j.id LIMIT ?",
         )
-        .bind(PASS)
+        // Wide enough to reach past every job left unanswered.
+        .bind(window)
         .fetch_all(self.db.pool())
         .await?;
+        let mut waiting = waiting
+            .into_iter()
+            .map(|row| {
+                Ok((
+                    parse_id(&row.try_get::<String, _>("id")?)?,
+                    parse_id(&row.try_get::<String, _>("release_mbid")?)?,
+                    parse_id(&row.try_get::<String, _>("release_group_mbid")?)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, ServiceError>>()?;
+        // Every waiting job was seen: one no longer waiting is forgotten.
+        if (waiting.len() as i64) < window {
+            unanswered.retain(|job, _| waiting.iter().any(|(id, _, _)| id == job));
+        }
+        // The ones never left unanswered first, in the queue's order, then
+        // the others, the longest unanswered first. A stable sort.
+        waiting.sort_by_key(|(id, _, _)| unanswered.get(id).copied().unwrap_or(i64::MIN));
+        waiting.truncate(PASS as usize);
         let mut queued = 0;
-        // An answer the server cannot act on is about that edition; several
-        // in a row, about MusicBrainz, and the next tick tries again.
-        let mut unanswered = 0;
-        for row in waiting {
-            let job_id = parse_id(&row.try_get::<String, _>("id")?)?;
-            let release = parse_id(&row.try_get::<String, _>("release_mbid")?)?;
-            let group = parse_id(&row.try_get::<String, _>("release_group_mbid")?)?;
+        // An answer the server cannot act on is about that edition, which is
+        // passed over for a while; several in a row, about MusicBrainz, and
+        // the next tick tries again.
+        let mut in_a_row = 0;
+        for (job_id, release, group) in waiting {
             // Read before the gate, as an approval reads it.
             let decision = match self.edition_from_musicbrainz(release, group).await {
                 Ok(edition) => Ok(edition),
                 Err(JobError::EditionNotInGroup) => Err("edition_not_in_group"),
                 Err(JobError::Service(ServiceError::Invalid)) => Err("edition_unknown"),
                 Err(JobError::CatalogueUnavailable) => {
-                    unanswered += 1;
-                    if unanswered == UNANSWERED_MAX {
+                    unanswered.insert(job_id, now);
+                    in_a_row += 1;
+                    if in_a_row == UNANSWERED_MAX {
                         break;
                     }
                     continue;
@@ -82,7 +108,8 @@ impl DomainServices {
                 Err(JobError::Service(error)) => return Err(error),
                 Err(_) => break,
             };
-            unanswered = 0;
+            in_a_row = 0;
+            unanswered.remove(&job_id);
             if self
                 .decide_automatically(job_id, release, group, decision)
                 .await?
@@ -180,6 +207,22 @@ impl DomainServices {
                 false
             }
         };
+        // In the audit trail as every decision is, by no account: the
+        // library's policy made it.
+        sqlx::query(
+            "INSERT INTO audit_event (actor_user_id, kind, subject_id, occurred_at, details_json) \
+             VALUES (NULL, ?, ?, ?, ?)",
+        )
+        .bind(if queued {
+            "worker_job.approved"
+        } else {
+            "worker_job.refused"
+        })
+        .bind(job_id.to_string())
+        .bind(now)
+        .bind(serde_json::json!({ "library_id": library_id, "policy": "auto" }).to_string())
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(queued)
     }

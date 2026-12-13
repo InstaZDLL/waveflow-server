@@ -136,6 +136,8 @@ async fn a_manifest_publishes_every_file_at_once() {
     assert_eq!(summary["delivery"]["missing"], serde_json::json!([]));
     assert!(summary["publication_blocked"].is_null());
     assert_eq!(fx.tracks().await, 2);
+    // The sessions are gone, and their locks with them.
+    assert_eq!(fx.state.services.tracked_upload_locks(), 0);
     for (index, path) in finals.iter().enumerate() {
         assert!(path.exists(), "{path:?}");
         assert!(!fx.delivered(&sessions[index], "flac").exists());
@@ -589,6 +591,12 @@ async fn abandoning_spares_a_file_another_publication_counts_on() {
         .assert_status(StatusCode::OK)
         .await;
     assert!(shared_path.is_file());
+    // The second, abandoned too, takes it back: it is the last to count on it.
+    fx.publication(&blocked[1].0, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(!shared_path.exists());
 }
 
 #[tokio::test]
@@ -611,4 +619,212 @@ async fn abandoning_keeps_a_file_replaced_since_the_move() {
         .assert_status(StatusCode::OK)
         .await;
     assert_eq!(std::fs::read(&moved).unwrap(), b"put there since");
+}
+
+/// A track of the library whose bytes are those of `session`, found by a scan.
+async fn held_copy(fx: &Jobs, session: &str, name: &str) -> String {
+    std::fs::copy(fx.delivered(session, "flac"), fx.library_root().join(name)).unwrap();
+    fx.scan().await;
+    sqlx::query_scalar("SELECT id FROM track WHERE library_id = ? AND relative_path = ?")
+        .bind(fx.library.to_string())
+        .bind(name)
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_manifest_names_each_file_once_in_either_form() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let session = staged_one(&fx, &job, &attempt, 300).await;
+    let held = held_copy(&fx, &session, "held.flac").await;
+    // The staged file and the track are the same bytes.
+    fx.report_raw(
+        &job,
+        serde_json::json!({
+            "attempt_id": attempt,
+            "outcome": "succeeded",
+            "manifest": [
+                {"track_mbid": track(1), "session_id": session},
+                {"track_mbid": track(2), "track_id": held},
+            ],
+        }),
+    )
+    .await
+    .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
+    .await;
+    assert_eq!(fx.job(&job).await["state"], "delivering");
+}
+
+#[tokio::test]
+async fn a_held_track_lost_before_the_publication_blocks_it() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt) = fx.claimed(1).await;
+    let staged = staged_one(&fx, &job, &attempt, 300).await;
+    let other = staged_one(&fx, &job, &attempt, 360).await;
+    let held = held_copy(&fx, &other, "held.flac").await;
+    let obstacle = fx.final_path(&staged).await;
+    std::fs::create_dir_all(&obstacle).unwrap();
+    fx.report_raw(
+        &job,
+        serde_json::json!({
+            "attempt_id": attempt,
+            "outcome": "succeeded",
+            "manifest": [
+                {"track_mbid": track(1), "session_id": staged},
+                {"track_mbid": track(2), "track_id": held},
+            ],
+        }),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    fx.publish(false).await;
+    assert_eq!(
+        fx.job(&job).await["publication_blocked"],
+        "final_path_taken"
+    );
+    // A scan found the held file gone in the meantime.
+    sqlx::query("UPDATE track SET is_available = 0 WHERE id = ?")
+        .bind(&held)
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    std::fs::remove_dir(&obstacle).unwrap();
+    fx.publication(&job, "retry", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let summary = fx.job(&job).await;
+    assert_eq!(summary["state"], "publishing");
+    assert_eq!(summary["publication_blocked"], "file_missing");
+    assert_eq!(fx.tracks().await, 1);
+}
+
+#[tokio::test]
+async fn a_track_restored_by_a_publication_survives_a_scan_already_running() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let path = fx.final_path(&sessions[0]).await;
+    let relative = path
+        .strip_prefix(fx.library_root())
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    // The library once had this very file, unstamped, long gone.
+    let earlier = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO track (id, library_id, relative_path, file_size, file_modified_at, \
+           quick_hash, full_hash, title, duration_ms, is_available, unavailable_since, \
+           created_at, updated_at) \
+         VALUES (?, ?, ?, 1, 1, ?, ?, 'Earlier', 1, 0, 1, 1, 1)",
+    )
+    .bind(&earlier)
+    .bind(fx.library.to_string())
+    .bind(&relative)
+    .bind("0".repeat(64))
+    .bind("0".repeat(64))
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    // A scan starts, walks past the reserved path, and is still running.
+    let scan = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO scan_job (id, library_id, trigger, status, created_at, started_at) \
+         VALUES (?, ?, 'manual', 'running', ?, ?)",
+    )
+    .bind(scan.to_string())
+    .bind(fx.library.to_string())
+    .bind(now_ms())
+    .bind(now_ms())
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    fx.publish(false).await;
+    assert_eq!(fx.job(&job).await["state"], "succeeded");
+    // The publication revived the old row; the scan's end leaves it be.
+    fx.state
+        .db
+        .mark_unseen_unavailable_within(fx.library, scan, None)
+        .await
+        .unwrap();
+    let available: i64 = sqlx::query_scalar("SELECT is_available FROM track WHERE id = ?")
+        .bind(&earlier)
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(available, 1);
+}
+
+#[tokio::test]
+async fn a_members_stuck_upload_leaves_a_publications_file_alone() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert!(moved.is_file());
+    // A member's session for the same bytes, expired, that never got there.
+    let hash: String = sqlx::query_scalar(
+        "SELECT full_hash FROM worker_publication_file WHERE job_id = ? AND position = 0",
+    )
+    .bind(&job)
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    let member: String = sqlx::query_scalar(
+        "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+    )
+    .bind(fx.library.to_string())
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    // The next negotiation sweeps it first.
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/libraries/{}/uploads", fx.library),
+        &fx.owner,
+        Some(serde_json::json!({ "offers": [{
+            "full_hash": format!("{:064x}", 7),
+            "size_bytes": 4096,
+            "extension": "flac",
+        }] })),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE expires_at = 1")
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "the sweep ran");
+    assert!(moved.is_file());
 }

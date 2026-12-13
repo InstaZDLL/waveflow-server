@@ -97,6 +97,20 @@ impl DomainServices {
         .bind(library_id.to_string())
         .fetch_all(&mut *tx)
         .await?;
+        // A file this publication moved that another one, publishing the same
+        // bytes, found in place: taking it back becomes that one's charge.
+        sqlx::query(
+            "UPDATE worker_publication_file SET renamed = 1 \
+             WHERE renamed = 0 AND job_id <> ?1 \
+               AND job_id IN (SELECT id FROM worker_job \
+                              WHERE library_id = ?2 AND state = 'publishing') \
+               AND relative_path IN (SELECT relative_path FROM worker_publication_file \
+                                     WHERE job_id = ?1 AND renamed = 1)",
+        )
+        .bind(job_id.to_string())
+        .bind(library_id.to_string())
+        .execute(&mut *tx)
+        .await?;
         // The files first: one that will not go leaves the job blocked, the
         // transaction unwritten, and the owner or manager can abandon it
         // again.
@@ -104,6 +118,15 @@ impl DomainServices {
             let path = root.join(relative);
             // Only the bytes delivered: a file put there since is not this
             // publication's, and a move recorded but never made left none.
+            // Absent is the one failure that means nothing to delete.
+            match tokio::fs::symlink_metadata(&path).await {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "cannot look at a file of an abandoned publication");
+                    return Err(ServiceError::Unavailable);
+                }
+            }
             let hashed = {
                 let path = path.clone();
                 tokio::task::spawn_blocking(move || waveflow_core::scanner::hash_file_full(&path))
@@ -113,7 +136,6 @@ impl DomainServices {
             match hashed {
                 Ok(hash) if &hash == full_hash => {}
                 Ok(_) => continue,
-                Err(_) if !path.is_file() => continue,
                 Err(error) => {
                     tracing::warn!(%error, job = %job_id, "cannot read a file of an abandoned publication");
                     return Err(ServiceError::Unavailable);

@@ -146,8 +146,10 @@ impl DomainServices {
     /// to somebody else. A track naming that path is using it. Another session
     /// on the same hash may be committing right now, between its rename and its
     /// transaction, in which case there is no track yet and the file is still
-    /// not ours. Neither, and the only thing that could have put a file there
-    /// is the commit this session gave up on.
+    /// not ours. A worker's publication holds it from the moment its manifest
+    /// is accepted, before its own track exists. None of them, and the only
+    /// thing that could have put a file there is the commit this session gave
+    /// up on.
     async fn final_file_is_gone(
         &self,
         library_id: &str,
@@ -182,13 +184,19 @@ impl DomainServices {
         let others: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
                  OR EXISTS(SELECT 1 FROM upload_session \
-                           WHERE library_id=? AND declared_hash=? AND id<>?)",
+                           WHERE library_id=? AND declared_hash=? AND id<>?) \
+                 OR EXISTS(SELECT 1 FROM worker_publication_file f \
+                           JOIN worker_job j ON j.id = f.job_id \
+                           WHERE j.library_id=? AND j.state='publishing' \
+                             AND f.relative_path=?)",
         )
         .bind(library_id)
         .bind(&relative)
         .bind(library_id)
         .bind(declared_hash)
         .bind(session_id.to_string())
+        .bind(library_id)
+        .bind(&relative)
         .fetch_one(self.db.pool())
         .await?;
         if others != 0 {

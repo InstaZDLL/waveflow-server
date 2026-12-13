@@ -128,7 +128,9 @@ async fn auto_passes_over_an_edition_musicbrainz_cannot_answer() {
         .await
         .assert_status(StatusCode::CREATED)
         .await;
-    assert_eq!(fx.approve_automatically().await, 1);
+    // A request already set a pass going: how many this one queued says
+    // nothing; the states do.
+    fx.approve_automatically().await;
     assert_eq!(
         fx.job(stuck["job"]["id"].as_str().unwrap()).await["state"],
         "pending"
@@ -137,4 +139,36 @@ async fn auto_passes_over_an_edition_musicbrainz_cannot_answer() {
         fx.job(next["job"]["id"].as_str().unwrap()).await["state"],
         "queued"
     );
+}
+
+#[tokio::test]
+async fn auto_reaches_past_several_editions_musicbrainz_cannot_answer() {
+    let fx = jobs_fixture().await;
+    fx.set_policy("auto").await;
+    let mut stuck = Vec::new();
+    for n in 1..=3 {
+        fx.catalogue.set(release(n), Reply::Status(503));
+        let asked = fx
+            .ask(&fx.listener, group(n), Some(release(n)))
+            .await
+            .assert_status(StatusCode::CREATED)
+            .await;
+        stuck.push(asked["job"]["id"].as_str().unwrap().to_owned());
+    }
+    let next = fx
+        .ask(&fx.listener, group(4), Some(release(4)))
+        .await
+        .assert_status(StatusCode::CREATED)
+        .await;
+    // The first pass stops after three unanswered in a row; the next passes
+    // over them.
+    fx.approve_automatically().await;
+    fx.approve_automatically().await;
+    assert_eq!(
+        fx.job(next["job"]["id"].as_str().unwrap()).await["state"],
+        "queued"
+    );
+    for job in &stuck {
+        assert_eq!(fx.job(job).await["state"], "pending");
+    }
 }

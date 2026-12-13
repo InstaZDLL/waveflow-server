@@ -86,7 +86,7 @@ pub struct DomainServices {
     publications: Arc<worker_jobs::Publications>,
     /// The approvals libraries under the `auto` policy make on their own
     /// (RFC-033 decision 4): one pass at a time.
-    automatic_approvals: Arc<tokio::sync::Mutex<()>>,
+    automatic_approvals: Arc<tokio::sync::Mutex<worker_jobs::Unanswered>>,
     scrobbling: crate::config::ScrobbleLimits,
     /// The destinations this process knows how to reach.
     ///

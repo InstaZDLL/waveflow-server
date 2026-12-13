@@ -25,6 +25,7 @@ use crate::storage::database::worker_jobs::{
 };
 
 mod automatic;
+pub(in crate::services) use automatic::Unanswered;
 mod claim;
 mod decisions;
 mod delivery;

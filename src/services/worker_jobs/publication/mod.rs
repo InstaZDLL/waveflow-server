@@ -175,6 +175,9 @@ impl DomainServices {
         let mut named = std::collections::HashSet::new();
         let mut sessions = std::collections::HashSet::new();
         let mut held = std::collections::HashSet::new();
+        // The bytes each entry names: a staged file and a track the library
+        // holds can be the same file, which is delivered once.
+        let mut files = std::collections::HashSet::new();
         for (position, entry) in manifest.iter().enumerate() {
             // A track of the frozen tracklist, and no track twice.
             if !tracks.contains(&entry.track_mbid) || !named.insert(entry.track_mbid) {
@@ -208,6 +211,9 @@ impl DomainServices {
                     };
                     let hash: String = row.try_get("declared_hash")?;
                     let extension: String = row.try_get("extension")?;
+                    if !files.insert(hash.clone()) {
+                        return Err(ServiceError::Invalid.into());
+                    }
                     insert
                         .bind(session_id.to_string())
                         .bind(delivery_relative(session_id, &extension))
@@ -219,14 +225,18 @@ impl DomainServices {
                 }
                 (None, Some(track_id)) => {
                     // A track this library holds, available, and listed once.
-                    let present: Option<i64> = sqlx::query_scalar(
-                        "SELECT 1 FROM track WHERE id = ? AND library_id = ? AND is_available = 1",
+                    let present: Option<String> = sqlx::query_scalar(
+                        "SELECT full_hash FROM track \
+                         WHERE id = ? AND library_id = ? AND is_available = 1",
                     )
                     .bind(track_id.to_string())
                     .bind(&library_id)
                     .fetch_optional(&mut *tx)
                     .await?;
-                    if present.is_none() || !held.insert(track_id) {
+                    let Some(hash) = present.filter(|_| held.insert(track_id)) else {
+                        return Err(ServiceError::Invalid.into());
+                    };
+                    if !files.insert(hash) {
                         return Err(ServiceError::Invalid.into());
                     }
                     insert

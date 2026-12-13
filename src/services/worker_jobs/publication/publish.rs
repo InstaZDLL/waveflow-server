@@ -229,6 +229,25 @@ impl DomainServices {
         if state.as_deref() != Some("publishing") {
             return Ok(false);
         }
+        // A track the manifest found in the library must still be there: a
+        // scan may have found its file gone since.
+        let lost: Option<String> = sqlx::query_scalar(
+            "SELECT f.track_mbid FROM worker_publication_file f \
+             LEFT JOIN track t ON t.id = f.track_id \
+             WHERE f.job_id = ? AND f.session_id IS NULL \
+               AND (t.id IS NULL OR t.is_available = 0) \
+             ORDER BY f.position LIMIT 1",
+        )
+        .bind(job_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(track_mbid) = lost {
+            drop(tx);
+            drop(_writer);
+            self.block_publication(job_id, Blocked::FileMissing, &track_mbid)
+                .await?;
+            return Ok(false);
+        }
         let now = now_ms();
         let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
         for (entry, input) in staged.iter().zip(inputs) {
@@ -264,6 +283,13 @@ impl DomainServices {
             .await?;
         }
         // The sessions' files are the tracks' files now.
+        let published: Vec<String> = sqlx::query_scalar(
+            "SELECT session_id FROM worker_publication_file \
+             WHERE job_id = ? AND session_id IS NOT NULL",
+        )
+        .bind(job_id.to_string())
+        .fetch_all(&mut *tx)
+        .await?;
         sqlx::query(
             "DELETE FROM worker_upload_session WHERE job_id = ?1 \
                AND id IN (SELECT session_id FROM worker_publication_file \
@@ -296,6 +322,12 @@ impl DomainServices {
         )
         .await?;
         tx.commit().await?;
+        // Their locks go with them: no cleanup will meet these sessions again.
+        for session in published {
+            if let Ok(session) = session.parse::<Uuid>() {
+                self.upload_locks.remove(&session);
+            }
+        }
         Ok(true)
     }
 

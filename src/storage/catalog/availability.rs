@@ -185,7 +185,9 @@ impl Database {
         // its walk before the file existed.
         //
         // So an unstamped track is only swept when it predates this scan, which
-        // is the case where the walk genuinely should have found it. The first
+        // is the case where the walk genuinely should have found it — written
+        // before it, too: a received file can restore a track the library
+        // already had, which keeps that row's old `created_at`. The first
         // scan to walk past a received file stamps it, and it rejoins the
         // ordinary case for good.
         let gone: Vec<String> = sqlx::query_scalar(
@@ -193,7 +195,7 @@ impl Database {
              WHERE library_id = ? AND is_available = 1 \
                AND ((last_seen_scan_id IS NOT NULL AND last_seen_scan_id <> ?) \
                  OR (last_seen_scan_id IS NULL \
-                     AND created_at < COALESCE( \
+                     AND MAX(created_at, updated_at) < COALESCE( \
                        (SELECT started_at FROM scan_job WHERE id = ?), ?))) \
                AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(?) folder \
                      WHERE folder.value = '' OR track.relative_path = folder.value \
