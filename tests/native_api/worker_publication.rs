@@ -145,8 +145,13 @@ async fn a_manifest_publishes_every_file_at_once() {
     assert_eq!(summary["delivery"]["missing"], serde_json::json!([]));
     assert!(summary["publication_blocked"].is_null());
     assert_eq!(fx.tracks().await, 2);
-    // The sessions are gone, and their locks with them.
-    assert_eq!(fx.state.services.tracked_upload_locks(), 0);
+    // The sessions go, and their locks with them, just after their rows.
+    fx.cleared().await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while fx.state.services.tracked_upload_locks() > 0 {
+        assert!(std::time::Instant::now() < deadline, "the locks went");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     for (index, path) in finals.iter().enumerate() {
         assert!(path.exists(), "{path:?}");
         assert!(!fx.delivered(&sessions[index], "flac").exists());
@@ -483,7 +488,11 @@ async fn a_final_path_holding_the_same_bytes_is_reused() {
     assert_eq!(summary["state"], "succeeded");
     assert_eq!(fx.tracks().await, 1);
     assert!(target.is_file());
+    // The staged copy, kept until the track was written, goes with its
+    // session.
+    fx.cleared().await;
     assert!(!fx.delivered(&session, "flac").exists());
+    assert!(target.is_file());
     assert!(summary["delivery"]["files"][0]["track_id"].is_string());
 }
 
@@ -816,5 +825,8 @@ async fn a_staged_copy_outlives_the_file_found_in_its_place() {
     assert_eq!(fx.job(&job).await["state"], "succeeded");
     assert_eq!(fx.tracks().await, 2);
     assert!(found.is_file());
+    // The kept copy goes with its session, and nothing else does.
+    fx.cleared().await;
     assert!(!fx.delivered(&sessions[0], "flac").exists());
+    assert!(found.is_file());
 }

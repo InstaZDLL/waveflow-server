@@ -289,19 +289,17 @@ impl DomainServices {
             .execute(&mut *tx)
             .await?;
         }
-        // The sessions' files are the tracks' files now.
-        let published: Vec<String> = sqlx::query_scalar(
-            "SELECT session_id FROM worker_publication_file \
-             WHERE job_id = ? AND session_id IS NOT NULL",
-        )
-        .bind(job_id.to_string())
-        .fetch_all(&mut *tx)
-        .await?;
+        // The sessions' files are the tracks' files now. Closed rather than
+        // deleted: the cleanup removes each one's row once its staged copy,
+        // kept where the bytes were found in place, is gone, so a stop or a
+        // disk that refuses leaves the copy recorded and retried.
         sqlx::query(
-            "DELETE FROM worker_upload_session WHERE job_id = ?1 \
+            "UPDATE worker_upload_session SET closed_at = ?1 WHERE job_id = ?2 \
+               AND closed_at IS NULL \
                AND id IN (SELECT session_id FROM worker_publication_file \
-                          WHERE job_id = ?1 AND session_id IS NOT NULL)",
+                          WHERE job_id = ?2 AND session_id IS NOT NULL)",
         )
+        .bind(now)
         .bind(job_id.to_string())
         .execute(&mut *tx)
         .await?;
@@ -329,20 +327,9 @@ impl DomainServices {
         )
         .await?;
         tx.commit().await?;
-        // The staged copies kept because their bytes were found in place.
-        for entry in &staged {
-            if let Err(error) = tokio::fs::remove_file(root.join(&entry.staged_path)).await {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(%error, job = %job_id, "cannot drop a staged copy of a published file");
-                }
-            }
-        }
-        // Their locks go with them: no cleanup will meet these sessions again.
-        for session in published {
-            if let Ok(session) = session.parse::<Uuid>() {
-                self.upload_locks.remove(&session);
-            }
-        }
+        // The cleanup takes the closed sessions, their kept copies and their
+        // locks.
+        self.spawn_delivery_cleanup();
         Ok(true)
     }
 
