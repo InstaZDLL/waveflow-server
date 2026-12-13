@@ -14,8 +14,13 @@
   [#518](https://github.com/InstaZDLL/waveflow-server/pull/518); the second
   — the manifest, the point of decision, reserved paths, the publication with
   its replay, retry and abandonment, and the `auto` policy — is
-  [#521](https://github.com/InstaZDLL/waveflow-server/pull/521). The steps
-  after it are still to come. The queue's revision of decision 8, which the
+  [#521](https://github.com/InstaZDLL/waveflow-server/pull/521). Step 4, the
+  request screens, lands in two halves as well: the first — the catalogue
+  search, and the screen where a library's owners and managers decide its
+  requests, set its policies and grant its workers — is
+  [#524](https://github.com/InstaZDLL/waveflow-server/pull/524); the second,
+  where a member searches and asks, is still to come, as are the steps after
+  it. The queue's revision of decision 8, which the
   native route returns and accepts, is
   [#520](https://github.com/InstaZDLL/waveflow-server/pull/520);
   `account:queue` itself is still to come. The *Status* field above never flips
