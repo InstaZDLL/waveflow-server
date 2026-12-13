@@ -1995,6 +1995,7 @@ two members asking for one record make two requests on one job.
 
 | Route | Effect |
 |---|---|
+| `GET /api/v2/capabilities` | what the caller may ask for: `libraries`, each `library_id` they belong to with its `job_kinds`, a `kind` and whether a worker that could take it is online (`worker_online`) |
 | `POST /api/v2/requests` | `library_id`, `kind`, `release_group_mbid`, optionally `release_mbid`, a `title` and an `artist` to show, a `note`; **201** with the request and its job |
 | `GET /api/v2/requests` | the caller's `requests` in the libraries they belong to, the newest first, each with its job's `state`, edition, phase and error; `limit` and `cursor` page them |
 | `DELETE /api/v2/requests/{request_id}` | withdraws it; **204** |
@@ -2005,6 +2006,20 @@ two members asking for one record make two requests on one job.
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/cancel` | ends a job, even one a worker holds, until it is `publishing` |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/publication/retry` | publishes again a blocked publication (see [Publishing](#publishing)) |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon` | abandons a blocked publication; the job ends `failed` |
+
+A client reads `GET /api/v2/capabilities` before it offers to ask for
+anything. A kind is listed for a library when its policy there is not `off`
+and a worker could take it and deliver: one the library grants `job:<kind>`
+and `library:deliver`, enabled, that declared both under its current token,
+in a library that accepts uploads. A request can be made without that, since
+the policy alone opens it, but it would wait for a worker nobody registered,
+or end in a delivery the server refuses. `worker_online` says whether one of those workers called the
+server in the last five minutes: a request made while none did waits until one
+comes back, and a client says so rather than let it wait unexplained. The
+server keeps that in memory, so after a restart every worker reads as offline
+until its next call, which a waiting worker makes within thirty seconds. A
+library that offers nothing is listed with no kind, and with
+`WAVEFLOW_WORKERS` off every library is.
 
 Both lists come a page at a time: `limit` from 1 to 200, 100 when absent, and
 the answer's `next_cursor` passed back as `cursor` for the next page, `null`

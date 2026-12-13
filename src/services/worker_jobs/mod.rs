@@ -42,6 +42,7 @@ mod decisions;
 mod delivery;
 mod edition;
 mod grants;
+mod offered;
 mod publication;
 mod requests;
 mod sweep;
@@ -60,6 +61,8 @@ pub use delivery::{
 };
 pub use edition::APPROVAL_LOOKUP_BUDGET;
 pub use grants::{JobPolicy, LibraryWorker};
+pub(in crate::services) use offered::WorkersHeard;
+pub use offered::{LibraryRequestKinds, RequestCapabilities, RequestableKind};
 pub(in crate::services) use publication::Publications;
 pub use publication::{DeliveredFile, JobDelivery, ManifestEntry};
 pub use requests::{NewRequest, RequestJob, RequestPage, WorkerRequestView};
