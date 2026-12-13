@@ -400,10 +400,15 @@ async fn a_members_failed_commit_leaves_a_file_a_publication_counts_on() {
 
 #[tokio::test]
 async fn abandoning_takes_back_a_file_a_session_for_another_name_does_not_hold() {
-    // The same bytes under another extension lead to another final name: a
-    // member's session for them, live or still committing, holds nothing of
-    // this publication's.
-    for expires_in in [3_600_000, -3_600_000] {
+    // A member's session for the same bytes, live or still committing, holds
+    // the publication's file under its own extension. Under another one it
+    // leads to another final name, and holds nothing of this publication's.
+    for (extension, expires_in, stays) in [
+        ("flac", 3_600_000, true),
+        ("flac", -3_600_000, true),
+        ("mp3", 3_600_000, false),
+        ("mp3", -3_600_000, false),
+    ] {
         let fx = jobs_fixture().await;
         fx.open_for_delivery().await;
         let (job, attempt, sessions) = fx.staged(1, 2).await;
@@ -434,12 +439,13 @@ async fn abandoning_takes_back_a_file_a_session_for_another_name_does_not_hold()
             "INSERT INTO upload_session \
                (id, library_id, user_id, declared_hash, declared_size, extension, \
                 created_at, expires_at) \
-             VALUES (?, ?, ?, ?, 1, 'mp3', 1, ?)",
+             VALUES (?, ?, ?, ?, 1, ?, 1, ?)",
         )
         .bind(session.to_string())
         .bind(fx.library.to_string())
         .bind(&member)
         .bind(&hash)
+        .bind(extension)
         .bind(now_ms() + expires_in)
         .execute(fx.state.db.pool())
         .await
@@ -451,6 +457,10 @@ async fn abandoning_takes_back_a_file_a_session_for_another_name_does_not_hold()
             .await
             .assert_status(StatusCode::OK)
             .await;
-        assert!(!moved.exists(), "a session expiring in {expires_in} ms");
+        assert_eq!(
+            moved.is_file(),
+            stays,
+            "a {extension} session expiring in {expires_in} ms"
+        );
     }
 }

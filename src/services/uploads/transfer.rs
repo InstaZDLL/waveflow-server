@@ -307,9 +307,10 @@ impl DomainServices {
                 //
                 // Under the writer gate, and not at all when something else
                 // holds that name: a track of the library, another member's
-                // session for the same bytes, whose commit may be between
-                // its rename and its track, or a worker's publication of
-                // them, which found this file in place and may have read it.
+                // session for the same bytes and extension, whose commit may
+                // be between its rename and its track, or a worker's
+                // publication of them, which found this file in place and
+                // may have read it.
                 {
                     let _writer = self.db.writer_guard().await;
                     if self

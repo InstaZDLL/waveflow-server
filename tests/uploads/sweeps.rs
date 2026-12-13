@@ -425,6 +425,59 @@ async fn a_file_another_session_may_be_committing_is_spared() {
     assert_eq!(survivors, 1, "and the live session is untouched");
 }
 
+/// But not for a session that leads to another name.
+///
+/// The final name is the hash and the extension. A session for the same bytes
+/// under another extension will never rename into this file, nor look for it
+/// when it is swept in its turn: sparing the file for it would leave a file no
+/// row remembers.
+#[tokio::test]
+async fn a_file_is_not_spared_for_a_session_under_another_extension() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "other-name").await;
+    let root = state
+        .db
+        .library_for_user(fixture.owner, fixture.library)
+        .await
+        .unwrap()
+        .unwrap()
+        .root_path;
+    let hash = blake3_of(&bytes);
+    let stuck = root.join(format!(".waveflow-managed/{hash}.wav"));
+
+    let _abandoned = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    let (other, _token) = admin_with_api_token(&state, "other-name-member").await;
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, \
+            created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fixture.library.to_string())
+    .bind(other.to_string())
+    .bind(&hash)
+    .bind(now_ms() + 3_600_000)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    std::fs::create_dir_all(stuck.parent().unwrap()).unwrap();
+    std::fs::write(&stuck, &bytes).unwrap();
+    sqlx::query("UPDATE upload_session SET expires_at=1 WHERE user_id=?")
+        .bind(fixture.owner.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+
+    let (status, _) = negotiate(&config, &state, &fixture, vec![offer(445, 4096, "flac")]).await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(
+        !stuck.exists(),
+        "a session that leads to another name holds nothing of this one"
+    );
+}
+
 /// Not being able to tell is not the same as being told there is nothing.
 ///
 /// The sweep asks whether a file is stuck under the final name before deciding

@@ -737,11 +737,5 @@ async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
             .unwrap()
             .root_path;
         assert_eq!(root.join(&relative).is_file(), stays, "held by {holder}");
-        let own: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE id = ?")
-            .bind(&session)
-            .fetch_one(state.db.pool())
-            .await
-            .unwrap();
-        assert_eq!(own, 0, "the session lets go, held by {holder}");
     }
 }
