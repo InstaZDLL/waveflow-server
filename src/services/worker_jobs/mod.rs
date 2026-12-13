@@ -25,6 +25,7 @@ use crate::storage::database::worker_jobs::{
 };
 
 mod automatic;
+mod catalogue;
 pub(in crate::services) use automatic::Unanswered;
 mod claim;
 mod decisions;
@@ -35,6 +36,11 @@ mod publication;
 mod requests;
 mod sweep;
 
+pub(in crate::services) use catalogue::CatalogueSearches;
+pub use catalogue::{
+    CatalogueEdition, CatalogueQuery, CatalogueRelease, CatalogueReleaseGroup, CatalogueReleases,
+    CATALOGUE_SEARCH_BUDGET, CATALOGUE_SEARCH_MAX,
+};
 pub use claim::{HeartbeatAnswer, JobProgress, JobReport, ReportAnswer, WorkerJob, CLAIM_WAIT_MAX};
 pub use decisions::{JobDetail, JobEvent, JobPage, JobRequest, JobSummary, JobWorker};
 pub(in crate::services) use delivery::{reserved_uploads, DeliveryCleanup};

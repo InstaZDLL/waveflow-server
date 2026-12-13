@@ -84,6 +84,8 @@ pub struct DomainServices {
     /// The publications of what workers delivered (RFC-033 decision 6): one
     /// at a time.
     publications: Arc<worker_jobs::Publications>,
+    /// The catalogue searches under way, one at a time for an account.
+    catalogue_searches: Arc<worker_jobs::CatalogueSearches>,
     /// The approvals libraries under the `auto` policy make on their own
     /// (RFC-033 decision 4): one pass at a time.
     automatic_approvals: Arc<tokio::sync::Mutex<worker_jobs::Unanswered>>,
@@ -378,6 +380,10 @@ pub use statistics::{
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
 pub use worker_jobs::{
+    CatalogueEdition, CatalogueQuery, CatalogueRelease, CatalogueReleaseGroup, CatalogueReleases,
+    CATALOGUE_SEARCH_BUDGET, CATALOGUE_SEARCH_MAX,
+};
+pub use worker_jobs::{
     DeliveredFile, DeliveryDecision, DeliveryOffers, DeliverySession, DeliveryVerdict,
     HeartbeatAnswer, JobDelivery, JobDetail, JobError, JobEvent, JobPage, JobPolicy, JobProgress,
     JobReport, JobRequest, JobSummary, JobSweep, JobWorker, LibraryWorker, ManifestEntry,
@@ -425,6 +431,7 @@ impl DomainServices {
             leases_resumed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             delivery_cleanup: Arc::default(),
             publications: Arc::default(),
+            catalogue_searches: Arc::default(),
             automatic_approvals: Arc::default(),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),

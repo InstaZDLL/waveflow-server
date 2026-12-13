@@ -597,6 +597,26 @@ pub fn job_approval_router(state: AppState, ordinary: std::time::Duration) -> Ro
         .with_state(state)
 }
 
+/// The catalogue search, mounted apart for the same reason: it waits on
+/// MusicBrainz for up to its budget, and answers `musicbrainz_unavailable`
+/// past it, which a shorter ordinary timeout would cut short.
+pub fn catalogue_search_router(state: AppState, ordinary: std::time::Duration) -> Router {
+    Router::new()
+        .route(
+            "/api/v2/catalog-search/releases",
+            get(super::search_catalogue_releases),
+        )
+        .route(
+            "/api/v2/catalog-search/releases/{release_mbid}",
+            get(super::get_catalogue_release),
+        )
+        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ordinary.saturating_add(crate::services::CATALOGUE_SEARCH_BUDGET),
+        ))
+        .with_state(state)
+}
+
 /// The claim, mounted apart from the other routes while `WAVEFLOW_WORKERS` is
 /// on: an empty claim waits up to thirty seconds, which the ordinary timeout
 /// would cut short, so it is given that timeout plus the longest wait.

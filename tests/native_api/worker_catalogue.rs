@@ -4,7 +4,8 @@
 //!
 //! By default, release `0x2000 + n` is an edition of group `0x1000 + n` with
 //! two tracks, and any other identifier is unknown. A test sets its own answer
-//! for a release with [`Catalogue::set`].
+//! for a release with [`Catalogue::set`], and what a search finds with
+//! [`Catalogue::find`]: nothing, until then.
 
 use super::*;
 
@@ -25,7 +26,13 @@ pub(super) enum Reply {
 #[derive(Clone, Default)]
 pub(super) struct Catalogue {
     replies: Arc<Mutex<HashMap<uuid::Uuid, Reply>>>,
+    found: Arc<Mutex<Vec<serde_json::Value>>>,
     asked: Arc<AtomicUsize>,
+    /// How long the fake takes to answer, in milliseconds.
+    delay: Arc<AtomicUsize>,
+    answering: Arc<AtomicUsize>,
+    together: Arc<AtomicUsize>,
+    answered: Arc<AtomicUsize>,
 }
 
 impl Catalogue {
@@ -59,10 +66,55 @@ impl Catalogue {
         self.replies.lock().unwrap().insert(release, reply);
     }
 
+    /// What every search finds from now on, as MusicBrainz lists releases.
+    pub fn find(&self, releases: Vec<serde_json::Value>) {
+        *self.found.lock().unwrap() = releases;
+    }
+
+    /// Makes every answer take `millis` from now on.
+    pub fn slow(&self, millis: usize) {
+        self.delay.store(millis, Ordering::SeqCst);
+    }
+
     /// How many requests the fake has been sent.
     pub fn asked(&self) -> usize {
         self.asked.load(Ordering::SeqCst)
     }
+
+    /// The most requests the fake was ever answering at once.
+    pub fn together(&self) -> usize {
+        self.together.load(Ordering::SeqCst)
+    }
+
+    /// How many requests the fake answered to the end: one whose caller
+    /// hung up while it waited is not among them.
+    pub fn answered(&self) -> usize {
+        self.answered.load(Ordering::SeqCst)
+    }
+}
+
+/// A release as a MusicBrainz search lists it: no tracklist.
+pub(super) fn found_json(release: uuid::Uuid, group: uuid::Uuid, title: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": release,
+        "score": 100,
+        "title": title,
+        "status": "Official",
+        "date": "1999-03-01",
+        "country": "FR",
+        "track-count": 12,
+        "artist-credit": [
+            {"name": "Fixture Artist", "joinphrase": " & ", "artist": {"id": uuid::Uuid::from_u128(0x6001), "name": "Fixture Artist"}},
+            {"name": "Guest", "artist": {"id": uuid::Uuid::from_u128(0x6002), "name": "Guest"}},
+        ],
+        "release-group": {
+            "id": group,
+            "title": title,
+            "primary-type": "Album",
+            "secondary-types": ["Live"],
+            "first-release-date": "1998",
+        },
+    })
 }
 
 /// The MusicBrainz track identifier of the default editions' track `n`.
@@ -124,6 +176,28 @@ async fn answer(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     catalogue.asked.fetch_add(1, Ordering::SeqCst);
+    let answering = catalogue.answering.fetch_add(1, Ordering::SeqCst) + 1;
+    catalogue.together.fetch_max(answering, Ordering::SeqCst);
+    let delay = catalogue.delay.load(Ordering::SeqCst);
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay as u64)).await;
+    }
+    catalogue.answering.fetch_sub(1, Ordering::SeqCst);
+    catalogue.answered.fetch_add(1, Ordering::SeqCst);
+    // A search, which names no release in its path, and answers no more
+    // releases than it is asked for.
+    if uri.path().ends_with("/release") {
+        let limit = uri
+            .query()
+            .into_iter()
+            .flat_map(|query| query.split('&'))
+            .find_map(|pair| pair.strip_prefix("limit="))
+            .and_then(|limit| limit.parse::<usize>().ok())
+            .unwrap_or(25);
+        let mut releases = catalogue.found.lock().unwrap().clone();
+        releases.truncate(limit);
+        return axum::Json(serde_json::json!({ "releases": releases })).into_response();
+    }
     let Some(release) = uri
         .path()
         .rsplit('/')

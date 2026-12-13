@@ -1953,6 +1953,34 @@ the server refuses the job, with `error_code` `edition_unknown` or
 jobs already waiting that name their edition. This release offers one kind,
 `acquire.release`. Grants and policy changes are in the audit trail.
 
+#### Looking a record up
+
+A record is asked for by its MusicBrainz release group, and approved with one
+edition of it. Both are looked up through the server, which asks MusicBrainz
+with its own client: the answer is the same whichever worker will fetch the
+record, and no worker is asked anything.
+
+| Route | Effect |
+|---|---|
+| `GET /api/v2/catalog-search/releases` | `q`, a title of up to 200 characters; optionally `artist`, `release_group` to keep the editions of one group, and `limit` from 1 to 25. Answers `releases` in MusicBrainz's order: `release_mbid`, `title`, `artist`, `date`, `country`, `status`, `track_count`, and its `release_group` (`release_group_mbid`, `title`, `primary_type`, `secondary_types`, `first_release_date`) |
+| `GET /api/v2/catalog-search/releases/{release_mbid}` | one edition, the same fields and its `tracks` as an approval would freeze them: `track_mbid`, `recording_mbid`, `disc`, `position`, `title`, `length_ms` |
+
+The search is open to a member of a library where releases can be asked for,
+and to an owner or a manager of any library, who may have an edition to
+choose; anybody else is answered **404** and nothing is sent. MusicBrainz
+allows one request every 1.1 seconds for the whole server, shared with
+approvals, so one search runs at a time for an account and a second waits
+for the first. A search goes to its end once it has started, even if the
+request that asked is closed, and holds the account's turn until then:
+closing a request does not make room for another. Search when the person
+has finished typing, not on every key. **503** `musicbrainz_unavailable`
+when MusicBrainz is off, cannot be reached, or has not answered within
+twenty seconds; **422** for an edition an approval would refuse, its
+tracklist empty or out of bounds, or filed under no release group. A search
+lists at most 25 releases, and a group with more editions than that does not
+show them all: an approval takes any `release_mbid` of the group, listed or
+not. There are no covers yet.
+
 #### Requests and jobs
 
 A member asks for a record; the server keeps the request and the job apart, so

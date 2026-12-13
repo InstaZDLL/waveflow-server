@@ -58,4 +58,5 @@ mod worker_delivery_edges;
 mod worker_jobs;
 mod worker_publication;
 mod worker_review;
+mod worker_search;
 mod workers;
