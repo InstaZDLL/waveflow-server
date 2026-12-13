@@ -96,6 +96,8 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.none": "このライブラリへのリクエストはまだありません。",
   "jobs.incomplete":
     "一部のリクエストを読み込めませんでした。判断待ちのリクエストや停止中の公開処理が、下の一覧に表示されていない可能性があります。",
+  "jobs.cut":
+    "下の一覧には、以前のリクエストが表示されていない可能性があります。一覧の下にある「以前のリクエスト」から表示できます。",
   "jobs.older": "以前のリクエスト",
   "jobs.actionFailed": "実行できませんでした。",
   "jobs.catalogueDown":

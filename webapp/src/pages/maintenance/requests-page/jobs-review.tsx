@@ -68,11 +68,18 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
     () =>
       mergedJobs(
         listing.data?.pages.flatMap((page) => page.jobs) ?? [],
-        pending.data ?? [],
-        publishing.data ?? [],
+        pending.data?.jobs ?? [],
+        publishing.data?.jobs ?? [],
       ),
     [listing.data, pending.data, publishing.data],
   );
+  // More than a page of jobs are in one of the two states, so the oldest
+  // of them are in that reading no longer, and in the list only as far as
+  // it has been read: some may be missing, which the page says without
+  // counting them. Once the list's last page is read, none is.
+  const cut =
+    listing.hasNextPage &&
+    Boolean(pending.data?.next_cursor || publishing.data?.next_cursor);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
   // The job whose edition is being chosen, by id: the list is read again
@@ -149,6 +156,7 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
           </button>
         </div>
       ) : null}
+      {cut ? <p className="muted jobs-cut">{t("jobs.cut")}</p> : null}
       {jobs.length === 0 ? <p className="muted">{t("jobs.none")}</p> : null}
       {GROUPS.map(({ group, titleKey }) => {
         const listed = jobs.filter((job) => jobGroup(job) === group);

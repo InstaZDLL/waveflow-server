@@ -29,6 +29,10 @@ const CONFLICT =
 /** What the page says of a job that was no longer to decide. */
 const MOVED_ON = "This request had already moved on.";
 
+/** What the page says when its lists may be cut short. */
+const CUT =
+  "The lists below may be missing older requests. They are under “Older requests”, below the lists.";
+
 /** How often the lists are read again while they are on screen. */
 const ONE_REFRESH_MS = 15_000;
 
@@ -594,6 +598,49 @@ test("says what became of an approval whose dialog the list took away", async ({
 
   answer();
   await expect(review.getByRole("alert")).toHaveText("That could not be done.");
+});
+
+/**
+ * The requests to decide and the publications under way are each read apart
+ * from the list, a hundred at a time, so that none is left behind newer
+ * jobs. With more than a hundred in one of those states the oldest are in
+ * that reading no longer: the page says some may be missing and where they
+ * are, and stops saying it once the list has been read to its end.
+ */
+test("says when the lists may be missing older requests", async ({ page }) => {
+  const waiting = Array.from({ length: 100 }, (_, at) =>
+    pendingJob(`waiting-${at}`, `Record ${at}`),
+  );
+  // A hundred to decide and one that is over: the list has a second page,
+  // and every request to decide is read.
+  jobs.list = [...waiting, { ...pendingJob("over", "Over"), state: "refused" }];
+  const read = page.waitForResponse((answer) =>
+    answer.url().includes("state=pending"),
+  );
+  await page.goto("/maintenance/requests");
+  await read;
+  const review = page.locator(".jobs-review");
+  const toDecide = review.locator(".jobs-decide .jobs-count");
+  const older = review.getByRole("button", { name: "Older requests" });
+  await expect(toDecide).toHaveText("100");
+  await expect(older).toBeVisible();
+  await expect(review.getByText(CUT)).toHaveCount(0);
+
+  jobs.list = [...waiting, pendingJob("oldest", "Oldest")];
+  await page.reload();
+  await expect(toDecide).toHaveText("100");
+  await expect(review.getByText(CUT)).toBeVisible();
+  await older.click();
+  await expect(toDecide).toHaveText("101");
+  await expect(review.getByText(CUT)).toHaveCount(0);
+
+  // The publications are read the same way.
+  jobs.list = Array.from({ length: 101 }, (_, at) => ({
+    ...pendingJob(`publishing-${at}`, `Record ${at}`),
+    state: "publishing",
+  }));
+  await page.reload();
+  await expect(review.getByText(CUT)).toBeVisible();
 });
 
 /**

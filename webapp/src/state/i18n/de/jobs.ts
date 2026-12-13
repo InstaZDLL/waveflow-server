@@ -98,6 +98,8 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.none": "Bisher hat niemand etwas für diese Bibliothek angefragt.",
   "jobs.incomplete":
     "Einige Anfragen konnten nicht gelesen werden. Unten kann eine zu entscheidende Anfrage oder eine angehaltene Veröffentlichung fehlen.",
+  "jobs.cut":
+    "In den Listen unten können ältere Anfragen fehlen. Sie stehen unter „Ältere Anfragen“ unterhalb der Listen.",
   "jobs.older": "Ältere Anfragen",
   "jobs.actionFailed": "Das konnte nicht ausgeführt werden.",
   "jobs.catalogueDown":

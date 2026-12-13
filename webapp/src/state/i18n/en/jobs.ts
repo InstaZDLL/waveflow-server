@@ -93,6 +93,8 @@ export const jobs = {
   "jobs.none": "Nobody has asked this library for anything yet.",
   "jobs.incomplete":
     "Some requests could not be read. The lists below may be missing a request to decide or a publication that stopped.",
+  "jobs.cut":
+    "The lists below may be missing older requests. They are under “Older requests”, below the lists.",
   "jobs.older": "Older requests",
   "jobs.actionFailed": "That could not be done.",
   "jobs.catalogueDown":

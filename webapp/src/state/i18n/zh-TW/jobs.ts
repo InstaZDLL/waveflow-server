@@ -85,6 +85,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.none": "還沒有人向此音樂庫提出請求。",
   "jobs.incomplete":
     "部分請求無法讀取。下方清單可能缺少待決定的請求或已停止的發布。",
+  "jobs.cut": "下方清單可能缺少更早的請求。它們在清單下方的「更早的請求」中。",
   "jobs.older": "更早的請求",
   "jobs.actionFailed": "無法完成此操作。",
   "jobs.catalogueDown": "目前無法查詢 MusicBrainz。請稍後再試。",

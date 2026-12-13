@@ -50,14 +50,15 @@ export const libraryJobsQuery = (libraryId: string) =>
  * The library's jobs in one state, the newest hundred. Asked apart for the
  * two states somebody is waited on in, `pending` and `publishing`: a request
  * to decide or a publication that stopped must not go unseen because a
- * hundred newer jobs fill the first page of the list above. The key begins
- * as that list's does, so one invalidation reads them all again.
+ * hundred newer jobs fill the first page of the list above. The page comes
+ * with its cursor, which is how the screen knows that more than a hundred
+ * jobs are in that state and says its lists are cut. The key begins as that
+ * list's does, so one invalidation reads them all again.
  */
 export const libraryJobsInStateQuery = (libraryId: string, state: JobState) =>
   queryOptions({
     queryKey: ["library-jobs", libraryId, state],
-    queryFn: ({ signal }) =>
-      listLibraryJobs(libraryId, { state }, signal).then((page) => page.jobs),
+    queryFn: ({ signal }) => listLibraryJobs(libraryId, { state }, signal),
     refetchInterval: JOBS_REFRESH_MS,
   });
 

@@ -328,14 +328,18 @@ export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
     return true;
   }
   if (!rest) {
-    // Every state, or the one asked for.
+    // Every state, or the one asked for, a page at a time: the cursor is
+    // where the next page begins.
     const state = url.searchParams.get("state");
+    const found = jobs.list.filter(
+      (candidate) => state === null || candidate.state === state,
+    );
+    const from = Number(url.searchParams.get("cursor") ?? 0);
+    const next = from + Number(url.searchParams.get("limit") ?? found.length);
     await route.fulfill({
       json: {
-        jobs: jobs.list.filter(
-          (candidate) => state === null || candidate.state === state,
-        ),
-        next_cursor: null,
+        jobs: found.slice(from, next),
+        next_cursor: next < found.length ? String(next) : null,
       },
     });
     return true;

@@ -97,6 +97,8 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.none": "Nadie ha pedido nada para esta biblioteca todavía.",
   "jobs.incomplete":
     "Algunas solicitudes no se pudieron leer. Abajo puede faltar una solicitud por decidir o una publicación detenida.",
+  "jobs.cut":
+    "En las listas de abajo pueden faltar solicitudes anteriores. Están en «Solicitudes anteriores», debajo de las listas.",
   "jobs.older": "Solicitudes anteriores",
   "jobs.actionFailed": "No se pudo hacer.",
   "jobs.catalogueDown":

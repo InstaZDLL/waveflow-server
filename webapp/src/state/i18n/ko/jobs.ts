@@ -90,6 +90,8 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.none": "아직 이 라이브러리에 요청된 것이 없습니다.",
   "jobs.incomplete":
     "일부 요청을 읽지 못했습니다. 아래 목록에 결정이 필요한 요청이나 중단된 게시가 빠져 있을 수 있습니다.",
+  "jobs.cut":
+    "아래 목록에 이전 요청이 빠져 있을 수 있습니다. 목록 아래의 ‘이전 요청’에서 볼 수 있습니다.",
   "jobs.older": "이전 요청",
   "jobs.actionFailed": "수행하지 못했습니다.",
   "jobs.catalogueDown":
