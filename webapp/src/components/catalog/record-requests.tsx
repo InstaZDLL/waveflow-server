@@ -2,7 +2,11 @@
 // on MusicBrainz when the member asks, drawn as the catalogue draws its own
 // albums, each with one button to ask the library for it.
 
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState } from "react";
 
@@ -14,11 +18,13 @@ import {
 import {
   catalogueRecordsQuery,
   myRequestsQuery,
+  olderRequestsQuery,
   searchQuery,
 } from "../../api/queries";
 import {
   type CatalogueRecord,
   type LibraryFinds,
+  mergedRequests,
   missingRecords,
   recordsOf,
   requestIsLive,
@@ -86,13 +92,30 @@ export function RecordRequests({
   // The member's own requests, so a card says what became of one after the
   // page was left, and an approval shows without another search.
   const mine = useInfiniteQuery(myRequestsQuery());
+  // That list holds its first pages. A request still waiting can be older
+  // than a hundred that ended, and its record must not be offered as if
+  // nobody had asked: the rest is read once there are cards to say it on.
+  const after = mine.data?.pages.at(-1)?.next_cursor ?? null;
+  const older = useQuery({
+    ...olderRequestsQuery(after),
+    enabled: answer !== null && after !== null,
+  });
+  // Whether every request has been read, or could not be: until then a
+  // card offers nothing, and after a failure of either reading the server
+  // is the one to say that a record is already asked for.
+  const requestsRead =
+    (mine.data !== undefined || mine.isError) &&
+    (after === null || older.data !== undefined || older.isError);
   const standing = useMemo(
     () =>
       requestsByRecord(
-        mine.data?.pages.flatMap((page) => page.requests) ?? [],
+        mergedRequests(
+          older.data ?? [],
+          mine.data?.pages.flatMap((page) => page.requests) ?? [],
+        ),
         libraryId,
       ),
-    [mine.data, libraryId],
+    [mine.data, older.data, libraryId],
   );
   const known = useMemo(() => recordsOf(answer?.releases ?? []), [answer]);
   const missing = useMemo(
@@ -213,8 +236,9 @@ export function RecordRequests({
                 ) : null}
                 {/* Asked again once a request ended, never while one is
                     under way or the record came in. */}
-                {request &&
-                (requestIsLive(request) || state === "succeeded") ? null : (
+                {!requestsRead ||
+                (request &&
+                  (requestIsLive(request) || state === "succeeded")) ? null : (
                   <button
                     type="button"
                     className="record-request"

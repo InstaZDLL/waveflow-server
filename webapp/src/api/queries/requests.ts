@@ -1,10 +1,15 @@
 // What a member asks a library for (RFC-033): where asking is offered, the
 // records MusicBrainz knows for a search, and the member's own requests.
 
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+} from "@tanstack/react-query";
 import {
   getRequestCapabilities,
   listMyRequests,
+  type MemberRequest,
   searchCatalogueReleases,
 } from "../index";
 import { JOBS_REFRESH_MS } from "./jobs";
@@ -64,6 +69,42 @@ export const catalogueRecordsQuery = (title: string, artist: string) =>
     queryFn: ({ signal }) =>
       searchCatalogueReleases({ title, artist: artist || undefined }, signal),
     staleTime: CATALOGUE_FRESH_MS,
+  });
+
+/** How many older pages of the caller's requests are read in one go. */
+const OLDER_REQUEST_PAGES = 20;
+
+/**
+ * The caller's requests after `cursor`, every page of them up to twenty:
+ * the ones the list above has not read. A screen that says whether a record
+ * is already asked for needs them, since a request still waiting can be
+ * older than a hundred that ended. Not read on a clock: its key begins as
+ * the list's does, so a request made or withdrawn reads it again, and so
+ * does whatever tells the cache that the catalogue changed. A request made
+ * moves the cursor, and what was read under the one before stays on screen
+ * until the reading under the new one arrives.
+ *
+ * Past twenty pages the reading stops, and says nothing of it: a record
+ * whose standing request is older than two thousand others is offered, the
+ * server answers that it is already asked for, and the dialog says so. That
+ * is the price of not reading a whole history at every star.
+ */
+export const olderRequestsQuery = (cursor: string | null) =>
+  queryOptions({
+    queryKey: ["my-requests", "older", cursor],
+    queryFn: async ({ signal }) => {
+      const requests: MemberRequest[] = [];
+      let next = cursor;
+      for (let page = 0; next && page < OLDER_REQUEST_PAGES; page += 1) {
+        const read = await listMyRequests({ cursor: next }, signal);
+        requests.push(...read.requests);
+        next = read.next_cursor;
+      }
+      return requests;
+    },
+    enabled: cursor !== null,
+    staleTime: JOBS_REFRESH_MS,
+    placeholderData: keepPreviousData,
   });
 
 /**

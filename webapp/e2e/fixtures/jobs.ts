@@ -114,6 +114,8 @@ export const jobs = {
   },
   /** The signed-in member's own requests, the newest first. */
   mine: [] as MockMemberRequest[],
+  /** What a page of the member's requests after the first waits for. */
+  olderRequestsHeld: null as Promise<void> | null,
   /** What the next request is refused with, once. */
   refuseRequest: null as { status: number; code: string } | null,
   /** Every write, as `METHOD path body`, so one click can be told from two. */
@@ -135,6 +137,7 @@ export function resetJobs() {
   jobs.offered = [];
   jobs.found = { artists: [], albums: [], songs: [] };
   jobs.mine = [];
+  jobs.olderRequestsHeld = null;
   jobs.refuseRequest = null;
   jobs.afterWorkersRead = null;
   jobs.refuseNext = null;
@@ -397,9 +400,18 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
     return true;
   }
   if (url.pathname === REQUESTS && method === "GET") {
-    const limit = Number(url.searchParams.get("limit") ?? jobs.mine.length);
+    // A page at a time: the cursor is where the next page begins.
+    const from = Number(url.searchParams.get("cursor") ?? 0);
+    if (from > 0 && jobs.olderRequestsHeld !== null) {
+      await jobs.olderRequestsHeld;
+    }
+    const next =
+      from + Number(url.searchParams.get("limit") ?? jobs.mine.length);
     await route.fulfill({
-      json: { requests: jobs.mine.slice(0, limit), next_cursor: null },
+      json: {
+        requests: jobs.mine.slice(from, next),
+        next_cursor: next < jobs.mine.length ? String(next) : null,
+      },
     });
     return true;
   }

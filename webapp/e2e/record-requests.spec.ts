@@ -292,6 +292,71 @@ test("does not ask MusicBrainz again when a track is starred", async ({
 });
 
 /**
+ * The member's requests come a hundred at a time, the newest first, and a
+ * request still waiting can be older than a hundred that ended. Its record
+ * says so all the same, and is not offered as if nobody had asked.
+ */
+test("says what became of a request older than a hundred others", async ({
+  page,
+}) => {
+  offering();
+  jobs.mine = [
+    ...Array.from({ length: 100 }, (_, at) =>
+      memberRequest(`ended-${at}`, `Ended ${at}`, "refused"),
+    ),
+    memberRequest("old", "Post", "pending", {
+      release_group_mbid: OTHER_POST_GROUP,
+    }),
+  ];
+  // The older requests are still on their way when the cards are drawn.
+  let arrive = () => {};
+  jobs.olderRequestsHeld = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  const section = await searched(page, "post");
+  await section.getByRole("button", { name: LOOK }).click();
+  const cards = section.getByRole("listitem");
+  const kelly = cards.filter({ hasText: "Paul Kelly" });
+  // Until every request has been read no record is offered, since any of
+  // them may be asked for already.
+  await expect(cards).toHaveCount(2);
+  await expect(cards.getByRole("button")).toHaveCount(0);
+
+  arrive();
+  await expect(kelly).toContainText("Awaiting approval");
+  await expect(kelly.getByRole("button")).toHaveCount(0);
+  // The other record, which nobody asked for, is offered now that is known.
+  await expect(
+    section.getByRole("button", { name: "Request: Post — Björk" }),
+  ).toBeVisible();
+});
+
+/**
+ * What a library offers follows from its policy and from what its workers
+ * are granted. Changed from this client, the rail says so at once, without
+ * the page being read again.
+ */
+test("puts the way to requests in the rail once the library takes them", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the rail is the desktop's");
+  await page.goto("/maintenance/requests");
+  const entry = page
+    .getByRole("navigation")
+    .getByRole("link", { name: "My requests" });
+  const policy = page.getByRole("combobox", {
+    name: "Albums and other releases",
+  });
+  await expect(policy).toHaveValue("off");
+  await expect(entry).toHaveCount(0);
+  // The server offers the kind from now on, as it would once the policy
+  // is set.
+  jobs.offered = [{ kind: "acquire.release", worker_online: true }];
+  await policy.selectOption("manual");
+  await expect(entry).toBeVisible();
+});
+
+/**
  * Why a request was not taken is said in the dialog, which stays: the
  * library turned requests off, the member has as many as one may, or this
  * record is already asked for.

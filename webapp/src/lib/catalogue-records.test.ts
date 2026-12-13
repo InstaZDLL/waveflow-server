@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CatalogueRelease, MemberRequest } from "../api";
 import {
+  mergedRequests,
   missingRecords,
   recordsOf,
   requestIsLive,
@@ -235,6 +236,20 @@ describe("requestsByRecord", () => {
       "library-1",
     );
     expect(found.size).toBe(0);
+  });
+});
+
+describe("mergedRequests", () => {
+  it("keeps each request once, as the reading kept up to date has it", () => {
+    const merged = mergedRequests(
+      [request("old"), request("both", { state: "pending" })],
+      [request("both", { state: "refused" }), request("new")],
+    );
+    expect(merged.map((read) => [read.id, read.job.state])).toEqual([
+      ["old", "pending"],
+      ["both", "refused"],
+      ["new", "pending"],
+    ]);
   });
 });
 

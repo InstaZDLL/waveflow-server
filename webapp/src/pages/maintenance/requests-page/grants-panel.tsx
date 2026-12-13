@@ -12,7 +12,10 @@ import {
   listLibraryWorkers,
   sessionGeneration,
 } from "../../../api";
-import { libraryWorkersQuery } from "../../../api/queries";
+import {
+  libraryWorkersQuery,
+  requestCapabilitiesQuery,
+} from "../../../api/queries";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 
 /**
@@ -97,6 +100,11 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
       );
       // Read again, for an answer that arrives out of its order.
       void client.invalidateQueries({ queryKey: key });
+      // What the library offers its members follows from what its workers
+      // are granted: the rail and the search page read it again.
+      void client.invalidateQueries({
+        queryKey: requestCapabilitiesQuery().queryKey,
+      });
     } catch {
       setFailed(true);
     } finally {

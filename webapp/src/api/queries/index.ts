@@ -90,6 +90,7 @@ export {
   catalogueRecordsQuery,
   hasRequestsQuery,
   myRequestsQuery,
+  olderRequestsQuery,
   requestCapabilitiesQuery,
 } from "./requests";
 export {

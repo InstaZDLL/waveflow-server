@@ -124,6 +124,21 @@ export function requestIsLive(request: MemberRequest): boolean {
 }
 
 /**
+ * One list from two readings of the member's requests, each request once:
+ * as `fresh` has it where both do, since that reading is the one kept up to
+ * date and the other was taken once.
+ */
+export function mergedRequests(
+  older: MemberRequest[],
+  fresh: MemberRequest[],
+): MemberRequest[] {
+  const byId = new Map<string, MemberRequest>();
+  for (const request of older) byId.set(request.id, request);
+  for (const request of fresh) byId.set(request.id, request);
+  return [...byId.values()];
+}
+
+/**
  * The request the member has standing for each record of one library, by
  * release group: the one that is still under way if there is one, or else
  * the latest, so a card says "refused" until the record is asked for again.
