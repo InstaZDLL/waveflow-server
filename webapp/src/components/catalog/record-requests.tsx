@@ -14,12 +14,13 @@ import {
   ApiError,
   type CatalogueRelease,
   type RequestableKind,
+  SEARCH_MAX,
 } from "../../api";
 import {
   catalogueRecordsQuery,
+  libraryHoldingsQuery,
   myRequestsQuery,
   olderRequestsQuery,
-  searchQuery,
 } from "../../api/queries";
 import {
   type CatalogueRecord,
@@ -43,8 +44,11 @@ type Answer = {
   title: string;
   artist: string;
   releases: CatalogueRelease[];
-  /** The library's own answer for that title; nothing, when it gave none. */
-  held: LibraryFinds;
+  /**
+   * What the library holds under that title, or `null` when it could not
+   * be asked: nothing is set aside then, and the section says so.
+   */
+  held: LibraryFinds | null;
 };
 
 /**
@@ -62,8 +66,9 @@ type Answer = {
  * own needle, which may be a track or an artist, is only where the title
  * starts. The library is asked the same title, so that what it holds is set
  * aside from what MusicBrainz lists for that question and not for the one
- * the page above was asked. The caller keys this component by its needle,
- * so another search starts it over.
+ * the page above was asked: as much as it answers at once, and where that
+ * is cut short, each record again by its own title and artist. The caller
+ * keys this component by its needle, so another search starts it over.
  */
 export function RecordRequests({
   query,
@@ -129,6 +134,39 @@ export function RecordRequests({
     () => missingRecords(known, answer?.held ?? { albums: [], songs: [] }),
     [known, answer],
   );
+
+  /**
+   * What the library holds among `records`, asked by their title. An answer
+   * as long as the server gives is taken for a cut one: the records it does
+   * not show are asked for again, each by its own title and artist, which
+   * the library's index takes as words that must all be there.
+   */
+  async function libraryHoldings(
+    asked: string,
+    records: CatalogueRecord[],
+  ): Promise<LibraryFinds | null> {
+    try {
+      const first = await client.fetchQuery(
+        libraryHoldingsQuery(asked, libraryId),
+      );
+      if (first.albums.length < SEARCH_MAX && first.songs.length < SEARCH_MAX) {
+        return first;
+      }
+      const more = await Promise.all(
+        missingRecords(records, first).map((record) =>
+          client.fetchQuery(
+            libraryHoldingsQuery(`${record.title} ${record.artist}`, libraryId),
+          ),
+        ),
+      );
+      return {
+        albums: [first, ...more].flatMap((found) => found.albums),
+        songs: [first, ...more].flatMap((found) => found.songs),
+      };
+    } catch {
+      return null;
+    }
+  }
   const records = all ? known : missing;
   const setAside = known.length - missing.length;
 
@@ -136,20 +174,25 @@ export function RecordRequests({
     const next = { title: title.trim(), artist: artist.trim() };
     if (!next.title || looking) return;
     // The same question, already answered, stays as it is on screen: its
-    // answer is the cache's for ten minutes whoever asks again.
-    if (answer?.title === next.title && answer.artist === next.artist) return;
+    // answer is the cache's for ten minutes whoever asks again. Where the
+    // library could not be asked it is not answered yet, and asking again
+    // asks the library, MusicBrainz's answer being still the cache's.
+    if (
+      answer?.title === next.title &&
+      answer.artist === next.artist &&
+      answer.held !== null
+    ) {
+      return;
+    }
     setLooking(true);
     setFailure(null);
     setAnswer(null);
     setAll(false);
     try {
-      const [releases, held] = await Promise.all([
-        client.fetchQuery(catalogueRecordsQuery(next.title, next.artist)),
-        // A library that does not answer sets nothing aside.
-        client
-          .fetchQuery(searchQuery(next.title, libraryId))
-          .catch(() => ({ albums: [], songs: [] })),
-      ]);
+      const releases = await client.fetchQuery(
+        catalogueRecordsQuery(next.title, next.artist),
+      );
+      const held = await libraryHoldings(next.title, recordsOf(releases));
       setAnswer({ ...next, releases, held });
     } catch (cause) {
       setFailure(cause);
@@ -212,6 +255,11 @@ export function RecordRequests({
           )}
         </p>
       ) : null}
+      {answer && answer.held === null ? (
+        <p className="error" role="alert">
+          {t("requests.libraryUnread")}
+        </p>
+      ) : null}
       {answer && setAside > 0 && !all ? (
         <p className="muted record-set-aside">
           {t("requests.setAside", { count: setAside })}{" "}
@@ -242,10 +290,10 @@ export function RecordRequests({
                   </span>
                 ) : null}
                 {/* Asked again once a request ended, never while one is
-                    under way or the record came in. */}
-                {!requestsRead ||
-                (request &&
-                  (requestIsLive(request) || state === "succeeded")) ? null : (
+                    under way. One that was delivered ended too: its record
+                    is listed here only if the library no longer holds it,
+                    or because the member asked to see it. */}
+                {!requestsRead || (request && requestIsLive(request)) ? null : (
                   <button
                     type="button"
                     className="record-request"

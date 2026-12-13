@@ -89,6 +89,7 @@ export {
   CAPABILITIES_FRESH_MS,
   catalogueRecordsQuery,
   hasRequestsQuery,
+  libraryHoldingsQuery,
   myRequestsQuery,
   olderRequestsQuery,
   requestCapabilitiesQuery,

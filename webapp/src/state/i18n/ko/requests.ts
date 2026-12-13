@@ -16,6 +16,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
     other: "{count}개는 보관함에 이미 있는 것으로 보여 표시하지 않았어요.",
   },
   "requests.showAll": "그래도 표시",
+  "requests.libraryUnread":
+    "보관함에 이미 있는 항목을 확인하지 못해 아무것도 제외하지 않았어요. 다시 찾으면 확인해요.",
   "requests.looking": "MusicBrainz에 문의하는 중…",
   "requests.lookFailed":
     "지금은 MusicBrainz에 문의할 수 없어요. 잠시 후 다시 시도해 주세요.",

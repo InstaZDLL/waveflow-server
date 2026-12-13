@@ -18,6 +18,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
       "{count} Alben sehen aus wie solche, die die Bibliothek schon hat, und sind nicht aufgeführt.",
   },
   "requests.showAll": "Trotzdem auflisten",
+  "requests.libraryUnread":
+    "Die Bibliothek konnte nicht gefragt werden, was sie schon hat, deshalb wird nichts ausgelassen. Suche erneut, um sie zu fragen.",
   "requests.looking": "MusicBrainz wird gefragt …",
   "requests.lookFailed":
     "MusicBrainz kann gerade nicht befragt werden. Versuche es gleich noch einmal.",

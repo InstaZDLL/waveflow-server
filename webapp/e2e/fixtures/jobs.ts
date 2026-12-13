@@ -112,6 +112,10 @@ export const jobs = {
     albums: unknown[];
     songs: unknown[];
   },
+  /** Every search of the library, as its query string. */
+  librarySearches: [] as string[],
+  /** The library cannot say what it holds while this is set. */
+  holdingsDown: false,
   /** The signed-in member's own requests, the newest first. */
   mine: [] as MockMemberRequest[],
   /**
@@ -119,6 +123,10 @@ export const jobs = {
    * the answer it had when it was asked.
    */
   capabilitiesHeld: null as Promise<void> | null,
+  /** Whether a reading has taken that wait, its answer made already. */
+  capabilitiesTaken: false,
+  /** What a request waits for before the server answers it. */
+  requestHeld: null as Promise<void> | null,
   /** What a page of the member's requests after the first waits for. */
   olderRequestsHeld: null as Promise<void> | null,
   /** What the next request is refused with, once. */
@@ -143,6 +151,10 @@ export function resetJobs() {
   jobs.found = { artists: [], albums: [], songs: [] };
   jobs.mine = [];
   jobs.capabilitiesHeld = null;
+  jobs.capabilitiesTaken = false;
+  jobs.requestHeld = null;
+  jobs.librarySearches = [];
+  jobs.holdingsDown = false;
   jobs.olderRequestsHeld = null;
   jobs.refuseRequest = null;
   jobs.afterWorkersRead = null;
@@ -383,6 +395,7 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
     const held = jobs.capabilitiesHeld;
     if (held !== null) {
       jobs.capabilitiesHeld = null;
+      jobs.capabilitiesTaken = true;
       await held;
       // The page may have given this reading up meanwhile.
       await route.fulfill({ json }).catch(() => {});
@@ -392,22 +405,44 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
     return true;
   }
   if (url.pathname === "/api/v2/search") {
-    // What the library holds, as far as the needle names it.
-    const needle = (url.searchParams.get("q") ?? "").toLowerCase();
-    const named = (thing: unknown) =>
-      JSON.stringify(
-        [
-          (thing as { title?: string }).title,
-          (thing as { name?: string }).name,
-        ].filter(Boolean),
-      )
+    jobs.librarySearches.push(url.search);
+    const limit = Number(url.searchParams.get("limit") ?? 100);
+    // The answer a search of what the library holds asks for, as long as
+    // the server gives one, is the one a test can have fail.
+    if (jobs.holdingsDown && limit > 100) {
+      await route.fulfill({ status: 500, json: { code: "internal" } });
+      return true;
+    }
+    // As the server's index reads a needle: every word of it has to begin
+    // a word of the title, the album or an artist, in one library when one
+    // is named, and a hundred of each kind are answered unless more are
+    // asked for.
+    const library = url.searchParams.get("library_id");
+    const words = (text: string) =>
+      text
         .toLowerCase()
-        .includes(needle);
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean);
+    const terms = words(url.searchParams.get("q") ?? "");
+    const named = (thing: unknown) => {
+      const held = thing as Record<string, string | null | undefined>;
+      if (library && held.library_id && held.library_id !== library) {
+        return false;
+      }
+      const said = words(
+        [held.title, held.name, held.artist, held.album]
+          .filter(Boolean)
+          .join(" "),
+      );
+      return terms.every((term) => said.some((word) => word.startsWith(term)));
+    };
     await route.fulfill({
       json: {
-        artists: jobs.found.artists.filter(named),
-        albums: jobs.found.albums.filter(named),
-        songs: jobs.found.songs.filter(named),
+        artists: jobs.found.artists.filter(named).slice(0, limit),
+        albums: jobs.found.albums.filter(named).slice(0, limit),
+        songs: jobs.found.songs.filter(named).slice(0, limit),
       },
     });
     return true;
@@ -436,6 +471,7 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
       note: string;
     };
     jobs.writes.push(`POST ${url.pathname} ${JSON.stringify(body)}`);
+    if (jobs.requestHeld !== null) await jobs.requestHeld;
     if (jobs.refuseRequest) {
       const { status, code } = jobs.refuseRequest;
       jobs.refuseRequest = null;

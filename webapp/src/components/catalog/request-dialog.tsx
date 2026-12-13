@@ -88,10 +88,16 @@ export function RequestDialog({
       aria-labelledby={titleId}
       aria-busy={busy}
       onClose={onClose}
+      // While the request is on its way the dialog stays: closed, it would
+      // look given up though the server may take it, and a refusal would
+      // have nowhere to be said. Escape, the backdrop and Cancel wait.
+      onCancel={(event) => {
+        if (busy) event.preventDefault();
+      }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog itself, outside its box.
         const node = dialog.current;
-        if (!node || event.target !== node) return;
+        if (busy || !node || event.target !== node) return;
         const box = node.getBoundingClientRect();
         const inside =
           event.clientX >= box.left &&
@@ -131,7 +137,11 @@ export function RequestDialog({
         <button type="button" disabled={busy} onClick={() => void ask()}>
           {t("requests.send")}
         </button>
-        <button type="button" onClick={() => dialog.current?.close()}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => dialog.current?.close()}
+        >
           {t("common.cancel")}
         </button>
       </div>

@@ -71,6 +71,7 @@ export {
   listSongs,
   pickDeezerPortrait,
   removeArtistImage,
+  SEARCH_MAX,
   SONG_PAGE,
   search,
   setArtistImage,

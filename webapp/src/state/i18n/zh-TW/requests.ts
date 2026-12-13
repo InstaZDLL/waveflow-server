@@ -16,6 +16,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
     other: "有 {count} 張看起來音樂庫已有，未列出。",
   },
   "requests.showAll": "仍然列出",
+  "requests.libraryUnread":
+    "無法確認音樂庫已有的內容，因此沒有排除任何唱片。再次查找即可確認。",
   "requests.looking": "正在詢問 MusicBrainz…",
   "requests.lookFailed": "現在無法詢問 MusicBrainz。請稍後再試。",
   "requests.nothingElse":

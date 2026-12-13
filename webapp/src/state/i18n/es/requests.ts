@@ -18,6 +18,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
       "{count} discos se parecen a otros que la biblioteca ya tiene y no se listan.",
   },
   "requests.showAll": "Listarlos de todos modos",
+  "requests.libraryUnread":
+    "No se pudo preguntar a la biblioteca qué tiene ya, así que no se aparta nada. Busca de nuevo para preguntárselo.",
   "requests.looking": "Preguntando a MusicBrainz…",
   "requests.lookFailed":
     "Ahora no se puede preguntar a MusicBrainz. Vuelve a intentarlo en un momento.",

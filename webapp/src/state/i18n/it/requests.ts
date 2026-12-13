@@ -18,6 +18,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
       "{count} dischi somigliano a dischi che la libreria ha già e non sono elencati.",
   },
   "requests.showAll": "Elencali comunque",
+  "requests.libraryUnread":
+    "Non è stato possibile chiedere alla libreria che cosa ha già, quindi nulla è messo da parte. Cerca di nuovo per chiederglielo.",
   "requests.looking": "Interrogazione di MusicBrainz…",
   "requests.lookFailed":
     "Al momento MusicBrainz non può essere interrogato. Riprova tra un momento.",

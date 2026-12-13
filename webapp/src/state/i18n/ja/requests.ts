@@ -18,6 +18,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
       "{count} 件はライブラリにすでにあるものと思われるため、表示していません。",
   },
   "requests.showAll": "それでも表示する",
+  "requests.libraryUnread":
+    "ライブラリにすでにあるものを確認できなかったため、何も除外していません。もう一度探すと確認します。",
   "requests.looking": "MusicBrainz に問い合わせ中…",
   "requests.lookFailed":
     "現在 MusicBrainz に問い合わせできません。しばらくしてからもう一度お試しください。",

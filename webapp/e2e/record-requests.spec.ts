@@ -391,13 +391,159 @@ test("does not keep an answer asked before the library changed", async ({
     name: "Albums and other releases",
   });
   await expect(policy).toHaveValue("off");
+  // The first reading has been asked, and its answer says nothing is
+  // offered: it waits.
+  await expect.poll(() => jobs.capabilitiesTaken).toBe(true);
   jobs.offered = [{ kind: "acquire.release", worker_online: true }];
   await policy.selectOption("manual");
   await expect(policy).toHaveValue("manual");
-  // The first reading answers at last, with nothing offered, as when it
-  // was asked.
+  // The entry is there while that reading is still out: it was not waited
+  // for.
+  await expect(entry).toBeVisible();
   answer();
   await expect(entry).toBeVisible();
+});
+
+/**
+ * What the library holds is asked of the library the member is in: a record
+ * another library of theirs has is not this one's, and is offered.
+ */
+test("does not take another library's record for this one's", async ({
+  page,
+}) => {
+  offering();
+  jobs.found = {
+    artists: [],
+    albums: [{ ...albums[0], library_id: "library-2" }],
+    songs: [],
+  };
+  const section = await searched(page, "post");
+  await section.getByRole("button", { name: LOOK }).click();
+  await expect(section.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    section.getByRole("button", { name: "Request: Post — Björk" }),
+  ).toBeVisible();
+  await expect(section.getByText(SET_ASIDE)).toHaveCount(0);
+  expect(
+    jobs.librarySearches.every(
+      (asked) => new URLSearchParams(asked).get("library_id") === "library-1",
+    ),
+  ).toBe(true);
+});
+
+/**
+ * A library that cannot say what it holds sets nothing aside, and the
+ * section says so. Looking again asks the library and not MusicBrainz,
+ * whose answer is still held.
+ */
+test("says when the library could not be asked, and asks it again", async ({
+  page,
+}) => {
+  offering();
+  jobs.found = { artists: [], albums: [albums[0]], songs: [] };
+  jobs.holdingsDown = true;
+  const section = await searched(page, "post");
+  const look = section.getByRole("button", { name: LOOK });
+  await look.click();
+  await expect(section.getByRole("alert")).toHaveText(
+    "The library could not be asked what it already holds, so nothing is set aside. Look again to ask it.",
+  );
+  await expect(section.getByRole("listitem")).toHaveCount(2);
+
+  jobs.holdingsDown = false;
+  await look.click();
+  await expect(section.getByText(SET_ASIDE)).toBeVisible();
+  await expect(section.getByRole("listitem")).toHaveCount(1);
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  expect(jobs.searches).toHaveLength(1);
+});
+
+/**
+ * Under a common title the library answers as many albums as it gives at
+ * once, and the one that matters may come after them. The records that
+ * answer does not show are asked for again by their own title and artist.
+ */
+test("finds a record the library holds past what one answer lists", async ({
+  page,
+}) => {
+  offering();
+  jobs.found = {
+    artists: [],
+    albums: [
+      ...Array.from({ length: 500 }, (_, at) => ({
+        ...albums[0],
+        id: `other-${at}`,
+        artist: `Somebody ${at}`,
+      })),
+      albums[0],
+    ],
+    songs: [],
+  };
+  const section = await searched(page, "post");
+  await section.getByRole("button", { name: LOOK }).click();
+  const cards = section.getByRole("listitem");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Paul Kelly");
+  await expect(section.getByText(SET_ASIDE)).toBeVisible();
+  const asked = jobs.librarySearches.map((search) =>
+    new URLSearchParams(search).get("q"),
+  );
+  expect(asked).toContain("Post Björk");
+  expect(asked).toContain("Post Paul Kelly");
+});
+
+/**
+ * A record that was delivered and is listed again, because the library no
+ * longer holds it, can be asked for again: what stops a request is one
+ * still under way.
+ */
+test("offers again a record that was delivered and is gone", async ({
+  page,
+}) => {
+  offering();
+  jobs.mine = [
+    memberRequest("delivered", "Homogenic", "succeeded", {
+      release_group_mbid: HOMOGENIC_GROUP,
+    }),
+  ];
+  const section = await searched(page, "homogenic");
+  await section.getByRole("button", { name: LOOK }).click();
+  const card = section.getByRole("listitem");
+  await expect(card).toContainText("Added to the library");
+  await expect(
+    card.getByRole("button", { name: "Request: Homogenic — Björk" }),
+  ).toBeVisible();
+});
+
+/**
+ * While a request is on its way its dialog stays: closed, it would look
+ * given up though the server may take it. Cancel, Escape and the backdrop
+ * wait for the answer.
+ */
+test("keeps the dialog while its request is on its way", async ({ page }) => {
+  offering();
+  let answer = () => {};
+  jobs.requestHeld = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const section = await searched(page, "homogenic");
+  await section.getByRole("button", { name: LOOK }).click();
+  await section
+    .getByRole("button", { name: "Request: Homogenic — Björk" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask for Homogenic" });
+  await dialog.getByRole("button", { name: "Send the request" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeVisible();
+  expect(jobs.mine).toEqual([]);
+
+  answer();
+  await expect(dialog).toHaveCount(0);
+  await expect(section.getByRole("listitem")).toContainText(
+    "Awaiting approval",
+  );
 });
 
 /**

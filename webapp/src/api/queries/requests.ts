@@ -10,6 +10,8 @@ import {
   getRequestCapabilities,
   listMyRequests,
   type MemberRequest,
+  SEARCH_MAX,
+  search,
   searchCatalogueReleases,
 } from "../index";
 import { JOBS_REFRESH_MS } from "./jobs";
@@ -69,6 +71,19 @@ export const catalogueRecordsQuery = (title: string, artist: string) =>
     queryFn: ({ signal }) =>
       searchCatalogueReleases({ title, artist: artist || undefined }, signal),
     staleTime: CATALOGUE_FRESH_MS,
+  });
+
+/**
+ * What one library holds under a needle, as many albums and tracks as the
+ * server gives in one answer: asked to tell which records MusicBrainz lists
+ * are the library's already, where the search page's hundred of each would
+ * stop short under a common title. Its own key, since it is another answer
+ * than the page's; fetched on a click and observed by no screen.
+ */
+export const libraryHoldingsQuery = (needle: string, libraryId: string) =>
+  queryOptions({
+    queryKey: ["library-holdings", needle, libraryId],
+    queryFn: ({ signal }) => search(needle, libraryId, signal, SEARCH_MAX),
   });
 
 /** How many older pages of the caller's requests are read in one go. */

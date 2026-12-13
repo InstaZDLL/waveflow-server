@@ -16,6 +16,8 @@ export const requests = {
       "{count} records look like ones the library already has and are not listed.",
   },
   "requests.showAll": "List them anyway",
+  "requests.libraryUnread":
+    "The library could not be asked what it already holds, so nothing is set aside. Look again to ask it.",
   "requests.looking": "Asking MusicBrainz…",
   "requests.lookFailed":
     "MusicBrainz cannot be asked right now. Try again in a moment.",
