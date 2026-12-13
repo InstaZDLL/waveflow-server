@@ -78,12 +78,16 @@ export const catalogueRecordsQuery = (title: string, artist: string) =>
  * server gives in one answer: asked to tell which records MusicBrainz lists
  * are the library's already, where the search page's hundred of each would
  * stop short under a common title. Its own key, since it is another answer
- * than the page's; fetched on a click and observed by no screen.
+ * than the page's; fetched on a click and observed by no screen. Never
+ * answered from the cache: a look is how the member reads the library again
+ * after a record was delivered, and the half minute the other questions are
+ * kept would answer that one with what was held before.
  */
 export const libraryHoldingsQuery = (needle: string, libraryId: string) =>
   queryOptions({
     queryKey: ["library-holdings", needle, libraryId],
     queryFn: ({ signal }) => search(needle, libraryId, signal, SEARCH_MAX),
+    staleTime: 0,
   });
 
 /** How many older pages of the caller's requests are read in one go. */

@@ -50,6 +50,9 @@ export function RequestDialog({
   const hintId = useId();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // The same, as `close` must know it before the next drawing: the request
+  // has answered by the time the dialog it closes says so.
+  const sending = useRef(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
 
   useEffect(() => {
@@ -58,6 +61,7 @@ export function RequestDialog({
   }, []);
 
   async function ask() {
+    sending.current = true;
     setBusy(true);
     setProblem(null);
     try {
@@ -69,6 +73,7 @@ export function RequestDialog({
         note: note.trim(),
       });
       onAsked();
+      sending.current = false;
       dialog.current?.close();
     } catch (cause) {
       const said = refusal(cause);
@@ -76,6 +81,7 @@ export function RequestDialog({
       // Already asked: the list that says so is read again under the dialog.
       if (said === "requests.error.already") onAsked();
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -87,10 +93,15 @@ export function RequestDialog({
       className="folder-picker request-dialog"
       aria-labelledby={titleId}
       aria-busy={busy}
-      onClose={onClose}
       // While the request is on its way the dialog stays: closed, it would
       // look given up though the server may take it, and a refusal would
-      // have nowhere to be said. Escape, the backdrop and Cancel wait.
+      // have nowhere to be said. Escape, the backdrop and Cancel wait. A
+      // browser lets Escape be refused once and closes at the next whatever
+      // is answered: the dialog is opened again then.
+      onClose={() => {
+        if (sending.current) dialog.current?.showModal();
+        else onClose();
+      }}
       onCancel={(event) => {
         if (busy) event.preventDefault();
       }}

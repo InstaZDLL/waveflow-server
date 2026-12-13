@@ -86,6 +86,9 @@ async function searched(page: Page, needle: string) {
 /** How often the older requests are read again while cards show them. */
 const OLDER_REFRESH_MS = 60_000;
 
+/** How often the member's latest requests are read again. */
+const REQUESTS_REFRESH_MS = 15_000;
+
 const LOOK = "Look on MusicBrainz";
 const SET_ASIDE =
   "1 record looks like one the library already has and is not listed.";
@@ -493,6 +496,86 @@ test("finds a record the library holds past what one answer lists", async ({
 });
 
 /**
+ * The library's index knows letters and digits, and the server asks for
+ * every word it is sent: the "&" of a title or of a credit is in no row,
+ * and sent, it would have the library answer that it holds nothing. The
+ * library is asked the words it can know.
+ */
+test("asks the library for a name without the signs it does not index", async ({
+  page,
+}) => {
+  offering();
+  jobs.releases = [
+    edition(
+      "aaaaaaaa-0000-4000-8000-000000000005",
+      HOMOGENIC_GROUP,
+      "Me & You",
+      "Simon & Garfunkel",
+      "1970",
+    ),
+  ];
+  const held = { ...albums[0], title: "Me & You" };
+  jobs.found = {
+    artists: [],
+    albums: [
+      ...Array.from({ length: 500 }, (_, at) => ({
+        ...held,
+        id: `other-${at}`,
+        artist: `Somebody ${at}`,
+      })),
+      { ...held, id: "ours", artist: "Simon & Garfunkel" },
+    ],
+    songs: [],
+  };
+  const section = await searched(page, "me & you");
+  await section.getByRole("button", { name: LOOK }).click();
+  await expect(section.getByText(SET_ASIDE)).toBeVisible();
+  await expect(section.getByRole("listitem")).toHaveCount(0);
+  const asked = jobs.librarySearches.map((search) =>
+    new URLSearchParams(search).get("q"),
+  );
+  expect(asked).toContain("me you");
+  expect(asked).toContain("Me You Simon Garfunkel");
+});
+
+/**
+ * A record delivered while its card is shown is not offered: what the
+ * library answered is older than the delivery. Looking again reads the
+ * library again, at once and without MusicBrainz, and the record is set
+ * aside as one it holds.
+ */
+test("does not offer a record delivered since the library was asked", async ({
+  page,
+}) => {
+  offering();
+  const asked = memberRequest("fetched", "Homogenic", "claimed", {
+    release_group_mbid: HOMOGENIC_GROUP,
+  });
+  jobs.mine = [asked];
+  await page.clock.install();
+  const section = await searched(page, "homogenic");
+  const look = section.getByRole("button", { name: LOOK });
+  await look.click();
+  const card = section.getByRole("listitem");
+  await expect(card).toContainText("Being fetched");
+
+  asked.job.state = "succeeded";
+  jobs.found = {
+    artists: [],
+    albums: [{ ...albums[0], id: "delivered", title: "Homogenic" }],
+    songs: [],
+  };
+  await page.clock.fastForward(REQUESTS_REFRESH_MS);
+  await expect(card).toContainText("Added to the library");
+  await expect(card.getByRole("button")).toHaveCount(0);
+
+  await look.click();
+  await expect(section.getByText(SET_ASIDE)).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(jobs.searches).toHaveLength(1);
+});
+
+/**
  * A record that was delivered and is listed again, because the library no
  * longer holds it, can be asked for again: what stops a request is one
  * still under way.
@@ -518,7 +601,8 @@ test("offers again a record that was delivered and is gone", async ({
 /**
  * While a request is on its way its dialog stays: closed, it would look
  * given up though the server may take it. Cancel, Escape and the backdrop
- * wait for the answer.
+ * wait for the answer. Escape is pressed twice: a browser lets a page
+ * refuse it once, and closes the dialog at the next.
  */
 test("keeps the dialog while its request is on its way", async ({ page }) => {
   offering();
@@ -535,6 +619,8 @@ test("keeps the dialog while its request is on its way", async ({ page }) => {
   await dialog.getByRole("button", { name: "Send the request" }).click();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.mouse.click(5, 5);
   await expect(dialog).toBeVisible();
   expect(jobs.mine).toEqual([]);

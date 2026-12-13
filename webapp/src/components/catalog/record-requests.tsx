@@ -24,6 +24,7 @@ import {
 } from "../../api/queries";
 import {
   type CatalogueRecord,
+  indexedWords,
   type LibraryFinds,
   mergedRequests,
   missingRecords,
@@ -67,8 +68,10 @@ type Answer = {
  * starts. The library is asked the same title, so that what it holds is set
  * aside from what MusicBrainz lists for that question and not for the one
  * the page above was asked: as much as it answers at once, and where that
- * is cut short, each record again by its own title and artist. The caller
- * keys this component by its needle, so another search starts it over.
+ * is cut short, each record again by its own title and artist. Looking
+ * again asks the library again, and MusicBrainz only once its answer is ten
+ * minutes old. The caller keys this component by its needle, so another
+ * search starts it over.
  */
 export function RecordRequests({
   query,
@@ -129,6 +132,19 @@ export function RecordRequests({
       ),
     [mine.data, older.data, libraryId],
   );
+  // The requests seen under way since the library was last asked. One of
+  // them delivered since is newer than what the library answered: its
+  // record is the library's now, whatever that answer holds, until the
+  // member looks again.
+  const [seenLive, setSeenLive] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const live = [...standing.values()]
+    .filter(requestIsLive)
+    .map((request) => request.id);
+  if (live.some((id) => !seenLive.has(id))) {
+    setSeenLive(new Set([...seenLive, ...live]));
+  }
   const known = useMemo(() => recordsOf(answer?.releases ?? []), [answer]);
   const missing = useMemo(
     () => missingRecords(known, answer?.held ?? { albums: [], songs: [] }),
@@ -139,24 +155,27 @@ export function RecordRequests({
    * What the library holds among `records`, asked by their title. An answer
    * as long as the server gives is taken for a cut one: the records it does
    * not show are asked for again, each by its own title and artist, which
-   * the library's index takes as words that must all be there.
+   * the library's index takes as words that must all be there. That is
+   * narrower than the names are compared: a record the library credits to
+   * fewer names than MusicBrainz does is missed there, and listed.
    */
   async function libraryHoldings(
     asked: string,
     records: CatalogueRecord[],
   ): Promise<LibraryFinds | null> {
+    const holds = async (needle: string): Promise<LibraryFinds> => {
+      const words = indexedWords(needle);
+      if (!words) return { albums: [], songs: [] };
+      return client.fetchQuery(libraryHoldingsQuery(words, libraryId));
+    };
     try {
-      const first = await client.fetchQuery(
-        libraryHoldingsQuery(asked, libraryId),
-      );
+      const first = await holds(asked);
       if (first.albums.length < SEARCH_MAX && first.songs.length < SEARCH_MAX) {
         return first;
       }
       const more = await Promise.all(
         missingRecords(records, first).map((record) =>
-          client.fetchQuery(
-            libraryHoldingsQuery(`${record.title} ${record.artist}`, libraryId),
-          ),
+          holds(`${record.title} ${record.artist}`),
         ),
       );
       return {
@@ -173,21 +192,14 @@ export function RecordRequests({
   async function look() {
     const next = { title: title.trim(), artist: artist.trim() };
     if (!next.title || looking) return;
-    // The same question, already answered, stays as it is on screen: its
-    // answer is the cache's for ten minutes whoever asks again. Where the
-    // library could not be asked it is not answered yet, and asking again
-    // asks the library, MusicBrainz's answer being still the cache's.
-    if (
-      answer?.title === next.title &&
-      answer.artist === next.artist &&
-      answer.held !== null
-    ) {
-      return;
-    }
+    // The same question asked again is how the member reads the library
+    // again, after a record was delivered or when it could not be asked:
+    // MusicBrainz's answer is the cache's for ten minutes whoever asks.
     setLooking(true);
     setFailure(null);
     setAnswer(null);
     setAll(false);
+    setSeenLive(new Set());
     try {
       const releases = await client.fetchQuery(
         catalogueRecordsQuery(next.title, next.artist),
@@ -277,6 +289,10 @@ export function RecordRequests({
             const request = standing.get(record.releaseGroup);
             const state = request?.job.state;
             const label = state ? REQUEST_STATE_LABEL[state] : undefined;
+            const delivered =
+              request !== undefined &&
+              state === "succeeded" &&
+              seenLive.has(request.id);
             return (
               <li key={record.releaseGroup} className="record-item">
                 <div className="cover cover-fallback" aria-hidden="true">
@@ -290,10 +306,14 @@ export function RecordRequests({
                   </span>
                 ) : null}
                 {/* Asked again once a request ended, never while one is
-                    under way. One that was delivered ended too: its record
-                    is listed here only if the library no longer holds it,
-                    or because the member asked to see it. */}
-                {!requestsRead || (request && requestIsLive(request)) ? null : (
+                    under way. One delivered before the library was asked
+                    ended too: its record is listed only if the library no
+                    longer holds it, or because the member asked to see it.
+                    One delivered since is not offered: the library holds
+                    it now, and the next look says so. */}
+                {!requestsRead ||
+                delivered ||
+                (request && requestIsLive(request)) ? null : (
                   <button
                     type="button"
                     className="record-request"
