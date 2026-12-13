@@ -538,3 +538,64 @@ async fn a_file_the_sweep_cannot_ask_about_keeps_its_session() {
         "and the transfer it had already received is still there"
     );
 }
+
+/// A sweep goes to its end whatever becomes of the request that set it off.
+///
+/// A negotiation that times out is dropped where it stands, and the deletion
+/// of a file is not: it runs on to its end. Dropped with the request, the
+/// sweep would let go of the writer gate while such a deletion is still to
+/// come, and the name would be free for somebody else's file in time for it
+/// to be the one deleted. Here the sweep is made to wait before it writes,
+/// and the request goes away meanwhile. What is shown is that the sweep
+/// outlives its caller; that it holds the gate through a deletion rests on
+/// the code.
+#[tokio::test]
+async fn a_sweep_outlives_the_negotiation_that_set_it_off() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "outlived").await;
+    let session = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    sqlx::query("UPDATE upload_session SET expires_at=1")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    // Another writer holds the database, so the sweep waits before it writes.
+    let mut writer = state.db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    // Dropped once its sweep has taken the session's lock, as a request that
+    // timed out is: the lock's entry is the sweep's first act on a session
+    // nothing has touched since it was opened.
+    assert_eq!(state.services.tracked_upload_locks(), 0);
+    {
+        let mut asked = std::pin::pin!(negotiate(
+            &config,
+            &state,
+            &fixture,
+            vec![offer(901, 4096, "flac")]
+        ));
+        while state.services.tracked_upload_locks() == 0 {
+            assert!(futures_util::poll!(asked.as_mut()).is_pending());
+            tokio::task::yield_now().await;
+        }
+    }
+    sqlx::query("ROLLBACK").execute(&mut *writer).await.unwrap();
+    drop(writer);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE id=?")
+            .bind(&session)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        if rows == 0 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the sweep went on without the request that asked for it"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}

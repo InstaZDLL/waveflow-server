@@ -897,8 +897,18 @@ async fn a_publication_that_fails_is_blocked_and_the_next_one_publishes() {
         .await
         .assert_status(StatusCode::OK)
         .await;
+    // And a third, blocked and left so: nobody asks for it again.
+    fx.edition_of(3, 1);
+    let (waiting, attempt) = fx.claimed(3).await;
+    let session = staged_one(&fx, &waiting, &attempt, 640).await;
+    let in_the_way = fx.final_path(&session).await;
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    fx.succeed(&waiting, &attempt, &[(1, &session)])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
     fx.publish(false).await;
-    for job in [&failing, &next] {
+    for job in [&failing, &next, &waiting] {
         assert_eq!(fx.job(job).await["publication_blocked"], "final_path_taken");
     }
     std::fs::remove_dir(&refused).unwrap();
@@ -947,11 +957,16 @@ async fn a_publication_that_fails_is_blocked_and_the_next_one_publishes() {
         .await
         .unwrap();
     // The next pass takes the failing one again, though it is blocked and
-    // this is not the boot's pass, and records it.
+    // this is not the boot's pass, and records it. It takes no other blocked
+    // one: the third, its cause gone too, waits for its owner or a boot.
+    std::fs::remove_dir(&in_the_way).unwrap();
     fx.publish(false).await;
     let summary = fx.job(&failing).await;
     assert_eq!(summary["state"], "publishing");
     assert_eq!(summary["publication_blocked"], "server_error");
     assert_eq!(fx.job(&next).await["state"], "succeeded");
+    let left = fx.job(&waiting).await;
+    assert_eq!(left["state"], "publishing");
+    assert_eq!(left["publication_blocked"], "final_path_taken");
     assert_eq!(fx.tracks().await, 1);
 }

@@ -2174,8 +2174,11 @@ A final path that holds other bytes, a file that cannot be moved or read, or
 one that is no longer the bytes the manifest accepted (a staged file replaced,
 a held track whose file changed or went, read on the disk itself and not from
 what the last scan saw), stops the publication. So does a failure of the
-server's own while it writes the tracks: that job stops and no other. A cause
-that may pass, a lock or a full disk, is tried again a few times first.
+server's own while it writes the tracks: that job stops and no other. There,
+a cause that may pass, a lock or a full disk as the database reports them, is
+tried again a few times first. A disk that refuses a file while it is moved or
+read is not: the job says `disk_error` at once, and making room does not set
+it going again.
 The job stays `publishing`, with `publication_blocked` saying why —
 `final_path_taken`, `file_missing`, `unreadable`, `file_changed`, `disk_error`
 or `server_error` — and `publication_blocked_at`; nothing of it is
