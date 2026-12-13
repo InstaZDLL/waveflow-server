@@ -1,0 +1,140 @@
+// Asking a library for a record it does not have (RFC-033): the record, a
+// note for whoever decides, and the request itself.
+
+import { useEffect, useId, useRef, useState } from "react";
+
+import { ApiError, REQUEST_NOTE_MAX, requestRecord } from "../../api";
+import type { CatalogueRecord } from "../../lib/catalogue-records";
+import { type TranslationKey, useI18n } from "../../state/i18n";
+
+/** What the server said when a request was not taken. */
+function refusal(cause: unknown): TranslationKey {
+  if (!(cause instanceof ApiError)) return "requests.error.failed";
+  // The library turned the kind off since this screen read what it offers.
+  if (cause.code === "job_kind_off") return "requests.error.off";
+  if (cause.code === "request_limit_reached") return "requests.error.limit";
+  // The member's own request for this record already stands: made from
+  // another screen, or a moment ago.
+  if (cause.status === 409) return "requests.error.already";
+  return "requests.error.failed";
+}
+
+/** What tells a record from another of the same name, on one line. */
+export function recordLine(record: CatalogueRecord): string {
+  return [record.artist, record.year, ...record.kinds]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * The dialog a card's "Request" opens. A native `<dialog>` for the focus trap
+ * and Escape, as the app's other dialogs are. The request names the record
+ * and never an edition: that is chosen by whoever approves it.
+ */
+export function RequestDialog({
+  libraryId,
+  record,
+  onAsked,
+  onClose,
+}: {
+  libraryId: string;
+  record: CatalogueRecord;
+  /** The request was taken: the lists that show it are read again. */
+  onAsked: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const noteId = useId();
+  const hintId = useId();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<TranslationKey | null>(null);
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+  }, []);
+
+  async function ask() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await requestRecord({
+        libraryId,
+        releaseGroup: record.releaseGroup,
+        title: record.title,
+        artist: record.artist,
+        note: note.trim(),
+      });
+      onAsked();
+      dialog.current?.close();
+    } catch (cause) {
+      const said = refusal(cause);
+      setProblem(said);
+      // Already asked: the list that says so is read again under the dialog.
+      if (said === "requests.error.already") onAsked();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes a <dialog> natively
+    <dialog
+      ref={dialog}
+      className="folder-picker request-dialog"
+      aria-labelledby={titleId}
+      aria-busy={busy}
+      onClose={onClose}
+      onClick={(event) => {
+        // A click on the backdrop lands on the dialog itself, outside its box.
+        const node = dialog.current;
+        if (!node || event.target !== node) return;
+        const box = node.getBoundingClientRect();
+        const inside =
+          event.clientX >= box.left &&
+          event.clientX <= box.right &&
+          event.clientY >= box.top &&
+          event.clientY <= box.bottom;
+        if (!inside) node.close();
+      }}
+    >
+      <header>
+        <h2 id={titleId}>
+          {t("requests.dialogTitle", { title: record.title })}
+        </h2>
+        <p className="muted">{recordLine(record)}</p>
+      </header>
+      <div className="request-note">
+        <label htmlFor={noteId}>{t("requests.note")}</label>
+        <textarea
+          id={noteId}
+          value={note}
+          rows={3}
+          maxLength={REQUEST_NOTE_MAX}
+          aria-describedby={hintId}
+          readOnly={busy}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <small id={hintId} className="muted">
+          {t("requests.noteHint")}
+        </small>
+      </div>
+      {problem ? (
+        <p className="error" role="alert">
+          {t(problem)}
+        </p>
+      ) : null}
+      <div className="actions">
+        <button type="button" disabled={busy} onClick={() => void ask()}>
+          {t("requests.send")}
+        </button>
+        <button type="button" onClick={() => dialog.current?.close()}>
+          {t("common.cancel")}
+        </button>
+      </div>
+    </dialog>
+  );
+}

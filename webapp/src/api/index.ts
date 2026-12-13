@@ -313,6 +313,23 @@ export {
   replaceRadioStation,
 } from "./radio";
 export type {
+  MemberRequest,
+  MemberRequestPage,
+  RecordRequest,
+  RequestableKind,
+  RequestCapabilities,
+  RequestJob,
+} from "./requests";
+export {
+  getRequestCapabilities,
+  listMyRequests,
+  RELEASE_KIND,
+  REQUEST_NOTE_MAX,
+  REQUEST_PAGE,
+  requestRecord,
+  withdrawRequest,
+} from "./requests";
+export type {
   KnownScrobbleUnavailable,
   ScrobbleDestination,
   ScrobbleLink,

@@ -1,0 +1,511 @@
+// Asking a library for a record it does not have, and following the request
+// (RFC-033): the section a search ends with, and the page "My requests".
+
+import { expect, type Page, test } from "@playwright/test";
+
+import { expectNoWcagViolations } from "./fixtures/accessibility";
+import { resetAndMockApi } from "./fixtures/api";
+import { albums, song } from "./fixtures/catalogue";
+import { jobs, memberRequest, release } from "./fixtures/jobs";
+
+test.beforeEach(resetAndMockApi);
+
+const POST_GROUP = "11111111-1111-4111-8111-111111111111";
+const OTHER_POST_GROUP = "22222222-2222-4222-8222-222222222222";
+const HOMOGENIC_GROUP = "33333333-3333-4333-8333-333333333333";
+
+/** An edition of a record, as MusicBrainz lists it. */
+function edition(
+  mbid: string,
+  group: string,
+  title: string,
+  artist: string,
+  year: string,
+) {
+  const listed = release(mbid, group, title, year, 11);
+  return {
+    ...listed,
+    artist,
+    release_group: {
+      ...listed.release_group,
+      title,
+      first_release_date: year,
+    },
+  };
+}
+
+/**
+ * A library that takes requests, and a MusicBrainz that knows three records:
+ * Post by Björk in two editions, another Post by somebody else, Homogenic.
+ */
+function offering(online = true) {
+  jobs.offered = [{ kind: "acquire.release", worker_online: online }];
+  jobs.releases = [
+    edition(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+      POST_GROUP,
+      "Post",
+      "Björk",
+      "1995",
+    ),
+    edition(
+      "aaaaaaaa-0000-4000-8000-000000000002",
+      POST_GROUP,
+      "Post",
+      "Björk",
+      "1995",
+    ),
+    edition(
+      "aaaaaaaa-0000-4000-8000-000000000003",
+      OTHER_POST_GROUP,
+      "Post",
+      "Paul Kelly",
+      "1985",
+    ),
+    edition(
+      "aaaaaaaa-0000-4000-8000-000000000004",
+      HOMOGENIC_GROUP,
+      "Homogenic",
+      "Björk",
+      "1997",
+    ),
+  ];
+}
+
+/** The section a search ends with, once the library has answered `needle`. */
+async function searched(page: Page, needle: string) {
+  await page.goto("/search");
+  await page.getByRole("textbox", { name: "Search query" }).fill(needle);
+  const section = page.locator(".record-requests");
+  await expect(
+    section.getByRole("heading", { name: "Not in your library?" }),
+  ).toBeVisible();
+  return section;
+}
+
+const LOOK = "Look on MusicBrainz";
+const SET_ASIDE =
+  "1 record looks like one the library already has and is not listed.";
+
+/**
+ * A search ends, where the library takes requests, with the records it does
+ * not have. MusicBrainz is asked on a click, for a record by its title: the
+ * library's own needle is where that title starts. A record the library
+ * holds is set aside, and said to be; one that is asked for says so on its
+ * card and can no longer be asked for.
+ */
+test("asks the library for a record it does not have", async ({
+  page,
+}, testInfo) => {
+  offering();
+  jobs.found = { artists: [], albums: [albums[0]], songs: [] };
+  const section = await searched(page, "post");
+  // The rail holds the page that follows the requests; a phone keeps it in
+  // the sheet behind "More".
+  if (testInfo.project.name === "desktop") {
+    await expect(
+      page.getByRole("navigation").getByRole("link", { name: "My requests" }),
+    ).toBeVisible();
+  }
+  // Nothing is asked of MusicBrainz until somebody asks.
+  const title = section.getByRole("textbox", { name: "Title of the record" });
+  await expect(title).toHaveValue("post");
+  expect(jobs.searches).toEqual([]);
+
+  await section.getByRole("button", { name: LOOK }).click();
+  const cards = section.getByRole("listitem");
+  // Björk's Post is the library's already, two editions of it or not.
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Paul Kelly · 1985 · Album");
+  await expect(section.getByText(SET_ASIDE)).toBeVisible();
+  expect(jobs.searches).toHaveLength(1);
+  const asked = new URLSearchParams(jobs.searches[0]);
+  expect(asked.get("q")).toBe("post");
+  expect(asked.get("artist")).toBeNull();
+  expect(asked.get("release_group")).toBeNull();
+  await expectNoWcagViolations(page);
+
+  await section
+    .getByRole("button", { name: "Request: Post — Paul Kelly" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask for Post" });
+  await dialog
+    .getByRole("textbox", { name: "A note for whoever decides" })
+    .fill("The 1985 pressing, if there is a choice");
+  await expectNoWcagViolations(page);
+  await dialog.getByRole("button", { name: "Send the request" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(jobs.writes).toEqual([
+    `POST /api/v2/requests ${JSON.stringify({
+      library_id: "library-1",
+      kind: "acquire.release",
+      release_group_mbid: OTHER_POST_GROUP,
+      title: "Post",
+      artist: "Paul Kelly",
+      note: "The 1985 pressing, if there is a choice",
+    })}`,
+  ]);
+  await expect(cards).toContainText("Awaiting approval");
+  await expect(cards.getByRole("button")).toHaveCount(0);
+
+  // The names are what set a record aside, and names can be wrong: it is
+  // listed all the same when asked.
+  await section.getByRole("button", { name: "List them anyway" }).click();
+  await expect(cards).toHaveCount(2);
+  await expect(
+    section.getByRole("button", { name: "Request: Post — Björk" }),
+  ).toBeVisible();
+  // Nothing more was asked of MusicBrainz for any of it.
+  expect(jobs.searches).toHaveLength(1);
+
+  // The page that follows the request is one link away.
+  await section.getByRole("link", { name: "See my requests" }).click();
+  await expect(
+    page.getByRole("heading", { name: "My requests", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Paul Kelly" }),
+  ).toContainText("Your note: The 1985 pressing, if there is a choice");
+});
+
+/**
+ * The artist narrows the question, and each question is asked once, on its
+ * button. Another search of the library starts the section over. A request
+ * that ended can be made again; one under way cannot.
+ */
+test("narrows by artist, asks only when asked, and offers a record again once a request ended", async ({
+  page,
+}) => {
+  offering();
+  jobs.mine = [
+    memberRequest("refused", "Post", "refused", {
+      release_group_mbid: OTHER_POST_GROUP,
+    }),
+    memberRequest("fetching", "Post", "claimed", {
+      release_group_mbid: POST_GROUP,
+    }),
+  ];
+  const section = await searched(page, "post");
+  const look = section.getByRole("button", { name: LOOK });
+  await look.click();
+  const cards = section.getByRole("listitem");
+  const bjork = cards.filter({ hasText: "Björk" });
+  const kelly = cards.filter({ hasText: "Paul Kelly" });
+  await expect(bjork).toContainText("Being fetched");
+  await expect(bjork.getByRole("button")).toHaveCount(0);
+  await expect(kelly).toContainText("Refused");
+  await expect(
+    kelly.getByRole("button", { name: "Request: Post — Paul Kelly" }),
+  ).toBeVisible();
+
+  // The same question is not asked twice.
+  await look.click();
+  expect(jobs.searches).toHaveLength(1);
+  await section
+    .getByRole("textbox", { name: "Artist (optional)" })
+    .fill("paul kelly");
+  await look.click();
+  await expect(cards).toHaveCount(1);
+  await expect(kelly).toBeVisible();
+  expect(jobs.searches).toHaveLength(2);
+  expect(new URLSearchParams(jobs.searches[1]).get("artist")).toBe(
+    "paul kelly",
+  );
+
+  const needle = page.getByRole("textbox", { name: "Search query" });
+  const title = section.getByRole("textbox", { name: "Title of the record" });
+  await needle.fill("homogenic");
+  await expect(title).toHaveValue("homogenic");
+  await expect(
+    section.getByRole("textbox", { name: "Artist (optional)" }),
+  ).toHaveValue("");
+  await expect(cards).toHaveCount(0);
+  expect(jobs.searches).toHaveLength(2);
+
+  // Back to a search the page still holds the answer of: the section starts
+  // over all the same, and what was listed for another search is gone.
+  await look.click();
+  await expect(cards).toHaveCount(1);
+  await needle.fill("post");
+  await expect(title).toHaveValue("post");
+  await expect(cards).toHaveCount(0);
+});
+
+/**
+ * The title MusicBrainz is asked is the member's to change, and what the
+ * library holds is asked of the library for that title: a record it has is
+ * set aside though the page above searched for something else.
+ */
+test("sets aside what the library holds under the title that was asked", async ({
+  page,
+}) => {
+  offering();
+  jobs.found = { artists: [], albums: [albums[0]], songs: [] };
+  const section = await searched(page, "homogenic");
+  await section
+    .getByRole("textbox", { name: "Title of the record" })
+    .fill("post");
+  await section.getByRole("button", { name: LOOK }).click();
+  const cards = section.getByRole("listitem");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Paul Kelly");
+  await expect(section.getByText(SET_ASIDE)).toBeVisible();
+});
+
+/**
+ * A star given to a track under the search tells the cache the catalogue
+ * changed, and every question on screen is read again. MusicBrainz is not
+ * one of them: it is asked by a click and by nothing else.
+ */
+test("does not ask MusicBrainz again when a track is starred", async ({
+  page,
+}) => {
+  offering();
+  jobs.found = {
+    artists: [],
+    albums: [],
+    songs: [song(1, "Hidden Place", 0, false)],
+  };
+  await page.route("**/api/v2/favorites/**", (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  const section = await searched(page, "hidden place");
+  await section.getByRole("button", { name: LOOK }).click();
+  await expect(
+    section.getByText(
+      "MusicBrainz lists nothing for this search that the library does not already have.",
+    ),
+  ).toBeVisible();
+  expect(jobs.searches).toHaveLength(1);
+
+  const again = page.waitForResponse((answer) =>
+    answer.url().includes("/api/v2/search?"),
+  );
+  await page
+    .getByRole("button", { name: "Add favourite: Hidden Place" })
+    .click();
+  // The library's own search was read again, which is when anything else
+  // on screen would have been.
+  await again;
+  await expect(section.getByRole("status")).toHaveCount(0);
+  expect(jobs.searches).toHaveLength(1);
+});
+
+/**
+ * Why a request was not taken is said in the dialog, which stays: the
+ * library turned requests off, the member has as many as one may, or this
+ * record is already asked for.
+ */
+test("says why a request was not taken", async ({ page }) => {
+  offering();
+  const section = await searched(page, "homogenic");
+  await section.getByRole("button", { name: LOOK }).click();
+  await section
+    .getByRole("button", { name: "Request: Homogenic — Björk" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask for Homogenic" });
+  const send = dialog.getByRole("button", { name: "Send the request" });
+  for (const [refusal, said] of [
+    [
+      { status: 409, code: "job_kind_off" },
+      "This library no longer takes requests.",
+    ],
+    [
+      { status: 429, code: "request_limit_reached" },
+      "You have as many requests under way in this library as one may. Wait for some to end, or withdraw one.",
+    ],
+    [
+      { status: 409, code: "conflict" },
+      "You have already asked for this record.",
+    ],
+    [{ status: 500, code: "internal" }, "The request could not be sent."],
+  ] as const) {
+    jobs.refuseRequest = refusal;
+    await send.click();
+    await expect(dialog.getByRole("alert")).toHaveText(said);
+  }
+  expect(jobs.mine).toEqual([]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+/**
+ * A request made while no worker is online waits, and the section says so.
+ * MusicBrainz out of reach is said too, and the button asks again.
+ */
+test("says when no worker is online and when MusicBrainz cannot be asked", async ({
+  page,
+}) => {
+  offering(false);
+  jobs.catalogueDown = true;
+  const section = await searched(page, "post");
+  await expect(
+    section.getByText(
+      "No worker is online right now: a request waits until one is.",
+    ),
+  ).toBeVisible();
+  const look = section.getByRole("button", { name: LOOK });
+  await look.click();
+  await expect(section.getByRole("alert")).toHaveText(
+    "MusicBrainz cannot be asked right now. Try again in a moment.",
+  );
+
+  // The same question, asked again since it was not answered.
+  jobs.catalogueDown = false;
+  await look.click();
+  await expect(section.getByRole("listitem")).toHaveCount(2);
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  expect(jobs.searches).toHaveLength(1);
+});
+
+/**
+ * Where the library takes no request, or no worker could fetch one, nothing
+ * is offered: no section under a search, no entry in the rail, and nothing
+ * asked of MusicBrainz.
+ */
+test("offers nothing where the library takes no request", async ({ page }) => {
+  jobs.found = { artists: [], albums: [albums[0]], songs: [] };
+  await page.goto("/search");
+  await page.getByRole("textbox", { name: "Search query" }).fill("post");
+  await expect(page.getByRole("link", { name: "Post" })).toBeVisible();
+  await expect(page.locator(".record-requests")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "My requests" })).toHaveCount(0);
+  expect(jobs.searches).toEqual([]);
+});
+
+/**
+ * The page a member follows their requests on: each says where it stands in
+ * their words, what was delivered, and why it ended. One still under way is
+ * withdrawn in two clicks.
+ */
+test("follows each request, and withdraws one", async ({ page }) => {
+  offering();
+  jobs.mine = [
+    memberRequest("waiting", "Waiting Record", "pending", {
+      note: "For the road trip",
+    }),
+    memberRequest("fetching", "Fetched Record", "claimed", {
+      job: {
+        id: "fetching-job",
+        state: "claimed",
+        release_mbid: null,
+        phase: "downloading",
+        error_code: null,
+        delivery: null,
+      },
+    }),
+    memberRequest("partial", "Partial Record", "succeeded", {
+      job: {
+        id: "partial-job",
+        state: "succeeded",
+        release_mbid: null,
+        phase: null,
+        error_code: null,
+        delivery: {
+          delivered: 2,
+          total: 3,
+          missing: [
+            {
+              track_mbid: "track-3",
+              recording_mbid: null,
+              disc: 1,
+              position: 3,
+              title: "The Missing One",
+              length_ms: null,
+            },
+          ],
+          files: [],
+        },
+      },
+    }),
+    memberRequest("lost", "Lost Record", "not_found", {
+      job: {
+        id: "lost-job",
+        state: "not_found",
+        release_mbid: null,
+        phase: null,
+        error_code: "unavailable",
+        delivery: null,
+      },
+    }),
+    // Withdrawn, while its job went on for somebody else who asked.
+    memberRequest("gone", "Withdrawn Record", "succeeded", {
+      withdrawn_at: 1_700_000_100_000,
+      job: {
+        id: "gone-job",
+        state: "succeeded",
+        release_mbid: null,
+        phase: null,
+        error_code: null,
+        delivery: { delivered: 9, total: 9, missing: [], files: [] },
+      },
+    }),
+  ];
+  await page.goto("/my-requests");
+  await expect(
+    page.getByRole("heading", { name: "My requests", exact: true }),
+  ).toBeVisible();
+  const rows = page.locator(".my-requests").getByRole("listitem");
+  const row = (title: string) => rows.filter({ hasText: title });
+  await expect(row("Waiting Record")).toContainText("Awaiting approval");
+  await expect(row("Waiting Record")).toContainText(
+    "Your note: For the road trip",
+  );
+  await expect(row("Fetched Record")).toContainText("Being fetched");
+  await expect(row("Fetched Record")).toContainText("downloading");
+  await expect(row("Partial Record")).toContainText("Added to the library");
+  await expect(row("Partial Record")).toContainText("2 of 3 tracks delivered");
+  await expect(row("Lost Record")).toContainText("Not found");
+  await expect(row("Lost Record")).toContainText(
+    "The worker could not find it.",
+  );
+  await expect(row("Withdrawn Record")).toContainText("Withdrawn");
+  // What its job delivered to the others is not this request's to say.
+  await expect(row("Withdrawn Record")).not.toContainText("delivered");
+  await expect(row("Withdrawn Record")).not.toContainText(
+    "Added to the library",
+  );
+  // Only what is still under way can be taken back.
+  await expect(rows.getByRole("button")).toHaveCount(2);
+  await expectNoWcagViolations(page);
+
+  const withdraw = row("Waiting Record").getByRole("button");
+  await withdraw.click();
+  await expect(withdraw).toHaveText("Click again to confirm");
+  expect(jobs.writes).toEqual([]);
+  await withdraw.click();
+  await expect(row("Waiting Record")).toContainText("Withdrawn");
+  await expect(row("Waiting Record").getByRole("button")).toHaveCount(0);
+  expect(jobs.writes).toEqual(["DELETE /api/v2/requests/waiting"]);
+});
+
+/** Nothing asked yet is said, with the way to ask. */
+test("says when nothing has been asked for", async ({ page }) => {
+  await page.goto("/my-requests");
+  await expect(
+    page.getByText("You have not asked for anything yet."),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Search for a record" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Search query" }),
+  ).toBeVisible();
+});
+
+/**
+ * Somebody who asked before keeps the way to what they asked, in a library
+ * that takes no request any more.
+ */
+test("keeps the way to its requests for somebody who asked before", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the rail is the desktop's");
+  jobs.mine = [memberRequest("old", "Old Record", "succeeded")];
+  await page.goto("/");
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "My requests" })
+    .click();
+  await expect(
+    page.locator(".my-requests").getByRole("listitem"),
+  ).toContainText("Old Record");
+});

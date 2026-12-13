@@ -86,6 +86,13 @@ export {
   unavailableTracksQuery,
 } from "./maintenance";
 export {
+  CAPABILITIES_FRESH_MS,
+  catalogueRecordsQuery,
+  hasRequestsQuery,
+  myRequestsQuery,
+  requestCapabilitiesQuery,
+} from "./requests";
+export {
   refreshUpdateStatusSoon,
   serverIdentityQuery,
   transcodeStatusQuery,

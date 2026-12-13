@@ -35,6 +35,7 @@ export const navigation: Array<{
     | "/search"
     | "/favourites"
     | "/history"
+    | "/my-requests"
     | "/stats"
     | "/random"
     | "/playing"
@@ -51,6 +52,12 @@ export const navigation: Array<{
    * to use in the active library; each keeps the rule its own entry had.
    */
   maintenance?: boolean;
+  /**
+   * Shown where a library the account belongs to takes requests that a
+   * worker could fetch, and to an account that has asked for something
+   * before: the page lists what was asked.
+   */
+  requests?: boolean;
   primary?: boolean;
   /** The rail section it is filed under. */
   group: NavigationGroup;
@@ -105,6 +112,13 @@ export const navigation: Array<{
     to: "/stats",
     labelKey: "nav.stats",
     icon: "stats",
+    group: "library",
+  },
+  {
+    to: "/my-requests",
+    labelKey: "requests.title",
+    icon: "inbox",
+    requests: true,
     group: "library",
   },
   {

@@ -98,6 +98,24 @@ export const jobs = {
    * read, until the test takes it away.
    */
   afterWorkersRead: null as (() => void) | null,
+  /**
+   * What `library-1` takes requests of, as a member is told: nothing, unless
+   * a test says so.
+   */
+  offered: [] as { kind: string; worker_online: boolean }[],
+  /**
+   * What the library holds, of which its search answers what the needle
+   * names; nothing, unless set.
+   */
+  found: { artists: [], albums: [], songs: [] } as {
+    artists: unknown[];
+    albums: unknown[];
+    songs: unknown[];
+  },
+  /** The signed-in member's own requests, the newest first. */
+  mine: [] as MockMemberRequest[],
+  /** What the next request is refused with, once. */
+  refuseRequest: null as { status: number; code: string } | null,
   /** Every write, as `METHOD path body`, so one click can be told from two. */
   writes: [] as string[],
   /** Every search, as its query string. */
@@ -114,6 +132,10 @@ export function resetJobs() {
     release(ELSEWHERE, OTHER_GROUP, "Another Record", "2001", 1),
   ];
   jobs.catalogueDown = false;
+  jobs.offered = [];
+  jobs.found = { artists: [], albums: [], songs: [] };
+  jobs.mine = [];
+  jobs.refuseRequest = null;
   jobs.afterWorkersRead = null;
   jobs.refuseNext = null;
   jobs.movedTo = null;
@@ -234,12 +256,21 @@ async function catalogue(route: Route, url: URL) {
   if (url.pathname === SEARCH) {
     jobs.searches.push(url.search);
     const group = url.searchParams.get("release_group");
+    // As MusicBrainz is asked: a release by its title, and by its artist
+    // when one is given. Words elsewhere in a record find nothing.
+    const title = (url.searchParams.get("q") ?? "").toLowerCase();
+    const artist = (url.searchParams.get("artist") ?? "").toLowerCase();
     await route.fulfill({
       json: {
         releases: jobs.releases.filter(
           (candidate) =>
-            group === null ||
-            candidate.release_group.release_group_mbid === group,
+            (group === null ||
+              candidate.release_group.release_group_mbid === group) &&
+            (candidate.title.toLowerCase().includes(title) ||
+              (candidate.release_group.title ?? "")
+                .toLowerCase()
+                .includes(title)) &&
+            candidate.artist.toLowerCase().includes(artist),
         ),
       },
     });
@@ -279,12 +310,152 @@ function decide(job: MockJob, decision: string, body: unknown) {
   }
 }
 
+/** A request of the signed-in member's, with the job it follows. */
+export type MockMemberRequest = {
+  id: string;
+  library_id: string;
+  kind: string;
+  release_group_mbid: string | null;
+  release_mbid: string | null;
+  title: string;
+  artist: string;
+  note: string;
+  created_at: number;
+  withdrawn_at: number | null;
+  job: {
+    id: string;
+    state: string;
+    release_mbid: string | null;
+    phase: string | null;
+    error_code: string | null;
+    delivery: MockJob["delivery"];
+  };
+};
+
+/** A request the member made for a record, its job in `state`. */
+export function memberRequest(
+  id: string,
+  title: string,
+  state: string,
+  over: Partial<MockMemberRequest> = {},
+): MockMemberRequest {
+  return {
+    id,
+    library_id: "library-1",
+    kind: "acquire.release",
+    release_group_mbid: `group-of-${id}`,
+    release_mbid: null,
+    title,
+    artist: "Fixture Artist",
+    note: "",
+    created_at: 1_700_000_000_000,
+    withdrawn_at: null,
+    job: {
+      id: `${id}-job`,
+      state,
+      release_mbid: null,
+      phase: null,
+      error_code: null,
+      delivery: null,
+    },
+    ...over,
+  };
+}
+
+const REQUESTS = "/api/v2/requests";
+
+/** What a member asks, and what they are told can be asked. */
+async function memberRoutes(route: Route, url: URL): Promise<boolean> {
+  const method = route.request().method();
+  if (url.pathname === "/api/v2/capabilities") {
+    await route.fulfill({
+      json: {
+        libraries: [{ library_id: "library-1", job_kinds: jobs.offered }],
+      },
+    });
+    return true;
+  }
+  if (url.pathname === "/api/v2/search") {
+    // What the library holds, as far as the needle names it.
+    const needle = (url.searchParams.get("q") ?? "").toLowerCase();
+    const named = (thing: unknown) =>
+      JSON.stringify(
+        [
+          (thing as { title?: string }).title,
+          (thing as { name?: string }).name,
+        ].filter(Boolean),
+      )
+        .toLowerCase()
+        .includes(needle);
+    await route.fulfill({
+      json: {
+        artists: jobs.found.artists.filter(named),
+        albums: jobs.found.albums.filter(named),
+        songs: jobs.found.songs.filter(named),
+      },
+    });
+    return true;
+  }
+  if (url.pathname === REQUESTS && method === "GET") {
+    const limit = Number(url.searchParams.get("limit") ?? jobs.mine.length);
+    await route.fulfill({
+      json: { requests: jobs.mine.slice(0, limit), next_cursor: null },
+    });
+    return true;
+  }
+  if (url.pathname === REQUESTS && method === "POST") {
+    const body = route.request().postDataJSON() as {
+      release_group_mbid: string;
+      title: string;
+      artist: string;
+      note: string;
+    };
+    jobs.writes.push(`POST ${url.pathname} ${JSON.stringify(body)}`);
+    if (jobs.refuseRequest) {
+      const { status, code } = jobs.refuseRequest;
+      jobs.refuseRequest = null;
+      await route.fulfill({ status, json: { code, message: code } });
+      return true;
+    }
+    const made = memberRequest(
+      `asked-${jobs.mine.length + 1}`,
+      body.title,
+      "pending",
+      {
+        release_group_mbid: body.release_group_mbid,
+        artist: body.artist,
+        note: body.note,
+      },
+    );
+    jobs.mine = [made, ...jobs.mine];
+    await route.fulfill({ status: 201, json: made });
+    return true;
+  }
+  if (url.pathname.startsWith(`${REQUESTS}/`) && method === "DELETE") {
+    jobs.writes.push(`DELETE ${url.pathname}`);
+    const request = jobs.mine.find(
+      (candidate) => candidate.id === url.pathname.slice(REQUESTS.length + 1),
+    );
+    if (!request || request.withdrawn_at !== null) {
+      await route.fulfill({ status: 404, json: { code: "not_found" } });
+      return true;
+    }
+    request.withdrawn_at = 1_700_000_500_000;
+    // Nobody else asked: the job ends with the request.
+    request.job.state = "cancelled";
+    await route.fulfill({ status: 204 });
+    return true;
+  }
+  return false;
+}
+
 /** Answers the routes above; `false` for any other path. */
 export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
   if (url.pathname === SEARCH || url.pathname.startsWith(`${SEARCH}/`)) {
     await catalogue(route, url);
     return true;
   }
+  if (await memberRoutes(route, url)) return true;
   const match = LIBRARY.exec(url.pathname);
   if (!match) return false;
   const [, , resource, rest] = match;

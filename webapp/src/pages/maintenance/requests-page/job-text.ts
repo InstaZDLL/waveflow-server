@@ -4,6 +4,8 @@
 import type { Job } from "../../../api";
 import type { TranslationKey } from "../../../state/i18n";
 
+export { ERROR_LABEL, PHASE_LABEL } from "../../../lib/job-labels";
+
 /** Where a job stands on the review screen. */
 export type JobGroup = "decide" | "running" | "done";
 
@@ -88,13 +90,6 @@ export const STATE_LABEL: Record<string, TranslationKey> = {
   merged: "jobs.state.merged",
 };
 
-export const PHASE_LABEL: Record<string, TranslationKey> = {
-  searching: "jobs.phase.searching",
-  downloading: "jobs.phase.downloading",
-  converting: "jobs.phase.converting",
-  delivering: "jobs.phase.delivering",
-};
-
 /** Why a publication stopped (RFC-033 decision 6). */
 export const BLOCKED_LABEL: Record<string, TranslationKey> = {
   final_path_taken: "jobs.blocked.finalPathTaken",
@@ -103,18 +98,6 @@ export const BLOCKED_LABEL: Record<string, TranslationKey> = {
   file_changed: "jobs.blocked.fileChanged",
   disk_error: "jobs.blocked.diskError",
   server_error: "jobs.blocked.serverError",
-};
-
-/** Why a job ended without its record: a worker's reason, or the server's. */
-export const ERROR_LABEL: Record<string, TranslationKey> = {
-  unavailable: "jobs.error.unavailable",
-  quality_unavailable: "jobs.error.qualityUnavailable",
-  rejected_content: "jobs.error.rejectedContent",
-  timed_out: "jobs.error.timedOut",
-  internal: "jobs.error.internal",
-  publication_abandoned: "jobs.error.publicationAbandoned",
-  edition_unknown: "jobs.error.editionUnknown",
-  edition_not_in_group: "jobs.error.editionNotInGroup",
 };
 
 /**

@@ -1,0 +1,96 @@
+/* What a member asks a library for (RFC-033): the records under a search
+   that the library does not have, and the dialog that asks for one. */
+
+/* The section a search ends with: set apart from the library's own answer,
+   which it follows. */
+.record-requests {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
+}
+
+.record-requests-detail {
+  max-width: 42rem;
+}
+
+/* A link in a sentence, where the base rule gives links the text's colour:
+   told from the words around it by more than where it stands. */
+.record-requests-detail a,
+.my-requests > .muted a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.record-grid {
+  justify-self: stretch;
+}
+
+/* What MusicBrainz is asked: a title, an artist, and the button that asks,
+   on one line where there is room for them. */
+.record-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  justify-self: stretch;
+}
+
+.record-search > div {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.record-search label {
+  font-size: var(--text-sm);
+}
+
+.record-search input {
+  width: 100%;
+}
+
+/* A record MusicBrainz lists: a catalogue card, with what became of a
+   request in words and one button where an album has its two. */
+.record-grid li.record-item {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.record-item .cover,
+.record-item strong,
+.record-item > .muted {
+  justify-self: stretch;
+}
+
+.record-request {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.request-dialog[open] {
+  width: min(32rem, calc(100vw - 2rem));
+}
+
+.request-note {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* The base field rule covers inputs and selects, and no multi-line one. */
+.request-note textarea {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
