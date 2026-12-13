@@ -566,9 +566,22 @@ async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
             .clone()
     };
 
+    // What the library's audit trail says of its workers' grants.
+    let audited = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM audit_event \
+             WHERE subject_id = ? AND kind LIKE 'library.worker_%'",
+        )
+        .bind(fx.library.to_string())
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap()
+    };
+
     // The fixture grants the worker its one kind of job. A write that read
     // something else is refused, and one that read that is taken.
     assert_eq!(granted().await, serde_json::json!(["job:acquire.release"]));
+    let before = audited().await;
     let refused = put(
         serde_json::json!(["library:deliver", "job:acquire.release"]),
         serde_json::json!(["catalog:read"]),
@@ -578,6 +591,8 @@ async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
     .await;
     assert_eq!(refused["code"], "worker_grant_moved");
     assert_eq!(granted().await, serde_json::json!(["job:acquire.release"]));
+    // Nor is a grant recorded that was not made; the one taken is.
+    assert_eq!(audited().await, before);
     put(
         serde_json::json!(["library:deliver", "job:acquire.release"]),
         serde_json::json!(["job:acquire.release"]),
@@ -585,6 +600,7 @@ async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
     .await
     .assert_status(StatusCode::OK)
     .await;
+    assert_eq!(audited().await, before + 1);
 
     // One manager takes `library:deliver` away, having read both: the
     // reading is told as a set, in whatever order and however often.
@@ -691,6 +707,7 @@ async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
     .assert_status(StatusCode::OK)
     .await;
     let read = serde_json::json!(["job:acquire.release", "library:deliver"]);
+    let before = audited().await;
     let (one, other) = tokio::join!(
         put(serde_json::json!(["library:deliver"]), read.clone()),
         put(serde_json::json!(["job:acquire.release"]), read.clone()),
@@ -698,7 +715,15 @@ async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
     let mut answers = [one.status(), other.status()];
     answers.sort();
     assert_eq!(answers, [StatusCode::OK, StatusCode::PRECONDITION_FAILED]);
-    assert_eq!(granted().await.as_array().unwrap().len(), 1);
+    // The grant is the one of the write that was taken, and it alone is
+    // recorded.
+    let taken = if one.status() == StatusCode::OK {
+        serde_json::json!(["library:deliver"])
+    } else {
+        serde_json::json!(["job:acquire.release"])
+    };
+    assert_eq!(granted().await, taken);
+    assert_eq!(audited().await, before + 1);
     put(serde_json::json!(["catalog:read"]), granted().await)
         .await
         .assert_status(StatusCode::OK)
