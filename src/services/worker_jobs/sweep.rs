@@ -89,7 +89,7 @@ impl DomainServices {
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         let resumed = sqlx::query(
-            "UPDATE worker_job SET lease_expires_at = ?, updated_at = ? \
+            "UPDATE worker_job SET lease_expires_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE state IN ('claimed', 'delivering') \
                AND (lease_expires_at IS NULL OR lease_expires_at < ?)",
         )

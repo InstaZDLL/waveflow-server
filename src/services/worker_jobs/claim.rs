@@ -261,7 +261,7 @@ impl DomainServices {
                 "UPDATE worker_job SET state = 'claimed', worker_id = ?, attempt_id = ?, \
                    attempts = ?, attempt_started_at = ?, lease_expires_at = ?, \
                    first_claimed_at = COALESCE(first_claimed_at, ?), progress_phase = NULL, progress_bytes = NULL, progress_total = NULL, \
-                   updated_at = ? \
+                   updated_at = MAX(updated_at + 1, ?) \
                  WHERE id = ? AND state = 'queued'",
             )
             .bind(worker.id.to_string())
@@ -330,7 +330,7 @@ impl DomainServices {
         let lease_expires_at = now + JOB_LEASE.as_millis() as i64;
         sqlx::query(
             "UPDATE worker_job SET lease_expires_at = ?, progress_phase = ?, progress_bytes = ?, \
-               progress_total = ?, updated_at = ? \
+               progress_total = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ?",
         )
         .bind(lease_expires_at)
@@ -423,7 +423,7 @@ impl DomainServices {
         sqlx::query(
             "UPDATE worker_job SET state = ?, error_code = ?, error_detail = ?, \
                reported_attempt_id = ?, report_json = ?, lease_expires_at = NULL, \
-               finished_at = ?, updated_at = ? \
+               finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ?",
         )
         .bind(&report.outcome)

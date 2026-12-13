@@ -246,7 +246,7 @@ impl DomainServices {
         });
         let updated = sqlx::query(
             "UPDATE worker_job SET state = 'queued', subject = ?, release_mbid = ?, \
-               payload_json = ?, decided_by = ?, decided_at = ?, queued_at = ?, updated_at = ? \
+               payload_json = ?, decided_by = ?, decided_at = ?, queued_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ? AND state = 'pending'",
         )
         .bind(format!("release:{}", edition.release_mbid))
@@ -353,7 +353,7 @@ impl DomainServices {
         // attempt is unknown.
         sqlx::query(
             "UPDATE worker_job SET state = ?, lease_expires_at = NULL, decided_by = ?, \
-               decided_at = ?, finished_at = ?, updated_at = ? \
+               decided_at = ?, finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ?",
         )
         .bind(outcome)
@@ -446,7 +446,7 @@ async fn merge_job(
         });
         sqlx::query(
             "UPDATE worker_job SET state = 'queued', payload_json = ?, decided_by = ?, \
-               decided_at = ?, queued_at = ?, updated_at = ? \
+               decided_at = ?, queued_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ? AND state = 'pending'",
         )
         .bind(payload.to_string())
@@ -498,7 +498,7 @@ async fn merge_job(
     .rows_affected();
     sqlx::query(
         "UPDATE worker_job SET state = 'merged', merged_into = ?, decided_by = ?, \
-           decided_at = ?, finished_at = ?, updated_at = ? \
+           decided_at = ?, finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
          WHERE id = ? AND state = 'pending'",
     )
     .bind(into.to_string())

@@ -165,6 +165,90 @@ async fn a_job_lists_its_standing_requests_and_counts_the_withdrawn() {
     assert_eq!(summary["withdrawn_requests"], 3);
 }
 
+/// Dates jobs ahead of the clock, which is what a job is to a writer that
+/// read the clock before a write that went ahead of it, or in the same
+/// millisecond as it.
+async fn date_ahead(fx: &Jobs, jobs: &[&String]) -> i64 {
+    let dated = now_ms() + 60_000;
+    for job in jobs {
+        sqlx::query("UPDATE worker_job SET updated_at = ? WHERE id = ?")
+            .bind(dated)
+            .bind(job.as_str())
+            .execute(fx.state.db.pool())
+            .await
+            .unwrap();
+    }
+    dated
+}
+
+#[tokio::test]
+async fn a_decision_and_a_claim_date_a_job_past_the_date_it_had() {
+    let fx = jobs_fixture().await;
+    let refused = fx.asked(group(1)).await;
+    let queued = fx.queued(2).await;
+    let dated = date_ahead(&fx, &[&refused, &queued]).await;
+
+    let ended = fx
+        .decide(&refused, "refuse", None)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(ended["state"], "refused");
+    assert!(ended["updated_at"].as_i64().unwrap() > dated);
+
+    let claimed = send_json(
+        &fx.router,
+        "POST",
+        "/api/v2/worker/jobs/claim",
+        &fx.worker_token,
+        Some(serde_json::json!({"kinds": ["acquire.release"], "wait_seconds": 0})),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert_eq!(claimed["jobs"][0]["job_id"], queued.as_str());
+    assert!(fx.job(&queued).await["updated_at"].as_i64().unwrap() > dated);
+}
+
+/// The two transitions above are tried; the others are held to the same
+/// rule by their text, so a write added later cannot date a job plainly.
+#[test]
+fn every_statement_that_writes_a_job_dates_it_forward() {
+    fn sources(directory: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let mut writes = 0;
+    let mut undated = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (at, _) in text.match_indices("UPDATE worker_job SET") {
+            writes += 1;
+            let statement = &text[at..];
+            let set = &statement[..statement.find("WHERE").unwrap_or(statement.len())];
+            if !set.contains("updated_at = MAX(updated_at + 1, ?") {
+                let line = text[..at].matches('\n').count() + 1;
+                undated.push(format!("{}:{line}", file.display()));
+            }
+        }
+    }
+    // Twenty when this was written; fewer means the search no longer finds
+    // them, not that there are none.
+    assert!(writes >= 20, "only {writes} writes of a job were found");
+    assert!(undated.is_empty(), "written without its date: {undated:?}");
+}
+
 async fn delete_account(fx: &Jobs, username: &str) {
     send_json(
         &fx.router,
@@ -203,17 +287,7 @@ async fn deleting_an_account_abandons_the_jobs_only_it_kept_alive() {
     .await;
     assert_eq!(claimed["jobs"][0]["job_id"], started.as_str());
 
-    // Dated ahead of the clock, which is what a job last written in this
-    // very millisecond is to a removal that reads the clock no later.
-    let dated = now_ms() + 60_000;
-    for job in [&shared, &alone] {
-        sqlx::query("UPDATE worker_job SET updated_at = ? WHERE id = ?")
-            .bind(dated)
-            .bind(job)
-            .execute(fx.state.db.pool())
-            .await
-            .unwrap();
-    }
+    let dated = date_ahead(&fx, &[&shared, &alone]).await;
     delete_account(&fx, "jobs-listener").await;
 
     let ended = fx.job(&alone).await;

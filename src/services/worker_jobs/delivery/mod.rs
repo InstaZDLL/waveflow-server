@@ -353,7 +353,7 @@ impl DomainServices {
         // The attempt's first session moves the job on: `importing`, in #503's
         // words. One a previous attempt left for the cleanup does not.
         let moved = sqlx::query(
-            "UPDATE worker_job SET state = 'delivering', updated_at = ? \
+            "UPDATE worker_job SET state = 'delivering', updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ? AND state = 'claimed' \
                AND EXISTS (SELECT 1 FROM worker_upload_session \
                            WHERE job_id = ? AND attempt_id = ? AND closed_at IS NULL)",

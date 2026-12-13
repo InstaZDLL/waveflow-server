@@ -161,7 +161,7 @@ impl DomainServices {
                 });
                 sqlx::query(
                     "UPDATE worker_job SET state = 'queued', payload_json = ?, decided_at = ?, \
-                       queued_at = ?, updated_at = ? \
+                       queued_at = ?, updated_at = MAX(updated_at + 1, ?) \
                      WHERE id = ? AND state = 'pending'",
                 )
                 .bind(payload.to_string())
@@ -185,7 +185,7 @@ impl DomainServices {
             Err(reason) => {
                 sqlx::query(
                     "UPDATE worker_job SET state = 'refused', error_code = ?, decided_at = ?, \
-                       finished_at = ?, updated_at = ? \
+                       finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
                      WHERE id = ? AND state = 'pending'",
                 )
                 .bind(reason)

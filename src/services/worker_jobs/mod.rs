@@ -18,6 +18,16 @@
 //! - **The sweep** (`sweep`): a lease that ran out, an attempt past its limit,
 //!   the files of an attempt that ended, the publications waiting and the
 //!   jobs a library approves on its own.
+//!
+//! **A job's date only grows.** Every statement that writes a job dates it
+//! `MAX(updated_at + 1, now)`, never plainly `now`: a writer reads the clock
+//! before it waits for the writer's turn, and two writes can fall in one
+//! millisecond. A client holds several readings of a job taken a moment apart
+//! and tells the later one by this date, so it must be one no write moves
+//! back or leaves where it was. A new statement does the same, and a test
+//! reads the sources to hold it to that. What a job shows of other rows is
+//! not dated by it: who asked, which the two counts of requests tell, and
+//! the worker's name, which nothing does.
 
 use super::*;
 use crate::storage::database::worker_jobs::{

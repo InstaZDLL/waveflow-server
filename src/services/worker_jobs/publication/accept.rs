@@ -116,7 +116,7 @@ impl DomainServices {
         }
         sqlx::query(
             "UPDATE worker_job SET state = 'publishing', reported_attempt_id = ?, report_json = ?, \
-               lease_expires_at = NULL, error_code = NULL, error_detail = ?, updated_at = ? \
+               lease_expires_at = NULL, error_code = NULL, error_detail = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ? AND state IN ('claimed', 'delivering')",
         )
         .bind(attempt_id.to_string())

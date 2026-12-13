@@ -162,7 +162,7 @@ pub async fn end_attempt(
            lease_expires_at = NULL, progress_phase = NULL, progress_bytes = NULL, \
            progress_total = NULL, \
            finished_at = CASE WHEN ? THEN ? ELSE NULL END, \
-           updated_at = ? \
+           updated_at = MAX(updated_at + 1, ?) \
          WHERE id = ?",
     )
     .bind(expired)
@@ -254,7 +254,7 @@ pub async fn fail_timed_out(
 ) -> Result<(), sqlx::Error> {
     let changed = sqlx::query(
         "UPDATE worker_job SET state = 'failed', error_code = 'timed_out', \
-           lease_expires_at = NULL, finished_at = ?, updated_at = ? \
+           lease_expires_at = NULL, finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
          WHERE id = ? AND state IN ('claimed', 'delivering')",
     )
     .bind(now_ms)
