@@ -1045,8 +1045,37 @@ the request names its edition. *Workers in this library*: one tick for each
 thing a worker declared, none ticked until somebody does; a release job needs
 both "Fetch albums and other releases" and "Deliver files to this library".
 And the jobs: approved with the edition to fetch, refused, stopped, and for a
-publication that stopped, tried again or abandoned. Members cannot ask from
-the web client yet; a request is made through `POST /api/v2/requests`.
+publication that stopped, tried again or abandoned.
+
+**Where a member asks.** On the Search page of the web client, once all of
+this is true of the active library: asking for records is not off; the
+library accepts uploads, since a worker's files arrive as a member's do; and
+a worker that is enabled and has said `hello` under its current token is
+granted both "Fetch albums and other releases" and "Deliver files to this
+library", and declares both. Until then nothing is shown: a request would
+wait for a worker nobody registered, or end in a delivery the server refuses.
+
+A search then ends with a section, *Not in your library?*. MusicBrainz is
+searched for a record by its title, and by its artist to narrow it: the title
+starts as what the member searched the library for, and nothing is sent until
+they press the button. The records the library does not seem to hold each
+have a *Request* button, which takes a note for whoever decides. "Seem to" is
+a comparison of names, the title and one artist credit containing the other,
+so a record set aside that way is said to be and can be listed all the same.
+The request names the record and not an edition: the edition is chosen at
+approval.
+
+*My requests*, in the rail, lists what the member asked for in every library,
+where each request stands, what was delivered and why one ended; a request
+still under way is withdrawn there. The entry is shown where something can be
+asked for, and to anybody who has asked before.
+
+When no worker that could fetch a record has called the server in the last
+five minutes, the section says that a request will wait: a worker at work
+calls far more often than that, so the line means it is stopped or cannot
+reach the server. A restart of the server forgets who called, so every worker
+reads as offline until it calls again, which a waiting one does within thirty
+seconds; the page asks again every minute.
 
 **Approving reads MusicBrainz.** Approving a job that fetches a record names
 its edition, and the server reads that edition from MusicBrainz to check it

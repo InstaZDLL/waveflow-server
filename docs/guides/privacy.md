@@ -219,7 +219,9 @@ Nothing else runs at boot, at scan time or on a timer.
 
 A search is the one place where words a person typed leave the server. They
 go to MusicBrainz as a query and nowhere else, and the server keeps no record
-of them. They reach the server in the address of the request, so a reverse
+of them. The web client sends a member's search there only when the member
+presses the button that asks for it under the library's own results, never as
+they type. They reach the server in the address of the request, so a reverse
 proxy in front of it holds them in its access log if it keeps one.
 
 The User-Agent is `WaveFlowServer/<version> ( https://github.com/InstaZDLL/waveflow-server )`,
