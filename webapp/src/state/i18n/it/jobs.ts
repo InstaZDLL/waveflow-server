@@ -100,11 +100,10 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.incomplete":
     "Alcune richieste non sono state lette. Qui sotto può mancare una richiesta da decidere o una pubblicazione ferma.",
   "jobs.older": "Richieste precedenti",
-  "jobs.actionFailed": "Non è stato possibile. L’elenco è stato riletto.",
+  "jobs.actionFailed": "Non è stato possibile.",
   "jobs.catalogueDown":
     "MusicBrainz non può essere interrogato in questo momento. Riprova tra poco.",
-  "jobs.changed":
-    "Questa richiesta era già cambiata. L’elenco è stato riletto.",
+  "jobs.changed": "Questa richiesta era già cambiata.",
   "jobs.abandonRunning":
     "I suoi file sono ancora in fase di ritiro. L’elenco dirà quando sarà finito.",
   "jobs.abandonAgain":
@@ -126,6 +125,6 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.refused":
     "Questa edizione non può essere recuperata così com’è elencata.",
   "jobs.edition.conflict":
-    "Non è stato possibile approvare questa edizione: la richiesta è cambiata nel frattempo, oppure un’altra richiesta indica già questa edizione. L’elenco è stato riletto.",
+    "Non è stato possibile approvare questa edizione: la richiesta è cambiata nel frattempo, oppure un’altra richiesta indica già questa edizione.",
   "jobs.edition.approve": "Approva con questa edizione",
 };

@@ -97,11 +97,10 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.incomplete":
     "一部のリクエストを読み込めませんでした。判断待ちのリクエストや停止中の公開処理が、下の一覧に表示されていない可能性があります。",
   "jobs.older": "以前のリクエスト",
-  "jobs.actionFailed": "実行できませんでした。一覧を読み込み直しました。",
+  "jobs.actionFailed": "実行できませんでした。",
   "jobs.catalogueDown":
     "現在 MusicBrainz に問い合わせできません。しばらくしてからもう一度お試しください。",
-  "jobs.changed":
-    "このリクエストはすでに状態が変わっていました。一覧を読み込み直しました。",
+  "jobs.changed": "このリクエストはすでに状態が変わっていました。",
   "jobs.abandonRunning":
     "ファイルを取り消している最中です。完了すると一覧に反映されます。",
   "jobs.abandonAgain":
@@ -123,6 +122,6 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.refused":
     "このエディションは、登録されている内容のままでは取得できません。",
   "jobs.edition.conflict":
-    "このエディションは承認できませんでした。その間にリクエストが変わったか、別のリクエストがすでにこのエディションを指定しています。一覧を読み込み直しました。",
+    "このエディションは承認できませんでした。その間にリクエストが変わったか、別のリクエストがすでにこのエディションを指定しています。",
   "jobs.edition.approve": "このエディションで承認",
 };

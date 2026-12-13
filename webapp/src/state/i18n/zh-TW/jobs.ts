@@ -86,9 +86,9 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.incomplete":
     "部分請求無法讀取。下方清單可能缺少待決定的請求或已停止的發布。",
   "jobs.older": "更早的請求",
-  "jobs.actionFailed": "無法完成此操作。清單已重新讀取。",
+  "jobs.actionFailed": "無法完成此操作。",
   "jobs.catalogueDown": "目前無法查詢 MusicBrainz。請稍後再試。",
-  "jobs.changed": "此請求的狀態已發生變化。清單已重新讀取。",
+  "jobs.changed": "此請求的狀態已發生變化。",
   "jobs.abandonRunning": "仍在收回它的檔案。完成後清單會顯示。",
   "jobs.abandonAgain": "這次未能完全放棄。請再次放棄。",
   "jobs.namedEditionRefused":
@@ -105,6 +105,6 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.unknown": "MusicBrainz 中沒有該發行。",
   "jobs.edition.refused": "此版本無法依其所列內容取得。",
   "jobs.edition.conflict":
-    "無法核准此版本：請求在此期間已發生變化，或已有其他請求指定了此版本。清單已重新讀取。",
+    "無法核准此版本：請求在此期間已發生變化，或已有其他請求指定了此版本。",
   "jobs.edition.approve": "以此版本核准",
 };

@@ -24,11 +24,10 @@ const UNKNOWN = "9f1c2b7e-5a4d-4c3b-8e2f-0a1b2c3d4e5f";
 
 /** What a dialog says of an approval answered 409. */
 const CONFLICT =
-  "This edition could not be approved: the request changed meanwhile, or another request already names this edition. The list has been read again.";
+  "This edition could not be approved: the request changed meanwhile, or another request already names this edition.";
 
 /** What the page says of a job that was no longer to decide. */
-const MOVED_ON =
-  "This request had already moved on. The list has been read again.";
+const MOVED_ON = "This request had already moved on.";
 
 /** How often the lists are read again while they are on screen. */
 const ONE_REFRESH_MS = 15_000;
@@ -299,7 +298,7 @@ test("approves a named edition at once, and asks twice before ending a job", asy
   await stop.click();
   await stop.click();
   await expect(page.locator(".jobs-review > .error")).toHaveText(
-    "This request had already moved on. The list has been read again.",
+    "This request had already moved on.",
   );
   await expect(running.locator(".badge")).toHaveText("Done");
 
@@ -594,9 +593,7 @@ test("says what became of an approval whose dialog the list took away", async ({
   await expect(review.getByRole("alert")).toHaveCount(0);
 
   answer();
-  await expect(review.getByRole("alert")).toHaveText(
-    "That could not be done. The list has been read again.",
-  );
+  await expect(review.getByRole("alert")).toHaveText("That could not be done.");
 });
 
 /**

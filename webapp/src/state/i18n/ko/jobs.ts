@@ -91,10 +91,10 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.incomplete":
     "일부 요청을 읽지 못했습니다. 아래 목록에 결정이 필요한 요청이나 중단된 게시가 빠져 있을 수 있습니다.",
   "jobs.older": "이전 요청",
-  "jobs.actionFailed": "수행하지 못했습니다. 목록을 다시 읽었습니다.",
+  "jobs.actionFailed": "수행하지 못했습니다.",
   "jobs.catalogueDown":
     "지금은 MusicBrainz에 문의할 수 없습니다. 잠시 후 다시 시도하세요.",
-  "jobs.changed": "이 요청은 이미 상태가 바뀌었습니다. 목록을 다시 읽었습니다.",
+  "jobs.changed": "이 요청은 이미 상태가 바뀌었습니다.",
   "jobs.abandonRunning":
     "파일을 아직 회수하는 중입니다. 끝나면 목록에 표시됩니다.",
   "jobs.abandonAgain": "이번에는 끝까지 포기하지 못했습니다. 다시 포기하세요.",
@@ -114,6 +114,6 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.unknown": "MusicBrainz에 해당 릴리스가 없습니다.",
   "jobs.edition.refused": "이 에디션은 등록된 그대로는 가져올 수 없습니다.",
   "jobs.edition.conflict":
-    "이 에디션을 승인하지 못했습니다. 그동안 요청이 바뀌었거나 다른 요청이 이미 이 에디션을 지정하고 있습니다. 목록을 다시 읽었습니다.",
+    "이 에디션을 승인하지 못했습니다. 그동안 요청이 바뀌었거나 다른 요청이 이미 이 에디션을 지정하고 있습니다.",
   "jobs.edition.approve": "이 에디션으로 승인",
 };

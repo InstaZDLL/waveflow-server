@@ -94,11 +94,10 @@ export const jobs = {
   "jobs.incomplete":
     "Some requests could not be read. The lists below may be missing a request to decide or a publication that stopped.",
   "jobs.older": "Older requests",
-  "jobs.actionFailed": "That could not be done. The list has been read again.",
+  "jobs.actionFailed": "That could not be done.",
   "jobs.catalogueDown":
     "MusicBrainz cannot be asked right now. Try again in a moment.",
-  "jobs.changed":
-    "This request had already moved on. The list has been read again.",
+  "jobs.changed": "This request had already moved on.",
   "jobs.abandonRunning":
     "Its files are still being taken back. The list will say when it is over.",
   "jobs.abandonAgain":
@@ -119,6 +118,6 @@ export const jobs = {
   "jobs.edition.unknown": "MusicBrainz knows no such release.",
   "jobs.edition.refused": "This edition cannot be fetched as it is listed.",
   "jobs.edition.conflict":
-    "This edition could not be approved: the request changed meanwhile, or another request already names this edition. The list has been read again.",
+    "This edition could not be approved: the request changed meanwhile, or another request already names this edition.",
   "jobs.edition.approve": "Approve with this edition",
 };
