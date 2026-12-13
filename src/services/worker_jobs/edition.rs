@@ -33,8 +33,12 @@ impl DomainServices {
     ) -> Result<ReleaseEdition, JobError> {
         let musicbrainz = self.musicbrainz();
         let mbid = release_mbid.to_string();
-        let asked = musicbrainz.release(&mbid);
-        let Ok(answer) = tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, asked).await else {
+        // In a task of its own, which runs to its end whatever becomes of
+        // the caller: the pacer hands a turn out when it is asked and never
+        // takes one back, so a lookup given up on while it waited would leave
+        // its turn unused and every later caller one turn further away.
+        let asked = tokio::spawn(async move { musicbrainz.release(&mbid).await });
+        let Ok(Ok(answer)) = tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, asked).await else {
             return Err(JobError::CatalogueUnavailable);
         };
         let release = match answer {
@@ -118,6 +122,29 @@ pub(super) fn edition_of(
     if in_group != Some(group) {
         return Err(JobError::EditionNotInGroup);
     }
+    let artist: String = release
+        .artist_credit
+        .iter()
+        .map(|credit| {
+            format!(
+                "{}{}",
+                credit.name,
+                credit.joinphrase.as_deref().unwrap_or("")
+            )
+        })
+        .collect();
+    Ok(validated_edition(&ReleaseEdition {
+        release_mbid,
+        title: clipped(&release.title, TEXT_MAX_CHARS),
+        artist: clipped(&artist, TEXT_MAX_CHARS),
+        tracks: tracklist(release)?,
+    })?)
+}
+
+/// The tracks `release` lists, medium by medium, as an edition freezes them.
+/// A track without a recording, or a list past the bound, is no tracklist an
+/// edition can be frozen from.
+fn tracklist(release: &Release) -> Result<Vec<ReleaseTrack>, JobError> {
     let mut tracks = Vec::new();
     for (medium_index, medium) in release.media.iter().enumerate() {
         let disc = medium.position.unwrap_or(medium_index as i64 + 1);
@@ -139,34 +166,18 @@ pub(super) fn edition_of(
             });
         }
     }
-    let artist: String = release
-        .artist_credit
-        .iter()
-        .map(|credit| {
-            format!(
-                "{}{}",
-                credit.name,
-                credit.joinphrase.as_deref().unwrap_or("")
-            )
-        })
-        .collect();
-    Ok(validated_edition(&ReleaseEdition {
-        release_mbid,
-        title: clipped(&release.title, TEXT_MAX_CHARS),
-        artist: clipped(&artist, TEXT_MAX_CHARS),
-        tracks,
-    })?)
+    Ok(tracks)
 }
 
 /// An identifier MusicBrainz answered. One that does not parse is an answer
 /// the server cannot act on, as if the service had not been reached.
-fn parse_mbid(value: &str) -> Result<Uuid, JobError> {
+pub(super) fn parse_mbid(value: &str) -> Result<Uuid, JobError> {
     value.parse().map_err(|_| JobError::CatalogueUnavailable)
 }
 
 /// A text MusicBrainz answered, made one line and cut to `max` characters, so
 /// a long title shortens the display rather than refusing the approval.
-fn clipped(value: &str, max: usize) -> String {
+pub(super) fn clipped(value: &str, max: usize) -> String {
     let line: String = value
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

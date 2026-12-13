@@ -45,9 +45,9 @@ The server never turns a request it receives into a request of its own, with
 five exceptions: an administrator subscribing to a podcast, or asking for an
 episode, which an operator switches on; an account setting a radio
 station's image, which an operator can switch off; a member browsing the radio
-directory, which an operator switches on; a library's owner or manager
-approving a worker's job, which reads one release from MusicBrainz and which
-an operator switches on; and a sign-in through an
+directory, which an operator switches on; a member looking a record up, or a
+library's owner or manager approving a worker's job, which ask MusicBrainz
+and which an operator switches on; and a sign-in through an
 identity provider, which an operator switches on, and which asks that
 provider to vouch for the person signing in — all five below (the last under
 [Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
@@ -200,16 +200,27 @@ through it whichever switch built it. RFC-032's enrichment, which
 `WAVEFLOW_MUSICBRAINZ` alone governs, sends nothing yet. With both off, an
 approval sends nothing and answers that MusicBrainz is unavailable.
 
-**When.** Only when a library's owner or a manager approves a job that fetches
-a record, and once per approval. Nothing runs at boot, at scan time or on a
-timer, and a caller who may not decide the job is refused before anything is
-sent.
+**When.** When a library's owner or a manager approves a job that fetches a
+record, once per approval; and when somebody looks a record up, to choose the
+edition a job is approved with or, where a library lets releases be asked
+for, to find the record to ask for. A caller who may neither decide a job nor
+ask for a release is refused before anything is sent. One case needs nobody:
+a library whose policy is `auto` approves on its own a request that names its
+edition, so the server reads that edition when the request arrives, and asks
+again every fifteen seconds for as long as MusicBrainz has not answered.
+Nothing else runs at boot, at scan time or on a timer.
 
-**What.** One request, with no credential:
+**What.** With no credential:
 
 | Host | Request | Sent |
 | --- | --- | --- |
-| `musicbrainz.org` | `GET /ws/2/release/{mbid}` | The MusicBrainz identifier of the edition approved, and the fields asked for with it |
+| `musicbrainz.org` | `GET /ws/2/release/{mbid}` | The MusicBrainz identifier of the edition approved or looked at, and the fields asked for with it |
+| `musicbrainz.org` | `GET /ws/2/release?query=…` | The title and the artist searched for: what the person typed, or what the request being approved gave. Sent a second time as loose words when the exact phrase finds nothing |
+
+A search is the one place where words a person typed leave the server. They
+go to MusicBrainz as a query and nowhere else, and the server keeps no record
+of them. They reach the server in the address of the request, so a reverse
+proxy in front of it holds them in its access log if it keeps one.
 
 The User-Agent is `WaveFlowServer/<version> ( https://github.com/InstaZDLL/waveflow-server )`,
 as MusicBrainz asks; nothing in it names the instance, the library or the

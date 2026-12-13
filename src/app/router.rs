@@ -120,6 +120,11 @@ pub fn app(config: &Config, state: AppState) -> Router {
             state.clone(),
             config.request_timeout,
         ))
+        // And the catalogue search, which asks it too (RFC-033).
+        .merge(api::catalogue_search_router(
+            state.clone(),
+            config.request_timeout,
+        ))
         // So does a worker's claim, which may wait for a job (RFC-033).
         .merge(api::worker_claim_router(
             state.clone(),

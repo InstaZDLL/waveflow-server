@@ -6,6 +6,7 @@ import { clients } from "./clients";
 import { common } from "./common";
 import { folders } from "./folders";
 import { identity } from "./identity";
+import { jobs } from "./jobs";
 import { library } from "./library";
 import { login } from "./login";
 import { nav } from "./nav";
@@ -40,4 +41,5 @@ export const ja: Record<TranslationKey, TranslationValue> = {
   ...smart,
   ...podcasts,
   ...workers,
+  ...jobs,
 };

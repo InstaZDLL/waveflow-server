@@ -406,7 +406,7 @@ impl DomainServices {
         .await?;
         sqlx::query(
             "UPDATE worker_job SET state = 'succeeded', publication_blocked = NULL, \
-               publication_blocked_at = NULL, finished_at = ?, updated_at = ? \
+               publication_blocked_at = NULL, finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ? AND state = 'publishing'",
         )
         .bind(now)
@@ -450,7 +450,7 @@ impl DomainServices {
         let mut tx = self.db.begin_write(&_writer).await?;
         let marked = sqlx::query(
             "UPDATE worker_job SET publication_blocked = ?1, publication_blocked_at = ?2, \
-               updated_at = ?2 \
+               updated_at = MAX(updated_at + 1, ?2) \
              WHERE id = ?3 AND state = 'publishing' AND publication_blocked IS NOT ?1",
         )
         .bind(blocked.code())

@@ -84,6 +84,10 @@ pub enum ApiError {
     /// since (RFC-033 decision 8): nothing was written, and the client reads
     /// the queue again before deciding what to write.
     QueueRevisionMoved,
+    /// A write of a worker's grant named the grant it replaces, and the
+    /// grant has moved since (RFC-033 decision 3): nothing was written, and
+    /// the client reads the worker again and makes its change on that.
+    WorkerGrantMoved,
     /// A job operation refused for a reason of its own (RFC-033 decisions 4
     /// and 5), each with its own code so a worker or a client can act on it.
     Job(JobRefusal),
@@ -256,6 +260,11 @@ impl IntoResponse for ApiError {
                 "queue_revision_moved",
                 "The queue changed since the revision this write names; read it again",
             ),
+            Self::WorkerGrantMoved => (
+                StatusCode::PRECONDITION_FAILED,
+                "worker_grant_moved",
+                "The grant changed since the one this write names; read it again",
+            ),
             Self::DirectoryBudgetSpent => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "radio_directory_budget_spent",
@@ -376,6 +385,7 @@ pub(super) fn service_error(error: crate::services::ServiceError) -> ApiError {
         ServiceError::Busy => ApiError::TooManyRequests,
         ServiceError::RoleManagedByProvider => ApiError::RoleManagedByProvider,
         ServiceError::QueueRevisionMoved => ApiError::QueueRevisionMoved,
+        ServiceError::WorkerGrantMoved => ApiError::WorkerGrantMoved,
         ServiceError::Unavailable => ApiError::Unavailable,
         ServiceError::Database(error) => db_error(error),
         ServiceError::Security(error) => {

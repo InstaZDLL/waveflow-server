@@ -75,6 +75,17 @@ export {
   search,
   setArtistImage,
 } from "./catalog";
+export type {
+  CatalogueEdition,
+  CatalogueRelease,
+  CatalogueReleaseGroup,
+  CatalogueSearch,
+} from "./catalog-search";
+export {
+  getCatalogueRelease,
+  pastedRelease,
+  searchCatalogueReleases,
+} from "./catalog-search";
 export type { SessionUser, WebSession } from "./client";
 export {
   ApiError,
@@ -132,6 +143,31 @@ export {
   UNFILED,
   updateFolder,
 } from "./folders";
+export type {
+  Job,
+  JobDelivery,
+  JobPage,
+  JobPolicy,
+  JobPolicyValue,
+  JobRequest,
+  JobState,
+  LibraryWorker,
+  ReleaseEdition,
+  ReleaseTrack,
+} from "./jobs";
+export {
+  abandonJobPublication,
+  approveLibraryJob,
+  cancelLibraryJob,
+  getJobPolicies,
+  grantLibraryWorker,
+  JOB_PAGE,
+  listLibraryJobs,
+  listLibraryWorkers,
+  putJobPolicies,
+  refuseLibraryJob,
+  retryJobPublication,
+} from "./jobs";
 export type {
   Library,
   LibraryEvent,

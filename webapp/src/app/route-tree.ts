@@ -33,6 +33,7 @@ import {
   maintenanceRoute,
   missingRoute,
   qualityRoute,
+  requestsRoute,
 } from "./routes/maintenance";
 import {
   authedRoute,
@@ -73,6 +74,7 @@ export const routeTree = rootRoute.addChildren([
       attentionRoute,
       missingRoute,
       qualityRoute,
+      requestsRoute,
     ]),
     legacyAttentionRoute,
     legacyMissingRoute,

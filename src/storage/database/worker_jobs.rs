@@ -162,7 +162,7 @@ pub async fn end_attempt(
            lease_expires_at = NULL, progress_phase = NULL, progress_bytes = NULL, \
            progress_total = NULL, \
            finished_at = CASE WHEN ? THEN ? ELSE NULL END, \
-           updated_at = ? \
+           updated_at = MAX(updated_at + 1, ?) \
          WHERE id = ?",
     )
     .bind(expired)
@@ -254,7 +254,7 @@ pub async fn fail_timed_out(
 ) -> Result<(), sqlx::Error> {
     let changed = sqlx::query(
         "UPDATE worker_job SET state = 'failed', error_code = 'timed_out', \
-           lease_expires_at = NULL, finished_at = ?, updated_at = ? \
+           lease_expires_at = NULL, finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
          WHERE id = ? AND state IN ('claimed', 'delivering')",
     )
     .bind(now_ms)
@@ -280,6 +280,9 @@ pub async fn fail_timed_out(
 /// Cancels a job left without a standing request before any worker first
 /// claimed it, and says whether it did. A job claimed once runs on for the
 /// library, as does one with a request still standing.
+/// The job is dated past the date it had, whatever the clock the caller read:
+/// the request that left changed who asked without moving that date, and the
+/// cancelled job must not look older than the one that was waiting.
 pub async fn abandon_if_unrequested(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     job_id: Uuid,
@@ -288,7 +291,8 @@ pub async fn abandon_if_unrequested(
     now_ms: i64,
 ) -> Result<bool, sqlx::Error> {
     let abandoned = sqlx::query(
-        "UPDATE worker_job SET state = 'cancelled', finished_at = ?, updated_at = ? \
+        "UPDATE worker_job SET state = 'cancelled', finished_at = ?, \
+           updated_at = MAX(updated_at + 1, ?) \
          WHERE id = ? AND state IN ('pending', 'queued') AND first_claimed_at IS NULL \
            AND NOT EXISTS (SELECT 1 FROM worker_request \
                            WHERE job_id = worker_job.id AND withdrawn_at IS NULL)",

@@ -1929,7 +1929,7 @@ cannot see.
 |---|---|
 | `GET /api/v2/libraries/{library_id}/workers` | every registered worker, with what it `declared` in its last `hello`, what this library `granted` it, and what is `in_force`: both, the worker enabled |
 | `GET /api/v2/libraries/{library_id}/workers/{worker_id}` | one of them |
-| `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` | `capabilities`: `catalog:read`, `audio:read`, `library:deliver`, `request:create`, `job:<kind>`; an empty list withdraws the grant |
+| `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` | `capabilities`: `catalog:read`, `audio:read`, `library:deliver`, `request:create`, `job:<kind>`; an empty list withdraws the grant. Optional `expected`: the `granted` the caller read, or **412** and nothing written |
 | `GET /api/v2/libraries/{library_id}/job-policies` | the policy of each kind this release offers |
 | `PUT /api/v2/libraries/{library_id}/job-policies` | `policies`: `[{"kind": "acquire.release", "policy": "manual"}]`; a kind left out keeps its own |
 
@@ -1937,7 +1937,14 @@ A capability is in force only when the worker declared it in its last `hello`
 under its current token, the library grants it, and the worker is enabled;
 every call a worker makes checks all three again. Narrowing or withdrawing a
 grant ends at once the attempts the worker holds there on what it no longer
-covers. A policy is `off`, where nobody can ask for the kind, `manual`,
+covers. The grant is replaced whole: a client that changes one capability
+sends the others back as it read them, and would hand back one that another
+manager took away in between. So it sends what it read as `expected`, the
+worker's `granted`, compared as a set with the grant as it stands in the
+transaction that writes: when the two differ the answer is **412**
+(`worker_grant_moved`), nothing is written, and the client reads the worker
+again and makes its change on that. A body without `expected` replaces the grant
+whatever it was. A policy is `off`, where nobody can ask for the kind, `manual`,
 where the owner or a manager approves each job, or `auto`, where the library
 approves on its own; every kind starts `off`. Under `auto`, a job whose
 request named its edition is queued as soon as the server has read that
@@ -1952,6 +1959,34 @@ the server refuses the job, with `error_code` `edition_unknown` or
 `edition_not_in_group`. Turning a kind to `auto` approves, the same way, the
 jobs already waiting that name their edition. This release offers one kind,
 `acquire.release`. Grants and policy changes are in the audit trail.
+
+#### Looking a record up
+
+A record is asked for by its MusicBrainz release group, and approved with one
+edition of it. Both are looked up through the server, which asks MusicBrainz
+with its own client: the answer is the same whichever worker will fetch the
+record, and no worker is asked anything.
+
+| Route | Effect |
+|---|---|
+| `GET /api/v2/catalog-search/releases` | `q`, a title of up to 200 characters; optionally `artist`, `release_group` to keep the editions of one group, and `limit` from 1 to 25. Answers `releases` in MusicBrainz's order: `release_mbid`, `title`, `artist`, `date`, `country`, `status`, `track_count`, and its `release_group` (`release_group_mbid`, `title`, `primary_type`, `secondary_types`, `first_release_date`) |
+| `GET /api/v2/catalog-search/releases/{release_mbid}` | one edition, the same fields and its `tracks` as an approval would freeze them: `track_mbid`, `recording_mbid`, `disc`, `position`, `title`, `length_ms` |
+
+The search is open to a member of a library where releases can be asked for,
+and to an owner or a manager of any library, who may have an edition to
+choose; anybody else is answered **404** and nothing is sent. MusicBrainz
+allows one request every 1.1 seconds for the whole server, shared with
+approvals, so one search runs at a time for an account and a second waits
+for the first. A search goes to its end once it has started, even if the
+request that asked is closed, and holds the account's turn until then:
+closing a request does not make room for another. Search when the person
+has finished typing, not on every key. **503** `musicbrainz_unavailable`
+when MusicBrainz is off, cannot be reached, or has not answered within
+twenty seconds; **422** for an edition an approval would refuse, its
+tracklist empty or out of bounds, or filed under no release group. A search
+lists at most 25 releases, and a group with more editions than that does not
+show them all: an approval takes any `release_mbid` of the group, listed or
+not. There are no covers yet.
 
 #### Requests and jobs
 
@@ -1974,6 +2009,19 @@ two members asking for one record make two requests on one job.
 Both lists come a page at a time: `limit` from 1 to 200, 100 when absent, and
 the answer's `next_cursor` passed back as `cursor` for the next page, `null`
 on the last. A cursor the server did not hand out answers **422**.
+
+A client that reads one of a library's jobs several times a moment apart,
+from the list, from one state of it, from the job itself or from the answer
+to a decision, tells the later reading by the job's `updated_at`: every
+statement that writes a job moves it forward, never back and never by
+nothing. Who asked can change without the job being written, when a request
+joins it, or is withdrawn while another stands. Of two readings with the same
+`updated_at`, the later one has more requests ever made (the standing ones
+and `withdrawn_requests` together), or as many and more withdrawn. Two
+things neither tells. The worker a job names, renamed or deleted, changes in
+the next reading and dates nothing. And a job's trail of `events` can grow
+with nothing else of the job changing, as when a merge brings a job requests
+from members who had already asked it: the trail is read from the job itself.
 
 A request names a release group, and an edition when the member chose one. One
 naming the edition joins the live job for it, provided that job is for the
@@ -2229,6 +2277,7 @@ Native JSON errors use:
 | 409 | `worker_hello_required` | Say `hello` under the current worker token before claiming. |
 | 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
 | 412 | `queue_revision_moved` | `PUT /api/v2/queue` named a revision the queue has moved past: nothing was written. Read the queue again and decide what to write. |
+| 412 | `worker_grant_moved` | `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` named a grant that is no longer the library's: nothing was written. Read the worker again and make the change on what it is granted now. |
 | 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |
 | 429 | `request_limit_reached` | The member has as many live requests in the library as one may; wait for some to end. |
 | 409 | `share_address_missing` | Only inside Home Assistant, on a server with no `WAVEFLOW_PUBLIC_URL` (RFC-030): no share was made, since its link would have no address anyone outside the panel could open. Set the public URL, or create the share from the server's own address. |

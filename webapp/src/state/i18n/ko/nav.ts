@@ -37,6 +37,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.group.listen": "감상",
   "nav.missing": "누락된 파일",
   "nav.maintenance": "유지 관리",
+  "nav.requests": "요청",
   "nav.stats": "통계",
   "nav.podcasts": "팟캐스트",
   "notFound.title": "이곳은 조용하네요",

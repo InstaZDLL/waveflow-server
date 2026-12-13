@@ -20,7 +20,7 @@ impl DomainServices {
         let blocked = blocked_publication(&mut tx, actor_id, library_id, job_id).await?;
         sqlx::query(
             "UPDATE worker_job SET publication_blocked = NULL, publication_blocked_at = NULL, \
-               updated_at = ? \
+               updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ?",
         )
         .bind(now)
@@ -249,7 +249,7 @@ impl DomainServices {
         sqlx::query(
             "UPDATE worker_job SET state = 'failed', error_code = 'publication_abandoned', \
                error_detail = ?, publication_blocked = NULL, publication_blocked_at = NULL, \
-               decided_by = ?, decided_at = ?, finished_at = ?, updated_at = ? \
+               decided_by = ?, decided_at = ?, finished_at = ?, updated_at = MAX(updated_at + 1, ?) \
              WHERE id = ?",
         )
         .bind(&blocked)
