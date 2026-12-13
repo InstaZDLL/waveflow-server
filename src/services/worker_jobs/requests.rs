@@ -3,6 +3,7 @@
 //! withdraws their request, never the job.
 
 use super::grants::policy_of;
+use super::publication::delivery_of;
 use super::*;
 
 /// A request a member makes.
@@ -30,14 +31,18 @@ pub struct NewRequest {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct RequestJob {
     pub id: Uuid,
-    /// `pending` (awaiting a decision), `queued`, `claimed`, then how it
-    /// ended: `not_found`, `failed`, `refused`, `cancelled`, `expired`.
+    /// `pending` (awaiting a decision), `queued`, `claimed`, `delivering`,
+    /// `publishing`, then how it ended: `succeeded`, `not_found`, `failed`,
+    /// `refused`, `cancelled`, `expired`, `merged`.
     pub state: String,
     /// The edition frozen at approval, once there is one.
     pub release_mbid: Option<Uuid>,
     /// What a heartbeat last said the worker was doing.
     pub phase: Option<String>,
     pub error_code: Option<String>,
+    /// Once the worker's manifest was accepted: what it delivered of the
+    /// edition, "4 of 12" with the missing tracks named.
+    pub delivery: Option<JobDelivery>,
 }
 
 /// A page of a member's requests.
@@ -104,7 +109,8 @@ impl DomainServices {
         if member.is_none() {
             return Err(ServiceError::NotFound.into());
         }
-        if policy_of(&mut tx, library_id, &request.kind).await? == "off" {
+        let policy = policy_of(&mut tx, library_id, &request.kind).await?;
+        if policy == "off" {
             return Err(JobError::KindOff);
         }
         let live: i64 = sqlx::query_scalar(
@@ -253,6 +259,12 @@ impl DomainServices {
         .await?;
         let view = read_request(&mut tx, user_id, request_id).await?;
         tx.commit().await?;
+        drop(_writer);
+        // A library that approves on its own queues a job naming its edition
+        // as soon as the edition is read; the request is answered first.
+        if policy == "auto" && view.job.state == "pending" {
+            self.spawn_automatic_approvals();
+        }
         Ok(view)
     }
 
@@ -265,6 +277,7 @@ impl DomainServices {
         page: Page,
     ) -> Result<RequestPage, ServiceError> {
         let (after_at, after_id) = page.after_bounds();
+        let mut read = self.db.pool().begin().await?;
         let rows = sqlx::query(concat!(
             request_select!(),
             "WHERE r.user_id = ? \
@@ -279,13 +292,19 @@ impl DomainServices {
         .bind(after_at)
         .bind(after_id)
         .bind(page.limit + 1)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *read)
         .await?;
         let mut requests = rows
             .into_iter()
             .map(request_from_row)
             .collect::<Result<Vec<_>, _>>()?;
         let next_cursor = page.next(&mut requests, |request| (request.created_at, request.id));
+        // In the same read as the jobs' states, so a job never shows a
+        // manifest its state says was not accepted yet.
+        for request in &mut requests {
+            request.job.delivery = delivery_of(&mut read, request.job.id).await?;
+        }
+        read.commit().await?;
         Ok(RequestPage {
             requests,
             next_cursor,
@@ -373,10 +392,12 @@ async fn read_request(
     ))
     .bind(request_id.to_string())
     .bind(user_id.to_string())
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await?
     .ok_or(ServiceError::NotFound)?;
-    request_from_row(row)
+    let mut view = request_from_row(row)?;
+    view.job.delivery = delivery_of(connection, view.job.id).await?;
+    Ok(view)
 }
 
 pub(super) fn optional_id(value: Option<String>) -> Result<Option<Uuid>, ServiceError> {
@@ -401,6 +422,7 @@ fn request_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkerRequestView, S
             release_mbid: optional_id(row.try_get("job_release_mbid")?)?,
             phase: row.try_get("job_phase")?,
             error_code: row.try_get("job_error_code")?,
+            delivery: None,
         },
     })
 }

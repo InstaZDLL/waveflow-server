@@ -67,14 +67,16 @@ async fn a_row_that_never_came_from_a_scan_is_swept_only_if_it_predates_it() {
             .unwrap();
     }
 
-    // The scan that will do the sweeping, and the moment it began.
+    // The scan that will do the sweeping, and the moment it was asked for:
+    // its `started_at` is written once its walk is done, after a file
+    // received in the meantime, so the walk's bound is its creation.
     let sweeper = state
         .db
         .create_scan_job(library, Some(owner), "manual")
         .await
         .unwrap();
     state.db.start_scan_job(sweeper, 0, false).await.unwrap();
-    let started_at: i64 = sqlx::query_scalar("SELECT started_at FROM scan_job WHERE id=?")
+    let started_at: i64 = sqlx::query_scalar("SELECT created_at FROM scan_job WHERE id=?")
         .bind(sweeper.to_string())
         .fetch_one(state.db.pool())
         .await
@@ -83,9 +85,10 @@ async fn a_row_that_never_came_from_a_scan_is_swept_only_if_it_predates_it() {
     // Both rows lose their scan stamp — the state a received file is written
     // in — and are placed either side of the moment the walk began.
     sqlx::query(
-        "UPDATE track SET last_seen_scan_id=NULL, created_at=? \
+        "UPDATE track SET last_seen_scan_id=NULL, created_at=?, updated_at=? \
          WHERE library_id=? AND full_hash=?",
     )
+    .bind(started_at - 1)
     .bind(started_at - 1)
     .bind(library.to_string())
     .bind(format!("{:064x}", 0x9001))
@@ -93,9 +96,10 @@ async fn a_row_that_never_came_from_a_scan_is_swept_only_if_it_predates_it() {
     .await
     .unwrap();
     sqlx::query(
-        "UPDATE track SET last_seen_scan_id=NULL, created_at=? \
+        "UPDATE track SET last_seen_scan_id=NULL, created_at=?, updated_at=? \
          WHERE library_id=? AND full_hash=?",
     )
+    .bind(started_at + 1)
     .bind(started_at + 1)
     .bind(library.to_string())
     .bind(format!("{:064x}", 0x9002))
@@ -719,4 +723,70 @@ async fn a_cursor_at_the_watermark_is_acknowledged_even_with_the_feed_emptied() 
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_file_taken_for_a_moved_track_lands_on_the_row_written_at_its_path_since() {
+    let (_temp, config, state) = test_app().await;
+    let (owner, _token) = admin_with_api_token(&state, "relocated").await;
+    let music = config.data_dir.join("relocated");
+    std::fs::create_dir_all(&music).unwrap();
+    let library = state
+        .db
+        .create_library(
+            owner,
+            "Relocated",
+            &std::fs::canonicalize(&music).unwrap(),
+            LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    let scan = state
+        .db
+        .create_scan_job(library, Some(owner), "manual")
+        .await
+        .unwrap();
+    state.db.start_scan_job(scan, 2, false).await.unwrap();
+    // The track the walk took the file for, and the one written at the
+    // file's path since the walk looked: a publication's, a member's upload.
+    let mut elsewhere = catalog_input(1, "Nova Kern");
+    elsewhere.relative_path = "old/place.flac".into();
+    let mut arrived = catalog_input(1, "Nova Kern");
+    arrived.relative_path = "new/place.flac".into();
+    for input in [&elsewhere, &arrived] {
+        state
+            .db
+            .apply_catalog_track(library, scan, input, None, false)
+            .await
+            .unwrap();
+    }
+    let id_at = |path: &'static str| {
+        let pool = state.db.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT id FROM track WHERE library_id = ? AND relative_path = ?",
+            )
+            .bind(library.to_string())
+            .bind(path)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let (moving, landed) = (id_at("old/place.flac").await, id_at("new/place.flac").await);
+
+    // The batch still says: this file is that track, moved here.
+    let outcome = state
+        .db
+        .apply_catalog_track(library, scan, &arrived, Some(moving.parse().unwrap()), true)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        outcome,
+        waveflow_server::storage::catalog::ApplyOutcome::Updated
+    );
+    assert_eq!(id_at("new/place.flac").await, landed);
+    assert_eq!(id_at("old/place.flac").await, moving);
 }

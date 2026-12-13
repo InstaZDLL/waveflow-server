@@ -107,9 +107,6 @@ pub enum JobRefusal {
     /// `429 request_limit_reached`: as many live requests in the library as a
     /// member may have.
     RequestLimit,
-    /// `422 delivery_unavailable`: `succeeded` needs a manifest of delivered
-    /// files, which this release cannot read yet.
-    DeliveryUnavailable,
     /// `422 edition_not_in_group`: MusicBrainz files the edition under
     /// another release group than the one the request named.
     EditionNotInGroup,
@@ -296,11 +293,6 @@ impl IntoResponse for ApiError {
                     "request_limit_reached",
                     "Too many requests waiting in this library",
                 ),
-                JobRefusal::DeliveryUnavailable => (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "delivery_unavailable",
-                    "This server cannot take delivered files yet",
-                ),
                 JobRefusal::EditionNotInGroup => (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "edition_not_in_group",
@@ -349,7 +341,6 @@ pub(super) fn job_error(error: crate::services::JobError) -> ApiError {
         JobError::HelloRequired => ApiError::Job(JobRefusal::HelloRequired),
         JobError::KindOff => ApiError::Job(JobRefusal::KindOff),
         JobError::RequestLimit => ApiError::Job(JobRefusal::RequestLimit),
-        JobError::DeliveryUnavailable => ApiError::Job(JobRefusal::DeliveryUnavailable),
         JobError::EditionNotInGroup => ApiError::Job(JobRefusal::EditionNotInGroup),
         JobError::CatalogueUnavailable => ApiError::Job(JobRefusal::CatalogueUnavailable),
         JobError::DeliveryNotGranted => ApiError::Job(JobRefusal::DeliveryNotGranted),

@@ -115,6 +115,29 @@ pub enum ApplyOutcome {
     Added,
     Updated,
     Moved,
+    /// Not written: the path is reserved by a worker's publication (RFC-033
+    /// decision 6), which creates the track itself.
+    Reserved,
+}
+
+/// The final paths of `library_id` that a publishing job has reserved and no
+/// available track holds yet. A track already there is the library's, found
+/// before the job: the scan goes on updating it.
+async fn reserved_paths(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+) -> Result<std::collections::HashSet<String>, sqlx::Error> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT f.relative_path FROM worker_publication_file f \
+         JOIN worker_job j ON j.id = f.job_id \
+         WHERE j.library_id = ?1 AND j.state = 'publishing' AND f.relative_path IS NOT NULL \
+           AND NOT EXISTS (SELECT 1 FROM track t WHERE t.library_id = ?1 \
+                           AND t.relative_path = f.relative_path AND t.is_available = 1)",
+    )
+    .bind(library_id.to_string())
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(paths.into_iter().collect())
 }
 
 impl Database {
@@ -157,16 +180,44 @@ impl Database {
         // which applies it, or after it, in which case the decision's own pass
         // finds what this batch wrote.
         let decisions = credit_decisions(&mut tx, library_id).await?;
+        // Checked where the scan writes, under the gate, not where it walks
+        // (RFC-033 decision 6): a file a publication renamed into place is
+        // left to the publication's transaction, whenever this walk met it.
+        let reserved = reserved_paths(&mut tx, library_id).await?;
         let now = now_ms();
         let mut outcomes = Vec::with_capacity(applies.len());
         for apply in applies {
+            if reserved.contains(&apply.input.relative_path) {
+                outcomes.push(ApplyOutcome::Reserved);
+                continue;
+            }
+            // A track written at this path since the walk looked, by a
+            // publication or a member's upload: the same file, so its row.
+            // That holds for a file the walk took for another track's, moved
+            // here: the row at the path keeps its identity, and the one that
+            // was to move stays where it was, for the scan to settle.
+            let at_path: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM track WHERE library_id = ? AND relative_path = ?",
+            )
+            .bind(library_id.to_string())
+            .bind(&apply.input.relative_path)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let since = at_path
+                .and_then(|id| id.parse::<Uuid>().ok())
+                .filter(|id| apply.existing_id != Some(*id))
+                .map(|id| CatalogApply {
+                    existing_id: Some(id),
+                    moved: false,
+                    ..apply.clone()
+                });
             outcomes.push(
                 Self::apply_catalog_track_in_transaction(
                     &mut tx,
                     self.pid(),
                     library_id,
                     Some(scan_id),
-                    apply,
+                    since.as_ref().unwrap_or(apply),
                     &decisions,
                     now,
                 )

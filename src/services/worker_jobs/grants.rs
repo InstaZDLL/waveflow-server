@@ -131,7 +131,9 @@ impl DomainServices {
         // `library:deliver` withdrawn closes the worker's sessions here for
         // good, in this transaction: given back before the cleanup has run,
         // the grant must not revive them. The attempt goes on, and opens new
-        // sessions once it may deliver again.
+        // sessions once it may deliver again. A job already `publishing` is
+        // past the point of decision: its files are the library's now, and
+        // its sessions stay until the publication is done with them.
         if !granted
             .iter()
             .any(|capability| capability == "library:deliver")
@@ -139,7 +141,8 @@ impl DomainServices {
             sqlx::query(
                 "UPDATE worker_upload_session SET closed_at = ? \
                  WHERE closed_at IS NULL AND worker_id = ? \
-                   AND job_id IN (SELECT id FROM worker_job WHERE library_id = ?)",
+                   AND job_id IN (SELECT id FROM worker_job WHERE library_id = ? \
+                                  AND state IN ('claimed', 'delivering'))",
             )
             .bind(now)
             .bind(worker_id.to_string())
@@ -186,9 +189,9 @@ impl DomainServices {
         read_policies(&mut connection, library_id).await
     }
 
-    /// Sets the policy of the kinds named; the others keep theirs. `auto`
-    /// waits for delivery: a job queued at once could only end without its
-    /// files.
+    /// Sets the policy of the kinds named; the others keep theirs. A kind
+    /// turned to `auto` approves the jobs already waiting that name their
+    /// edition, in the background.
     pub async fn set_job_policies(
         &self,
         actor_id: Uuid,
@@ -197,7 +200,7 @@ impl DomainServices {
     ) -> Result<Vec<JobPolicy>, ServiceError> {
         for policy in policies {
             if !OFFERED_JOB_KINDS.contains(&policy.kind.as_str())
-                || !matches!(policy.policy.as_str(), "off" | "manual")
+                || !matches!(policy.policy.as_str(), "off" | "manual" | "auto")
             {
                 return Err(ServiceError::Invalid);
             }
@@ -233,6 +236,10 @@ impl DomainServices {
         .await?;
         let current = read_policies(&mut tx, library_id).await?;
         tx.commit().await?;
+        drop(_writer);
+        if policies.iter().any(|policy| policy.policy == "auto") {
+            self.spawn_automatic_approvals();
+        }
         Ok(current)
     }
 }

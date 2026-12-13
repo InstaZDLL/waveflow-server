@@ -340,6 +340,8 @@ impl ScanManager {
                     ApplyOutcome::Added => progress.added += 1,
                     ApplyOutcome::Updated => progress.updated += 1,
                     ApplyOutcome::Moved => progress.moved += 1,
+                    // A worker's publication makes this track itself.
+                    ApplyOutcome::Reserved => {}
                 }
             }
             self.db

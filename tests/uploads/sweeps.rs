@@ -425,6 +425,59 @@ async fn a_file_another_session_may_be_committing_is_spared() {
     assert_eq!(survivors, 1, "and the live session is untouched");
 }
 
+/// But not for a session that leads to another name.
+///
+/// The final name is the hash and the extension. A session for the same bytes
+/// under another extension will never rename into this file, nor look for it
+/// when it is swept in its turn: sparing the file for it would leave a file no
+/// row remembers.
+#[tokio::test]
+async fn a_file_is_not_spared_for_a_session_under_another_extension() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "other-name").await;
+    let root = state
+        .db
+        .library_for_user(fixture.owner, fixture.library)
+        .await
+        .unwrap()
+        .unwrap()
+        .root_path;
+    let hash = blake3_of(&bytes);
+    let stuck = root.join(format!(".waveflow-managed/{hash}.wav"));
+
+    let _abandoned = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    let (other, _token) = admin_with_api_token(&state, "other-name-member").await;
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, \
+            created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fixture.library.to_string())
+    .bind(other.to_string())
+    .bind(&hash)
+    .bind(now_ms() + 3_600_000)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    std::fs::create_dir_all(stuck.parent().unwrap()).unwrap();
+    std::fs::write(&stuck, &bytes).unwrap();
+    sqlx::query("UPDATE upload_session SET expires_at=1 WHERE user_id=?")
+        .bind(fixture.owner.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+
+    let (status, _) = negotiate(&config, &state, &fixture, vec![offer(445, 4096, "flac")]).await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert!(
+        !stuck.exists(),
+        "a session that leads to another name holds nothing of this one"
+    );
+}
+
 /// Not being able to tell is not the same as being told there is nothing.
 ///
 /// The sweep asks whether a file is stuck under the final name before deciding
@@ -484,4 +537,65 @@ async fn a_file_the_sweep_cannot_ask_about_keeps_its_session() {
             .is_file(),
         "and the transfer it had already received is still there"
     );
+}
+
+/// A sweep goes to its end whatever becomes of the request that set it off.
+///
+/// A negotiation that times out is dropped where it stands, and the deletion
+/// of a file is not: it runs on to its end. Dropped with the request, the
+/// sweep would let go of the writer gate while such a deletion is still to
+/// come, and the name would be free for somebody else's file in time for it
+/// to be the one deleted. Here the sweep is made to wait before it writes,
+/// and the request goes away meanwhile. What is shown is that the sweep
+/// outlives its caller; that it holds the gate through a deletion rests on
+/// the code.
+#[tokio::test]
+async fn a_sweep_outlives_the_negotiation_that_set_it_off() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "outlived").await;
+    let session = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    sqlx::query("UPDATE upload_session SET expires_at=1")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    // Another writer holds the database, so the sweep waits before it writes.
+    let mut writer = state.db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    // Dropped once its sweep has taken the session's lock, as a request that
+    // timed out is: the lock's entry is the sweep's first act on a session
+    // nothing has touched since it was opened.
+    assert_eq!(state.services.tracked_upload_locks(), 0);
+    {
+        let mut asked = std::pin::pin!(negotiate(
+            &config,
+            &state,
+            &fixture,
+            vec![offer(901, 4096, "flac")]
+        ));
+        while state.services.tracked_upload_locks() == 0 {
+            assert!(futures_util::poll!(asked.as_mut()).is_pending());
+            tokio::task::yield_now().await;
+        }
+    }
+    sqlx::query("ROLLBACK").execute(&mut *writer).await.unwrap();
+    drop(writer);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE id=?")
+            .bind(&session)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        if rows == 0 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the sweep went on without the request that asked for it"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }

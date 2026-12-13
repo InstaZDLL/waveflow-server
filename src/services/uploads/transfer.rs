@@ -304,20 +304,45 @@ impl DomainServices {
                 // index is per member. A sweep that removed it could delete a
                 // live track's file to clean up a stranger's failure. Moving
                 // the file back needs no such judgement.
-                let put_back = tokio::fs::rename(&final_path, &staging).await.is_ok();
-                if !put_back {
-                    if let Err(error) = tokio::fs::remove_file(&final_path).await {
-                        tracing::error!(
-                            %error,
-                            file = %relative,
-                            "a file the catalogue cannot read is stuck in the library"
-                        );
-                        // Neither moved nor removed. The session is kept, and
-                        // the sweep reaches the final name too — under guards,
-                        // since that name is the hash rather than this
-                        // session's own — so the file does not outlive the row
-                        // that remembers it.
-                        return Err(ServiceError::Unavailable);
+                //
+                // Under the writer gate, and not at all when something else
+                // holds that name: a track of the library, another member's
+                // session for the same bytes and extension, whose commit may
+                // be between its rename and its track, or a worker's
+                // publication of them, which found this file in place and
+                // may have read it.
+                {
+                    let _writer = self.db.writer_guard().await;
+                    if self
+                        .final_name_is_held(&target, &relative, &hash, session_id)
+                        .await?
+                    {
+                        // Let go in the hold that left the file: a session
+                        // still there a moment later would have an abandoned
+                        // publication spare the file for it, and it would
+                        // then leave the file to nobody.
+                        sqlx::query("DELETE FROM upload_session WHERE id=?")
+                            .bind(session_id.to_string())
+                            .execute(self.db.pool())
+                            .await?;
+                    } else {
+                        let put_back = tokio::fs::rename(&final_path, &staging).await.is_ok();
+                        if !put_back {
+                            if let Err(error) = tokio::fs::remove_file(&final_path).await {
+                                tracing::error!(
+                                    %error,
+                                    file = %relative,
+                                    "a file the catalogue cannot read is stuck in the library"
+                                );
+                                // Neither moved nor removed. The session is
+                                // kept, and the sweep reaches the final name
+                                // too — under guards, since that name is the
+                                // hash rather than this session's own — so the
+                                // file does not outlive the row that remembers
+                                // it.
+                                return Err(ServiceError::Unavailable);
+                            }
+                        }
                     }
                 }
                 // Removes the staging file if it is back, and keeps the session
@@ -389,6 +414,53 @@ impl DomainServices {
             track_id: parse_uuid(track_id)?,
             full_hash: hash,
         })
+    }
+
+    /// Whether something other than session `session_id` holds the final
+    /// name `relative` in the target's library: an available track, another
+    /// member's session that leads to that name, or a worker's publication
+    /// counting on the bytes it found there. The publication then has the
+    /// file to take back, should it be abandoned, as when the sweep spares
+    /// one for it. The caller holds the writer gate.
+    ///
+    /// Another session holds the name only under the same extension: the
+    /// name is the hash and the extension, and a session for the same bytes
+    /// under another one would never look at this file, which would then
+    /// outlive every row that remembers it.
+    async fn final_name_is_held(
+        &self,
+        target: &SessionTarget,
+        relative: &str,
+        declared_hash: &str,
+        session_id: Uuid,
+    ) -> Result<bool, ServiceError> {
+        let library_id = target.library_id;
+        let tracked: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM track \
+                           WHERE library_id = ?1 AND relative_path = ?2 AND is_available = 1) \
+                 OR EXISTS(SELECT 1 FROM upload_session \
+                           WHERE library_id = ?1 AND declared_hash = ?3 AND id <> ?4 \
+                             AND extension = ?5)",
+        )
+        .bind(library_id.to_string())
+        .bind(relative)
+        .bind(declared_hash)
+        .bind(session_id.to_string())
+        .bind(&target.extension)
+        .fetch_one(self.db.pool())
+        .await?;
+        let handed = sqlx::query(
+            "UPDATE worker_publication_file SET renamed = 1 \
+             WHERE relative_path = ? \
+               AND job_id IN (SELECT id FROM worker_job \
+                              WHERE library_id = ? AND state = 'publishing')",
+        )
+        .bind(relative)
+        .bind(library_id.to_string())
+        .execute(self.db.pool())
+        .await?
+        .rows_affected();
+        Ok(tracked != 0 || handed != 0)
     }
 
     /// Drops a session and whatever it had accumulated.

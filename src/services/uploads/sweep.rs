@@ -73,7 +73,9 @@ impl DomainServices {
     ///
     /// Run before the writer gate is taken. File I/O has no business happening
     /// while the process-wide gate is held, and a session that expires during
-    /// this sweep is one the next sweep gets.
+    /// this sweep is one the next sweep gets. The one exception is the final
+    /// name, decided in the hold that drops the row
+    /// ([`Self::let_go_of_final_name`]).
     pub(in crate::services) async fn sweep_expired_sessions(
         &self,
         now: i64,
@@ -88,52 +90,89 @@ impl DomainServices {
         .fetch_all(self.db.pool())
         .await?;
         for row in &expired {
-            let session_id = parse_uuid(row.try_get::<String, _>("id")?)?;
-            let library_id: String = row.try_get("library_id")?;
-            let declared_hash: String = row.try_get("declared_hash")?;
-            let extension: String = row.try_get("extension")?;
-            let root: String = row.try_get("root_path")?;
-            let path = staging_path(std::path::Path::new(&root), session_id);
-
-            let lock = self.session_lock(session_id);
-            let held = lock.lock().await;
-            // A commit that got as far as renaming and could neither move the
-            // file back nor remove it leaves one under the final name. Nothing
-            // else would ever look there, so the sweep does — under two guards,
-            // because that name is the hash and is not this session's to claim
-            // on its own.
-            if !self
-                .final_file_is_gone(&library_id, &declared_hash, &extension, &root, session_id)
-                .await?
-            {
-                continue;
-            }
-            if !staging_is_gone(&path, session_id).await {
-                // The row stays, and so does the lock entry. Deleting either
-                // would discard the only record that this file exists — the
-                // order of file-then-row was chosen so a failure could be
-                // retried, and a failure that deletes the row anyway is not a
-                // retry, it is the orphan the order was avoiding.
-                continue;
-            }
-            {
-                let _writer = self.db.writer_guard().await;
-                sqlx::query("DELETE FROM upload_session WHERE id=? AND expires_at <= ?")
-                    .bind(session_id.to_string())
-                    .bind(now)
-                    .execute(self.db.pool())
-                    .await?;
-            }
-            // Released before the entry goes, so a caller arriving between the
-            // two waits on a mutex nobody holds rather than on one this sweep
-            // is still using.
-            drop(held);
-            self.upload_locks.remove(&session_id);
+            let session = Expired {
+                id: parse_uuid(row.try_get::<String, _>("id")?)?,
+                library_id: row.try_get("library_id")?,
+                declared_hash: row.try_get("declared_hash")?,
+                extension: row.try_get("extension")?,
+                root: row.try_get("root_path")?,
+            };
+            // In a task of its own, which a caller that goes away does not
+            // take with it. A negotiation that times out is dropped where it
+            // stands, and the deletion of a file is not: it runs on to its
+            // end on a thread of its own. Dropped with the request, the gate
+            // would be free while that deletion is still to come, a worker's
+            // manifest could be accepted for the same name, and its file
+            // moved there in time to be the one deleted.
+            let services = self.clone();
+            tokio::spawn(async move { services.sweep_session(session, now).await })
+                .await
+                .map_err(|_| ServiceError::Unavailable)??;
         }
         Ok(())
     }
 
-    /// Whether nothing of this session survives under the final name.
+    /// One expired session, to its end whatever becomes of the caller.
+    async fn sweep_session(&self, session: Expired, now: i64) -> Result<(), ServiceError> {
+        let Expired {
+            id: session_id,
+            library_id,
+            declared_hash,
+            extension,
+            root,
+        } = session;
+        let path = staging_path(std::path::Path::new(&root), session_id);
+
+        let lock = self.session_lock(session_id);
+        let held = lock.lock().await;
+        // A commit that got as far as renaming and could neither move the
+        // file back nor remove it leaves one under the final name. Nothing
+        // else would ever look there, so the sweep does — under two guards,
+        // because that name is the hash and is not this session's to claim on
+        // its own. Asked about first, and decided last: a name that cannot be
+        // asked about now keeps everything, the staging file too.
+        let relative = relative_final(&declared_hash, &extension);
+        let final_path = std::path::Path::new(&root).join(&relative);
+        if final_file_is_there(&final_path, &relative, session_id, None)
+            .await
+            .is_none()
+        {
+            return Ok(());
+        }
+        if !staging_is_gone(&path, session_id).await {
+            // The row stays, and so does the lock entry. Deleting either
+            // would discard the only record that this file exists — the order
+            // of file-then-row was chosen so a failure could be retried, and
+            // a failure that deletes the row anyway is not a retry, it is the
+            // orphan the order was avoiding.
+            return Ok(());
+        }
+        if !self
+            .let_go_of_final_name(
+                &library_id,
+                &declared_hash,
+                &extension,
+                (&final_path, &relative),
+                session_id,
+                now,
+            )
+            .await?
+        {
+            return Ok(());
+        }
+        // Released before the entry goes, so a caller arriving between the
+        // two waits on a mutex nobody holds rather than on one this sweep is
+        // still using.
+        drop(held);
+        self.upload_locks.remove(&session_id);
+        Ok(())
+    }
+
+    /// Lets go of the final name and drops the session's row, in one hold of
+    /// the gate; `false` when the file under that name could not be dealt
+    /// with, and the row stays. Called once the staging file is gone, since
+    /// the row goes here: a staging file that will not go leaves the final
+    /// name undecided too, and the row remembers both.
     ///
     /// The final name is `<hash>.<ext>`, and it is emphatically not this
     /// session's private property: the unique index is per member, so two
@@ -144,71 +183,161 @@ impl DomainServices {
     ///
     /// Two guards make it safe, and they are the two ways the file can belong
     /// to somebody else. A track naming that path is using it. Another session
-    /// on the same hash may be committing right now, between its rename and its
-    /// transaction, in which case there is no track yet and the file is still
-    /// not ours. Neither, and the only thing that could have put a file there
-    /// is the commit this session gave up on.
-    async fn final_file_is_gone(
+    /// on the same hash and extension may be committing right now, between its
+    /// rename and its transaction, in which case there is no track yet and the
+    /// file is still not ours. One on the same hash under another extension
+    /// leads to another name and never looks at this file: counted here, it
+    /// would leave the file with no row that remembers it. A worker's
+    /// publication holds it from the moment its manifest is accepted, before
+    /// its own track exists. None of them, and the only thing that could have
+    /// put a file there is the commit this session gave up on.
+    ///
+    /// The gate is held from the look at the file to the row's deletion, a
+    /// look and one unlink, the exception to running this sweep's file work
+    /// outside it, and the writes are one transaction. The look gives up
+    /// after [`LOOK`], so a mount that stopped answering since the first one
+    /// does not hold every write of the instance behind it. The unlink has
+    /// no such bound, and cannot: one given up on still runs to its end, and
+    /// the gate let go before that end is the name free for a publication
+    /// while its deletion is still to come. A worker's manifest is
+    /// accepted under the gate, so it lands either before the question, which
+    /// then spares the file, or after the deletion, and its publication moves
+    /// its own copy into the free name. And a publication abandoned while
+    /// this session is swept reads the session's lock as a commit that may
+    /// have just moved the file there, and leaves the file: were the row
+    /// dropped in a later hold than the one that spared the file for that
+    /// publication, the abandonment could run between the two, and the file
+    /// would be left with nothing that remembers it. In one hold, it runs
+    /// before, and the question finds no publication and removes the file, or
+    /// after, and finds no session and removes it itself.
+    async fn let_go_of_final_name(
         &self,
         library_id: &str,
         declared_hash: &str,
         extension: &str,
-        root: &str,
+        (path, relative): (&std::path::Path, &str),
         session_id: Uuid,
+        now: i64,
     ) -> Result<bool, ServiceError> {
-        let relative = relative_final(declared_hash, extension);
-        let path = std::path::Path::new(root).join(&relative);
-        match tokio::fs::try_exists(&path).await {
-            Ok(false) => return Ok(true),
-            Ok(true) => {}
-            // Not the same thing as absent, and reading it as absent would drop
-            // the row while the file it names may well be there — the orphan
-            // this whole path exists to prevent, one question earlier.
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    session = %session_id,
-                    file = %relative,
-                    "cannot tell whether a stuck file is there; keeping the session so the sweep retries"
-                );
-                return Ok(false);
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        // Looked at again, under the gate: a publication may have moved its
+        // file there since the first look.
+        let Some(there) = final_file_is_there(path, relative, session_id, Some(LOOK)).await else {
+            return Ok(false);
+        };
+        if there {
+            // Both guards in one statement, so they read one state of the
+            // database. Asked one after the other, a commit landing between
+            // them — its track inserted and its session deleted in a single
+            // transaction — answered "no track yet" to the first and "no
+            // session any more" to the second, and the sweep deleted the file
+            // of the track just committed.
+            let others: i64 = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
+                     OR EXISTS(SELECT 1 FROM upload_session \
+                               WHERE library_id=? AND declared_hash=? AND id<>? AND extension=?)",
+            )
+            .bind(library_id)
+            .bind(relative)
+            .bind(library_id)
+            .bind(declared_hash)
+            .bind(session_id.to_string())
+            .bind(extension)
+            .fetch_one(&mut *tx)
+            .await?;
+            // A worker's publication of the same bytes found this file in
+            // place and counts on it. The file becomes that publication's to
+            // take back, should it be abandoned: this session lets go, and
+            // something must still hold it.
+            let handed: u64 = sqlx::query(
+                "UPDATE worker_publication_file SET renamed = 1 \
+                 WHERE relative_path = ? \
+                   AND job_id IN (SELECT id FROM worker_job \
+                                  WHERE library_id = ? AND state = 'publishing')",
+            )
+            .bind(relative)
+            .bind(library_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            // Somebody else's, either already or possibly, and the row goes
+            // anyway: keeping it would hold a reservation against a file this
+            // session no longer owns. Nobody's, and it goes first.
+            if others == 0 && handed == 0 {
+                match tokio::fs::remove_file(path).await {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            %error,
+                            session = %session_id,
+                            file = %relative,
+                            "cannot remove a stuck file; keeping the session so the sweep retries"
+                        );
+                        return Ok(false);
+                    }
+                }
             }
         }
-        // Both guards in one statement, so they read one state of the
-        // database. Asked one after the other, a commit landing between them —
-        // its track inserted and its session deleted in a single transaction —
-        // answered "no track yet" to the first and "no session any more" to the
-        // second, and the sweep deleted the file of the track just committed.
-        let others: i64 = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
-                 OR EXISTS(SELECT 1 FROM upload_session \
-                           WHERE library_id=? AND declared_hash=? AND id<>?)",
-        )
-        .bind(library_id)
-        .bind(&relative)
-        .bind(library_id)
-        .bind(declared_hash)
-        .bind(session_id.to_string())
-        .fetch_one(self.db.pool())
-        .await?;
-        if others != 0 {
-            // Somebody else's, either already or possibly. The row goes anyway:
-            // keeping it would hold a reservation against a file this session
-            // no longer owns.
-            return Ok(true);
-        }
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    session = %session_id,
-                    file = %relative,
-                    "cannot remove a stuck file; keeping the session so the sweep retries"
-                );
-                Ok(false)
-            }
+        sqlx::query("DELETE FROM upload_session WHERE id=? AND expires_at <= ?")
+            .bind(session_id.to_string())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+}
+
+/// An expired session, as the sweep read it.
+struct Expired {
+    id: Uuid,
+    library_id: String,
+    declared_hash: String,
+    extension: String,
+    root: String,
+}
+
+/// How long the look at a final name may take while the writer gate is held.
+/// A local disk answers in less than a millisecond and a network mount in a
+/// few; one that has not answered by then is treated as one that cannot tell.
+///
+/// Only there. The look before the gate waits as long as the mount takes, as
+/// it always did: no write waits behind it, only this sweep and the request
+/// that asked for it, and a look given up on still holds its thread until the
+/// mount answers, which a dead mount would otherwise cost once per session
+/// and per sweep.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether a file is under a session's final name; `None` when the sweep
+/// cannot tell, or was not told `within` the time it gave.
+///
+/// That is not the same thing as absent, and reading it as absent would drop
+/// the row while the file it names may well be there — the orphan this whole
+/// path exists to prevent, one question earlier.
+async fn final_file_is_there(
+    path: &std::path::Path,
+    relative: &str,
+    session_id: Uuid,
+    within: Option<std::time::Duration>,
+) -> Option<bool> {
+    let looked = match within {
+        Some(bound) => tokio::time::timeout(bound, tokio::fs::try_exists(path))
+            .await
+            .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into())),
+        None => tokio::fs::try_exists(path).await,
+    };
+    match looked {
+        Ok(there) => Some(there),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                session = %session_id,
+                file = %relative,
+                "cannot tell whether a stuck file is there; keeping the session so the sweep retries"
+            );
+            None
         }
     }
 }

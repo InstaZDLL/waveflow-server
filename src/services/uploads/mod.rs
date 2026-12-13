@@ -53,7 +53,7 @@ fn staging_path(root: &std::path::Path, session_id: Uuid) -> std::path::PathBuf 
 /// project already answered that question in the other direction, where a
 /// correction never rewrites the file. It keeps its extension because the
 /// walk recognises a file by nothing else.
-fn relative_final(hash: &str, extension: &str) -> String {
+pub(in crate::services) fn relative_final(hash: &str, extension: &str) -> String {
     format!("{MANAGED_DIR}/{hash}.{extension}")
 }
 
@@ -68,6 +68,12 @@ impl DomainServices {
     /// invariant that rots unwatched.
     pub fn tracked_upload_locks(&self) -> usize {
         self.upload_locks.len()
+    }
+
+    /// The lock a session's transfer and commit hold. Public so a test can
+    /// hold it as a commit in progress does.
+    pub fn upload_session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        self.session_lock(session_id)
     }
 
     pub(super) fn session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {

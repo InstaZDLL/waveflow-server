@@ -200,16 +200,14 @@ async fn a_worker_claims_heartbeats_and_reports_a_job() {
 }
 
 #[tokio::test]
-async fn succeeded_waits_for_delivery() {
+async fn succeeded_needs_a_manifest() {
     let fx = jobs_fixture().await;
     fx.queued(1).await;
     let attempt = fx.claim(1).await.remove(0);
-    let refused = fx
-        .report(&attempt, serde_json::json!({"outcome": "succeeded"}))
+    fx.report(&attempt, serde_json::json!({"outcome": "succeeded"}))
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)
         .await;
-    assert_eq!(refused["code"], "delivery_unavailable");
     assert_eq!(
         fx.job(attempt["job_id"].as_str().unwrap()).await["state"],
         "claimed"
@@ -230,11 +228,21 @@ async fn a_cancelled_job_answers_410_and_a_lapsed_attempt_409() {
         .await
         .assert_status(StatusCode::OK)
         .await;
-    // Stopped is what the attempt hears, whatever it reports.
-    fx.report(&attempt, serde_json::json!({"outcome": "succeeded"}))
-        .await
-        .assert_status(StatusCode::GONE)
-        .await;
+    // Stopped is what the attempt hears, whatever well-formed report it
+    // makes: a manifest is read only for an attempt still in force.
+    fx.report(
+        &attempt,
+        serde_json::json!({
+            "outcome": "succeeded",
+            "manifest": [{
+                "track_mbid": super::worker_catalogue::track(1),
+                "session_id": uuid::Uuid::new_v4(),
+            }],
+        }),
+    )
+    .await
+    .assert_status(StatusCode::GONE)
+    .await;
     let stopped = fx
         .heartbeat(&attempt, "downloading")
         .await

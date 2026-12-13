@@ -81,6 +81,12 @@ pub struct DomainServices {
     /// The background cleanup of delivered files (RFC-033 decision 6): one
     /// pass at a time.
     delivery_cleanup: Arc<worker_jobs::DeliveryCleanup>,
+    /// The publications of what workers delivered (RFC-033 decision 6): one
+    /// at a time.
+    publications: Arc<worker_jobs::Publications>,
+    /// The approvals libraries under the `auto` policy make on their own
+    /// (RFC-033 decision 4): one pass at a time.
+    automatic_approvals: Arc<tokio::sync::Mutex<worker_jobs::Unanswered>>,
     scrobbling: crate::config::ScrobbleLimits,
     /// The destinations this process knows how to reach.
     ///
@@ -372,12 +378,13 @@ pub use statistics::{
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
 pub use worker_jobs::{
-    DeliveryDecision, DeliveryOffers, DeliverySession, DeliveryVerdict, HeartbeatAnswer, JobDetail,
-    JobError, JobEvent, JobPage, JobPolicy, JobProgress, JobReport, JobRequest, JobSummary,
-    JobSweep, JobWorker, LibraryWorker, NewRequest, Page, ReleaseEdition, ReleaseTrack,
-    ReportAnswer, RequestJob, RequestPage, StagedFile, WorkerJob, WorkerRequestView,
-    APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX, DELIVERY_CEILING_RELEASE, JOB_ATTEMPT_LIMIT,
-    JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES, MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
+    DeliveredFile, DeliveryDecision, DeliveryOffers, DeliverySession, DeliveryVerdict,
+    HeartbeatAnswer, JobDelivery, JobDetail, JobError, JobEvent, JobPage, JobPolicy, JobProgress,
+    JobReport, JobRequest, JobSummary, JobSweep, JobWorker, LibraryWorker, ManifestEntry,
+    NewRequest, Page, ReleaseEdition, ReleaseTrack, ReportAnswer, RequestJob, RequestPage,
+    StagedFile, WorkerJob, WorkerRequestView, APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX,
+    DELIVERY_CEILING_RELEASE, JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES,
+    MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
 };
 pub use workers::{
     WorkerHello, WorkerHelloAnswer, WorkerLibraryGrant, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS,
@@ -417,6 +424,8 @@ impl DomainServices {
             job_queued: Arc::new(tokio::sync::Notify::new()),
             leases_resumed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             delivery_cleanup: Arc::default(),
+            publications: Arc::default(),
+            automatic_approvals: Arc::default(),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),
             provider_roles: config

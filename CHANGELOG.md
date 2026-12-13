@@ -12,11 +12,12 @@ out first, whether or not it breaks a compile.
 
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
-`expires_at` on `now_playing`, `enrich` on `library` and `revision` on
-`play_queue`, and fourteen tables,
-`library_folder_disk_source`, `worker`, `library_worker_grant`,
+`expires_at` on `now_playing`, `enrich` on `library`, `revision` on
+`play_queue`, and `publication_blocked` and `publication_blocked_at` on
+`worker_job`; and fifteen tables, `library_folder_disk_source`, `worker`,
+`library_worker_grant`,
 `library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`,
-`worker_upload_session`, and
+`worker_upload_session`, `worker_publication_file`, and
 the six RFC-032's enrichment will keep: `musicbrainz_album_decision`,
 `musicbrainz_track_match`, `musicbrainz_album_fill`, `musicbrainz_track_fill`,
 `musicbrainz_track_credit` and `musicbrainz_artist_decision`.
@@ -59,8 +60,7 @@ withdraws their requests under `/api/v2/requests`. A worker claims jobs,
 heartbeats and reports under `/api/v2/worker/jobs`, every call naming its
 attempt; a lease run out requeues the job, three times at most. `hello` now
 answers the capabilities in force, library by library. One kind is offered,
-`acquire.release`, under manual approval only, and no file can be handed over
-yet: a worker ends a job `not_found` or `failed`.
+`acquire.release`.
 
 **Four routes take a worker's files** (RFC-033, the first half of its third
 step). Under `/api/v2/worker/jobs/{job_id}/uploads` and
@@ -75,6 +75,22 @@ alone: the server reads it from MusicBrainz, refuses an edition of another
 release group than the one asked for, and freezes the tracklist MusicBrainz
 lists, each track with its MusicBrainz identifier. With `WAVEFLOW_WORKERS` on,
 the MusicBrainz client is built whatever `WAVEFLOW_MUSICBRAINZ` says.
+
+**A worker's files are published** (RFC-033, the second half of its third
+step). A worker reports `succeeded` with a manifest naming each file it
+delivered and the track of the edition it is; the server checks it against
+what the attempt staged and the frozen tracklist, and from then publishes
+exactly that manifest, whatever happens to the worker or its grant. The files
+move to their final paths and the tracks appear together in one transaction,
+none of them before; a scan in the meantime writes no track for a file
+already moved, and a server stopped in the middle finishes at boot. A job and
+its requests say how many tracks of the edition were delivered and which are
+missing. A publication that cannot go on — a final path holding other bytes, a
+disk that refuses — stays blocked with its reason, and the library's owner or
+a manager retries or abandons it under
+`/api/v2/libraries/{library_id}/jobs/{job_id}/publication/`. A library's
+policy for a kind can now be `auto`: a job naming its edition is queued as soon
+as the server has read it from MusicBrainz.
 
 **Five settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
 server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by

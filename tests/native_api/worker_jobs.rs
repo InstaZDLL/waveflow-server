@@ -547,13 +547,9 @@ async fn a_library_says_which_kinds_may_be_asked_for() {
         .await;
     assert_eq!(refused["code"], "job_kind_off");
 
-    // `auto` waits for delivery, and a kind this release does not offer is
-    // not a kind.
-    for (kind, policy) in [
-        ("acquire.release", "auto"),
-        ("acquire.clip", "manual"),
-        ("acquire.release", "always"),
-    ] {
+    // A kind this release does not offer is not a kind, and a policy is one
+    // of three.
+    for (kind, policy) in [("acquire.clip", "manual"), ("acquire.release", "always")] {
         send_json(
             &fx.router,
             "PUT",

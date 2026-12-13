@@ -1937,10 +1937,21 @@ A capability is in force only when the worker declared it in its last `hello`
 under its current token, the library grants it, and the worker is enabled;
 every call a worker makes checks all three again. Narrowing or withdrawing a
 grant ends at once the attempts the worker holds there on what it no longer
-covers. A policy is `off`, where nobody can ask for the kind, or `manual`,
-where the owner or a manager approves each job; every kind starts `off`.
-`auto`, queued without approval, waits for delivery. This release offers one
-kind, `acquire.release`. Grants and policy changes are in the audit trail.
+covers. A policy is `off`, where nobody can ask for the kind, `manual`,
+where the owner or a manager approves each job, or `auto`, where the library
+approves on its own; every kind starts `off`. Under `auto`, a job whose
+request named its edition is queued as soon as the server has read that
+edition from MusicBrainz and frozen its tracklist, exactly as an approval
+would, with no account named as its decider; a job naming only a release
+group waits for the owner or a manager to choose the edition, as under
+`manual`. This happens in the background, so the request is answered
+`pending` first; while MusicBrainz cannot be reached the job stays `pending`
+and is tried again every fifteen seconds. An edition MusicBrainz does not know,
+or files under another release group, can never be fetched for that request:
+the server refuses the job, with `error_code` `edition_unknown` or
+`edition_not_in_group`. Turning a kind to `auto` approves, the same way, the
+jobs already waiting that name their edition. This release offers one kind,
+`acquire.release`. Grants and policy changes are in the audit trail.
 
 #### Requests and jobs
 
@@ -1956,7 +1967,9 @@ two members asking for one record make two requests on one job.
 | `GET /api/v2/libraries/{library_id}/jobs/{job_id}` | one job and its trail of `events` |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/approve` | queues a `pending` job with its edition, which the server reads from MusicBrainz |
 | `POST /api/v2/libraries/{library_id}/jobs/{job_id}/refuse` | ends a job no worker holds yet |
-| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/cancel` | ends a job, even one a worker holds |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/cancel` | ends a job, even one a worker holds, until it is `publishing` |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/publication/retry` | publishes again a blocked publication (see [Publishing](#publishing)) |
+| `POST /api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon` | abandons a blocked publication; the job ends `failed` |
 
 Both lists come a page at a time: `limit` from 1 to 200, 100 when absent, and
 the answer's `next_cursor` passed back as `cursor` for the next page, `null`
@@ -2013,8 +2026,8 @@ naming the other; a member already standing on both keeps one request. The
 two must be under the same release group (**409** otherwise). A job is
 `pending`, `queued`, `claimed`, then ends `succeeded`, `not_found`, `failed`,
 `refused`, `cancelled`, `expired` or `merged`; a claimed job is `delivering`
-from its first receiving session, and `publishing` belongs to the manifest
-still to come.
+from its first receiving session, and `publishing` once its worker's manifest
+is accepted, until the server has published it.
 Every decision is in the audit trail, and every transition in the job's own.
 
 #### Claim, heartbeat, report
@@ -2023,7 +2036,7 @@ Every decision is in the audit trail, and every transition in the job's own.
 |---|---|
 | `POST /api/v2/worker/jobs/claim` | `kinds`, `count` (1 to 16, 1 when absent), `wait_seconds` (up to 30, 30 when absent); `jobs`, oldest first |
 | `POST /api/v2/worker/jobs/{job_id}/heartbeat` | `attempt_id`, `phase` (`searching`, `downloading`, `converting`, `delivering`), `done` and `total`; the new `lease_expires_at` |
-| `POST /api/v2/worker/jobs/{job_id}/report` | `attempt_id`, `outcome` (`succeeded`, `not_found`, `failed`), `error_code`, `detail` |
+| `POST /api/v2/worker/jobs/{job_id}/report` | `attempt_id`, `outcome` (`succeeded`, `not_found`, `failed`), `error_code`, `detail`, and with `succeeded` its `manifest` |
 
 A claim hands over queued jobs of the kinds named that the worker declared and
 a library grants it, never more than `max_jobs` leaves room for: a worker
@@ -2061,9 +2074,8 @@ A report ends the attempt. `failed` needs an `error_code` — `unavailable`,
 shown to the people reviewing the job. The same report repeated answers what
 the first did, as long as the capability is still in force (**409**
 `worker_attempt_ended` once it is not); a different one for the same attempt
-answers **409** `conflict`. `succeeded` answers **422** `delivery_unavailable` in this
-release: it needs a manifest of the files delivered, which the second half of
-RFC-033's step 3 brings.
+answers **409** `conflict`. `succeeded` carries the manifest of the files the
+attempt delivered, and is answered `publishing`: see [Publishing](#publishing).
 
 #### Delivering files
 
@@ -2109,6 +2121,93 @@ files over in new sessions. A library's path cannot change while
 a worker's files wait in it (**409** `conflict` on its `PATCH`), and a
 library deleted takes them with it.
 
+#### Publishing
+
+A worker that delivered reports `succeeded` with a `manifest`: each file it
+delivered, and the track of the frozen edition it is.
+
+```json
+{
+  "attempt_id": "…",
+  "outcome": "succeeded",
+  "manifest": [
+    {"track_mbid": "…", "session_id": "…"},
+    {"track_mbid": "…", "track_id": "…"}
+  ]
+}
+```
+
+A file the attempt staged is named by its `session_id`; one an offer answered
+`present` is named by the library's `track_id`, which the job then records.
+The manifest names at least one file, each a track of the edition's tracklist
+by its `track_mbid`, no track twice and no file twice; a session must be this
+attempt's, still open and staged, and a track available in the library. A
+manifest that does not hold, and `succeeded` without one, answer **422** and
+change nothing: the attempt still holds its job. A manifest on `not_found` or
+`failed` is refused the same way. The report body may be up to 128 KiB.
+
+Accepting the manifest is the point of decision. One transaction re-checks
+everything a delivery call checks — the worker, its attempt and lease, the
+grants, the library accepting uploads — so a revocation that came first is
+answered as on any delivery call (**403** `worker_delivery_not_granted`,
+**409**, **410**) and the attempt's files are deleted. Otherwise the manifest
+is recorded, the final path of every file is reserved, and the job moves to
+`publishing`; the report answers `{"job_id": "…", "state": "publishing"}`.
+From then the files are the library's: a heartbeat answers **409**
+`worker_attempt_ended`, the lease and the six-hour limit no longer apply, a
+grant withdrawn or a worker disabled takes nothing back, the job can no longer
+be cancelled (**409** `conflict`), and the server publishes exactly that
+manifest. Files the attempt staged and left out of the manifest are deleted.
+The same report repeated still answers `publishing`; a different one answers
+**409** `conflict`.
+
+The server then moves every file to its final path, named by its hash as a
+member's upload is, and creates the tracks, their library events and the job's
+record of them in one transaction that also marks the job `succeeded`. Nothing
+of the job is visible before that transaction: a scan meeting a file already
+moved writes no track for it. A final path that already holds the same bytes —
+the same file uploaded by a member in the meantime — is reused and no second
+track appears. A server stopped in the middle publishes the job when it boots
+again, and its tracks appear once.
+
+A final path that holds other bytes, a file that cannot be moved or read, or
+one that is no longer the bytes the manifest accepted (a staged file replaced,
+a held track whose file changed or went, read on the disk itself and not from
+what the last scan saw), stops the publication. So does a failure of the
+server's own while it writes the tracks: that job stops and no other. There,
+a cause that may pass, a lock or a full disk as the database reports them, is
+tried again a few times first. A disk that refuses a file while it is moved or
+read is not: the job says `disk_error` at once, and making room does not set
+it going again.
+The job stays `publishing`, with `publication_blocked` saying why —
+`final_path_taken`, `file_missing`, `unreadable`, `file_changed`, `disk_error`
+or `server_error` — and `publication_blocked_at`; nothing of it is
+visible and nothing that was there before is overwritten or deleted. It is
+tried again at every boot, and one whose failure the server could not write
+down is tried again at its next pass: until then it shows an earlier reason,
+or none. The owner or a manager can **retry** it once the
+cause is gone, which publishes the whole manifest in the background, or
+**abandon** it: the files the publication moved are deleted while they still
+hold the delivered bytes and nothing else counts on them (a track of the
+library, another publication of the same bytes, a member's upload of them),
+its staged files go with them, and the job ends
+`failed` with `error_code` `publication_abandoned` and the reason in
+`error_detail`. A file that will not go, or that changed while the server
+read it, answers **503** and leaves the job blocked: abandon again. The
+server reads every file it moved before deleting it, so abandoning a large
+delivery can outlast the request: it answers **408** and goes on to its end.
+Read the job then: `failed` once it is done, still blocked if a file would
+not go, in which case abandon again. Abandoning again while it runs answers
+**409**. Both answer **409** `conflict` for a job that is not
+blocked, and both are in the audit trail.
+
+A job, and every request on it, says what the manifest delivered under
+`delivery`: `delivered` and `total` tracks of the edition — a manifest naming
+fewer is a success that says "4 of 12" — the `missing` tracks of the edition
+in its order, and the `files` delivered, each with its `track_mbid` and the
+library's `track_id` once the publication made it. `delivery` is `null`
+before a manifest is accepted.
+
 ## Errors and retry rules
 
 Native JSON errors use:
@@ -2131,7 +2230,6 @@ Native JSON errors use:
 | 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
 | 412 | `queue_revision_moved` | `PUT /api/v2/queue` named a revision the queue has moved past: nothing was written. Read the queue again and decide what to write. |
 | 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |
-| 422 | `delivery_unavailable` | A worker reported `succeeded` to a server that cannot take delivered files yet. |
 | 429 | `request_limit_reached` | The member has as many live requests in the library as one may; wait for some to end. |
 | 409 | `share_address_missing` | Only inside Home Assistant, on a server with no `WAVEFLOW_PUBLIC_URL` (RFC-030): no share was made, since its link would have no address anyone outside the panel could open. Set the public URL, or create the share from the server's own address. |
 | 422 | `validation_error` | Correct the request; retrying it unchanged cannot succeed. |
