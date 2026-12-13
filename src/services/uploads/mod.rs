@@ -70,6 +70,12 @@ impl DomainServices {
         self.upload_locks.len()
     }
 
+    /// The lock a session's transfer and commit hold. Public so a test can
+    /// hold it as a commit in progress does.
+    pub fn upload_session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        self.session_lock(session_id)
+    }
+
     pub(super) fn session_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
         self.upload_locks
             .entry(session_id)

@@ -1,0 +1,244 @@
+//! Abandoning a blocked publication (RFC-033 decision 6): it takes back the
+//! files it moved there, and only those nothing else counts on. Over the
+//! fixture of `worker_jobs`.
+
+use super::worker_delivery::staged_one;
+use super::worker_jobs::*;
+use super::*;
+
+#[tokio::test]
+async fn an_abandoned_publication_deletes_its_own_files_and_no_others() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    // Other bytes hold the second file's final path.
+    let taken = fx.final_path(&sessions[1]).await;
+    std::fs::write(&taken, b"not the delivered bytes").unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(
+        fx.job(&job).await["publication_blocked"],
+        "final_path_taken"
+    );
+    assert!(moved.is_file());
+
+    fx.publication(&job, "abandon", &fx.listener)
+        .await
+        .assert_status(StatusCode::NOT_FOUND)
+        .await;
+    let abandoned = fx
+        .publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(abandoned["state"], "failed");
+    assert_eq!(abandoned["error_code"], "publication_abandoned");
+    assert_eq!(abandoned["error_detail"], "final_path_taken");
+    fx.cleared().await;
+    assert!(!moved.exists());
+    assert!(!fx.delivered(&sessions[1], "flac").exists());
+    // What the job did not put there stays.
+    assert_eq!(std::fs::read(&taken).unwrap(), b"not the delivered bytes");
+    assert_eq!(fx.tracks().await, 0);
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::CONFLICT)
+        .await;
+}
+
+#[tokio::test]
+async fn abandoning_spares_a_file_another_publication_counts_on() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    // Two jobs deliver the same first file; each stops on its second.
+    let mut blocked = Vec::new();
+    for (n, second) in [(1, 520), (2, 560)] {
+        let (job, attempt) = fx.claimed(n).await;
+        let shared = staged_one(&fx, &job, &attempt, 300).await;
+        let other = staged_one(&fx, &job, &attempt, second).await;
+        std::fs::create_dir_all(fx.final_path(&other).await).unwrap();
+        let shared_path = fx.final_path(&shared).await;
+        fx.succeed(&job, &attempt, &[(1, &shared), (2, &other)])
+            .await
+            .assert_status(StatusCode::OK)
+            .await;
+        fx.publish(false).await;
+        assert_eq!(
+            fx.job(&job).await["publication_blocked"],
+            "final_path_taken"
+        );
+        blocked.push((job, shared_path));
+    }
+    // The first moved the shared file into place; the second found it there.
+    let (first, shared_path) = &blocked[0];
+    assert_eq!(shared_path, &blocked[1].1);
+    fx.publication(first, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(shared_path.is_file());
+    // The second, abandoned too, takes it back: it is the last to count on it.
+    fx.publication(&blocked[1].0, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(!shared_path.exists());
+}
+
+#[tokio::test]
+async fn abandoning_keeps_a_file_replaced_since_the_move() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert!(moved.is_file());
+    // Someone else's bytes at the path the job moved its file to.
+    std::fs::write(&moved, b"put there since").unwrap();
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert_eq!(std::fs::read(&moved).unwrap(), b"put there since");
+}
+
+#[tokio::test]
+async fn a_members_stuck_upload_leaves_a_publications_file_alone() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert!(moved.is_file());
+    // A member's session for the same bytes, expired, that never got there.
+    let hash: String = sqlx::query_scalar(
+        "SELECT full_hash FROM worker_publication_file WHERE job_id = ? AND position = 0",
+    )
+    .bind(&job)
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    let member: String = sqlx::query_scalar(
+        "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+    )
+    .bind(fx.library.to_string())
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    // The next negotiation sweeps it first.
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/libraries/{}/uploads", fx.library),
+        &fx.owner,
+        Some(serde_json::json!({ "offers": [{
+            "full_hash": format!("{:064x}", 7),
+            "size_bytes": 4096,
+            "extension": "flac",
+        }] })),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE expires_at = 1")
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "the sweep ran");
+    assert!(moved.is_file());
+    // Another member's session for those bytes, expired: the sweep's to
+    // clean, not a reason for the abandonment to keep the file.
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(!moved.exists());
+}
+
+#[tokio::test]
+async fn abandoning_spares_a_file_an_expired_session_is_still_committing() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let moved = fx.final_path(&sessions[0]).await;
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let hash: String = sqlx::query_scalar(
+        "SELECT full_hash FROM worker_publication_file WHERE job_id = ? AND position = 0",
+    )
+    .bind(&job)
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    let member: String = sqlx::query_scalar(
+        "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+    )
+    .bind(fx.library.to_string())
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    // A member's session for those bytes, expired while its commit, which
+    // read it in time, still holds its lock.
+    let session = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(session.to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    let lock = fx.state.services.upload_session_lock(session);
+    let _committing = lock.lock().await;
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(moved.is_file());
+}

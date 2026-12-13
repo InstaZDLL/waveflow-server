@@ -119,6 +119,28 @@ impl DomainServices {
         // transaction unwritten, and the owner or manager can abandon it
         // again.
         for (relative, full_hash) in &moved {
+            // An expired member session is the sweep's, unless a commit that
+            // read it in time is still running: it holds the session's lock,
+            // and the file may be the one it just moved into place.
+            let expired: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM upload_session \
+                 WHERE library_id = ? AND declared_hash = ? AND expires_at <= ?",
+            )
+            .bind(library_id.to_string())
+            .bind(full_hash)
+            .bind(now)
+            .fetch_all(&mut *tx)
+            .await?;
+            let committing = expired.iter().any(|id| {
+                id.parse::<Uuid>().ok().is_some_and(|id| {
+                    self.upload_locks
+                        .get(&id)
+                        .is_some_and(|lock| lock.try_lock().is_err())
+                })
+            });
+            if committing {
+                continue;
+            }
             let path = root.join(relative);
             // Only the bytes delivered: a file put there since is not this
             // publication's, and a move recorded but never made left none.
