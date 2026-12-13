@@ -242,3 +242,72 @@ async fn abandoning_spares_a_file_an_expired_session_is_still_committing() {
         .await;
     assert!(moved.is_file());
 }
+
+#[tokio::test]
+async fn a_members_stuck_file_a_publication_found_is_handed_to_it() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let found = fx.final_path(&sessions[0]).await;
+    // A member's commit left these very bytes under the final name, and its
+    // session expired.
+    std::fs::copy(fx.delivered(&sessions[0], "flac"), &found).unwrap();
+    let hash: String =
+        sqlx::query_scalar("SELECT declared_hash FROM worker_upload_session WHERE id = ?")
+            .bind(&sessions[0])
+            .fetch_one(fx.state.db.pool())
+            .await
+            .unwrap();
+    let member: String = sqlx::query_scalar(
+        "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+    )
+    .bind(fx.library.to_string())
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    // The publication finds the same bytes in place, then stops on its second.
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    assert_eq!(
+        fx.job(&job).await["publication_blocked"],
+        "final_path_taken"
+    );
+    // The sweep spares the file for the publication, and drops the session.
+    send_json(
+        &fx.router,
+        "POST",
+        &format!("/api/v2/libraries/{}/uploads", fx.library),
+        &fx.owner,
+        Some(serde_json::json!({ "offers": [{
+            "full_hash": format!("{:064x}", 7),
+            "size_bytes": 4096,
+            "extension": "flac",
+        }] })),
+    )
+    .await
+    .assert_status(StatusCode::OK)
+    .await;
+    assert!(found.is_file());
+    // Abandoned, the publication takes it back: nobody else is left to.
+    fx.publication(&job, "abandon", &fx.owner)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    assert!(!found.exists());
+}

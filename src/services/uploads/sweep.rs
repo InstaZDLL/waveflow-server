@@ -191,22 +191,31 @@ impl DomainServices {
         let others: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
                  OR EXISTS(SELECT 1 FROM upload_session \
-                           WHERE library_id=? AND declared_hash=? AND id<>?) \
-                 OR EXISTS(SELECT 1 FROM worker_publication_file f \
-                           JOIN worker_job j ON j.id = f.job_id \
-                           WHERE j.library_id=? AND j.state='publishing' \
-                             AND f.relative_path=?)",
+                           WHERE library_id=? AND declared_hash=? AND id<>?)",
         )
         .bind(library_id)
         .bind(&relative)
         .bind(library_id)
         .bind(declared_hash)
         .bind(session_id.to_string())
-        .bind(library_id)
-        .bind(&relative)
         .fetch_one(self.db.pool())
         .await?;
-        if others != 0 {
+        // A worker's publication of the same bytes found this file in place
+        // and counts on it. The file becomes that publication's to take back,
+        // should it be abandoned: this session lets go, and something must
+        // still hold it.
+        let handed: u64 = sqlx::query(
+            "UPDATE worker_publication_file SET renamed = 1 \
+             WHERE relative_path = ? \
+               AND job_id IN (SELECT id FROM worker_job \
+                              WHERE library_id = ? AND state = 'publishing')",
+        )
+        .bind(&relative)
+        .bind(library_id)
+        .execute(self.db.pool())
+        .await?
+        .rows_affected();
+        if others != 0 || handed != 0 {
             // Somebody else's, either already or possibly. The row goes anyway:
             // keeping it would hold a reservation against a file this session
             // no longer owns.
