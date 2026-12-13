@@ -207,6 +207,11 @@ async fn the_catalogue_is_searched_only_for_somebody_who_could_act_on_it() {
             .await
             .assert_status(StatusCode::NOT_FOUND)
             .await;
+        // A query the server would refuse is answered no differently.
+        fx.search(token, "q=Fixture&limit=0")
+            .await
+            .assert_status(StatusCode::NOT_FOUND)
+            .await;
         fx.edition(token, release(1))
             .await
             .assert_status(StatusCode::NOT_FOUND)

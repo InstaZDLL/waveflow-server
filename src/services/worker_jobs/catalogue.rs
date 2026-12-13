@@ -129,6 +129,10 @@ impl DomainServices {
         user_id: Uuid,
         query: CatalogueQuery,
     ) -> Result<CatalogueReleases, JobError> {
+        // Before what the query says is checked: an account the search is
+        // not for is told the route is not there, not what was wrong with
+        // its title or its limit.
+        self.require_catalogue_reader(user_id).await?;
         let title = search_text(&query.title)?.ok_or(ServiceError::Invalid)?;
         let artist = query.artist.as_deref().map(search_text).transpose()?;
         let artist = artist.flatten();
@@ -137,7 +141,6 @@ impl DomainServices {
             Some(limit) if (1..=CATALOGUE_SEARCH_MAX).contains(&limit) => limit,
             Some(_) => return Err(ServiceError::Invalid.into()),
         };
-        self.require_catalogue_reader(user_id).await?;
         // MusicBrainz cannot be asked for one group's releases through this
         // client, so the group is kept from what it answers: asked for all it
         // will give, or a record's editions would be cut to the first
