@@ -926,8 +926,29 @@ async fn a_publication_that_fails_is_blocked_and_the_next_one_publishes() {
         .execute(fx.state.db.pool())
         .await
         .unwrap();
-    // One pass over both, the failing one first.
+    // A pass that cannot even record the failure has not dealt with the
+    // job: it publishes the next one, and the job still says its old reason.
+    sqlx::query(
+        "CREATE TRIGGER unmarked BEFORE UPDATE OF publication_blocked ON worker_job \
+         WHEN NEW.publication_blocked = 'server_error' \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
     fx.publish(true).await;
+    assert_eq!(
+        fx.job(&failing).await["publication_blocked"],
+        "final_path_taken"
+    );
+    assert_eq!(fx.job(&next).await["state"], "succeeded");
+    sqlx::query("DROP TRIGGER unmarked")
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    // The next pass takes the failing one again, though it is blocked and
+    // this is not the boot's pass, and records it.
+    fx.publish(false).await;
     let summary = fx.job(&failing).await;
     assert_eq!(summary["state"], "publishing");
     assert_eq!(summary["publication_blocked"], "server_error");

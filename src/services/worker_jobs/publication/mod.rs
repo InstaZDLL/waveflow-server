@@ -68,8 +68,10 @@ pub(in crate::services) struct Publications {
     /// the first pass that completes, so a boot pass that failed is taken up
     /// again at the sweep's next tick.
     blocked_owed: std::sync::atomic::AtomicBool,
-    /// How many passes in a row each job failed for a cause that may pass.
-    /// In memory: a restart counts again.
+    /// The jobs a pass failed for and has not dealt with, each with how many
+    /// passes in a row it failed for a cause that may pass. The next pass
+    /// takes them again, a blocked one included. In memory: a restart counts
+    /// again, and its pass takes every blocked one.
     failures: std::sync::Mutex<std::collections::HashMap<Uuid, u8>>,
     /// The jobs an abandonment is under way for.
     abandoning: std::sync::Mutex<std::collections::HashSet<Uuid>>,
@@ -85,6 +87,24 @@ impl Publications {
         let count = failures.entry(job_id).or_insert(0);
         *count = count.saturating_add(1);
         *count
+    }
+
+    /// Keeps `job_id` for the next pass, its count as it stands: it failed,
+    /// and that could not be written on it.
+    fn undealt_with(&self, job_id: Uuid) {
+        self.failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(job_id)
+            .or_insert(0);
+    }
+
+    /// Whether a pass failed for `job_id` and has not dealt with it since.
+    fn owed(&self, job_id: Uuid) -> bool {
+        self.failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&job_id)
     }
 
     /// Forgets the failed passes of a job that ran, or was blocked.

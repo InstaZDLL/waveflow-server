@@ -312,6 +312,107 @@ async fn a_members_stuck_file_a_publication_found_is_handed_to_it() {
     assert!(!found.exists());
 }
 
+/// The sweep spares a file for a publication and drops the session that held
+/// it as one write. Were the hand-over written first and the row dropped in a
+/// later hold of the gate, an abandonment could run between the two: it reads
+/// the session's lock, which the sweep holds, as a commit that may have just
+/// moved the file there, leaves the file, and the sweep then drops the only
+/// row left that remembers it. A row that will not go shows the two are one.
+#[tokio::test]
+async fn the_sweep_hands_a_file_over_only_with_the_session_it_drops() {
+    let fx = jobs_fixture().await;
+    fx.open_for_delivery().await;
+    let (job, attempt, sessions) = fx.staged(1, 2).await;
+    let found = fx.final_path(&sessions[0]).await;
+    std::fs::copy(fx.delivered(&sessions[0], "flac"), &found).unwrap();
+    let hash: String =
+        sqlx::query_scalar("SELECT declared_hash FROM worker_upload_session WHERE id = ?")
+            .bind(&sessions[0])
+            .fetch_one(fx.state.db.pool())
+            .await
+            .unwrap();
+    let member: String = sqlx::query_scalar(
+        "SELECT user_id FROM library_member WHERE library_id = ? AND role = 'owner'",
+    )
+    .bind(fx.library.to_string())
+    .fetch_one(fx.state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO upload_session \
+           (id, library_id, user_id, declared_hash, declared_size, extension, created_at, expires_at) \
+         VALUES (?, ?, ?, ?, 1, 'flac', 1, 1)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(fx.library.to_string())
+    .bind(&member)
+    .bind(&hash)
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    std::fs::create_dir_all(fx.final_path(&sessions[1]).await).unwrap();
+    fx.succeed(&job, &attempt, &[(1, &sessions[0]), (2, &sessions[1])])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    fx.publish(false).await;
+    let counted_on = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT renamed FROM worker_publication_file WHERE job_id = ? AND session_id = ?",
+        )
+        .bind(&job)
+        .bind(&sessions[0])
+        .fetch_one(fx.state.db.pool())
+        .await
+        .unwrap()
+    };
+    assert_eq!(counted_on().await, 0, "found in place, not moved there");
+    // A negotiation sweeps first.
+    let uploads = format!("/api/v2/libraries/{}/uploads", fx.library);
+    let sweep = || {
+        send_json(
+            &fx.router,
+            "POST",
+            &uploads,
+            &fx.owner,
+            Some(serde_json::json!({ "offers": [{
+                "full_hash": format!("{:064x}", 7),
+                "size_bytes": 4096,
+                "extension": "flac",
+            }] })),
+        )
+    };
+    sqlx::query(
+        "CREATE TRIGGER kept BEFORE DELETE ON upload_session \
+         BEGIN SELECT RAISE(ABORT, 'kept'); END",
+    )
+    .execute(fx.state.db.pool())
+    .await
+    .unwrap();
+    assert_ne!(sweep().await.status(), StatusCode::OK);
+    let sessions_left = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM upload_session WHERE expires_at = 1")
+            .fetch_one(fx.state.db.pool())
+            .await
+            .unwrap()
+    };
+    assert_eq!(sessions_left().await, 1);
+    assert_eq!(
+        counted_on().await,
+        0,
+        "the session still holds the file: nothing was handed over"
+    );
+    assert!(found.is_file());
+    sqlx::query("DROP TRIGGER kept")
+        .execute(fx.state.db.pool())
+        .await
+        .unwrap();
+    sweep().await.assert_status(StatusCode::OK).await;
+    assert_eq!(sessions_left().await, 0);
+    assert_eq!(counted_on().await, 1, "the publication's to take back now");
+    assert!(found.is_file());
+}
+
 #[tokio::test]
 async fn a_members_failed_commit_leaves_a_file_a_publication_counts_on() {
     let fx = jobs_fixture().await;

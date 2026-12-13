@@ -2180,7 +2180,9 @@ The job stays `publishing`, with `publication_blocked` saying why —
 `final_path_taken`, `file_missing`, `unreadable`, `file_changed`, `disk_error`
 or `server_error` — and `publication_blocked_at`; nothing of it is
 visible and nothing that was there before is overwritten or deleted. It is
-tried again at every boot. The owner or a manager can **retry** it once the
+tried again at every boot, and one whose failure the server could not write
+down is tried again at its next pass: until then it shows an earlier reason,
+or none. The owner or a manager can **retry** it once the
 cause is gone, which publishes the whole manifest in the background, or
 **abandon** it: the files the publication moved are deleted while they still
 hold the delivered bytes and nothing else counts on them (a track of the

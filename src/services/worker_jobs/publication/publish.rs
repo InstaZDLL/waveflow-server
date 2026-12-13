@@ -94,7 +94,8 @@ impl DomainServices {
 
     /// Publishes every job waiting in `publishing`, one at a time, after the
     /// pass in progress if there is one; the blocked ones too when
-    /// `blocked_too`. Returns how many it published. Public so a test can run
+    /// `blocked_too`, and otherwise only one a pass failed for and could not
+    /// mark. Returns how many it published. Public so a test can run
     /// it as the boot does.
     pub async fn publish_pending(&self, blocked_too: bool) -> Result<usize, ServiceError> {
         let _running = self.publications.running.clone().lock_owned().await;
@@ -103,20 +104,23 @@ impl DomainServices {
 
     /// One pass, the caller holding the publications' lock.
     async fn publish_waiting(&self, blocked_too: bool) -> Result<usize, ServiceError> {
-        let jobs: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM worker_job \
-             WHERE state = 'publishing' AND (? OR publication_blocked IS NULL) \
-             ORDER BY updated_at, id",
+        let jobs: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT id, publication_blocked FROM worker_job \
+             WHERE state = 'publishing' ORDER BY updated_at, id",
         )
-        .bind(blocked_too)
         .fetch_all(self.db.pool())
         .await?;
         let mut published = 0;
         let mut failed = None;
-        for job_id in jobs {
+        for (job_id, blocked) in jobs {
             let Ok(job_id) = parse_id(&job_id) else {
                 continue;
             };
+            // A blocked one waits for its owner or for the boot, unless a
+            // pass failed for it and could not say so.
+            if blocked.is_some() && !blocked_too && !self.publications.owed(job_id) {
+                continue;
+            }
             let error = match self.publish_job(job_id).await {
                 Ok(done) => {
                     self.publications.ran(job_id);
@@ -137,13 +141,21 @@ impl DomainServices {
             // that does not pass: the job is blocked, where its owner sees
             // it and can retry or abandon it, and no later pass reads its
             // files to fail again. Left to run, it could be neither.
-            self.publications.ran(job_id);
             tracing::warn!(%error, job = %job_id, "a publication failed");
-            if let Err(error) = self
+            match self
                 .block_publication(job_id, Blocked::ServerError, None)
                 .await
             {
-                tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
+                Ok(()) => self.publications.ran(job_id),
+                // Neither published nor recorded as blocked for this, and
+                // one the boot's pass took may still say its old reason:
+                // the next pass takes this job again, blocked or not, and
+                // no other for it. Its count stands, so a cause that did
+                // not pass goes straight to being recorded.
+                Err(error) => {
+                    tracing::warn!(%error, job = %job_id, "could not mark a failed publication blocked");
+                    self.publications.undealt_with(job_id);
+                }
             }
         }
         match failed {

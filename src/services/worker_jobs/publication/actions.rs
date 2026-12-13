@@ -185,7 +185,11 @@ impl DomainServices {
         for (relative, full_hash) in &moved {
             // An expired member session is the sweep's, unless a commit that
             // read it in time is still running: it holds the session's lock,
-            // and the file may be the one it just moved into place.
+            // and the file may be the one it just moved into place. The
+            // sweep holds that lock too while it works on the session, and
+            // nothing here tells the two apart: the file left for it is
+            // removed by the sweep, which looks at the final name and drops
+            // the session's row in one hold of the gate, after this one.
             let expired: Vec<String> = sqlx::query_scalar(
                 "SELECT id FROM upload_session \
                  WHERE library_id = ?1 AND declared_hash = ?2 AND expires_at <= ?3 \
