@@ -113,5 +113,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
     "이 에디션은 요청된 음반이 아닌 다른 음반의 것입니다.",
   "jobs.edition.unknown": "MusicBrainz에 해당 릴리스가 없습니다.",
   "jobs.edition.refused": "이 에디션은 등록된 그대로는 가져올 수 없습니다.",
+  "jobs.edition.conflict":
+    "이 에디션을 승인하지 못했습니다. 그동안 요청이 바뀌었거나 다른 요청이 이미 이 에디션을 지정하고 있습니다. 목록을 다시 읽었습니다.",
   "jobs.edition.approve": "이 에디션으로 승인",
 };

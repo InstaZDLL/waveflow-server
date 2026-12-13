@@ -125,5 +125,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.unknown": "MusicBrainz kennt diese Veröffentlichung nicht.",
   "jobs.edition.refused":
     "Diese Ausgabe kann so, wie sie aufgeführt ist, nicht beschafft werden.",
+  "jobs.edition.conflict":
+    "Diese Ausgabe konnte nicht genehmigt werden: Die Anfrage hat sich inzwischen geändert, oder eine andere Anfrage nennt diese Ausgabe bereits. Die Liste wurde neu gelesen.",
   "jobs.edition.approve": "Mit dieser Ausgabe genehmigen",
 };

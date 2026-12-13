@@ -9,6 +9,7 @@ import {
   grantLibraryWorker,
   type LibraryWorker,
   listLibraryWorkers,
+  sessionGeneration,
 } from "../../../api";
 import { libraryWorkersQuery } from "../../../api/queries";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
@@ -47,7 +48,11 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
       // made between this reading and the write is still written over.
       // Asked outright and not through the cache, which would hand back a
       // reading already on its way, or wait for the network to come back.
+      const generation = sessionGeneration;
       const workers = await listLibraryWorkers(libraryId);
+      // Signed out, and somebody else in, while the grant was read: the
+      // change was the account's that is gone, and is not written as theirs.
+      if (generation !== sessionGeneration) return;
       const held = workers.find(
         (candidate) => candidate.worker_id === workerId,
       )?.granted;
@@ -59,6 +64,7 @@ export function GrantsPanel({ libraryId }: { libraryId: string }) {
           ? [...new Set([...held, capability])]
           : held.filter((other) => other !== capability),
       );
+      if (generation !== sessionGeneration) return;
       // The row says what the server answered; a reading asked before the
       // change is cancelled, since it would write the old grant back.
       await client.cancelQueries({ queryKey: key });

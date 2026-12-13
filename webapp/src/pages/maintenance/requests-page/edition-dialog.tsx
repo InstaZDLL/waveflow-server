@@ -30,8 +30,11 @@ function refusal(cause: unknown): TranslationKey {
   if (!(cause instanceof ApiError)) return "jobs.actionFailed";
   if (cause.code === "edition_not_in_group") return "jobs.edition.otherRecord";
   if (cause.code === "musicbrainz_unavailable") return "jobs.catalogueDown";
-  // No longer pending: decided from another screen, or withdrawn meanwhile.
-  if (cause.status === 409 || cause.status === 404) return "jobs.changed";
+  // Not this account's to decide any more, or gone.
+  if (cause.status === 404) return "jobs.changed";
+  // No longer pending, or still pending with its edition already named by
+  // another request of the library: the answer does not say which.
+  if (cause.status === 409) return "jobs.edition.conflict";
   if (cause.status === 422) return "jobs.edition.refused";
   return "jobs.actionFailed";
 }
@@ -42,6 +45,7 @@ export function EditionDialog({
   onClose,
   onSettled,
   onProblem,
+  onMoved,
 }: {
   libraryId: string;
   job: Job;
@@ -50,6 +54,11 @@ export function EditionDialog({
   onSettled: () => void;
   /** An approval was refused, and the dialog is not there to say so. */
   onProblem: (problem: TranslationKey) => void;
+  /**
+   * Whether the dialog is saying its approval met a conflict, which the list
+   * read again may take it away for.
+   */
+  onMoved: (told: boolean) => void;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -106,22 +115,32 @@ export function EditionDialog({
     };
   }, []);
 
+  /**
+   * What the dialog says of the last approval, or nothing. A conflict may
+   * mean the job is no longer to decide, and the list read again then takes
+   * this dialog away with what it says: the page is told while it is said,
+   * to say it then, and no longer once it is not.
+   */
+  function say(said: TranslationKey | null) {
+    setProblem(said);
+    onMoved(said === "jobs.edition.conflict");
+  }
+
   async function approve() {
     if (!chosen) return;
     setBusy(true);
-    setProblem(null);
+    say(null);
     try {
       await approveLibraryJob(libraryId, job.id, chosen);
       dialog.current?.close();
     } catch (cause) {
       const said = refusal(cause);
-      // A job that moved on is no longer this dialog's to decide, and the
-      // list read again below takes the dialog away: the page says it. Told
-      // before the dialog is closed, whose `close` event comes later.
-      const moved = said === "jobs.changed";
-      if (moved || closed.current) onProblem(said);
-      else setProblem(said);
-      if (moved) dialog.current?.close();
+      // A job that is gone is nothing to choose an edition for. Told to the
+      // page before the dialog is closed, whose `close` event comes later.
+      const gone = said === "jobs.changed";
+      if (gone || closed.current) onProblem(said);
+      else say(said);
+      if (gone) dialog.current?.close();
     } finally {
       setBusy(false);
       // Whatever was answered, the list shown may no longer be the server's.
@@ -190,7 +209,7 @@ export function EditionDialog({
                     // anything, and is cleared with it.
                     setPicked(edition.release_mbid);
                     setPasted("");
-                    setProblem(null);
+                    say(null);
                   }}
                 />
                 <span>
@@ -234,7 +253,7 @@ export function EditionDialog({
           readOnly={busy}
           onChange={(event) => {
             setPasted(event.target.value);
-            setProblem(null);
+            say(null);
           }}
         />
         {pasted.trim() && chosen === null ? (

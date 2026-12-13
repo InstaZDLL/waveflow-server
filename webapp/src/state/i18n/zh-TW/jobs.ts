@@ -104,5 +104,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.otherRecord": "此版本屬於另一張唱片，而不是所請求的那張。",
   "jobs.edition.unknown": "MusicBrainz 中沒有該發行。",
   "jobs.edition.refused": "此版本無法依其所列內容取得。",
+  "jobs.edition.conflict":
+    "無法核准此版本：請求在此期間已發生變化，或已有其他請求指定了此版本。清單已重新讀取。",
   "jobs.edition.approve": "以此版本核准",
 };

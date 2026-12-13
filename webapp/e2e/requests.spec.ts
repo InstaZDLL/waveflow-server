@@ -22,6 +22,14 @@ test.beforeEach(resetAndMockApi);
 /** A release MusicBrainz does not list. */
 const UNKNOWN = "9f1c2b7e-5a4d-4c3b-8e2f-0a1b2c3d4e5f";
 
+/** What a dialog says of an approval answered 409. */
+const CONFLICT =
+  "This edition could not be approved: the request changed meanwhile, or another request already names this edition. The list has been read again.";
+
+/** What the page says of a job that was no longer to decide. */
+const MOVED_ON =
+  "This request had already moved on. The list has been read again.";
+
 /** How often the lists are read again while they are on screen. */
 const ONE_REFRESH_MS = 15_000;
 
@@ -453,13 +461,84 @@ test("says when MusicBrainz cannot be asked", async ({ page }) => {
 });
 
 /**
- * A job refused from another screen is still listed here until the next
- * reading. Approving it is refused at once, and the reading that follows
- * takes the dialog away: the page is where the refusal is said.
+ * A 409 says the approval could not be made, not which job stood in its way.
+ * While the job is still to decide the dialog stays and says it, for another
+ * edition to be chosen. Once the list read again no longer has the job to
+ * decide, as when it was refused from another screen, the dialog goes with
+ * it and the page is where the refusal is said.
  */
-test("says on the page that the job an edition was chosen for had moved on", async ({
+test("keeps the dialog of a job still to decide, and says on the page that one moved on", async ({
   page,
 }) => {
+  jobs.list = [pendingJob("job-1", "Fixture Album")];
+  await page.goto("/maintenance/requests");
+  await page.getByRole("button", { name: "Approve: Fixture Album" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edition of Fixture Album" });
+  const approve = dialog.getByRole("button", {
+    name: "Approve with this edition",
+  });
+  // The dialog is drawn inside the review, so its alert counts there too.
+  const alerts = page.locator(".jobs-review").getByRole("alert");
+  await dialog.getByRole("radio", { name: /Deluxe/ }).check();
+  await expect(dialog.getByText("Track 3")).toBeVisible();
+
+  jobs.refuseNext = 409;
+  await approve.click();
+  await expect(dialog.getByRole("alert")).toHaveText(CONFLICT);
+  await expect(approve).toBeEnabled();
+  await expect(alerts).toHaveCount(1);
+
+  jobs.refuseNext = 409;
+  jobs.movedTo = "refused";
+  await approve.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(alerts).toHaveText(MOVED_ON);
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Fixture Album" }),
+  ).toContainText("Refused");
+});
+
+/**
+ * What the page says for a dialog the list took away is what the dialog was
+ * still saying. A conflict left behind by choosing another edition is not
+ * said again when the job is later decided from another screen.
+ */
+test("does not say on the page a conflict the dialog had stopped saying", async ({
+  page,
+}) => {
+  const job = pendingJob("job-1", "Fixture Album");
+  jobs.list = [job];
+  await page.clock.install();
+  await page.goto("/maintenance/requests");
+  await page.getByRole("button", { name: "Approve: Fixture Album" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edition of Fixture Album" });
+  await dialog.getByRole("radio", { name: /Deluxe/ }).check();
+  await expect(dialog.getByText("Track 3")).toBeVisible();
+  jobs.refuseNext = 409;
+  await dialog
+    .getByRole("button", { name: "Approve with this edition" })
+    .click();
+  await expect(dialog.getByRole("alert")).toHaveText(CONFLICT);
+
+  await dialog.getByRole("radio").first().check();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  // Refused from another screen, with nothing asked from this one.
+  job.state = "refused";
+  job.updated_at += 1;
+  await page.clock.fastForward(ONE_REFRESH_MS);
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Fixture Album" }),
+  ).toContainText("Refused");
+  await expect(page.locator(".jobs-review").getByRole("alert")).toHaveCount(0);
+});
+
+/**
+ * A job that is gone, or no longer this account's to decide, is answered 404:
+ * there is nothing left to choose an edition for, whatever the list shown
+ * still says, so the dialog closes and the page says it.
+ */
+test("closes the dialog of a job that is gone", async ({ page }) => {
   jobs.list = [pendingJob("job-1", "Fixture Album")];
   await page.goto("/maintenance/requests");
   await page.getByRole("button", { name: "Approve: Fixture Album" }).click();
@@ -467,18 +546,14 @@ test("says on the page that the job an edition was chosen for had moved on", asy
   await dialog.getByRole("radio", { name: /Deluxe/ }).check();
   await expect(dialog.getByText("Track 3")).toBeVisible();
 
-  jobs.refuseNext = 409;
-  jobs.movedTo = "refused";
+  jobs.refuseNext = 404;
   await dialog
     .getByRole("button", { name: "Approve with this edition" })
     .click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".jobs-review").getByRole("alert")).toHaveText(
-    "This request had already moved on. The list has been read again.",
+    MOVED_ON,
   );
-  await expect(
-    page.getByRole("listitem").filter({ hasText: "Fixture Album" }),
-  ).toContainText("Refused");
 });
 
 /**
@@ -502,8 +577,8 @@ test("says what became of an approval whose dialog the list took away", async ({
   jobs.held = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  // Not the refusal of a job that moved on, which is the page's to say
-  // wherever the dialog is: one the dialog would have said itself.
+  // Not a conflict, which reaches the page another way once the dialog is
+  // gone: a refusal only the dialog would have said.
   jobs.refuseNext = 503;
   await dialog
     .getByRole("button", { name: "Approve with this edition" })

@@ -57,7 +57,6 @@ export {
   catalogueEditionsQuery,
   catalogueReleaseQuery,
   JOBS_REFRESH_MS,
-  type JobReading,
   jobPoliciesQuery,
   libraryJobsInStateQuery,
   libraryJobsQuery,

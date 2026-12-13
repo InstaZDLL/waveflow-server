@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -67,9 +67,9 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
   const jobs = useMemo(
     () =>
       mergedJobs(
-        ...(listing.data?.pages ?? []),
-        ...(pending.data ? [pending.data] : []),
-        ...(publishing.data ? [publishing.data] : []),
+        listing.data?.pages.flatMap((page) => page.jobs) ?? [],
+        pending.data ?? [],
+        publishing.data ?? [],
       ),
     [listing.data, pending.data, publishing.data],
   );
@@ -81,10 +81,18 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
   const chosenJob = jobs.find(
     (job) => job.id === choosing && jobGroup(job) === "decide",
   );
+  // Whether the dialog is saying its approval met a conflict. A 409 does
+  // not say whether this job moved on or another already names the edition,
+  // so the dialog keeps the refusal and the list read again decides.
+  const moved = useRef(false);
   // Decided from another screen, or gone from the list: the dialog closes,
-  // and does not come back on its own if the job is listed again.
+  // and does not come back on its own if the job is listed again. A refusal
+  // it was showing went with it, and is said here.
   useEffect(() => {
-    if (choosing !== null && !chosenJob) setChoosing(null);
+    if (choosing === null || chosenJob) return;
+    setChoosing(null);
+    if (moved.current) setProblem("jobs.changed");
+    moved.current = false;
   }, [choosing, chosenJob]);
 
   function reload() {
@@ -96,6 +104,7 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
     // A job that named no edition is approved with one, chosen in a dialog.
     if (decision === "approve" && !job.release_mbid) {
       setProblem(null);
+      moved.current = false;
       setChoosing(job.id);
       return;
     }
@@ -176,9 +185,16 @@ export function JobsReview({ libraryId }: { libraryId: string }) {
         <EditionDialog
           libraryId={libraryId}
           job={chosenJob}
-          onClose={() => setChoosing(null)}
+          onClose={() => {
+            // Closed by hand: what it said has been read.
+            moved.current = false;
+            setChoosing(null);
+          }}
           onSettled={reload}
           onProblem={setProblem}
+          onMoved={(told) => {
+            moved.current = told;
+          }}
         />
       ) : null}
     </div>

@@ -2,7 +2,6 @@
 // components so it can be tested without drawing them.
 
 import type { Job } from "../../../api";
-import type { JobReading } from "../../../api/queries";
 import type { TranslationKey } from "../../../state/i18n";
 
 /** Where a job stands on the review screen. */
@@ -21,21 +20,33 @@ export function jobGroup(job: Job): JobGroup {
 }
 
 /**
- * One list from several readings, each job once, as its newest reading has
- * it, the newest job first. The readings are taken a moment apart, so a job
- * decided in between is pending in one and queued in another: the later
- * `updated_at` is the truth. Where two readings agree on it, the one that
- * arrived last is: a request that joins a job or is withdrawn from it
- * changes who asked without moving the job's own date.
+ * Whether one reading of a job is later than another, told from what each
+ * says and not from when it arrived, since two answers can cross on their
+ * way. The job's own date settles it when it moved. A request that joins a
+ * job, or is withdrawn from it, changes who asked without moving that date:
+ * then the requests ever made settle it, and the ones withdrawn after them.
+ * Both counts only grow under one date, since an account removed with its
+ * requests dates the job again.
  */
-export function mergedJobs(...readings: JobReading[]): Job[] {
+function later(job: Job, than: Job): boolean {
+  if (job.updated_at !== than.updated_at) {
+    return job.updated_at > than.updated_at;
+  }
+  const made = (read: Job) => read.requests.length + read.withdrawn_requests;
+  if (made(job) !== made(than)) return made(job) > made(than);
+  return job.withdrawn_requests > than.withdrawn_requests;
+}
+
+/**
+ * One list from several readings, each job once, as its latest reading has
+ * it, the newest job first. The readings are taken a moment apart, so a job
+ * decided in between is pending in one and queued in another.
+ */
+export function mergedJobs(...readings: Job[][]): Job[] {
   const byId = new Map<string, Job>();
-  const oldestFirst = [...readings].sort(
-    (left, right) => left.readAt - right.readAt,
-  );
-  for (const job of oldestFirst.flatMap((reading) => reading.jobs)) {
+  for (const job of readings.flat()) {
     const seen = byId.get(job.id);
-    if (!seen || job.updated_at >= seen.updated_at) byId.set(job.id, job);
+    if (!seen || later(job, seen)) byId.set(job.id, job);
   }
   return [...byId.values()].sort(
     (left, right) =>

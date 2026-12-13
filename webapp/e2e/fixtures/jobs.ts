@@ -254,6 +254,8 @@ async function catalogue(route: Route, url: URL) {
 
 /** Applies a decision to a job as the server would. */
 function decide(job: MockJob, decision: string, body: unknown) {
+  // A decision dates the job again, as every write of the server's does.
+  job.updated_at += 1;
   if (decision === "approve") {
     const named = (body as { release_mbid?: string } | null)?.release_mbid;
     job.state = "queued";
@@ -349,7 +351,10 @@ export async function jobRoutes(route: Route, url: URL): Promise<boolean> {
     const status = jobs.refuseNext;
     jobs.refuseNext = null;
     // Refused because it had moved on: the next reading shows where to.
-    if (jobs.movedTo !== null) job.state = jobs.movedTo;
+    if (jobs.movedTo !== null) {
+      job.state = jobs.movedTo;
+      job.updated_at += 1;
+    }
     jobs.movedTo = null;
     await route.fulfill({ status, json: { error: "refused" } });
     return true;

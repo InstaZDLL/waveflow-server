@@ -122,5 +122,7 @@ export const jobs: Record<keyof typeof en, TranslationValue> = {
   "jobs.edition.unknown": "そのリリースは MusicBrainz にありません。",
   "jobs.edition.refused":
     "このエディションは、登録されている内容のままでは取得できません。",
+  "jobs.edition.conflict":
+    "このエディションは承認できませんでした。その間にリクエストが変わったか、別のリクエストがすでにこのエディションを指定しています。一覧を読み込み直しました。",
   "jobs.edition.approve": "このエディションで承認",
 };

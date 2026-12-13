@@ -118,5 +118,7 @@ export const jobs = {
     "This edition belongs to another record than the one that was asked for.",
   "jobs.edition.unknown": "MusicBrainz knows no such release.",
   "jobs.edition.refused": "This edition cannot be fetched as it is listed.",
+  "jobs.edition.conflict":
+    "This edition could not be approved: the request changed meanwhile, or another request already names this edition. The list has been read again.",
   "jobs.edition.approve": "Approve with this edition",
 };
