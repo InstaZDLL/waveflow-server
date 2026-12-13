@@ -1061,6 +1061,9 @@ record with more editions does not show them all: the approver pastes the
 address of the release's page on musicbrainz.org instead. Every search takes
 a turn of the one request every 1.1 seconds the whole server is allowed,
 shared with approvals; one search runs at a time for an account.
+An edition that is chosen is shown with its tracks before it can be
+approved. If MusicBrainz could not be asked for them, the approval can still
+be sent: it waits on MusicBrainz far longer than a lookup does.
 
 **Files a worker hands over.** They arrive under the library's
 `.waveflow-managed/.delivery/` folder and stay there, staged, invisible to the
