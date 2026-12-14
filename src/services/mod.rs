@@ -86,6 +86,9 @@ pub struct DomainServices {
     publications: Arc<worker_jobs::Publications>,
     /// The catalogue searches under way, one at a time for an account.
     catalogue_searches: Arc<worker_jobs::CatalogueSearches>,
+    /// When each worker last called, for the clients that ask whether one is
+    /// online (RFC-033 decision 9).
+    workers_heard: Arc<worker_jobs::WorkersHeard>,
     /// The approvals libraries under the `auto` policy make on their own
     /// (RFC-033 decision 4): one pass at a time.
     automatic_approvals: Arc<tokio::sync::Mutex<worker_jobs::Unanswered>>,
@@ -391,11 +394,12 @@ pub use worker_jobs::{
 pub use worker_jobs::{
     DeliveredFile, DeliveryDecision, DeliveryOffers, DeliverySession, DeliveryVerdict,
     HeartbeatAnswer, JobDelivery, JobDetail, JobError, JobEvent, JobPage, JobPolicy, JobProgress,
-    JobReport, JobRequest, JobSummary, JobSweep, JobWorker, LibraryWorker, ManifestEntry,
-    NewRequest, Page, ReleaseEdition, ReleaseTrack, ReportAnswer, RequestJob, RequestPage,
-    StagedFile, WorkerJob, WorkerRequestView, APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX,
-    DELIVERY_CEILING_RELEASE, JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES,
-    MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
+    JobReport, JobRequest, JobSummary, JobSweep, JobWorker, LibraryRequestKinds, LibraryWorker,
+    ManifestEntry, NewRequest, Page, ReleaseEdition, ReleaseTrack, ReportAnswer,
+    RequestCapabilities, RequestJob, RequestPage, RequestableKind, StagedFile, WorkerJob,
+    WorkerRequestView, APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX, DELIVERY_CEILING_RELEASE,
+    JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES, MAX_LIVE_REQUESTS,
+    OFFERED_JOB_KINDS,
 };
 pub use workers::{
     WorkerHello, WorkerHelloAnswer, WorkerLibraryGrant, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS,
@@ -437,6 +441,7 @@ impl DomainServices {
             delivery_cleanup: Arc::default(),
             publications: Arc::default(),
             catalogue_searches: Arc::default(),
+            workers_heard: Arc::default(),
             automatic_approvals: Arc::default(),
             scrobbling: config.scrobbling,
             scrobble_targets: Arc::new(dashmap::DashMap::new()),

@@ -343,11 +343,21 @@ export const search = (
   query: string,
   libraryId?: string,
   signal?: AbortSignal,
+  /** How many of each kind at most; the server's hundred when left out. */
+  limit?: number,
 ) =>
   call<SearchResult>(
-    `/api/v2/search?${new URLSearchParams(scoped(libraryId, { q: query }))}`,
+    `/api/v2/search?${new URLSearchParams(
+      scoped(libraryId, {
+        q: query,
+        ...(limit ? { limit: String(limit) } : {}),
+      }),
+    )}`,
     { signal },
   );
+
+/** The most the library answers of each kind in one search. */
+export const SEARCH_MAX = 500;
 
 export const getTrack = (id: string) => call<Song>(`/api/v2/tracks/${id}`);
 

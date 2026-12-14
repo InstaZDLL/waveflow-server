@@ -15,6 +15,7 @@ import { playlists } from "./playlists";
 import { podcasts } from "./podcasts";
 import { preferences } from "./preferences";
 import { quality } from "./quality";
+import { requests } from "./requests";
 import { scrobbling } from "./scrobbling";
 import { smart } from "./smart";
 import { stats } from "./stats";
@@ -42,4 +43,5 @@ export const zhCN: Record<TranslationKey, TranslationValue> = {
   ...podcasts,
   ...workers,
   ...jobs,
+  ...requests,
 };

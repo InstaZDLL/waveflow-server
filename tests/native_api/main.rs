@@ -56,6 +56,7 @@ mod worker_claims;
 mod worker_delivery;
 mod worker_delivery_edges;
 mod worker_jobs;
+mod worker_offers;
 mod worker_publication;
 mod worker_review;
 mod worker_search;

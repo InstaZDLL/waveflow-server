@@ -18,9 +18,11 @@
   request screens, lands in two halves as well: the first — the catalogue
   search, and the screen where a library's owners and managers decide its
   requests, set its policies and grant its workers — is
-  [#524](https://github.com/InstaZDLL/waveflow-server/pull/524); the second,
-  where a member searches and asks, is still to come, as are the steps after
-  it. The queue's revision of decision 8, which the
+  [#524](https://github.com/InstaZDLL/waveflow-server/pull/524); the second —
+  where a member searches, asks and follows a request, with
+  `GET /api/v2/capabilities` of decision 9 — is
+  [#526](https://github.com/InstaZDLL/waveflow-server/pull/526). The steps
+  after it are still to come. The queue's revision of decision 8, which the
   native route returns and accepts, is
   [#520](https://github.com/InstaZDLL/waveflow-server/pull/520);
   `account:queue` itself is still to come. The *Status* field above never flips

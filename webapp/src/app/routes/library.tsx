@@ -10,6 +10,7 @@ import { GenrePage } from "../../pages/library/genre-page";
 import { GenresPage } from "../../pages/library/genres-page";
 import { HistoryPage } from "../../pages/library/history-page";
 import { MixPage } from "../../pages/library/mix-page";
+import { MyRequestsPage } from "../../pages/library/my-requests-page";
 import { PlaylistPage } from "../../pages/library/playlist-page";
 import { PlaylistsPage } from "../../pages/library/playlists-page";
 import { SearchPage } from "../../pages/library/search-page";
@@ -67,6 +68,12 @@ export const genreRoute = createRoute({
     const { genre } = genreRoute.useParams();
     return <GenrePage genre={genre} />;
   },
+});
+
+export const myRequestsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/my-requests",
+  component: MyRequestsPage,
 });
 
 export const historyRoute = createRoute({

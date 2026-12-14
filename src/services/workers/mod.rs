@@ -239,10 +239,15 @@ impl DomainServices {
         if !token.starts_with(WORKER_TOKEN_PREFIX) {
             return Ok(None);
         }
-        Ok(self
+        let worker = self
             .db
             .worker_by_token_hash(&security::token_hash(token))
-            .await?)
+            .await?;
+        // Every call a worker makes passes here: this is when it was heard.
+        if let Some(worker) = &worker {
+            self.workers_heard.heard(worker.id, now_ms());
+        }
+        Ok(worker)
     }
 
     /// Answers a worker's `hello` and records what it said.

@@ -1,10 +1,9 @@
 // Maintenance › Requests › one job: what is asked for, by whom, where it
 // stands, and what its library's owners and managers can decide about it.
 
-import { useEffect, useState } from "react";
-
 import type { Job } from "../../../api";
-import { type TranslationKey, useI18n } from "../../../state/i18n";
+import { Armed } from "../../../components/layout/armed-button";
+import { useI18n } from "../../../state/i18n";
 import {
   BLOCKED_LABEL,
   blocked,
@@ -16,9 +15,6 @@ import {
   STATE_LABEL,
   stateTone,
 } from "./job-text";
-
-/** How long a decision that cannot be undone waits for its second click. */
-const CONFIRM_MS = 4000;
 
 /** The decisions a row can ask for. */
 export type Decision = "approve" | "refuse" | "cancel" | "retry" | "abandon";
@@ -203,53 +199,5 @@ export function JobRow({
         }
       </div>
     </li>
-  );
-}
-
-/**
- * A decision that ends a job: two clicks, the second within four seconds,
- * as a purge of missing files asks. The button keeps its place, so a second
- * click lands on the same control, and its name always says which decision
- * about which record: armed, it says first what it now shows.
- */
-function Armed({
-  label,
-  title,
-  busy,
-  onConfirm,
-}: {
-  label: TranslationKey;
-  title: string;
-  busy: boolean;
-  onConfirm: () => void;
-}) {
-  const { t } = useI18n();
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const timer = window.setTimeout(() => setArmed(false), CONFIRM_MS);
-    return () => window.clearTimeout(timer);
-  }, [armed]);
-  return (
-    <button
-      type="button"
-      className="danger"
-      disabled={busy}
-      aria-label={
-        armed
-          ? `${t("jobs.confirm")} — ${t(label)}: ${title}`
-          : `${t(label)}: ${title}`
-      }
-      onClick={() => {
-        if (!armed) {
-          setArmed(true);
-          return;
-        }
-        setArmed(false);
-        onConfirm();
-      }}
-    >
-      {armed ? t("jobs.confirm") : t(label)}
-    </button>
   );
 }

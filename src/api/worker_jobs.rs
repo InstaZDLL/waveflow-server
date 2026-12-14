@@ -10,7 +10,7 @@ use super::*;
 use crate::services::{
     DeliveryOffers, DeliverySession, DeliveryVerdict, HeartbeatAnswer, JobDetail, JobPage,
     JobPolicy, JobProgress, JobReport, JobSummary, LibraryWorker, NewRequest, Page, ReportAnswer,
-    RequestPage, StagedFile, WorkerJob, WorkerRequestView,
+    RequestCapabilities, RequestPage, StagedFile, WorkerJob, WorkerRequestView,
 };
 
 /// What a library grants a worker.
@@ -335,6 +335,26 @@ pub async fn create_request(
         .map_err(job_error)
 }
 
+/// What the caller may ask each of their libraries for: the kinds whose
+/// policy is not `off` and that a worker the library grants could fetch and
+/// deliver there, and whether one of those workers was heard in the last
+/// five minutes. A client offers "Request" where a kind is listed, and
+/// nowhere else.
+#[utoipa::path(get, path = "/api/v2/capabilities", tag = "workers", responses((status = 200, body = RequestCapabilities), (status = 401, body = ErrorResponse)))]
+pub async fn get_capabilities(
+    State(state): State<AppState>,
+    axum::Extension(settings): axum::Extension<crate::config::WorkerSettings>,
+    headers: HeaderMap,
+) -> Result<Json<RequestCapabilities>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .request_capabilities(user.id, settings.enabled)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
 /// The caller's requests in the libraries they belong to, the newest first.
 #[utoipa::path(get, path = "/api/v2/requests", tag = "workers", params(RequestListQuery), responses((status = 200, body = RequestPage), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn list_requests(
@@ -552,6 +572,7 @@ pub(super) fn job_routes(
             "/api/v2/libraries/{library_id}/jobs/{job_id}/publication/abandon",
             post(abandon_library_job_publication),
         )
+        .route("/api/v2/capabilities", get(get_capabilities))
         .route("/api/v2/requests", get(list_requests).post(create_request))
         .route(
             "/api/v2/requests/{request_id}",

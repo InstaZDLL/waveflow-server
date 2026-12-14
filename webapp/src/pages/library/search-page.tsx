@@ -2,8 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { searchQuery } from "../../api/queries";
+import { RELEASE_KIND } from "../../api";
+import {
+  CAPABILITIES_FRESH_MS,
+  requestCapabilitiesQuery,
+  searchQuery,
+} from "../../api/queries";
 import { AlbumGrid } from "../../components/catalog/album-grid";
+import { RecordRequests } from "../../components/catalog/record-requests";
 import { SongTable } from "../../components/catalog/song-table";
 import { Loading, PageHeader } from "../../components/layout/page-shell";
 import { useI18n } from "../../state/i18n";
@@ -26,6 +32,17 @@ export function SearchPage() {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const { data: value, error } = useQuery(searchQuery(submitted, scope));
+  // Whether the active library takes requests for a record, and a worker
+  // could fetch one (RFC-033): where it does, a search ends with the records
+  // it does not hold. Elsewhere nothing is shown and nothing is asked. Read
+  // again while this page is up, since it says whether a worker is online.
+  const capabilities = useQuery({
+    ...requestCapabilitiesQuery(),
+    refetchInterval: CAPABILITIES_FRESH_MS,
+  });
+  const offer = capabilities.data?.libraries
+    .find((library) => library.library_id === scope)
+    ?.job_kinds.find((kind) => kind.kind === RELEASE_KIND);
 
   /**
    * The question follows the typing, once the typing pauses.
@@ -113,6 +130,15 @@ export function SearchPage() {
             value.songs.length === 0 && (
               <p className="muted">{t("search.empty")}</p>
             )}
+          {offer && scope ? (
+            <RecordRequests
+              // Another search starts the section over.
+              key={`${scope} ${submitted}`}
+              query={submitted}
+              libraryId={scope}
+              offer={offer}
+            />
+          ) : null}
         </>
       )}
     </section>

@@ -101,6 +101,13 @@ of a library where releases can be asked for and to an owner or a manager of
 any library; one search runs at a time for an account, since every one takes a
 turn of the single request a second MusicBrainz allows the whole server.
 
+**A client can ask what may be requested** (RFC-033 decision 9).
+`GET /api/v2/capabilities` lists, for each library the caller belongs to, the
+job kinds a member may ask for there, a kind whose policy is not `off` and
+that a granted worker could fetch and deliver, and whether such a worker
+called the server in the last five minutes. A client offers to ask where a
+kind is listed.
+
 **Five settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
 server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by
 default, mounts the routes a worker calls; the registry is kept either way.
@@ -143,8 +150,15 @@ enrichment sends nothing yet, whatever they say.
   the library, and the jobs themselves. A job is approved with its edition,
   chosen from the ones MusicBrainz lists for the record or pasted by its
   address, refused, or stopped; a publication that stopped says why and is
-  tried again or abandoned. Members ask from the web client in the second
-  half; until then a request is made through the API.
+  tried again or abandoned.
+- **A member asks for a record from the web client** (RFC-033, the second
+  half of its fourth step, with the web work of #503). Where the active
+  library takes requests and a worker could fetch and deliver one, a search
+  ends with *Not in your library?*: MusicBrainz is searched on a button for a
+  record by its title, and its artist to narrow it, the records the library
+  does not seem to hold are listed, and each is asked for with a note for
+  whoever decides. *My requests*, in the rail, follows each request to its
+  end and withdraws one still under way.
 - **A grant write can name the grant it replaces** (RFC-033 decision 3).
   `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` replaces a worker's
   whole grant, so a manager who changed one capability from a reading another

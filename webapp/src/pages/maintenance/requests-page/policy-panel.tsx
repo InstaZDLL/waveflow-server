@@ -10,7 +10,10 @@ import {
   putJobPolicies,
   sessionGeneration,
 } from "../../../api";
-import { jobPoliciesQuery } from "../../../api/queries";
+import {
+  jobPoliciesQuery,
+  requestCapabilitiesQuery,
+} from "../../../api/queries";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 
 /** The kinds this screen offers: the one this release of the server does. */
@@ -51,6 +54,15 @@ export function PolicyPanel({ libraryId }: { libraryId: string }) {
       // was written, and two changes can be answered out of their order,
       // one of them asked from this panel before it was last put up.
       void client.invalidateQueries({ queryKey: key });
+      // What the library offers its members follows from its policy: the
+      // rail and the search page read it again.
+      // A reading still on its way is given up first: it was asked before
+      // the change, and where it is the first one an invalidation would
+      // wait for its answer and keep it.
+      const offers = requestCapabilitiesQuery().queryKey;
+      await client.cancelQueries({ queryKey: offers });
+      if (generation !== sessionGeneration) return;
+      void client.invalidateQueries({ queryKey: offers });
     } catch {
       setFailed(true);
     } finally {

@@ -1,5 +1,9 @@
 // The brand, the rail and the phone's bar, and the tab switch that waits.
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type MouseEvent, useRef, useState } from "react";
 
@@ -9,12 +13,14 @@ import {
   artistsQuery,
   favoriteTracksQuery,
   genresQuery,
+  hasRequestsQuery,
   historyTracksQuery,
   ownApiTokensQuery,
   ownSubsonicCredentialQuery,
   playlistsQuery,
   podcastsQuery,
   radioStationsQuery,
+  requestCapabilitiesQuery,
   songsQuery,
   statsQuery,
 } from "../api/queries";
@@ -161,7 +167,9 @@ function permitted(
   item: (typeof navigation)[number],
   role: string | undefined,
   library: Parameters<typeof maintenanceSections>[0],
+  requestsReached: boolean,
 ): boolean {
+  if (item.requests) return requestsReached;
   return !item.maintenance || maintenanceSections(library, role).length > 0;
 }
 
@@ -173,8 +181,18 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
   const navigate = useNavigate();
   const [pendingTab, setPendingTab] = useState<NavigationTarget | null>(null);
   const navigationAttempt = useRef(0);
+  // "My requests" is in the rail where a library of the account's takes
+  // requests, and for an account that has asked before, whose requests are
+  // still theirs to follow once a library has stopped taking any. Neither
+  // answered, or answered with an error, the entry stays out.
+  const offered = useQuery(requestCapabilitiesQuery());
+  const asked = useQuery(hasRequestsQuery());
+  const requestsReached =
+    asked.data === true ||
+    (offered.data?.libraries.some((library) => library.job_kinds.length > 0) ??
+      false);
   const visible = navigation.filter((item) =>
-    permitted(item, user?.role, active),
+    permitted(item, user?.role, active, requestsReached),
   );
   // On a phone the bar holds the six things somebody reaches for while
   // listening. Everything else used to be reachable by typing its address and
