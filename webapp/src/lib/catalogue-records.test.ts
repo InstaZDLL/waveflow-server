@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { CatalogueRelease, MemberRequest } from "../api";
 import {
-  indexedWords,
   mergedRequests,
   missingRecords,
   recordsOf,
@@ -204,34 +203,6 @@ function request(
     ...rest,
   };
 }
-
-/**
- * The library's search asks its index for every word it is sent, and the
- * index holds letters and digits only: a word of signs alone would have it
- * answer nothing.
- */
-describe("indexedWords", () => {
-  it("drops a word made of signs alone", () => {
-    expect(indexedWords("Simon & Garfunkel")).toBe("Simon Garfunkel");
-    expect(indexedWords("Sigur Rós ( )")).toBe("Sigur Rós");
-    expect(indexedWords("  1999 -  Prince ")).toBe("1999 Prince");
-  });
-
-  it("keeps a word that holds a letter or a digit among signs", () => {
-    expect(indexedWords("AC/DC P!nk +44")).toBe("AC/DC P!nk +44");
-    expect(indexedWords("ビョーク 포스트")).toBe("ビョーク 포스트");
-  });
-
-  it("cuts a needle where the server would, before it drops a word", () => {
-    const long = `${"a".repeat(254)} (Deluxe Edition)`;
-    expect(indexedWords(long)).toBe("a".repeat(254));
-  });
-
-  it("is empty when no word is left", () => {
-    expect(indexedWords("÷")).toBe("");
-    expect(indexedWords(" & ")).toBe("");
-  });
-});
 
 describe("requestsByRecord", () => {
   it("keeps the request under way over one that ended later", () => {

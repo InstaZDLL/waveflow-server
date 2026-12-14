@@ -25,7 +25,6 @@ import {
 } from "../../api/queries";
 import {
   type CatalogueRecord,
-  indexedWords,
   type LibraryFinds,
   mergedRequests,
   missingRecords,
@@ -187,11 +186,8 @@ export function RecordRequests({
     asked: string,
     records: CatalogueRecord[],
   ): Promise<LibraryFinds | null> {
-    const holds = async (needle: string): Promise<LibraryFinds> => {
-      const words = indexedWords(needle);
-      if (!words) return { albums: [], songs: [] };
-      return client.fetchQuery(libraryHoldingsQuery(words, libraryId));
-    };
+    const holds = (needle: string): Promise<LibraryFinds> =>
+      client.fetchQuery(libraryHoldingsQuery(needle, libraryId));
     try {
       const first = await holds(asked);
       if (first.albums.length < SEARCH_MAX && first.songs.length < SEARCH_MAX) {

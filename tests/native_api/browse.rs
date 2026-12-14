@@ -486,3 +486,109 @@ async fn the_technical_fields_reach_the_wire_and_match_the_file() {
         Some(frames * 1000 / sample_rate)
     );
 }
+
+/// A name with a sign standing as a word of its own is found by that name
+/// (#527). The index holds letters and digits, so the "&" is in no row; asked
+/// for with the rest, it answered for all of it, and the search said the
+/// library held nothing — a `200` and three empty lists.
+#[tokio::test]
+async fn a_search_finds_a_name_that_holds_a_word_made_of_signs() {
+    let (_temp, config, state) = test_app().await;
+    let (owner, token) = admin_with_api_token(&state, "signs-owner").await;
+    let library = seed_records(
+        &state,
+        &config,
+        owner,
+        "signs",
+        &[
+            ("Cecilia", "Bridge over Troubled Water", "Simon & Garfunkel"),
+            ("Dog Days Are Over", "Lungs", "Florence + the Machine"),
+            // The words still narrow: one of the two names is not the pair.
+            ("Graceland", "Graceland", "Paul Simon"),
+        ],
+    )
+    .await;
+    let router = waveflow_server::app(&config, state);
+
+    let names = |needle: &'static str| {
+        let router = router.clone();
+        let token = token.clone();
+        async move {
+            let response = send_json(
+                &router,
+                "GET",
+                &format!("/api/v2/search?q={needle}"),
+                &token,
+                None,
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK, "q={needle}");
+            let found = json_body(response).await;
+            let of = |kind: &str, field: &str| -> Vec<String> {
+                found[kind]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row[field].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            (
+                of("artists", "name"),
+                of("albums", "title"),
+                of("songs", "title"),
+            )
+        }
+    };
+
+    for needle in ["Simon%20%26%20Garfunkel", "simon%20%26%20garf"] {
+        let (artists, albums, songs) = names(needle).await;
+        assert_eq!(artists, ["Simon & Garfunkel"], "q={needle}");
+        assert_eq!(albums, ["Bridge over Troubled Water"], "q={needle}");
+        assert_eq!(songs, ["Cecilia"], "q={needle}");
+    }
+    let (artists, albums, songs) = names("Florence%20%2B%20the%20Machine").await;
+    assert_eq!(artists, ["Florence + the Machine"]);
+    assert_eq!(albums, ["Lungs"]);
+    assert_eq!(songs, ["Dog Days Are Over"]);
+
+    // Typed on the way to the full name: the sign is the last word, and the
+    // prefix is the word before it. Both Simons answer, as for "Simon".
+    let (mut artists, _, mut songs) = names("Simon%20%26").await;
+    artists.sort();
+    songs.sort();
+    assert_eq!(artists, ["Paul Simon", "Simon & Garfunkel"]);
+    assert_eq!(songs, ["Cecilia", "Graceland"]);
+
+    // Signs alone name nothing to look for, and that is an empty answer:
+    // neither an error nor the whole catalogue.
+    for needle in ["%26", "%2B%20-%20(%20)"] {
+        let (artists, albums, songs) = names(needle).await;
+        assert!(
+            artists.is_empty() && albums.is_empty() && songs.is_empty(),
+            "q={needle}"
+        );
+    }
+
+    // The same gesture typed into one library's track listing, which builds
+    // its expression the same way and had the same hole.
+    let listed = |needle: &'static str| {
+        let router = router.clone();
+        let token = token.clone();
+        async move {
+            let uri = format!("/api/v2/libraries/{library}/tracks?q={needle}");
+            let response = send_json(&router, "GET", &uri, &token, None).await;
+            assert_eq!(response.status(), StatusCode::OK, "q={needle}");
+            json_body(response)
+                .await
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|track| track["title"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(listed("Simon%20%26%20Garfunkel").await, ["Cecilia"]);
+    // No term is no match there too — not the unfiltered listing, which is
+    // what a needle that builds no expression would otherwise fall back to.
+    assert!(listed("%26").await.is_empty());
+}

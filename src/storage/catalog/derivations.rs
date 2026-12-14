@@ -4,7 +4,107 @@
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::storage::database::Database;
+use super::{parse_uuid, record_library_event, LibraryChange};
+use crate::{auth::authentication::now_ms, storage::database::Database};
+
+/// The sort title most of an album's available tracks agree on.
+///
+/// A macro because the pass names it twice, once to write it and once to ask
+/// whether it differs from what is stored, and sqlx takes a literal.
+macro_rules! derived_album_sort_name {
+    () => {
+        "(SELECT t.sort_album FROM track t \
+           WHERE t.album_id = album.id AND t.is_available = 1 \
+             AND t.sort_album IS NOT NULL \
+           GROUP BY t.sort_album \
+           ORDER BY COUNT(*) DESC, t.sort_album \
+           LIMIT 1)"
+    };
+}
+
+/// The release identifier most of an album's available tracks agree on.
+macro_rules! derived_album_musicbrainz_id {
+    () => {
+        "(SELECT t.musicbrainz_release_id FROM track t \
+           WHERE t.album_id = album.id AND t.is_available = 1 \
+             AND t.musicbrainz_release_id IS NOT NULL \
+           GROUP BY t.musicbrainz_release_id \
+           ORDER BY COUNT(*) DESC, \
+                    MIN(printf('%06d%06d', COALESCE(t.disc_number, 1), \
+                               COALESCE(t.track_number, 0))), \
+                    t.musicbrainz_release_id \
+           LIMIT 1)"
+    };
+}
+
+/// An album a derivation pass moved is a change of the album, and says so on
+/// the library's feed (RFC-007 decision 6).
+///
+/// The upsert that announces an album compares the columns it writes itself,
+/// and these two are not among them: they are settled afterwards, over the
+/// whole library. A retag that touched `ALBUMSORT` or the release identifier
+/// alone therefore rewrote the tracks, announced each of them, and left the
+/// album's own row changing in silence — which an incremental mirror, keyed
+/// on a `song_count` that had not moved, never read again.
+///
+/// **No origin device, for any album.** A scan has none. A credit decision
+/// and a publication are asked for by a client, but the pass they run is a
+/// recompute over the library, not that client's write: an album it moves
+/// may have nothing to do with what the client sent, and the client holds no
+/// copy of a value the server derived. Naming it as the origin would have it
+/// filter out, as its own echo, a change it has never seen.
+///
+/// **Only an album that can be read.** An album is served while one of its
+/// tracks is available, and answers 404 otherwise. One whose files all went
+/// loses its derived values here, and one no track names any more is about
+/// to be deleted: both are written, since the catalogue has to follow the
+/// files, and neither is announced, since the event is an invitation to read
+/// the album again. When the files return the values do too, on an album
+/// that can be read, and that is announced.
+///
+/// A new album is announced twice on its first scan when its files carry one
+/// of these tags: once by the upsert, once here. After a scan the second is
+/// not noise: the scanner commits the tracks and this pass apart, so a client
+/// can have read the album between them, with the column still empty. For
+/// the release identifier that is the usual case, since the default album
+/// spec hashes it first and files retagged with another one are another
+/// album, which arrives and then gains its identifier. A caller that applies
+/// tracks and derives in one transaction, a publication, writes both events
+/// in one commit, where the second only repeats the first.
+async fn announce_albums(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    albums: Vec<String>,
+) -> Result<(), sqlx::Error> {
+    let now = now_ms();
+    for album in albums {
+        let readable: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM track WHERE album_id = ? AND is_available = 1)",
+        )
+        .bind(&album)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !readable {
+            continue;
+        }
+        record_library_event(
+            tx,
+            LibraryChange {
+                library_id,
+                entity_type: "album",
+                entity_id: parse_uuid(album)?,
+                action: "upsert",
+                // As the upsert's own event: everything about an album is on
+                // the album, which the client reads again on seeing this.
+                payload: serde_json::json!({}),
+                changed_at: now,
+                origin_device_id: None,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
 
 impl Database {
     /// Re-derives `album.sort_name` and `artist.sort_name` from the tags the
@@ -17,6 +117,10 @@ impl Database {
     /// once per track of every album the artist appears on, so a file carrying
     /// no tag had to be prevented from erasing what a sibling supplied, and
     /// that preservation outlived the tag itself.
+    ///
+    /// Only a row whose value really moves is written, and an album among them
+    /// is announced on the library's feed — see `announce_albums`. An artist
+    /// is not: RFC-007 gives an artist an event for its portrait alone.
     ///
     /// The majority wins, ties broken deterministically, so two scans of
     /// unchanged files answer the same thing. An album takes the sort title
@@ -40,19 +144,19 @@ impl Database {
         tx: &mut Transaction<'_, Sqlite>,
         library_id: Uuid,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE album SET sort_name = ( \
-               SELECT t.sort_album FROM track t \
-               WHERE t.album_id = album.id AND t.is_available = 1 \
-                 AND t.sort_album IS NOT NULL \
-               GROUP BY t.sort_album \
-               ORDER BY COUNT(*) DESC, t.sort_album \
-               LIMIT 1) \
-             WHERE library_id = ?",
-        )
+        // `IS NOT`, so that a value gained or lost is a difference as much as
+        // one replaced.
+        let moved: Vec<String> = sqlx::query_scalar(concat!(
+            "UPDATE album SET sort_name = ",
+            derived_album_sort_name!(),
+            " WHERE library_id = ? AND sort_name IS NOT ",
+            derived_album_sort_name!(),
+            " RETURNING id"
+        ))
         .bind(library_id.to_string())
-        .execute(&mut **tx)
+        .fetch_all(&mut **tx)
         .await?;
+        announce_albums(tx, library_id, moved).await?;
         sqlx::query(
             "UPDATE artist SET sort_name = ( \
                SELECT tp.sort_name FROM track_participant tp \
@@ -106,6 +210,9 @@ impl Database {
     /// Albums and artists whose tracks carry no identifier are set back to
     /// `NULL` rather than left alone: this runs after every scan, so a tag
     /// removed from the files has to disappear from the catalogue too.
+    ///
+    /// An album whose identifier moves is announced on the library's feed, as
+    /// one whose sort name moves is — see `announce_albums`.
     pub async fn consolidate_catalog_derivations(
         &self,
         library_id: Uuid,
@@ -124,22 +231,18 @@ impl Database {
         tx: &mut Transaction<'_, Sqlite>,
         library_id: Uuid,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE album SET musicbrainz_id = ( \
-               SELECT t.musicbrainz_release_id FROM track t \
-               WHERE t.album_id = album.id AND t.is_available = 1 \
-                 AND t.musicbrainz_release_id IS NOT NULL \
-               GROUP BY t.musicbrainz_release_id \
-               ORDER BY COUNT(*) DESC, \
-                        MIN(printf('%06d%06d', COALESCE(t.disc_number, 1), \
-                                   COALESCE(t.track_number, 0))), \
-                        t.musicbrainz_release_id \
-               LIMIT 1) \
-             WHERE library_id = ?",
-        )
+        // Written and announced as the sort name is.
+        let moved: Vec<String> = sqlx::query_scalar(concat!(
+            "UPDATE album SET musicbrainz_id = ",
+            derived_album_musicbrainz_id!(),
+            " WHERE library_id = ? AND musicbrainz_id IS NOT ",
+            derived_album_musicbrainz_id!(),
+            " RETURNING id"
+        ))
         .bind(library_id.to_string())
-        .execute(&mut **tx)
+        .fetch_all(&mut **tx)
         .await?;
+        announce_albums(tx, library_id, moved).await?;
         sqlx::query(
             "UPDATE artist SET musicbrainz_id = ( \
                SELECT t.musicbrainz_artist_id FROM track t \

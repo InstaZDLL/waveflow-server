@@ -529,6 +529,33 @@ Checked in the DSub replay of 2026-10-28: with *Coda* removed, its search for
 "Coda" found neither the track nor the album. Its search for "Verse" still
 found both the album and that track.
 
+## Correction: a search leaves out a word made of signs alone
+
+Reported on 2026-12-14 (#527), from the native search; no client campaign
+reached it. `search2`, `search3` and the native `/api/v2/search` ask the
+full-text index for every word of the query, and the index holds letters and
+digits. A word with neither, the `&` of *Simon & Garfunkel* or the `+` of
+*Florence + the Machine*, is in no row, so a query holding one answered
+`status="ok"` and an empty result for an artist, an album and tracks the
+library held, while `Simon Garfunkel` found them.
+
+Such a word is now left out of what the index is asked, after the cut at 256
+characters and before the 16 words are counted. The last word kept is the one
+matched as a prefix, so `Simon &`, typed on the way to the full name, answers
+as `Simon` does. A query made of signs alone names no term and answers an empty
+result, as a blank one does; the literal `""` is still the match-all,
+recognised before any of this. A word that holds a letter or a digit among its
+signs, `AC/DC` or `P!nk`, is asked for as it was. "Letters and digits" is
+SQLite's reading, not Unicode's: its tokenizer also keeps the characters its
+table does not know, which is most emoji newer than 2012 (`🙂`, not `😀` or
+`♥`), so a query for one still finds the title that carries it; and it makes
+no token of an enclosed letter such as `🅱`, which is left out like a sign.
+What is left out is exactly what the index cannot hold: the rule is the
+tokenizer's own answer for every character, measured on the bundled SQLite
+and held to it by a test. No client is affected beyond
+the result itself: the response's shape is unchanged, and a query that found
+rows before finds the same ones.
+
 ## Correction: an album whose files all went is not found
 
 Reported on 2026-10-28, while the search above was being fixed; no client

@@ -472,3 +472,109 @@ async fn an_album_is_not_found_by_the_title_of_a_track_whose_file_went() {
     assert_found(found("Coda").await, "Coda");
     assert_found(found("Overture").await, "Overture");
 }
+
+/// `search3` and `search2` find a name that holds a word made of signs (#527).
+/// The shape of the answer is the frozen one; what changes is that it has
+/// rows, where a needle such as "Simon & Garfunkel" had none.
+#[tokio::test]
+async fn subsonic_search_finds_a_name_that_holds_a_word_made_of_signs() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, _token) = admin_with_api_token(&state, "signs-admin").await;
+    // Drawn here rather than written: nothing about this test is the secret.
+    let api_key = format!("wfsk_{}", Uuid::new_v4().simple());
+    let encrypted = state
+        .secret_box
+        .encrypt(Uuid::new_v4().to_string().as_bytes())
+        .unwrap();
+    state
+        .db
+        .set_subsonic_credential(
+            admin,
+            admin,
+            &encrypted,
+            &security::token_hash(&api_key),
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    seed_records(
+        &state,
+        &config,
+        admin,
+        "signs",
+        &[
+            ("Cecilia", "Bridge over Troubled Water", "Simon & Garfunkel"),
+            ("Dog Days Are Over", "Lungs", "Florence + the Machine"),
+            ("Graceland", "Graceland", "Paul Simon"),
+        ],
+    )
+    .await;
+    let router = waveflow_server::app(&config, state.clone());
+
+    let names = |method: &'static str, needle: &'static str| {
+        let router = router.clone();
+        let api_key = api_key.clone();
+        async move {
+            let answer = subsonic_json(
+                &router,
+                method,
+                &api_key,
+                &format!("&query={needle}&artistCount=10&albumCount=10&songCount=10"),
+            )
+            .await;
+            let container = if method == "search3" {
+                "searchResult3"
+            } else {
+                "searchResult2"
+            };
+            // A refusal is a `200` too, and has no container: read as three
+            // empty lists, it would pass for the empty result of signs alone.
+            assert_eq!(
+                answer["subsonic-response"]["status"], "ok",
+                "{method} query={needle}"
+            );
+            let result = &answer["subsonic-response"][container];
+            let of = |kind: &str, field: &str| -> Vec<String> {
+                result[kind]
+                    .as_array()
+                    .map(|rows| {
+                        rows.iter()
+                            .map(|row| row[field].as_str().unwrap().to_owned())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            // `search2` names an album by `title`, `search3` by `name`.
+            let album = if method == "search3" { "name" } else { "title" };
+            (
+                of("artist", "name"),
+                of("album", album),
+                of("song", "title"),
+            )
+        }
+    };
+
+    for method in ["search3", "search2"] {
+        let (artists, albums, songs) = names(method, "Simon%20%26%20Garfunkel").await;
+        assert_eq!(artists, ["Simon & Garfunkel"], "{method}");
+        assert_eq!(albums, ["Bridge over Troubled Water"], "{method}");
+        assert_eq!(songs, ["Cecilia"], "{method}");
+
+        let (artists, albums, songs) = names(method, "Florence%20%2B%20the%20Machine").await;
+        assert_eq!(artists, ["Florence + the Machine"], "{method}");
+        assert_eq!(albums, ["Lungs"], "{method}");
+        assert_eq!(songs, ["Dog Days Are Over"], "{method}");
+
+        // The sign typed last leaves the prefix on the word before it.
+        let (mut artists, _, _) = names(method, "Simon%20%26").await;
+        artists.sort();
+        assert_eq!(artists, ["Paul Simon", "Simon & Garfunkel"], "{method}");
+
+        // Signs alone are no term: an empty result, as for a blank query.
+        let (artists, albums, songs) = names(method, "%26").await;
+        assert!(
+            artists.is_empty() && albums.is_empty() && songs.is_empty(),
+            "{method}"
+        );
+    }
+}

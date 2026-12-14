@@ -529,6 +529,58 @@ pub async fn seed_titles(
     (library, ids)
 }
 
+/// A library of `account`'s holding one catalogue row per `(title, album,
+/// artist)`, derived as a scan leaves it, so that the artist index is built.
+///
+/// [`seed_titles`] names every row after the library; this is for a test in
+/// which the names themselves are the subject.
+pub async fn seed_records(
+    state: &waveflow_server::AppState,
+    config: &waveflow_server::Config,
+    account: uuid::Uuid,
+    name: &str,
+    records: &[(&str, &str, &str)],
+) -> uuid::Uuid {
+    let root = config.data_dir.join(name);
+    std::fs::create_dir_all(&root).unwrap();
+    let library = state
+        .db
+        .create_library(
+            account,
+            name,
+            &std::fs::canonicalize(&root).unwrap(),
+            waveflow_server::storage::database::LibraryVisibility::Private,
+            waveflow_server::auth::authentication::now_ms(),
+        )
+        .await
+        .unwrap();
+    let scan = state
+        .db
+        .create_scan_job(library, Some(account), "manual")
+        .await
+        .unwrap();
+    state
+        .db
+        .start_scan_job(scan, records.len() as i64, false)
+        .await
+        .unwrap();
+    for (index, (title, album, artist)) in records.iter().enumerate() {
+        let input = browse_input(index, title, album, artist, Some(index as i64 + 1), Some(1));
+        state
+            .db
+            .apply_catalog_track(library, scan, &input, None, false)
+            .await
+            .unwrap();
+    }
+    state
+        .db
+        .consolidate_catalog_derivations(library)
+        .await
+        .unwrap();
+    state.db.finish_scan_job(scan, 0).await.unwrap();
+    library
+}
+
 /// One request to the router, with a bearer and an optional JSON body.
 pub async fn send_json(
     router: &axum::Router,
