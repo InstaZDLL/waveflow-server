@@ -243,6 +243,44 @@ that day this is the line to re-read.
 > migration was needed. The counters stay derived and still emit nothing: the
 > reasoning above holds for everything but the photo.
 
+> **Amended 2026-12-14 (#522): the album's two derived columns emit one too.**
+> The `WHERE` clause above compares the columns the album `upsert` writes, and
+> two columns of the album a client reads are not among them: `sort_name` and
+> `musicbrainz_id` are settled after the tracks are applied, by a pass over the
+> whole library that recorded nothing. A retag of `ALBUMSORT` or of the release
+> identifier alone therefore changed the album with no event, which is the case
+> this decision exists for. Each of the two `UPDATE`s now writes only the rows
+> whose value moves, `WHERE … IS NOT (…) RETURNING id`, and emits one `upsert`
+> with an empty payload per row; a pass that changes nothing says nothing.
+>
+> **Such an event has no origin device, whoever caused the pass.** A scan has
+> none. A credit decision and a worker's publication are asked for by a
+> client, but what runs is a recompute over the library: an album it moves may
+> have nothing to do with what that client wrote, and the client holds no copy
+> of a value the server derived, so it has nothing to recognise as its own
+> echo. `None` for every album is the honest answer.
+>
+> **Only an album that can be read is announced.** An album is served while
+> one of its tracks is available. One whose files all went loses its derived
+> values in the pass, and the row is written, but an event would invite a
+> client to read an album that answers 404; the `track` deletions already say
+> what happened. When the files return, the values do, and that is announced.
+>
+> An album that arrives with one of these tags is announced twice by its
+> first scan, once by the `upsert` and once by the pass. The scanner commits
+> the two apart, so a client can have read the album between them. For the
+> release identifier that is the usual case: under the default
+> `WAVEFLOW_PID_ALBUM` it is what an album's identity is made of first, so
+> files retagged with another one are another album, which arrives and then
+> gains its identifier; the identifier of one album otherwise moves only by
+> leaving with its files and coming back with them, or under a spec that
+> leaves it out. A caller that applies tracks and derives in one transaction,
+> a publication, writes both events in one commit, and the second repeats the
+> first. Two things stay as they were: the pass also rebuilds
+> `album_participant`, and a change of an album's participants alone still
+> emits nothing; and an artist's derived sort name and identifier emit
+> nothing, by the amendment above.
+
 ## Decision 7 — two bounds, because one alone is always wrong
 
 > **Built.** See the *Implemented by* line in the header.

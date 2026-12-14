@@ -21,5 +21,6 @@ use support::*;
 
 mod change_feed;
 mod credits;
+mod derived_album_events;
 mod listings;
 mod tags;

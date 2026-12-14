@@ -242,6 +242,14 @@ enrichment sends nothing yet, whatever they say.
   `GET /api/v2/search`, on a track listing filtered by `q` and on `search2`
   and `search3`. A word made of signs alone is left out of the question now,
   and a query of nothing else answers an empty result (#527).
+- **An album whose sort title or MusicBrainz identifier changes is
+  announced.** `GET /api/v2/libraries/{id}/events` gave an album an event
+  when the scan rewrote its row, and these two columns are derived afterwards
+  by a pass that recorded nothing: a retag of `ALBUMSORT` alone left an
+  incremental client with the old sort title, and an album read between its
+  arrival and that pass kept an empty identifier. The pass writes only the
+  albums whose value moves now, and each one emits an `album` event, with no
+  origin device (#522).
 - **"Load more" sits apart from the list it pages.** The button that loads
   the next 200 tracks touched the last row on the Folders, Songs, Attention
   and Quality pages, and read as part of the table. It has a space of its own
