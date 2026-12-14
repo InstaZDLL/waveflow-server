@@ -69,9 +69,9 @@ type Answer = {
  * aside from what MusicBrainz lists for that question and not for the one
  * the page above was asked: as much as it answers at once, and where that
  * is cut short, each record again by its own title and artist. Looking
- * again asks the library again, and MusicBrainz only once its answer is ten
- * minutes old. The caller keys this component by its needle, so another
- * search starts it over.
+ * again at the same question asks the library again and not MusicBrainz,
+ * whose answer is the one on screen. The caller keys this component by its
+ * needle, so another search starts it over.
  */
 export function RecordRequests({
   query,
@@ -121,31 +121,31 @@ export function RecordRequests({
       (older.data !== undefined && !older.isPlaceholderData) ||
       older.isError ||
       older.errorUpdateCount > 0);
-  const standing = useMemo(
+  const requests = useMemo(
     () =>
-      requestsByRecord(
-        mergedRequests(
-          older.data ?? [],
-          mine.data?.pages.flatMap((page) => page.requests) ?? [],
-        ),
-        libraryId,
+      mergedRequests(
+        older.data ?? [],
+        mine.data?.pages.flatMap((page) => page.requests) ?? [],
       ),
-    [mine.data, older.data, libraryId],
+    [mine.data, older.data],
   );
-  // The requests already delivered when the library was asked: the ones
-  // the first whole reading after its answer shows as such. One delivered
-  // since, whether it was seen under way or was made and delivered while
-  // this screen was not reading, is newer than what the library answered:
-  // its record is the library's now, whatever that answer holds, until the
-  // member looks again.
+  const standing = useMemo(
+    () => requestsByRecord(requests, libraryId),
+    [requests, libraryId],
+  );
+  // The requests already delivered when the library was asked: every one
+  // read as such when the cards first offer anything after its answer, the
+  // standing ones or not. One delivered since, whether it was seen under
+  // way or was made and delivered while this screen was not reading, is
+  // newer than what the library answered: its record is the library's
+  // now, whatever that answer holds, until the member looks again. Where
+  // a reading failed, what it would have shown counts as delivered since
+  // once it is read: a record is held back rather than offered twice.
   const [settled, setSettled] = useState<ReadonlySet<string> | null>(null);
-  const wholeRead =
-    mine.data !== undefined &&
-    (after === null || (older.data !== undefined && !older.isPlaceholderData));
-  if (answer !== null && wholeRead && settled === null) {
+  if (answer !== null && requestsRead && settled === null) {
     setSettled(
       new Set(
-        [...standing.values()]
+        requests
           .filter((request) => request.job.state === "succeeded")
           .map((request) => request.id),
       ),
@@ -199,16 +199,23 @@ export function RecordRequests({
     const next = { title: title.trim(), artist: artist.trim() };
     if (!next.title || looking) return;
     // The same question asked again is how the member reads the library
-    // again, after a record was delivered or when it could not be asked:
-    // MusicBrainz's answer is the cache's for ten minutes whoever asks.
+    // again, after a record was delivered or when it could not be asked.
+    // MusicBrainz is not asked it twice: its answer is the one on screen,
+    // whatever the cache was told since, by a star on a track for one.
+    const kept =
+      answer?.title === next.title && answer.artist === next.artist
+        ? answer.releases
+        : null;
     setLooking(true);
     setFailure(null);
     setAnswer(null);
     setAll(false);
     try {
-      const releases = await client.fetchQuery(
-        catalogueRecordsQuery(next.title, next.artist),
-      );
+      const releases =
+        kept ??
+        (await client.fetchQuery(
+          catalogueRecordsQuery(next.title, next.artist),
+        ));
       const held = await libraryHoldings(next.title, recordsOf(releases));
       // What was delivered before this answer is counted anew, unless the
       // library could not be asked: what it held before is all that is

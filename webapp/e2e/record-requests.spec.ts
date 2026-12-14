@@ -86,6 +86,12 @@ async function searched(page: Page, needle: string) {
 /** How often the older requests are read again while cards show them. */
 const OLDER_REFRESH_MS = 60_000;
 
+/** How many times the library was asked what it holds, not by the page. */
+const holdingsAsked = () =>
+  jobs.librarySearches.filter(
+    (search) => new URLSearchParams(search).get("limit") === "500",
+  ).length;
+
 /** How often the member's latest requests are read again. */
 const REQUESTS_REFRESH_MS = 15_000;
 
@@ -209,9 +215,9 @@ test("narrows by artist, asks only when asked, and offers a record again once a 
 
   // Asked again, the same question reads the library again and not
   // MusicBrainz, whose answer is kept.
-  const held = jobs.librarySearches.length;
+  const held = holdingsAsked();
   await look.click();
-  await expect.poll(() => jobs.librarySearches.length).toBe(held + 1);
+  await expect.poll(holdingsAsked).toBe(held + 1);
   await expect(cards).toHaveCount(2);
   expect(jobs.searches).toHaveLength(1);
   await section
@@ -300,6 +306,15 @@ test("does not ask MusicBrainz again when a track is starred", async ({
   // The library's own search was read again, which is when anything else
   // on screen would have been.
   await again;
+  await expect(section.getByRole("status")).toHaveCount(0);
+  expect(jobs.searches).toHaveLength(1);
+
+  // Nor when the same question is looked again, though the star told the
+  // cache that every answer was old: the one on screen is kept, and the
+  // library alone is asked.
+  const held = holdingsAsked();
+  await section.getByRole("button", { name: LOOK }).click();
+  await expect.poll(holdingsAsked).toBe(held + 1);
   await expect(section.getByRole("status")).toHaveCount(0);
   expect(jobs.searches).toHaveLength(1);
 });
@@ -646,7 +661,7 @@ test("keeps the dialog while its request is on its way", async ({ page }) => {
     .click();
   const dialog = page.getByRole("dialog", { name: "Ask for Homogenic" });
   // How often the dialog was closed under the member, whoever opened it
-  // again: the first Escape is refused, so at most the second does it.
+  // again: the first Escape is refused, and closes nothing.
   await dialog.evaluate((node) => {
     node.addEventListener("close", () => {
       node.dataset.closed = String(Number(node.dataset.closed ?? 0) + 1);
@@ -655,13 +670,11 @@ test("keeps the dialog while its request is on its way", async ({ page }) => {
   await dialog.getByRole("button", { name: "Send the request" }).click();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.keyboard.press("Escape");
+  expect(await dialog.getAttribute("data-closed")).toBeNull();
   await page.keyboard.press("Escape");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.mouse.click(5, 5);
   await expect(dialog).toBeVisible();
-  expect(Number((await dialog.getAttribute("data-closed")) ?? 0)).toBeLessThan(
-    2,
-  );
   // However a browser closes it under the member, it comes back.
   await dialog.evaluate((node: HTMLDialogElement) => node.close());
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();

@@ -417,21 +417,22 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
       await route.fulfill({ status: 500, json: { code: "internal" } });
       return true;
     }
-    // As the server's index reads a needle: every word of it has to begin
-    // a word of the title, the album or an artist, in one library when one
-    // is named, and a hundred of each kind are answered unless more are
-    // asked for. A word of signs alone, such as "&", is in no row of the
-    // index: with one the server answers nothing at all.
+    // As the server's index reads a needle: every word of it has to be a
+    // word of the title, the album or an artist, the last one only to
+    // begin one, sixteen words at most, in one library when one is named,
+    // and a hundred of each kind are answered unless more are asked for.
+    // A word of signs alone, such as "&", is in no row of the index: with
+    // one the server answers nothing at all.
     const library = url.searchParams.get("library_id");
     const words = (text: string) =>
       text
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
-        .split(/[^a-z0-9]+/)
+        .split(/[^\p{L}\p{N}]+/u)
         .filter(Boolean);
     const needle = url.searchParams.get("q") ?? "";
-    const terms = words(needle);
+    const terms = words(needle).slice(0, 16);
     const unanswerable = needle
       .split(/\s+/)
       .filter(Boolean)
@@ -447,7 +448,11 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
           .filter(Boolean)
           .join(" "),
       );
-      return terms.every((term) => said.some((word) => word.startsWith(term)));
+      return terms.every((term, at) =>
+        said.some((word) =>
+          at === terms.length - 1 ? word.startsWith(term) : word === term,
+        ),
+      );
     };
     await route.fulfill({
       json: {

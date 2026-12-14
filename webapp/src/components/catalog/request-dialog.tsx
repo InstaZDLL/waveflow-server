@@ -21,7 +21,8 @@ function refusal(cause: unknown): TranslationKey {
 
 /**
  * How long a request is waited for. The dialog cannot be left while one is
- * on its way, so the wait has an end: past it the request is given up, and
+ * on its way, so the wait has an end whatever the request is doing, a
+ * session being renewed included: past it the request is given up, and
  * said not to have been sent.
  */
 const REQUEST_WAIT_MS = 30_000;
@@ -46,7 +47,10 @@ export function RequestDialog({
 }: {
   libraryId: string;
   record: CatalogueRecord;
-  /** The request was taken: the lists that show it are read again. */
+  /**
+   * The request was taken, or was found to stand already: the lists that
+   * show it are read again.
+   */
   onAsked: () => void;
   onClose: () => void;
 }) {
@@ -72,18 +76,27 @@ export function RequestDialog({
     setBusy(true);
     setProblem(null);
     const wait = new AbortController();
-    const waited = window.setTimeout(() => wait.abort(), REQUEST_WAIT_MS);
+    let waited = 0;
+    const gaveUp = new Promise<never>((_, reject) => {
+      waited = window.setTimeout(() => {
+        wait.abort();
+        reject(new Error("no answer"));
+      }, REQUEST_WAIT_MS);
+    });
     try {
-      await requestRecord(
-        {
-          libraryId,
-          releaseGroup: record.releaseGroup,
-          title: record.title,
-          artist: record.artist,
-          note: note.trim(),
-        },
-        wait.signal,
-      );
+      await Promise.race([
+        requestRecord(
+          {
+            libraryId,
+            releaseGroup: record.releaseGroup,
+            title: record.title,
+            artist: record.artist,
+            note: note.trim(),
+          },
+          wait.signal,
+        ),
+        gaveUp,
+      ]);
       onAsked();
       sending.current = false;
       dialog.current?.close();
@@ -91,11 +104,7 @@ export function RequestDialog({
       const said = refusal(cause);
       setProblem(said);
       // Already asked: the list that says so is read again under the dialog.
-      // And where the server said nothing, a failure of the network or a
-      // wait given up, it may have taken the request all the same.
-      if (said === "requests.error.already" || !(cause instanceof ApiError)) {
-        onAsked();
-      }
+      if (said === "requests.error.already") onAsked();
     } finally {
       window.clearTimeout(waited);
       sending.current = false;
