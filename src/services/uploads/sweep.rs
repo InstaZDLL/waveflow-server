@@ -36,8 +36,10 @@ impl DomainServices {
     ///
     /// Boot first, then one pass per session lifetime: an abandoned file then
     /// lives at most twice the lifetime a session was promised, which is the
-    /// same order of magnitude that promise already makes. The shape is the
-    /// scanner's `spawn_background`, deliberately.
+    /// same order of magnitude that promise already makes, but for a session
+    /// a commit is still at work on when its pass comes, which waits for the
+    /// pass after. The shape is the scanner's `spawn_background`,
+    /// deliberately.
     pub fn spawn_upload_sweeper(&self) {
         let services = self.clone();
         let interval = services.uploads.session_ttl;
@@ -65,7 +67,9 @@ impl DomainServices {
     /// while this runs: delete the file and the row without the lock, and that
     /// write recreates the staging file a moment later with no row left to
     /// remember it — a file on the operator's disk nothing will ever sweep
-    /// again. The lock makes the two mutually exclusive.
+    /// again. The lock makes the two mutually exclusive. It is waited for a
+    /// moment only ([`TURN`], for the whole pass): a session whose lock stays
+    /// held, by a commit stuck on its file, is left to the next sweep.
     ///
     /// File first, row second, and that order is deliberate too: dying between
     /// the two leaves a row whose file is already gone, which the next sweep
@@ -89,6 +93,11 @@ impl DomainServices {
         .bind(now)
         .fetch_all(self.db.pool())
         .await?;
+        // One wait for the whole pass, not one for each session: a
+        // negotiation is behind it, and a handful of sessions each held by
+        // a commit stuck on its file would otherwise add up to more than its
+        // request is given.
+        let patience = tokio::time::Instant::now() + TURN;
         for row in &expired {
             let session = Expired {
                 id: parse_uuid(row.try_get::<String, _>("id")?)?,
@@ -105,15 +114,22 @@ impl DomainServices {
             // manifest could be accepted for the same name, and its file
             // moved there in time to be the one deleted.
             let services = self.clone();
-            tokio::spawn(async move { services.sweep_session(session, now).await })
+            tokio::spawn(async move { services.sweep_session(session, now, patience).await })
                 .await
                 .map_err(|_| ServiceError::Unavailable)??;
         }
         Ok(())
     }
 
-    /// One expired session, to its end whatever becomes of the caller.
-    async fn sweep_session(&self, session: Expired, now: i64) -> Result<(), ServiceError> {
+    /// One expired session, to its end whatever becomes of the caller. Its
+    /// lock is waited for until `patience` at most, the instant the pass it
+    /// belongs to stops waiting for sessions at work.
+    async fn sweep_session(
+        &self,
+        session: Expired,
+        now: i64,
+        patience: tokio::time::Instant,
+    ) -> Result<(), ServiceError> {
         let Expired {
             id: session_id,
             library_id,
@@ -124,7 +140,28 @@ impl DomainServices {
         let path = staging_path(std::path::Path::new(&root), session_id);
 
         let lock = self.session_lock(session_id);
-        let held = lock.lock().await;
+        // Waited for a moment, and no longer. The lock is most often held
+        // for a few milliseconds: by a fragment being written, or by another
+        // sweep at work on this session, whose end this one must see, or the
+        // negotiation behind it would count a session about to go. But a
+        // commit runs to its end whatever becomes of its request, and one
+        // whose file sits on a mount that stopped answering holds its lock
+        // for as long as the mount takes. Waited for without a bound, that
+        // one session would hold up this sweep, and behind it every
+        // negotiation of the instance, in other libraries too. Left for the
+        // next sweep, it keeps its files and its reservation until then.
+        // Past the pass's patience a lock is still waited for an instant
+        // ([`BRIEF`]): long enough for the fragment or the other sweep that
+        // holds it for a few milliseconds, which a long pass would otherwise
+        // start to skip. Those instants are bounded too, all of them together
+        // ([`BRIEFS`]): past that, a lock is taken only if it is free, so a
+        // pass waits three seconds at most however many sessions are stuck.
+        let until = patience
+            .max(tokio::time::Instant::now() + BRIEF)
+            .min(patience + BRIEFS);
+        let Ok(held) = tokio::time::timeout_at(until, lock.lock()).await else {
+            return Ok(());
+        };
         // A commit that got as far as renaming and could neither move the
         // file back nor remove it leaves one under the final name. Nothing
         // else would ever look there, so the sweep does — under two guards,
@@ -299,6 +336,21 @@ struct Expired {
     root: String,
 }
 
+/// How long one pass of the sweep waits for sessions' locks, all of them
+/// together, before it leaves those still held to the next sweep. Long enough
+/// for a fragment or another sweep to finish with a session, and short enough
+/// that commits stuck on their files, however many, cost a negotiation two
+/// seconds and not its whole request.
+const TURN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How long a pass that has used its [`TURN`] still waits for each session's
+/// lock: what a fragment or another sweep holds it for, and no more.
+const BRIEF: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How long a pass may go on granting [`BRIEF`] waits once its [`TURN`] is
+/// used: past `TURN` and this, a held lock is skipped at once.
+const BRIEFS: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// How long the look at a final name may take while the writer gate is held.
 /// A local disk answers in less than a millisecond and a network mount in a
 /// few; one that has not answered by then is treated as one that cannot tell.
@@ -308,15 +360,16 @@ struct Expired {
 /// that asked for it, and a look given up on still holds its thread until the
 /// mount answers, which a dead mount would otherwise cost once per session
 /// and per sweep.
-const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+pub(super) const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Whether a file is under a session's final name; `None` when the sweep
-/// cannot tell, or was not told `within` the time it gave.
+/// Whether a file is under a session's final name; `None` when the caller,
+/// the sweep or a commit giving its bytes up, cannot tell, or was not told
+/// `within` the time it gave.
 ///
 /// That is not the same thing as absent, and reading it as absent would drop
 /// the row while the file it names may well be there — the orphan this whole
 /// path exists to prevent, one question earlier.
-async fn final_file_is_there(
+pub(super) async fn final_file_is_there(
     path: &std::path::Path,
     relative: &str,
     session_id: Uuid,
@@ -335,7 +388,7 @@ async fn final_file_is_there(
                 %error,
                 session = %session_id,
                 file = %relative,
-                "cannot tell whether a stuck file is there; keeping the session so the sweep retries"
+                "cannot tell whether a file is under a session's final name; keeping the session"
             );
             None
         }

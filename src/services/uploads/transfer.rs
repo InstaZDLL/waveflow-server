@@ -1,7 +1,7 @@
 //! Moving the bytes: a session's state, receiving its fragments, and
 //! committing the file it became.
 
-use super::sweep::staging_is_gone;
+use super::sweep::{final_file_is_there, staging_is_gone, LOOK};
 use super::*;
 
 /// What a session looks like to the code that has to act on it.
@@ -226,22 +226,77 @@ impl DomainServices {
 
     /// Turns a completed transfer into a track.
     ///
-    /// SQLite and the filesystem share no transaction, so the order below is a
-    /// decision rather than a detail. A crash between the rename and the
-    /// transaction leaves a file with no catalogue row — which is precisely
-    /// what the next scan collects, since the file already carries its final
-    /// name. The other order leaves a row pointing at nothing, a state nothing
-    /// repairs on its own and every read runs into.
+    /// In a task of its own, which a caller that goes away does not take
+    /// with it. A commit is a request, and one that times out is dropped
+    /// where it stands: between the rename and the track, which leaves the
+    /// file under its final name with a session and no track; or while a file
+    /// that cannot be read is moved back or removed under the writer gate,
+    /// which would free the gate while that move is still to come, in time
+    /// for a worker's publication to put its own file under the name and see
+    /// it be the one removed. Run to its end, a commit leaves a retry one of
+    /// two things to find: a commit still running, which it waits for on the
+    /// session's lock as long as its own request lasts, or a finished one. A
+    /// commit that made its track took its session with it, so the retry of
+    /// a request that lost that answer hears 404, and a new negotiation
+    /// answers `present` with the track.
     pub async fn commit_upload(
         &self,
         user_id: Uuid,
         session_id: Uuid,
         origin_device_id: Option<Uuid>,
     ) -> Result<CommittedUpload, ServiceError> {
-        // Resolved before the lock, for the same reason as above.
+        // Resolved before a task or a lock exists for it, for the same reason
+        // as above: neither is made for a session that is not the caller's.
         self.session_target(user_id, session_id, now_ms()).await?;
-        let lock = self.session_lock(session_id);
-        let _held = lock.lock().await;
+        // The lock is waited for here, in the request, and the task made
+        // only once it is held: a session has one commit at work at most,
+        // and a request that goes away while it waits leaves nothing behind.
+        // Made before the lock, every call would leave a task waiting its
+        // turn to hash the file again, long after its caller had gone.
+        let held = self.session_lock(session_id).lock_owned().await;
+        let services = self.clone();
+        tokio::spawn(async move {
+            services
+                .commit_session(held, user_id, session_id, origin_device_id)
+                .await
+        })
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, session = %session_id, "a commit did not run to its end");
+            ServiceError::Unavailable
+        })?
+    }
+
+    /// The commit itself, to its end whatever becomes of the caller.
+    ///
+    /// SQLite and the filesystem share no transaction, so the order below is a
+    /// decision rather than a detail. A crash between the rename and the
+    /// transaction leaves a file with no catalogue row — which is precisely
+    /// what the next scan collects, since the file already carries its final
+    /// name. The other order leaves a row pointing at nothing, a state nothing
+    /// repairs on its own and every read runs into.
+    ///
+    /// **A commit called again resumes.** A step that fails after the rename
+    /// — the track's transaction refused, a file that could be neither moved
+    /// back nor removed, the question asked before moving it back — leaves
+    /// the file under its final name and keeps the session, the only thing
+    /// that remembers it. The next commit of that session finds no staging
+    /// file and one under the name its declared hash leads to: it hashes that
+    /// file and goes on from the read, as if the rename had just happened.
+    /// What it must not do is read the missing staging file as a transfer
+    /// with nothing left and drop the session: the file would then stand
+    /// under its final name with no track and no session, where no sweep
+    /// looks and, if the catalogue cannot read it, no scan either.
+    ///
+    /// `_held` is the session's lock, taken by the caller and kept to the
+    /// end.
+    async fn commit_session(
+        &self,
+        _held: tokio::sync::OwnedMutexGuard<()>,
+        user_id: Uuid,
+        session_id: Uuid,
+        origin_device_id: Option<Uuid>,
+    ) -> Result<CommittedUpload, ServiceError> {
         let now = now_ms();
         let target = self.session_target(user_id, session_id, now).await?;
         let staging = target.staging_path(session_id);
@@ -249,35 +304,115 @@ impl DomainServices {
             return Err(ServiceError::Invalid);
         }
 
+        // The name the declared hash leads to. The file goes there only once
+        // its bytes are known to be the ones declared, so it is also the name
+        // the recomputed hash leads to.
+        let relative = target.relative_final(&target.declared_hash);
+        let final_path = target.root.join(&relative);
+        let received = match received_file(&staging, &final_path, session_id).await? {
+            Some(received) => received,
+            None => {
+                // Under neither name: there is nothing left to commit, and
+                // nothing the row would remember.
+                self.abandon(session_id, &staging, (&final_path, &relative))
+                    .await;
+                return Err(ServiceError::Unavailable);
+            }
+        };
+
+        // A file under the final name is this session's only if it is as long
+        // as what the session received. One that is not was put there by
+        // somebody else, whatever its hash: resuming on it would settle this
+        // session's reservation against a file of another size.
+        if matches!(received, Received::Placed) {
+            let length = tokio::fs::metadata(&final_path)
+                .await
+                .map(|file| file.len());
+            let length = length.map_err(|error| {
+                // A file that cannot be asked about is not one of another
+                // size: the session is kept, and the commit can be repeated.
+                tracing::warn!(
+                    %error,
+                    session = %session_id,
+                    file = %relative,
+                    "cannot read back a file an earlier commit moved into place"
+                );
+                ServiceError::Unavailable
+            })?;
+            if i64::try_from(length) != Ok(target.declared_size) {
+                tracing::warn!(
+                    session = %session_id,
+                    file = %relative,
+                    "the file under a session's final name is not the size it declared"
+                );
+                return Err(ServiceError::Invalid);
+            }
+        }
+
         // Recomputed, never taken on trust. The declared hash exists to avoid a
         // transfer; letting it establish an identity would let any authorised
         // member pass one file off as another, and turn the deduplication into
-        // a means of substitution.
+        // a means of substitution. A file found under the final name is hashed
+        // like one still staged: the name says what an earlier commit read
+        // there, not what stands there now.
         let hashed = {
-            let path = staging.clone();
+            let path = match received {
+                Received::Staged => staging.clone(),
+                Received::Placed => final_path.clone(),
+            };
             tokio::task::spawn_blocking(move || waveflow_core::scanner::hash_file_full(&path))
                 .await
                 .map_err(|_| ServiceError::Unavailable)?
         };
-        let Ok(hash) = hashed else {
-            self.abandon(session_id, &staging).await;
-            return Err(ServiceError::Unavailable);
-        };
-        if hash != target.declared_hash {
-            // What arrived is not what was promised, and nothing about it is
-            // worth keeping.
-            self.abandon(session_id, &staging).await;
-            return Err(ServiceError::Invalid);
+        match received {
+            Received::Staged => {
+                let Ok(hash) = hashed else {
+                    self.abandon(session_id, &staging, (&final_path, &relative))
+                        .await;
+                    return Err(ServiceError::Unavailable);
+                };
+                if hash != target.declared_hash {
+                    // What arrived is not what was promised, and nothing about
+                    // it is worth keeping.
+                    self.abandon(session_id, &staging, (&final_path, &relative))
+                        .await;
+                    return Err(ServiceError::Invalid);
+                }
+                tokio::fs::rename(&staging, &final_path)
+                    .await
+                    .map_err(|error| {
+                        tracing::error!(%error, "cannot move a received file into place");
+                        ServiceError::Unavailable
+                    })?;
+            }
+            // An earlier commit of this session got past its rename. The
+            // session is kept whatever the file turns out to be: it is what
+            // leads the sweep to that name, under its guards.
+            Received::Placed => match hashed {
+                Ok(hash) if hash == target.declared_hash => {}
+                Ok(_) => {
+                    // Not the bytes this session declared, so not a file an
+                    // earlier commit of it put there, and not this commit's
+                    // to read, move or remove.
+                    tracing::warn!(
+                        session = %session_id,
+                        file = %relative,
+                        "the file under a session's final name is not the one it declared"
+                    );
+                    return Err(ServiceError::Invalid);
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        session = %session_id,
+                        file = %relative,
+                        "cannot read back a file an earlier commit moved into place"
+                    );
+                    return Err(ServiceError::Unavailable);
+                }
+            },
         }
-
-        let relative = target.relative_final(&hash);
-        let final_path = target.root.join(&relative);
-        tokio::fs::rename(&staging, &final_path)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "cannot move a received file into place");
-                ServiceError::Unavailable
-            })?;
+        let hash = target.declared_hash.clone();
 
         // The extension was never proof — anything at all can be called .flac.
         // Reading the file is, and reading it through the scan's own extractor
@@ -325,6 +460,11 @@ impl DomainServices {
                             .bind(session_id.to_string())
                             .execute(self.db.pool())
                             .await?;
+                        // Nothing is left under the staging name, and the
+                        // file under the final one is no longer this
+                        // session's to answer for.
+                        self.upload_locks.remove(&session_id);
+                        return Err(ServiceError::Invalid);
                     } else {
                         let put_back = tokio::fs::rename(&final_path, &staging).await.is_ok();
                         if !put_back {
@@ -348,7 +488,8 @@ impl DomainServices {
                 // Removes the staging file if it is back, and keeps the session
                 // if it will not go — the same rule as everywhere else, which
                 // is the point of putting the file back first.
-                self.abandon(session_id, &staging).await;
+                self.abandon(session_id, &staging, (&final_path, &relative))
+                    .await;
                 return Err(ServiceError::Invalid);
             }
         };
@@ -463,11 +604,49 @@ impl DomainServices {
         Ok(tracked != 0 || handed != 0)
     }
 
-    /// Drops a session and whatever it had accumulated.
+    /// Drops a session and whatever it had accumulated under its staging
+    /// name.
     ///
     /// File first, row second, like the sweep: dying in between leaves a row
     /// whose file is gone, which the next sweep repeats harmlessly.
-    async fn abandon(&self, session_id: Uuid, staging: &std::path::Path) {
+    ///
+    /// The row stays while a file stands under the session's final name,
+    /// whoever put it there. It may be this session's own, should a commit
+    /// ever get here past its rename. And it may be one another member's
+    /// commit left to this session: a file that could not be read is not
+    /// taken back while another session leads to its name, and that commit
+    /// drops its own row, so this one is then the only row that remembers
+    /// the file. Dropped here, on bytes that were not the ones declared,
+    /// say, it would leave that file to nobody. Kept, it leads the sweep
+    /// to the name once it expires, and the sweep removes the file unless a
+    /// track, another session or a publication holds it. It is kept empty,
+    /// as a session that has received nothing, so that no later commit of
+    /// it takes that file for its own.
+    ///
+    /// The bytes go first and the row is decided after, in one hold. A
+    /// process that stops between the two, or a row that cannot be written
+    /// then, leaves a session complete with no staging file; should a file
+    /// of the declared bytes come under its final name before it expires, a
+    /// commit of it would resume there. Emptying the row first would close
+    /// that, at the price of a second hold of the gate around the removal,
+    /// with the look no longer in the hold the removal leads to.
+    ///
+    /// The final name is looked at under the writer gate, in the hold that
+    /// drops the row. A commit that leaves a file to this session asks
+    /// whether the session is there, and drops its own row, under the gate
+    /// too: looked at before, the name could be free, that commit could then
+    /// find this session and leave its file to it, and this row would go on
+    /// an answer that was no longer true. In one hold, either this row goes
+    /// first and that commit finds no session to leave its file to, or the
+    /// file is seen and the row stays. The look gives up after [`LOOK`], as
+    /// the sweep's does under the gate, and a name that cannot be asked
+    /// about keeps the row.
+    async fn abandon(
+        &self,
+        session_id: Uuid,
+        staging: &std::path::Path,
+        (final_path, relative): (&std::path::Path, &str),
+    ) {
         if !staging_is_gone(staging, session_id).await {
             // Kept for the sweep, for the same reason it is kept there: the row
             // is what remembers the file. The session expires on its own, and
@@ -476,6 +655,26 @@ impl DomainServices {
             return;
         }
         let _writer = self.db.writer_guard().await;
+        // A name that cannot be asked about is not an absent file.
+        if final_file_is_there(final_path, relative, session_id, Some(LOOK)).await != Some(false) {
+            // The row stays, as a session that has received nothing: its
+            // bytes are gone, and the file under the final name is not one
+            // it sent. Left complete, its next commit would find no staging
+            // file and one under the final name, and resume on it: a file a
+            // worker's publication moved there, say, made a track before
+            // its manifest was done with it, by a member who sent other
+            // bytes. Sent again, the fragments start from the first.
+            if let Err(error) = sqlx::query(
+                "UPDATE upload_session SET next_chunk = 0, received_bytes = 0 WHERE id = ?",
+            )
+            .bind(session_id.to_string())
+            .execute(self.db.pool())
+            .await
+            {
+                tracing::warn!(%error, session = %session_id, "cannot empty an abandoned session");
+            }
+            return;
+        }
         if let Err(error) = sqlx::query("DELETE FROM upload_session WHERE id=?")
             .bind(session_id.to_string())
             .execute(self.db.pool())
@@ -486,4 +685,60 @@ impl DomainServices {
         drop(_writer);
         self.upload_locks.remove(&session_id);
     }
+}
+
+/// Where a session's file stands when its commit begins.
+#[derive(Clone, Copy)]
+enum Received {
+    /// Under its staging name, as the last fragment left it.
+    Staged,
+    /// Under its final name, and no longer under its staging one: an earlier
+    /// commit of the session renamed it and did not finish.
+    Placed,
+}
+
+/// Where the file of a session that received every byte stands; `None` when
+/// it is under neither of its names.
+///
+/// The staging name is asked about first and wins. A session that still has
+/// its staging file never got past its rename, or had the file moved back,
+/// so whatever stands under the final name then is somebody else's: a track,
+/// or another member's commit of the same bytes. And once every byte is
+/// received no fragment writes any more, so a staging file gone is not coming
+/// back, and nothing changes the answer under the session's lock.
+///
+/// So a file found under the final name by a session with no staging file
+/// is the one an earlier commit of that session renamed. A session that
+/// gave its bytes up does not get here: `abandon` drops it or empties it,
+/// and an emptied session has not received every byte. That matters because
+/// the final name is shared: another member's commit, or a worker's
+/// publication, may have put the file there, and a session that sent other
+/// bytes must not make a track of it. What is left is a session complete
+/// with no staging file that renamed nothing: one whose staging file was
+/// removed from outside the server, or that `abandon` could not finish
+/// with. The commit holds the file it finds to the size the session
+/// received as well as to its hash.
+///
+/// A name that cannot be asked about is an error, not an absence: reading it
+/// as absent would drop the session while its file may well be there.
+async fn received_file(
+    staging: &std::path::Path,
+    final_path: &std::path::Path,
+    session_id: Uuid,
+) -> Result<Option<Received>, ServiceError> {
+    for (path, received) in [(staging, Received::Staged), (final_path, Received::Placed)] {
+        match tokio::fs::try_exists(path).await {
+            Ok(true) => return Ok(Some(received)),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    session = %session_id,
+                    "cannot tell where a session's file is; keeping the session"
+                );
+                return Err(ServiceError::Unavailable);
+            }
+        }
+    }
+    Ok(None)
 }

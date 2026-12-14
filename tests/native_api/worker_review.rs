@@ -578,8 +578,12 @@ async fn a_grant_built_on_an_old_reading_is_refused_and_writes_nothing() {
         .unwrap()
     };
 
-    // The fixture grants the worker its one kind of job. A write that read
-    // something else is refused, and one that read that is taken.
+    // The worker is granted one kind of job. A write that read something
+    // else is refused, and one that read that is taken.
+    fx.grant(&fx.owner, &["job:acquire.release"])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
     assert_eq!(granted().await, serde_json::json!(["job:acquire.release"]));
     let before = audited().await;
     let refused = put(

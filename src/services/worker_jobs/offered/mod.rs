@@ -3,15 +3,18 @@
 //!
 //! A kind is offered in a library when its policy there is not `off` and a
 //! worker could take it and deliver: one the library grants `job:<kind>`,
-//! that declared it under its current token, and that is enabled. Every kind
-//! this release offers ends in files, so the same worker must also declare
-//! and be granted `library:deliver`, and the library must accept uploads:
-//! without either a delivery is refused, whatever the worker fetched. A
-//! request can be made without all that, since the policy alone opens it,
-//! but it would wait for a worker nobody registered or end in nothing, so
-//! the client does not offer what cannot be honoured. Whether one of those workers was heard lately is said beside
-//! the kind: a request made while none is online waits, and the client can
-//! say so rather than let it wait unexplained.
+//! that declared it under its current token, and that is enabled. A kind
+//! that ends in files, as every kind this release offers does, asks more:
+//! the same worker must also declare and be granted `library:deliver`, and
+//! the library must accept uploads, since without either a delivery is
+//! refused, whatever the worker fetched. The claim holds to the same rule,
+//! written once (`covers_kind_sql!` and `takes_kind_sql!`), so a kind is
+//! offered exactly where a job of it would be handed to somebody. A request
+//! can be made without all that, since the policy alone opens it, but it
+//! would wait for a worker nobody registered, so the client does not offer
+//! what cannot be honoured. Whether one of those workers was heard lately is
+//! said beside the kind: a request made while none is online waits, and the
+//! client can say so rather than let it wait unexplained.
 //!
 //! When a worker last called is kept in this process's memory and nowhere
 //! else. The registry's `last_seen_at` is its last `hello`, said once when it
@@ -94,29 +97,22 @@ impl DomainServices {
         user_id: Uuid,
         workers_on: bool,
     ) -> Result<RequestCapabilities, ServiceError> {
-        let rows = sqlx::query(
+        let rows = sqlx::query(concat!(
             "SELECT m.library_id, p.kind, w.id AS worker_id \
              FROM library_member m \
              JOIN account a ON a.id = m.user_id AND a.disabled = 0 \
              LEFT JOIN library_job_policy p \
                ON p.library_id = m.library_id AND p.policy <> 'off' \
-             LEFT JOIN library l \
-               ON l.id = p.library_id AND l.accepts_uploads = 1 \
-             LEFT JOIN library_worker_grant g \
-               ON g.library_id = l.id \
-              AND EXISTS (SELECT 1 FROM json_each(g.capabilities_json) c \
-                          WHERE c.value = 'job:' || p.kind) \
-              AND EXISTS (SELECT 1 FROM json_each(g.capabilities_json) c \
-                          WHERE c.value = 'library:deliver') \
-             LEFT JOIN worker w \
-               ON w.id = g.worker_id AND w.disabled = 0 AND w.token_greeted = 1 \
-              AND EXISTS (SELECT 1 FROM json_each(w.capabilities_json) d \
-                          WHERE d.value = 'job:' || p.kind) \
-              AND EXISTS (SELECT 1 FROM json_each(w.capabilities_json) d \
-                          WHERE d.value = 'library:deliver') \
-             WHERE m.user_id = ? \
+             LEFT JOIN library l ON l.id = p.library_id AND ",
+            takes_kind_sql!("l.accepts_uploads", "p.kind"),
+            " LEFT JOIN library_worker_grant g ON g.library_id = l.id AND ",
+            covers_kind_sql!("g.capabilities_json", "p.kind"),
+            " LEFT JOIN worker w \
+               ON w.id = g.worker_id AND w.disabled = 0 AND w.token_greeted = 1 AND ",
+            covers_kind_sql!("w.capabilities_json", "p.kind"),
+            " WHERE m.user_id = ? \
              ORDER BY m.library_id, p.kind",
-        )
+        ))
         .bind(user_id.to_string())
         .fetch_all(self.db.pool())
         .await?;

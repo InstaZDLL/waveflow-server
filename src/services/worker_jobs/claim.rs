@@ -4,6 +4,10 @@
 //! transaction, against what makes a capability in force: the worker enabled
 //! under the token it presented, the kind declared in its `hello` under that
 //! token, and the library's grant of it.
+//!
+//! A claim asks more of a kind that ends in files: the worker must also
+//! declare and be granted `library:deliver`, in a library that accepts
+//! uploads, or the job would be taken by a worker whose delivery is refused.
 
 use super::*;
 use crate::storage::database::worker_jobs::{fail_timed_out, lapsed, Lapse};
@@ -168,7 +172,8 @@ pub(super) struct HeldAttempt {
 
 impl DomainServices {
     /// Hands a worker up to `count` queued jobs of the kinds named, oldest
-    /// first, in the libraries that grant them. With none to hand, waits up to
+    /// first, in the libraries that grant them and, for a kind that ends in
+    /// files, would take its delivery. With none to hand, waits up to
     /// `wait` for one to be queued. A worker already holding its `max_jobs`
     /// is answered nothing at once.
     pub async fn claim_jobs(
@@ -235,16 +240,26 @@ impl DomainServices {
             return Ok((Vec::new(), true));
         }
         let kinds_json = serde_json::to_string(&kinds).map_err(|_| ServiceError::Invalid)?;
-        let candidates = sqlx::query(
+        // What the delivery will require is required here (`held_delivery`):
+        // a job that ends in files goes only to a worker that could hand them
+        // over, so one granted the kind alone never takes it from one that
+        // could finish it. The delivery checks again, since a grant can be
+        // withdrawn while the attempt runs.
+        let candidates = sqlx::query(concat!(
             "SELECT j.id, j.kind, j.library_id, j.payload_json, j.attempts FROM worker_job j \
+             JOIN library l ON l.id = j.library_id \
+             JOIN worker w ON w.id = ?2 \
              WHERE j.state = 'queued' \
-               AND j.kind IN (SELECT value FROM json_each(?)) \
-               AND EXISTS ( \
-                 SELECT 1 FROM library_worker_grant g, json_each(g.capabilities_json) c \
-                 WHERE g.library_id = j.library_id AND g.worker_id = ? \
-                   AND c.value = 'job:' || j.kind) \
-             ORDER BY j.queued_at, j.id LIMIT ?",
-        )
+               AND j.kind IN (SELECT value FROM json_each(?1)) AND ",
+            covers_kind_sql!("w.capabilities_json", "j.kind"),
+            " AND ",
+            takes_kind_sql!("l.accepts_uploads", "j.kind"),
+            " AND EXISTS ( \
+                 SELECT 1 FROM library_worker_grant g \
+                 WHERE g.library_id = j.library_id AND g.worker_id = ?2 AND ",
+            covers_kind_sql!("g.capabilities_json", "j.kind"),
+            ") ORDER BY j.queued_at, j.id LIMIT ?3",
+        ))
         .bind(&kinds_json)
         .bind(worker.id.to_string())
         .bind(room)

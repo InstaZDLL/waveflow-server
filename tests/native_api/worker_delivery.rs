@@ -332,16 +332,34 @@ async fn a_session_answers_its_own_worker_and_no_other_credential() {
 #[tokio::test]
 async fn a_delivery_needs_the_grant_and_an_open_library() {
     let fx = jobs_fixture().await;
-    fx.accept_uploads(true).await;
     let (job, attempt) = fx.claimed(1).await;
     let hash = "c".repeat(64);
-    // Granted the kind, not `library:deliver`.
+    // `library:deliver` withdrawn after the claim, which asked for it: the
+    // attempt holds its job, and its delivery is refused. Then the same of a
+    // worker that stopped declaring it.
+    fx.grant(&fx.owner, &["job:acquire.release"])
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
     let refused = fx
         .offer_as(&fx.worker_token, &job, &attempt, &[(&hash, 1000, "flac")])
         .await
         .assert_status(StatusCode::FORBIDDEN)
         .await;
     assert_eq!(refused["code"], "worker_delivery_not_granted");
+    assert_eq!(fx.job(&job).await["state"], "claimed");
+    fx.grant(&fx.owner, &RELEASE_WORKER)
+        .await
+        .assert_status(StatusCode::OK)
+        .await;
+    hello(&fx.router, &fx.worker_token, &["job:acquire.release"]).await;
+    let refused = fx
+        .offer_as(&fx.worker_token, &job, &attempt, &[(&hash, 1000, "flac")])
+        .await
+        .assert_status(StatusCode::FORBIDDEN)
+        .await;
+    assert_eq!(refused["code"], "worker_delivery_not_granted");
+    assert_eq!(fx.job(&job).await["state"], "claimed");
     fx.open_for_delivery().await;
     let verdicts = fx.offer(&job, &attempt, &[(&hash, 1000, "flac")]).await;
     let id = verdicts[0]["session"]["session_id"]

@@ -397,9 +397,9 @@ pub use worker_jobs::{
     JobReport, JobRequest, JobSummary, JobSweep, JobWorker, LibraryRequestKinds, LibraryWorker,
     ManifestEntry, NewRequest, Page, ReleaseEdition, ReleaseTrack, ReportAnswer,
     RequestCapabilities, RequestJob, RequestPage, RequestableKind, StagedFile, WorkerJob,
-    WorkerRequestView, APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX, DELIVERY_CEILING_RELEASE,
-    JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES, MAX_LIVE_REQUESTS,
-    OFFERED_JOB_KINDS,
+    WorkerRequestView, APPROVAL_LOOKUP_BUDGET, CLAIM_WAIT_MAX, DELIVERING_JOB_KINDS,
+    DELIVERY_CEILING_RELEASE, JOB_ATTEMPT_LIMIT, JOB_ERROR_CODES, JOB_LEASE, JOB_PHASES,
+    MAX_LIVE_REQUESTS, OFFERED_JOB_KINDS,
 };
 pub use workers::{
     WorkerHello, WorkerHelloAnswer, WorkerLibraryGrant, WorkerUpdate, DEFAULT_WORKER_MAX_JOBS,
