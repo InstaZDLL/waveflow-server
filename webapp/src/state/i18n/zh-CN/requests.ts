@@ -34,6 +34,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
   "requests.error.limit":
     "你在此音乐库中进行中的请求已达上限。请等待部分请求结束，或撤回一个。",
   "requests.error.failed": "无法发送请求。",
+  "requests.error.unanswered":
+    "服务器未及时响应，请求可能已被接收。再次发送前请先查看你的请求。",
   "requests.state.pending": "等待批准",
   "requests.state.queued": "已批准，等待 worker",
   "requests.state.claimed": "正在获取",

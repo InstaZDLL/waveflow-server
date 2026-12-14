@@ -338,7 +338,7 @@ test("says what became of a request older than a hundred others", async ({
     old,
   ];
   await page.clock.install();
-  // The older requests are still on their way when the cards are drawn.
+  // The older requests are still on their way when the member looks.
   let arrive = () => {};
   jobs.olderRequestsHeld = new Promise<void>((resolve) => {
     arrive = resolve;
@@ -347,12 +347,14 @@ test("says what became of a request older than a hundred others", async ({
   await section.getByRole("button", { name: LOOK }).click();
   const cards = section.getByRole("listitem");
   const kelly = cards.filter({ hasText: "Paul Kelly" });
-  // Until every request has been read no record is offered, since any of
-  // them may be asked for already.
-  await expect(cards).toHaveCount(2);
-  await expect(cards.getByRole("button")).toHaveCount(0);
+  // Until every request has been read no record is listed, since any of
+  // them may be asked for already, or delivered.
+  await expect(section.getByRole("status")).toBeVisible();
+  await expect.poll(() => jobs.searches.length).toBe(1);
+  await expect(cards).toHaveCount(0);
 
   arrive();
+  await expect(cards).toHaveCount(2);
   await expect(kelly).toContainText("Awaiting approval");
   await expect(kelly.getByRole("button")).toHaveCount(0);
   // The other record, which nobody asked for, is offered now that is known.
@@ -689,9 +691,9 @@ test("keeps the dialog while its request is on its way", async ({ page }) => {
 
 /**
  * The dialog cannot be left while its request is on its way, so that wait
- * has an end. Past it the request is said not to have been sent and the
- * dialog can be closed; the server may have taken it all the same, and the
- * list says so when it has.
+ * has an end. Past it the dialog says that the server did not answer and
+ * may have taken the request, and can be closed; the list says so when it
+ * has.
  */
 test("gives up a request the server does not answer", async ({ page }) => {
   offering();
@@ -711,7 +713,7 @@ test("gives up a request the server does not answer", async ({ page }) => {
   await expect(cancel).toBeDisabled();
   await page.clock.fastForward(REQUEST_WAIT_MS);
   await expect(dialog.getByRole("alert")).toHaveText(
-    "The request could not be sent.",
+    "The server did not answer in time, and the request may have been taken. Check your requests before sending it again.",
   );
   await cancel.click();
   await expect(dialog).toHaveCount(0);

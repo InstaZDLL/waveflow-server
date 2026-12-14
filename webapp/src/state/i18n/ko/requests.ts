@@ -36,6 +36,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
   "requests.error.limit":
     "이 보관함에서 진행 중인 요청이 허용된 수에 도달했어요. 일부가 끝나기를 기다리거나 하나를 철회해 주세요.",
   "requests.error.failed": "요청을 보낼 수 없어요.",
+  "requests.error.unanswered":
+    "서버가 제때 응답하지 않았고, 요청이 접수되었을 수도 있어요. 다시 보내기 전에 내 요청을 확인해 주세요.",
   "requests.state.pending": "승인 대기 중",
   "requests.state.queued": "승인됨, 워커 대기 중",
   "requests.state.claimed": "가져오는 중",

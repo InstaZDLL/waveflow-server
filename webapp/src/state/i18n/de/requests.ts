@@ -38,6 +38,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
   "requests.error.limit":
     "Du hast in dieser Bibliothek so viele laufende Anfragen, wie erlaubt sind. Warte, bis einige abgeschlossen sind, oder ziehe eine zurück.",
   "requests.error.failed": "Die Anfrage konnte nicht gesendet werden.",
+  "requests.error.unanswered":
+    "Der Server hat nicht rechtzeitig geantwortet, und die Anfrage wurde vielleicht angenommen. Sieh in deinen Anfragen nach, bevor du sie erneut sendest.",
   "requests.state.pending": "Wartet auf Freigabe",
   "requests.state.queued": "Freigegeben, wartet auf einen Worker",
   "requests.state.claimed": "Wird geholt",

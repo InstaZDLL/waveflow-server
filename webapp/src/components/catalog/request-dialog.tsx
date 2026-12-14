@@ -22,8 +22,9 @@ function refusal(cause: unknown): TranslationKey {
 /**
  * How long a request is waited for. The dialog cannot be left while one is
  * on its way, so the wait has an end whatever the request is doing, a
- * session being renewed included: past it the request is given up, and
- * said not to have been sent.
+ * session being renewed included: past it the request is given up. The
+ * server may have taken it all the same, so the dialog says that it does
+ * not know, and the lists are read again.
  */
 const REQUEST_WAIT_MS = 30_000;
 
@@ -48,8 +49,8 @@ export function RequestDialog({
   libraryId: string;
   record: CatalogueRecord;
   /**
-   * The request was taken, or was found to stand already: the lists that
-   * show it are read again.
+   * The request was taken, was found to stand already, or was not answered
+   * in time: the lists that show it are read again.
    */
   onAsked: () => void;
   onClose: () => void;
@@ -101,10 +102,19 @@ export function RequestDialog({
       sending.current = false;
       dialog.current?.close();
     } catch (cause) {
-      const said = refusal(cause);
+      // The wait ended: whether the server took the request is not known.
+      const said = wait.signal.aborted
+        ? "requests.error.unanswered"
+        : refusal(cause);
       setProblem(said);
-      // Already asked: the list that says so is read again under the dialog.
-      if (said === "requests.error.already") onAsked();
+      // Already asked, or perhaps taken: the list that says so is read
+      // again under the dialog.
+      if (
+        said === "requests.error.already" ||
+        said === "requests.error.unanswered"
+      ) {
+        onAsked();
+      }
     } finally {
       window.clearTimeout(waited);
       sending.current = false;

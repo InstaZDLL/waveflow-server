@@ -38,6 +38,8 @@ export const requests: Record<keyof typeof en, TranslationValue> = {
   "requests.error.limit":
     "このライブラリで進行中のリクエストが上限に達しています。いくつか終わるのを待つか、取り下げてください。",
   "requests.error.failed": "リクエストを送信できませんでした。",
+  "requests.error.unanswered":
+    "サーバーから時間内に応答がなく、リクエストは受け付けられた可能性があります。再送信する前にリクエスト一覧を確認してください。",
   "requests.state.pending": "承認待ち",
   "requests.state.queued": "承認済み、ワーカー待ち",
   "requests.state.claimed": "取得中",

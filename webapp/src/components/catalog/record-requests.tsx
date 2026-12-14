@@ -18,6 +18,7 @@ import {
 } from "../../api";
 import {
   catalogueRecordsQuery,
+  JOBS_REFRESH_MS,
   libraryHoldingsQuery,
   myRequestsQuery,
   olderRequestsQuery,
@@ -102,15 +103,18 @@ export function RecordRequests({
   const mine = useInfiniteQuery(myRequestsQuery());
   // That list holds its first pages. A request still waiting can be older
   // than a hundred that ended, and its record must not be offered as if
-  // nobody had asked: the rest is read once there are cards to say it on.
+  // nobody had asked: the rest is read by a look before its cards are
+  // drawn, and again every minute while they are shown.
   const after = mine.data?.pages.at(-1)?.next_cursor ?? null;
   const older = useQuery({
     ...olderRequestsQuery(after),
     enabled: answer !== null && after !== null,
   });
-  // Whether every request has been read, or could not be: until then a
-  // card offers nothing, and after a failure of either reading the server
-  // is the one to say that a record is already asked for. What was read
+  // Whether every request has been read, or could not be. A look reads
+  // them before it draws a card; a request made since moves the cursor,
+  // and until the reading under the new one arrives a card offers
+  // nothing. After a failure of either reading the server is the one to
+  // say that a record is already asked for. What was read
   // under another cursor is shown meanwhile and proves nothing: a request
   // that just left the first page is in neither reading until the new one
   // arrives. A reading that has failed is tried again every minute, and is
@@ -133,22 +137,36 @@ export function RecordRequests({
     () => requestsByRecord(requests, libraryId),
     [requests, libraryId],
   );
-  // The requests already delivered when the library was asked: every one
-  // read as such when the cards first offer anything after its answer, the
-  // standing ones or not. One delivered since, whether it was seen under
-  // way or was made and delivered while this screen was not reading, is
-  // newer than what the library answered: its record is the library's
-  // now, whatever that answer holds, until the member looks again. Where
-  // a reading failed, what it would have shown counts as delivered since
-  // once it is read: a record is held back rather than offered twice.
+  // The requests already delivered when the library was asked, the
+  // standing ones or not: read just before it is, in `look`. One delivered
+  // since, whether it was seen under way or was made and delivered while
+  // this screen was not reading, is newer than what the library answered:
+  // its record is the library's now, whatever that answer holds, until the
+  // member looks again.
   const [settled, setSettled] = useState<ReadonlySet<string> | null>(null);
-  if (answer !== null && requestsRead && settled === null) {
-    setSettled(
-      new Set(
-        requests
-          .filter((request) => request.job.state === "succeeded")
-          .map((request) => request.id),
-      ),
+
+  /**
+   * The requests that read as delivered now, every page of them. A reading
+   * that fails counts for nothing: what it would have shown reads as
+   * delivered since, and a record is held back rather than offered twice.
+   */
+  async function deliveredSoFar(): Promise<ReadonlySet<string>> {
+    const first = await client
+      .fetchInfiniteQuery({ ...myRequestsQuery(), staleTime: JOBS_REFRESH_MS })
+      .then((read) => read.pages)
+      .catch(() => []);
+    const cursor = first.at(-1)?.next_cursor ?? null;
+    const rest =
+      cursor === null
+        ? []
+        : await client.fetchQuery(olderRequestsQuery(cursor)).catch(() => []);
+    return new Set(
+      mergedRequests(
+        rest,
+        first.flatMap((page) => page.requests),
+      )
+        .filter((request) => request.job.state === "succeeded")
+        .map((request) => request.id),
     );
   }
   const known = useMemo(() => recordsOf(answer?.releases ?? []), [answer]);
@@ -216,11 +234,15 @@ export function RecordRequests({
         (await client.fetchQuery(
           catalogueRecordsQuery(next.title, next.artist),
         ));
+      // The requests first, then the library: a request that ends between
+      // the two readings is not among the delivered ones, and its record
+      // is held back, where the other order would offer it.
+      const delivered = await deliveredSoFar();
       const held = await libraryHoldings(next.title, recordsOf(releases));
-      // What was delivered before this answer is counted anew, unless the
-      // library could not be asked: what it held before is all that is
-      // known then, and a record delivered since stays one it holds.
-      if (held !== null) setSettled(null);
+      // Counted anew unless the library could not be asked: what it held
+      // before is all that is known then, and a record delivered since
+      // stays one it holds.
+      if (held !== null) setSettled(delivered);
       setAnswer({ ...next, releases, held });
     } catch (cause) {
       setFailure(cause);

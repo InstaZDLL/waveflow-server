@@ -36,6 +36,8 @@ export const requests = {
   "requests.error.limit":
     "You have as many requests under way in this library as one may. Wait for some to end, or withdraw one.",
   "requests.error.failed": "The request could not be sent.",
+  "requests.error.unanswered":
+    "The server did not answer in time, and the request may have been taken. Check your requests before sending it again.",
   "requests.state.pending": "Awaiting approval",
   "requests.state.queued": "Approved, waiting for a worker",
   "requests.state.claimed": "Being fetched",
