@@ -268,9 +268,16 @@ The worker pulls, as in #503, with the edges made exact.
 
 - **Claim** — `POST /api/v2/worker/jobs/claim` with the kinds it wants now and
   how many. It answers jobs of those kinds, in libraries that granted them,
-  oldest first, each with an **attempt** identifier and a lease. With nothing
-  to hand out, the call waits up to thirty seconds before answering empty, so
-  an idle worker does not poll in a loop.
+  oldest first, each with an **attempt** identifier and a lease. A job of a
+  kind that ends in a delivery (decision 6), as every `acquire.*` kind does,
+  is answered only to a worker that could make that delivery: one that
+  declares `library:deliver` and that the library grants it, in a library
+  that accepts uploads. A worker granted the kind alone is never handed such
+  a job, so it cannot take it from a worker that could finish it, nor wear
+  out its three attempts. The delivery checks the same things again, since a
+  grant can be withdrawn while an attempt runs. With nothing to hand out, the
+  call waits up to thirty seconds before answering empty, so an idle worker
+  does not poll in a loop.
 - **Heartbeat** — every half lease, carrying progress: a fraction or bytes, and
   a phase from a fixed vocabulary (`searching`, `downloading`, `converting`,
   `delivering`). It extends the lease. Progress lives on the job row; only a

@@ -34,6 +34,56 @@ use crate::storage::database::worker_jobs::{
     abandon_if_unrequested, end_attempt, job_event, JobActor,
 };
 
+/// The kinds that end in files, as SQL reads them: the list a `NOT IN` takes.
+/// Held to [`DELIVERING_JOB_KINDS`] by a test, since sqlx takes literals only.
+macro_rules! delivering_kinds_sql {
+    () => {
+        "('acquire.release')"
+    };
+}
+
+/// Whether a list of capabilities — a library's grant, or what a worker
+/// declared — covers a job of a kind to its end: `job:<kind>`, and
+/// `library:deliver` beside it when the kind ends in files. `$capabilities`
+/// is the JSON column holding the list, `$kind` the column holding the kind.
+///
+/// The one rule the claim and `GET /api/v2/capabilities` both read: a job is
+/// handed to a worker, and a kind offered to a member, only where the
+/// delivery that ends it would be taken.
+macro_rules! covers_kind_sql {
+    ($capabilities:literal, $kind:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM json_each(",
+            $capabilities,
+            ") c WHERE c.value = 'job:' || ",
+            $kind,
+            ") AND (",
+            $kind,
+            " NOT IN ",
+            delivering_kinds_sql!(),
+            " OR EXISTS (SELECT 1 FROM json_each(",
+            $capabilities,
+            ") c WHERE c.value = 'library:deliver')))"
+        )
+    };
+}
+
+/// The library's half of the same rule: a kind that ends in files needs a
+/// library that accepts uploads. `$accepts` is its `accepts_uploads` column.
+macro_rules! takes_kind_sql {
+    ($accepts:literal, $kind:literal) => {
+        concat!(
+            "(",
+            $kind,
+            " NOT IN ",
+            delivering_kinds_sql!(),
+            " OR ",
+            $accepts,
+            " = 1)"
+        )
+    };
+}
+
 mod automatic;
 mod catalogue;
 pub(in crate::services) use automatic::Unanswered;
@@ -74,6 +124,13 @@ pub const KIND_ACQUIRE_RELEASE: &str = "acquire.release";
 /// The job kinds a library may turn on and a member may ask for in this
 /// release. The others the protocol names wait for the steps that bring them.
 pub const OFFERED_JOB_KINDS: &[&str] = &[KIND_ACQUIRE_RELEASE];
+
+/// The job kinds that end in a delivery (RFC-033 decision 6): the worker
+/// hands files over, so a job of one is given only to a worker that declares
+/// and is granted `library:deliver`, in a library that accepts uploads. A
+/// kind that delivers nothing, when one comes, is left out of this list and
+/// asks for its own capability alone.
+pub const DELIVERING_JOB_KINDS: &[&str] = &[KIND_ACQUIRE_RELEASE];
 
 /// How long an attempt holds its job between two heartbeats (RFC-033 decision
 /// 5). A worker heartbeats every half of it.
@@ -369,3 +426,6 @@ impl DomainServices {
         self.spawn_delivery_cleanup();
     }
 }
+
+#[cfg(test)]
+mod tests;

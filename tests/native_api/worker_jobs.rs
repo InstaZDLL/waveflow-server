@@ -128,6 +128,12 @@ pub(super) async fn hello(
     json_body(response).await
 }
 
+/// What a release job needs of a worker, declared and granted: to fetch it,
+/// and to deliver it.
+pub(super) const RELEASE_WORKER: [&str; 2] = ["job:acquire.release", "library:deliver"];
+
+/// A library that accepts uploads, with a worker that declares and is granted
+/// what a release job needs, and releases under manual approval.
 pub(super) async fn jobs_fixture() -> Jobs {
     jobs_fixture_with(|_| {}).await
 }
@@ -172,7 +178,7 @@ pub(super) async fn jobs_fixture_with(adjust: impl FnOnce(&mut waveflow_server::
         .unwrap();
     add_member(&state, library, listener_id, "listener").await;
     let (worker, worker_token) = register_worker(&router, &admin_session, "fetcher", 4).await;
-    hello(&router, &worker_token, &["job:acquire.release"]).await;
+    hello(&router, &worker_token, &RELEASE_WORKER).await;
     let fixture = Jobs {
         _dir: dir,
         state,
@@ -185,8 +191,11 @@ pub(super) async fn jobs_fixture_with(adjust: impl FnOnce(&mut waveflow_server::
         worker_token,
         catalogue,
     };
+    // A release job ends in files, so it is handed only to a worker that
+    // could deliver them, in a library that takes them.
+    fixture.accept_uploads(true).await;
     fixture
-        .grant(&fixture.owner, &["job:acquire.release"])
+        .grant(&fixture.owner, &RELEASE_WORKER)
         .await
         .assert_status(StatusCode::OK)
         .await;
@@ -766,6 +775,8 @@ async fn a_member_has_twenty_live_requests_in_a_library_at_most() {
 #[tokio::test]
 async fn a_grant_says_what_is_granted_and_what_is_in_force() {
     let fx = jobs_fixture().await;
+    // A worker that declares the kind and not the delivery.
+    hello(&fx.router, &fx.worker_token, &["job:acquire.release"]).await;
     fx.grant(&fx.owner, &["job:acquire.release", "made:up"])
         .await
         .assert_status(StatusCode::UNPROCESSABLE_ENTITY)

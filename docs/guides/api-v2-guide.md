@@ -2011,9 +2011,10 @@ A client reads `GET /api/v2/capabilities` before it offers to ask for
 anything. A kind is listed for a library when its policy there is not `off`
 and a worker could take it and deliver: one the library grants `job:<kind>`
 and `library:deliver`, enabled, that declared both under its current token,
-in a library that accepts uploads. A request can be made without that, since
-the policy alone opens it, but it would wait for a worker nobody registered,
-or end in a delivery the server refuses. `worker_online` says whether one of those workers called the
+in a library that accepts uploads. It is the rule a claim holds to, so a kind
+is listed exactly where a job of it would be handed to some worker. A request
+can be made without that, since the policy alone opens it, but it would wait
+for a worker that could deliver it. `worker_online` says whether one of those workers called the
 server in the last five minutes: a request made while none did waits until one
 comes back, and a client says so rather than let it wait unexplained. The
 server keeps that in memory, so after a restart every worker reads as offline
@@ -2103,7 +2104,16 @@ Every decision is in the audit trail, and every transition in the job's own.
 
 A claim hands over queued jobs of the kinds named that the worker declared and
 a library grants it, never more than `max_jobs` leaves room for: a worker
-already holding that many is answered an empty list at once. With nothing to
+already holding that many is answered an empty list at once. A kind that ends
+in a delivery, as `acquire.release` does, asks for the delivery too: the
+worker declares `library:deliver`, the library grants it that beside the
+kind, and the library accepts uploads. Short of any of the three the job is
+not handed over: it stays queued, uncounted, for a worker that could deliver
+it, and the claim is answered as if it were not there. Nothing in the answer
+says which is missing; `hello` lists what is in force library by library,
+and a library where it names `job:acquire.release` without
+`library:deliver` is one whose releases this worker will not be handed. With
+nothing to
 hand over, the claim waits up to `wait_seconds` for a job to be queued; the
 claim is not cut short by `WAVEFLOW_REQUEST_TIMEOUT_SECS`, which it is given
 on top of its longest wait. A

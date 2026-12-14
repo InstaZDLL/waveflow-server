@@ -1044,6 +1044,10 @@ library starts; each request waiting for an approval; or queued at once when
 the request names its edition. *Workers in this library*: one tick for each
 thing a worker declared, none ticked until somebody does; a release job needs
 both "Fetch albums and other releases" and "Deliver files to this library".
+A worker ticked for the first alone is handed no release: it could fetch the
+record and not hand it over, so the job waits in the queue for a worker
+ticked for both, and so it does while the library does not accept uploads.
+A request that stays "queued" with a worker online is the sign of it.
 And the jobs: approved with the edition to fetch, refused, stopped, and for a
 publication that stopped, tried again or abandoned.
 
@@ -1053,7 +1057,8 @@ library accepts uploads, since a worker's files arrive as a member's do; and
 a worker that is enabled and has said `hello` under its current token is
 granted both "Fetch albums and other releases" and "Deliver files to this
 library", and declares both. Until then nothing is shown: a request would
-wait for a worker nobody registered, or end in a delivery the server refuses.
+wait for a worker that could deliver it, since a release is handed to no
+other.
 
 A search then ends with a section, *Not in your library?*. MusicBrainz is
 searched for a record by its title, and by its artist to narrow it: the title

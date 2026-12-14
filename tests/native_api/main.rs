@@ -52,6 +52,7 @@ mod user_data;
 mod worker_abandon;
 mod worker_automatic;
 mod worker_catalogue;
+mod worker_claim_delivery;
 mod worker_claims;
 mod worker_delivery;
 mod worker_delivery_edges;

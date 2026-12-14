@@ -58,7 +58,11 @@ the edition and its tracklist, and approving a job that named no edition with
 one another job already fetches merges their requests into that job. A member asks for a record, follows and
 withdraws their requests under `/api/v2/requests`. A worker claims jobs,
 heartbeats and reports under `/api/v2/worker/jobs`, every call naming its
-attempt; a lease run out requeues the job, three times at most. `hello` now
+attempt; a lease run out requeues the job, three times at most. A job that
+ends in a delivery is handed only to a worker that declares and is granted
+`library:deliver` beside the kind, in a library that accepts uploads: one
+granted the kind alone could fetch a record and not hand it over, and would
+take the job from a worker that could. `hello` now
 answers the capabilities in force, library by library. One kind is offered,
 `acquire.release`.
 

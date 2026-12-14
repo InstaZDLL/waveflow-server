@@ -31,8 +31,8 @@ pub(in crate::services) use cleanup::DeliveryCleanup;
 pub const DELIVERY_CEILING_RELEASE: i64 = 10 * 1024 * 1024 * 1024;
 
 /// The ceiling a job of `kind` delivers under, or `None` for a kind that
-/// delivers nothing yet.
-fn delivery_ceiling(kind: &str) -> Option<i64> {
+/// delivers nothing: every kind of `DELIVERING_JOB_KINDS` has one.
+pub(super) fn delivery_ceiling(kind: &str) -> Option<i64> {
     (kind == KIND_ACQUIRE_RELEASE).then_some(DELIVERY_CEILING_RELEASE)
 }
 

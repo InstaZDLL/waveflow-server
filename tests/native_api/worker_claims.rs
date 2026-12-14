@@ -452,7 +452,7 @@ async fn a_grant_wakes_a_claim_waiting_on_a_job_already_queued() {
     let fx = jobs_fixture().await;
     let job = fx.queued(1).await;
     let (other, other_token) = register_worker(&fx.router, &fx.admin_session, "late", 4).await;
-    hello(&fx.router, &other_token, &["job:acquire.release"]).await;
+    hello(&fx.router, &other_token, &RELEASE_WORKER).await;
     let router = fx.router.clone();
     let started = std::time::Instant::now();
     let waiting = tokio::spawn(async move {
@@ -474,7 +474,7 @@ async fn a_grant_wakes_a_claim_waiting_on_a_job_already_queued() {
         "PUT",
         &format!("/api/v2/libraries/{}/workers/{other}", fx.library),
         &fx.owner,
-        Some(serde_json::json!({"capabilities": ["job:acquire.release"]})),
+        Some(serde_json::json!({"capabilities": RELEASE_WORKER})),
     )
     .await
     .assert_status(StatusCode::OK)
@@ -506,7 +506,7 @@ async fn an_empty_claim_outlasts_the_ordinary_request_timeout() {
         .unwrap()
         .access_token;
     let (_worker, token) = register_worker(&router, &session, "patient", 4).await;
-    hello(&router, &token, &["job:acquire.release"]).await;
+    hello(&router, &token, &RELEASE_WORKER).await;
     // A lower bound on real time: load only makes the call slower, so the
     // answer coming no sooner than the wait it asked for shows that the
     // one-second timeout did not cut it. The pool times out under a paused
@@ -541,7 +541,7 @@ async fn a_claim_hands_over_only_what_is_declared_granted_and_within_max_jobs() 
     assert_eq!(refused["code"], "worker_hello_required");
 
     // Declared but not granted here: nothing.
-    hello(&fx.router, &quiet_token, &["job:acquire.release"]).await;
+    hello(&fx.router, &quiet_token, &RELEASE_WORKER).await;
     let body = fx
         .claim_as(&quiet_token, &["acquire.release"], 1)
         .await
@@ -552,7 +552,7 @@ async fn a_claim_hands_over_only_what_is_declared_granted_and_within_max_jobs() 
     // Granted but no longer declared: nothing either.
     hello(&fx.router, &fx.worker_token, &["job:acquire.clip"]).await;
     assert!(fx.claim(1).await.is_empty());
-    hello(&fx.router, &fx.worker_token, &["job:acquire.release"]).await;
+    hello(&fx.router, &fx.worker_token, &RELEASE_WORKER).await;
 
     // An account's credential is not a worker's, and a malformed claim is
     // refused.
@@ -653,7 +653,7 @@ async fn disabling_a_worker_or_withdrawing_its_grant_releases_its_attempts() {
     assert!(fx.claim(1).await.is_empty());
 
     // A new token releases what the old one held.
-    fx.grant(&fx.owner, &["job:acquire.release"])
+    fx.grant(&fx.owner, &RELEASE_WORKER)
         .await
         .assert_status(StatusCode::OK)
         .await;
@@ -748,13 +748,13 @@ async fn a_job_a_disabled_worker_held_wakes_another_waiting_worker() {
     let job = fx.queued(1).await;
     fx.claim(1).await.remove(0);
     let (other, other_token) = register_worker(&fx.router, &fx.admin_session, "other", 4).await;
-    hello(&fx.router, &other_token, &["job:acquire.release"]).await;
+    hello(&fx.router, &other_token, &RELEASE_WORKER).await;
     send_json(
         &fx.router,
         "PUT",
         &format!("/api/v2/libraries/{}/workers/{other}", fx.library),
         &fx.owner,
-        Some(serde_json::json!({"capabilities": ["job:acquire.release"]})),
+        Some(serde_json::json!({"capabilities": RELEASE_WORKER})),
     )
     .await
     .assert_status(StatusCode::OK)
@@ -789,10 +789,7 @@ async fn nothing_is_in_force_under_a_new_token_until_it_says_hello() {
         .await
         .assert_status(StatusCode::OK)
         .await;
-    assert_eq!(
-        before["in_force"],
-        serde_json::json!(["job:acquire.release"])
-    );
+    assert_eq!(before["in_force"], serde_json::json!(RELEASE_WORKER));
     let rotated = send_json(
         &fx.router,
         "POST",
@@ -808,25 +805,19 @@ async fn nothing_is_in_force_under_a_new_token_until_it_says_hello() {
         .assert_status(StatusCode::OK)
         .await;
     // The old declaration is kept as history; nothing is in force.
-    assert_eq!(
-        after["declared"],
-        serde_json::json!(["job:acquire.release"])
-    );
+    assert_eq!(after["declared"], serde_json::json!(RELEASE_WORKER));
     assert_eq!(after["in_force"], serde_json::json!([]));
     hello(
         &fx.router,
         rotated["secret"].as_str().unwrap(),
-        &["job:acquire.release"],
+        &RELEASE_WORKER,
     )
     .await;
     let greeted = send_json(&fx.router, "GET", &view, &fx.owner, None)
         .await
         .assert_status(StatusCode::OK)
         .await;
-    assert_eq!(
-        greeted["in_force"],
-        serde_json::json!(["job:acquire.release"])
-    );
+    assert_eq!(greeted["in_force"], serde_json::json!(RELEASE_WORKER));
 }
 
 #[tokio::test]

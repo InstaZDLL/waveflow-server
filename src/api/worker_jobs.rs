@@ -390,7 +390,9 @@ pub async fn withdraw_request(
 }
 
 /// Claims queued jobs, oldest first. An empty answer waits up to thirty
-/// seconds for one; a worker holding its `max_jobs` is answered at once.
+/// seconds for one; a worker holding its `max_jobs` is answered at once. A
+/// job that ends in a delivery is handed only to a worker that declares and
+/// is granted `library:deliver`, in a library that accepts uploads.
 #[utoipa::path(post, path = "/api/v2/worker/jobs/claim", tag = "workers", request_body = ClaimJobsRequest, responses((status = 200, body = ClaimJobsAnswer), (status = 401, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_hello_required`"), (status = 422, body = ErrorResponse)))]
 pub async fn claim_worker_jobs(
     State(state): State<AppState>,

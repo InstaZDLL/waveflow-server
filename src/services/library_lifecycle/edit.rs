@@ -232,6 +232,11 @@ impl DomainServices {
             scan_id
         };
         drop(_scan_lock);
+        // A library that now takes files may make a queued job claimable: one
+        // that ends in a delivery is handed over only where it would be taken.
+        if update.accepts_uploads == Some(true) {
+            self.wake_claims();
+        }
         // The watcher reads which libraries to watch, and how, again.
         if moved || rewatched || relinked {
             self.scanner.libraries_changed();
