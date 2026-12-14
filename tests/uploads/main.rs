@@ -23,6 +23,7 @@ use support::*;
 
 mod listings;
 mod negotiation;
+mod retries;
 mod sweeps;
 mod transfers;
 

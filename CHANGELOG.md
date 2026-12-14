@@ -231,6 +231,17 @@ enrichment sends nothing yet, whatever they say.
   write, and tokio holds such an error back for the next call: an upload could
   be told a fragment was safe that the disk had refused. The write is flushed
   first now, and a refused one answers 503 so the client sends it again.
+- **An upload's commit called again goes on from where the first stopped.**
+  A commit moves the received file to its final name before it reads it and
+  writes its track. When a step after that failed, a second
+  `POST /api/v2/uploads/{session_id}/commit` found no staging file, took the
+  transfer for an empty one and dropped the session: the file stayed under
+  its final name with nothing that remembered it, for good when it was one
+  the catalogue cannot read. A commit called again now finds the file where
+  the first left it, hashes it again and goes on, so a commit that failed on
+  a passing cause succeeds when repeated; and a commit runs to its end when
+  its request times out or the client goes away, instead of stopping between
+  the file and its track.
 - **A listen no longer clears what is playing.** A listen counts some twenty
   seconds into a track, and it cleared the account's now-playing whatever
   track it was for: the track still playing left `GET /api/v2/now-playing`
