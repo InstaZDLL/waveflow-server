@@ -522,12 +522,12 @@ test("finds a record the library holds past what one answer lists", async ({
 });
 
 /**
- * The library's index knows letters and digits, and the server asks for
- * every word it is sent: the "&" of a title or of a credit is in no row,
- * and sent, it would have the library answer that it holds nothing. The
- * library is asked the words it can know.
+ * The library's index knows letters and digits, and the "&" of a title or
+ * of a credit is in no row of it. The server leaves such a word out of what
+ * it asks its index, so the library is asked the name as it is written and
+ * still finds the record it holds.
  */
-test("asks the library for a name without the signs it does not index", async ({
+test("asks the library for a name as written, signs and all", async ({
   page,
 }) => {
   offering();
@@ -560,8 +560,8 @@ test("asks the library for a name without the signs it does not index", async ({
   const asked = jobs.librarySearches.map((search) =>
     new URLSearchParams(search).get("q"),
   );
-  expect(asked).toContain("me you");
-  expect(asked).toContain("Me You Simon Garfunkel");
+  expect(asked).toContain("me & you");
+  expect(asked).toContain("Me & You Simon & Garfunkel");
 });
 
 /**

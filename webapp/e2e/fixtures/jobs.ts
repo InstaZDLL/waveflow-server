@@ -421,8 +421,9 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
     // word of the title, the album or an artist, the last one only to
     // begin one, sixteen words at most, in one library when one is named,
     // and a hundred of each kind are answered unless more are asked for.
-    // A word of signs alone, such as "&", is in no row of the index: with
-    // one the server answers nothing at all.
+    // A word of signs alone, such as "&", is in no row of the index, and
+    // the server leaves it out of what it asks: it is no word here either.
+    // A needle with no word at all is answered nothing.
     const library = url.searchParams.get("library_id");
     const words = (text: string) =>
       text
@@ -433,13 +434,9 @@ async function memberRoutes(route: Route, url: URL): Promise<boolean> {
         .filter(Boolean);
     const needle = url.searchParams.get("q") ?? "";
     const terms = words(needle).slice(0, 16);
-    const unanswerable = needle
-      .split(/\s+/)
-      .filter(Boolean)
-      .some((word) => !/[\p{L}\p{N}]/u.test(word));
     const named = (thing: unknown) => {
       const held = thing as Record<string, string | null | undefined>;
-      if (unanswerable) return false;
+      if (terms.length === 0) return false;
       if (library && held.library_id && held.library_id !== library) {
         return false;
       }

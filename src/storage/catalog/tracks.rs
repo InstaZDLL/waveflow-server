@@ -129,13 +129,25 @@ pub const MAX_SEARCH_TERMS: usize = 16;
 /// terms stay exact — "dark side of the m" should narrow, not widen, and
 /// prefixing every token would make short words match far too much.
 ///
+/// A word the index holds no token of is left out rather than asked for. The
+/// indexes are built with `unicode61`, which keeps letters and digits, so the
+/// `&` of "Simon & Garfunkel" is a phrase with no token: FTS5 matches no row
+/// for it, and ANDed with the rest it took the whole answer with it — a `200`
+/// with three empty lists, which reads as "the library does not have it".
+/// Dropped before the last term is chosen, so "Simon &", typed on the way to
+/// the full name, still matches `Simon*`; and a needle of signs alone names
+/// no term, like a blank one.
+///
 /// **Bounded** (RFC-023 decision 5): the first [`MAX_SEARCH_QUERY_CHARS`]
 /// characters, and of those the first [`MAX_SEARCH_TERMS`] terms. Each term is
 /// one more phrase FTS5 intersects, for each of the three kinds a search
 /// answers, and nothing bounded either but the request body — some seven
 /// hundred kilobytes through a Subsonic form. Past the bounds the query is
 /// narrowed, not refused, so no client is answered an error it never had: a
-/// search that long names what it wants well before its end.
+/// search that long names what it wants well before its end. The cut comes
+/// before the words are dropped and the count after: a cut can leave the
+/// opening sign of a word, the `(` of `(Deluxe`, as the last one, and a sign
+/// is not one of the sixteen terms.
 pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     let query = match query.char_indices().nth(MAX_SEARCH_QUERY_CHARS) {
         Some((end, _)) => &query[..end],
@@ -143,7 +155,7 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     };
     let mut terms = query
         .split_whitespace()
-        .filter(|term| !term.is_empty())
+        .filter(|term| term.chars().any(is_indexed))
         .take(MAX_SEARCH_TERMS)
         .peekable();
     let mut expression = String::new();
@@ -161,6 +173,26 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     (!expression.is_empty()).then_some(expression)
 }
 
+/// Whether `unicode61` makes a token of this character, as nearly as the
+/// standard library can say.
+///
+/// The tokenizer keeps the Unicode categories `L*`, `N*` and `Co`.
+/// [`char::is_alphanumeric`] is the `Alphabetic` property and the numbers,
+/// which is that set but for its edges: a few combining marks count as
+/// alphabetic, and SQLite's tables are older than Rust's, so a letter of a
+/// recently encoded script is one here and a separator there. Both err on the
+/// side of keeping a word, and a word wrongly kept costs what every such word
+/// cost before this existed — no answer for that needle. The private-use
+/// planes are named because the other mistake, dropping a word the index
+/// does hold, would widen a search without saying so.
+fn is_indexed(character: char) -> bool {
+    character.is_alphanumeric()
+        || matches!(
+            character,
+            '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}'
+        )
+}
+
 async fn fetch_tracks(
     db: &Database,
     user: Uuid,
@@ -171,7 +203,18 @@ async fn fetch_tracks(
 ) -> Result<Vec<TrackRecord>, sqlx::Error> {
     // Same prefix behaviour as /api/v2/search: this is the same user gesture,
     // typed into a library rather than the whole catalogue.
-    let rows = if let Some(fts_query) = query.and_then(fts_prefix_query) {
+    //
+    // A needle that names no term filters to nothing. Falling through to the
+    // unfiltered listing would answer a library's every track for "&", which
+    // is neither what was typed nor what `/api/v2/search` answers for it.
+    let expression = match query {
+        Some(needle) => match fts_prefix_query(needle) {
+            Some(expression) => Some(expression),
+            None => return Ok(Vec::new()),
+        },
+        None => None,
+    };
+    let rows = if let Some(fts_query) = expression {
         sqlx::query("SELECT t.id, t.library_id, t.relative_path, t.title, t.album_title, t.artist_display, \
             (SELECT tp.artist_id FROM track_participant tp \
               WHERE tp.track_id=t.id AND tp.role='artist' \
