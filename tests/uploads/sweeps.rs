@@ -599,3 +599,95 @@ async fn a_sweep_outlives_the_negotiation_that_set_it_off() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
+
+/// The sweep waits a moment for a session somebody is working on, and no
+/// longer. A commit runs to its end whatever becomes of its request, and
+/// holds its session's lock for as long as its file takes to read: on a
+/// mount that stopped answering, past the session's expiry. A sweep that
+/// waited for that lock without a bound would hold up every negotiation
+/// behind it, in any library. It leaves the session, files and row, to the
+/// sweep after.
+#[tokio::test]
+async fn a_sweep_does_not_wait_long_for_a_session_at_work() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "at-work").await;
+    let session = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    let (sent, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &bytes[..512]).await;
+    assert_eq!(sent, StatusCode::OK);
+    let staging = state
+        .db
+        .library_for_user(fixture.owner, fixture.library)
+        .await
+        .unwrap()
+        .unwrap()
+        .root_path
+        .join(".waveflow-managed")
+        .join(format!("{session}.part"));
+    sqlx::query("UPDATE upload_session SET expires_at=1")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let rows = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM upload_session WHERE id=?")
+            .bind(&session)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap()
+    };
+
+    // Held as a commit at work holds it.
+    let lock = state.services.upload_session_lock(session.parse().unwrap());
+    let held = lock.lock().await;
+    let (status, _) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        negotiate(&config, &state, &fixture, vec![offer(910, 4096, "flac")]),
+    )
+    .await
+    .expect("a negotiation does not wait for a session at work");
+    assert_eq!(status, StatusCode::OK);
+    assert!(staging.is_file(), "what the session at work holds is left");
+    assert_eq!(rows().await, 1);
+
+    // Free again, the next sweep takes it.
+    drop(held);
+    let (status, _) = negotiate(&config, &state, &fixture, vec![offer(911, 4096, "flac")]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!staging.exists());
+    assert_eq!(rows().await, 0);
+}
+
+/// But it does wait for a lock held a moment, as a fragment or another sweep
+/// at work on the session holds it: the negotiation behind it then counts a
+/// table the session has left, not one it is about to leave. Two batches
+/// sent together after an expiry would otherwise each skip the session the
+/// other sweeps, and be answered on sessions that are gone a moment later.
+#[tokio::test]
+async fn a_sweep_waits_for_a_session_held_a_moment() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "held-a-moment").await;
+    let session = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    sqlx::query("UPDATE upload_session SET expires_at=1")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let lock = state.services.upload_session_lock(session.parse().unwrap());
+    let held = lock.lock_owned().await;
+    let releasing = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        drop(held);
+    });
+
+    let (status, _) = negotiate(&config, &state, &fixture, vec![offer(912, 4096, "flac")]).await;
+
+    assert_eq!(status, StatusCode::OK);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE id=?")
+        .bind(&session)
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        rows, 0,
+        "the session was swept before the offer was counted"
+    );
+    releasing.await.unwrap();
+}
