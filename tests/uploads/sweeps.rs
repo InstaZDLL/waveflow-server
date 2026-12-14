@@ -728,3 +728,45 @@ async fn a_sweep_waits_once_for_all_the_sessions_at_work() {
         "one wait of two seconds for the pass, not one for each session: {waited:?}"
     );
 }
+
+/// And however many sessions are at work, the waits past that one are
+/// bounded together: a hundred stuck sessions cost a negotiation three
+/// seconds, not fifty milliseconds apiece on top of its two.
+#[tokio::test]
+async fn a_sweep_waits_a_bounded_time_whatever_the_number_held() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 512).await;
+    let (fixture, _bytes) = ready_to_send(&config, &state, "many-at-work").await;
+    let mut held = Vec::new();
+    for n in 0..100u32 {
+        let id = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO upload_session \
+               (id, library_id, user_id, declared_hash, declared_size, extension, \
+                created_at, expires_at) \
+             VALUES (?, ?, ?, ?, 1, 'wav', 1, 1)",
+        )
+        .bind(id.to_string())
+        .bind(fixture.library.to_string())
+        .bind(fixture.owner.to_string())
+        .bind(format!("{n:064x}"))
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+        held.push(state.services.upload_session_lock(id).lock_owned().await);
+    }
+
+    let started = std::time::Instant::now();
+    let (status, _) = negotiate(&config, &state, &fixture, vec![offer(914, 4096, "flac")]).await;
+    let waited = started.elapsed();
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        waited < std::time::Duration::from_millis(5500),
+        "a pass's waits are bounded together: {waited:?}"
+    );
+    assert_eq!(
+        open_sessions(&state).await,
+        100,
+        "the sessions at work stay"
+    );
+}

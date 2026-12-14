@@ -153,9 +153,12 @@ impl DomainServices {
         // Past the pass's patience a lock is still waited for an instant
         // ([`BRIEF`]): long enough for the fragment or the other sweep that
         // holds it for a few milliseconds, which a long pass would otherwise
-        // start to skip, and short enough that sessions stuck by the dozen
-        // add little.
-        let until = patience.max(tokio::time::Instant::now() + BRIEF);
+        // start to skip. Those instants are bounded too, all of them together
+        // ([`BRIEFS`]): past that, a lock is taken only if it is free, so a
+        // pass waits three seconds at most however many sessions are stuck.
+        let until = patience
+            .max(tokio::time::Instant::now() + BRIEF)
+            .min(patience + BRIEFS);
         let Ok(held) = tokio::time::timeout_at(until, lock.lock()).await else {
             return Ok(());
         };
@@ -343,6 +346,10 @@ const TURN: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a pass that has used its [`TURN`] still waits for each session's
 /// lock: what a fragment or another sweep holds it for, and no more.
 const BRIEF: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How long a pass may go on granting [`BRIEF`] waits once its [`TURN`] is
+/// used: past `TURN` and this, a held lock is skipped at once.
+const BRIEFS: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How long the look at a final name may take while the writer gate is held.
 /// A local disk answers in less than a millisecond and a network mount in a
