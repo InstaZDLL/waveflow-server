@@ -130,7 +130,8 @@ pub const MAX_SEARCH_TERMS: usize = 16;
 /// prefixing every token would make short words match far too much.
 ///
 /// A word the index holds no token of is left out rather than asked for. The
-/// indexes are built with `unicode61`, which keeps letters and digits, so the
+/// indexes are built with `unicode61`, which keeps letters, digits and what
+/// its table does not know (see `unicode61.rs` beside this file), so the
 /// `&` of "Simon & Garfunkel" is a phrase with no token: FTS5 matches no row
 /// for it, and ANDed with the rest it took the whole answer with it — a `200`
 /// with three empty lists, which reads as "the library does not have it".
@@ -155,7 +156,7 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     };
     let mut terms = query
         .split_whitespace()
-        .filter(|term| term.chars().any(is_indexed))
+        .filter(|term| term.chars().any(super::unicode61::is_indexed))
         .take(MAX_SEARCH_TERMS)
         .peekable();
     let mut expression = String::new();
@@ -171,26 +172,6 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
         }
     }
     (!expression.is_empty()).then_some(expression)
-}
-
-/// Whether `unicode61` makes a token of this character, as nearly as the
-/// standard library can say.
-///
-/// The tokenizer keeps the Unicode categories `L*`, `N*` and `Co`.
-/// [`char::is_alphanumeric`] is the `Alphabetic` property and the numbers,
-/// which is that set but for its edges: a few combining marks count as
-/// alphabetic, and SQLite's tables are older than Rust's, so a letter of a
-/// recently encoded script is one here and a separator there. Both err on the
-/// side of keeping a word, and a word wrongly kept costs what every such word
-/// cost before this existed — no answer for that needle. The private-use
-/// planes are named because the other mistake, dropping a word the index
-/// does hold, would widen a search without saying so.
-fn is_indexed(character: char) -> bool {
-    character.is_alphanumeric()
-        || matches!(
-            character,
-            '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}'
-        )
 }
 
 async fn fetch_tracks(

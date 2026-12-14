@@ -15,6 +15,7 @@ mod libraries;
 mod overrides;
 mod scan_jobs;
 mod tracks;
+mod unicode61;
 
 pub use apply::{ApplyOutcome, ArtworkInput, CatalogApply, CatalogTrackInput};
 pub use availability::SkipFacts;

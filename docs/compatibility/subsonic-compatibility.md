@@ -545,7 +545,14 @@ matched as a prefix, so `Simon &`, typed on the way to the full name, answers
 as `Simon` does. A query made of signs alone names no term and answers an empty
 result, as a blank one does; the literal `""` is still the match-all,
 recognised before any of this. A word that holds a letter or a digit among its
-signs, `AC/DC` or `P!nk`, is asked for as it was. No client is affected beyond
+signs, `AC/DC` or `P!nk`, is asked for as it was. "Letters and digits" is
+SQLite's reading, not Unicode's: its tokenizer also keeps the characters its
+table does not know, which is most emoji newer than 2012 (`🙂`, not `😀` or
+`♥`), so a query for one still finds the title that carries it; and it makes
+no token of an enclosed letter such as `🅱`, which is left out like a sign.
+What is left out is exactly what the index cannot hold: the rule is the
+tokenizer's own answer for every character, measured on the bundled SQLite
+and held to it by a test. No client is affected beyond
 the result itself: the response's shape is unchanged, and a query that found
 rows before finds the same ones.
 
