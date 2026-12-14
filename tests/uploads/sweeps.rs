@@ -691,3 +691,40 @@ async fn a_sweep_waits_for_a_session_held_a_moment() {
     );
     releasing.await.unwrap();
 }
+
+/// The wait is one for the whole pass. Several sessions each held by a
+/// commit stuck on its file cost a negotiation that one wait, not one
+/// apiece, which would add up to more than a request is given.
+#[tokio::test]
+async fn a_sweep_waits_once_for_all_the_sessions_at_work() {
+    let (_temp, config, state) = upload_app(|limits| {
+        limits.chunk_bytes = 512;
+        limits.sessions_per_user = 4;
+    })
+    .await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "all-at-work").await;
+    let mut held = Vec::new();
+    for n in 0..3u8 {
+        let mut file = bytes.clone();
+        file.push(n);
+        let session = open_session(&config, &state, &fixture, &file, "wav").await;
+        let lock = state.services.upload_session_lock(session.parse().unwrap());
+        held.push(lock.lock_owned().await);
+    }
+    sqlx::query("UPDATE upload_session SET expires_at=1")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    let (status, _) = negotiate(&config, &state, &fixture, vec![offer(913, 4096, "flac")]).await;
+    let waited = started.elapsed();
+
+    // The three stay, so the account is at its four sessions with this one.
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(open_sessions(&state).await, 4);
+    assert!(
+        waited < std::time::Duration::from_secs(5),
+        "one wait of two seconds for the pass, not one for each session: {waited:?}"
+    );
+}

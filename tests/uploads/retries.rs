@@ -137,15 +137,17 @@ async fn a_commit_called_again_leaves_a_file_it_did_not_declare_to_the_sweep() {
     let (fixture, bytes) = ready_to_send(&config, &state, "not-declared").await;
     let (session, staging, placed) = received(&config, &state, &fixture, &bytes, "wav").await;
     std::fs::remove_file(&staging).unwrap();
-    std::fs::write(&placed, b"other bytes under the same name").unwrap();
+    // As long as the file declared, so that its length says nothing: one
+    // sample differs, past the header.
+    let mut other = bytes.clone();
+    *other.last_mut().unwrap() ^= 0xff;
+    assert_ne!(blake3_of(&other), blake3_of(&bytes));
+    std::fs::write(&placed, &other).unwrap();
 
     let (status, _) = commit(&config, &state, &fixture.token, &session).await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(
-        std::fs::read(&placed).unwrap(),
-        b"other bytes under the same name"
-    );
+    assert_eq!(std::fs::read(&placed).unwrap(), other);
     assert_eq!(session_rows(&state, &session).await, 1);
     assert_eq!(tracks(&state, &fixture).await, 0);
 
