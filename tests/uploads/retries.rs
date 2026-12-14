@@ -286,6 +286,12 @@ async fn a_file_left_to_another_session_is_not_orphaned_by_that_session() {
         1,
         "the last session that leads to a file's name remembers it"
     );
+    // Kept as a session that has received nothing: called again, its commit
+    // does not take the file for its own.
+    let (status, _) = commit(&config, &state, &second.token, &other_session).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(placed.is_file());
+    assert_eq!(session_rows(&state, &other_session).await, 1);
 
     sqlx::query("UPDATE upload_session SET expires_at=1")
         .execute(state.db.pool())
@@ -421,4 +427,97 @@ async fn a_commit_waiting_for_its_session_goes_away_with_its_request() {
     // And the session is as it was: a commit asked for again makes the track.
     let (status, _) = commit(&config, &state, &fixture.token, &session).await;
     assert_eq!(status, StatusCode::CREATED);
+}
+
+/// A session whose bytes were refused does not make a track of a file
+/// somebody else put under its final name: a worker's publication moves its
+/// file there before its manifest is done with it, and another member's
+/// commit before its track. The session is kept for the name and emptied,
+/// so its commit called again resumes on nothing; sent again, its fragments
+/// start from the first, and the right bytes make the track.
+#[tokio::test]
+async fn a_session_whose_bytes_were_refused_does_not_resume_on_another_file() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 4096).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "refused-then-resumed").await;
+    let wrong = vec![b'x'; bytes.len()];
+    let session = open_session(&config, &state, &fixture, &bytes, "wav").await;
+    let (sent, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &wrong).await;
+    assert_eq!(sent, StatusCode::OK);
+    let placed = state
+        .db
+        .library_for_user(fixture.owner, fixture.library)
+        .await
+        .unwrap()
+        .unwrap()
+        .root_path
+        .join(".waveflow-managed")
+        .join(format!("{}.wav", blake3_of(&bytes)));
+    // The bytes declared, readable, of the size declared, put there by
+    // somebody else.
+    std::fs::write(&placed, &bytes).unwrap();
+
+    for attempt in ["refused", "called again"] {
+        let (status, _) = commit(&config, &state, &fixture.token, &session).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{attempt}");
+        assert_eq!(tracks(&state, &fixture).await, 0, "{attempt}");
+        assert_eq!(session_rows(&state, &session).await, 1, "{attempt}");
+        assert_eq!(std::fs::read(&placed).unwrap(), bytes, "{attempt}");
+    }
+
+    let (sent, body) = put_chunk(&config, &state, &fixture.token, &session, 0, &bytes).await;
+    assert_eq!(sent, StatusCode::OK, "{body}");
+    let (status, _) = commit(&config, &state, &fixture.token, &session).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(tracks(&state, &fixture).await, 1);
+}
+
+/// A file under the final name that is not as long as what the session
+/// received is not the one its commit renamed, whatever stands there: the
+/// commit does not resume on it, and the session's reservation is not
+/// settled against a file of another size.
+#[tokio::test]
+async fn a_commit_does_not_resume_on_a_file_of_another_size() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 4096).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "another-size").await;
+    // The hash of one file, declared with another length, and that many
+    // bytes sent.
+    let sent_bytes = vec![b'x'; bytes.len() + 7];
+    let (status, body) = negotiate(
+        &config,
+        &state,
+        &fixture,
+        vec![serde_json::json!({
+            "full_hash": blake3_of(&bytes),
+            "size_bytes": sent_bytes.len(),
+            "extension": "wav",
+        })],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = body["verdicts"][0]["session"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (sent, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &sent_bytes).await;
+    assert_eq!(sent, StatusCode::OK);
+    let managed = state
+        .db
+        .library_for_user(fixture.owner, fixture.library)
+        .await
+        .unwrap()
+        .unwrap()
+        .root_path
+        .join(".waveflow-managed");
+    // A complete session with no staging file, and the real file under the
+    // name its hash leads to.
+    std::fs::remove_file(managed.join(format!("{session}.part"))).unwrap();
+    let placed = managed.join(format!("{}.wav", blake3_of(&bytes)));
+    std::fs::write(&placed, &bytes).unwrap();
+
+    let (status, _) = commit(&config, &state, &fixture.token, &session).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(tracks(&state, &fixture).await, 0);
+    assert_eq!(session_rows(&state, &session).await, 1);
+    assert!(placed.is_file());
 }

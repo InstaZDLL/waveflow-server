@@ -320,6 +320,35 @@ impl DomainServices {
             }
         };
 
+        // A file under the final name is this session's only if it is as long
+        // as what the session received. One that is not was put there by
+        // somebody else, whatever its hash: resuming on it would settle this
+        // session's reservation against a file of another size.
+        if matches!(received, Received::Placed) {
+            let length = tokio::fs::metadata(&final_path)
+                .await
+                .map(|file| file.len());
+            let length = length.map_err(|error| {
+                // A file that cannot be asked about is not one of another
+                // size: the session is kept, and the commit can be repeated.
+                tracing::warn!(
+                    %error,
+                    session = %session_id,
+                    file = %relative,
+                    "cannot read back a file an earlier commit moved into place"
+                );
+                ServiceError::Unavailable
+            })?;
+            if i64::try_from(length) != Ok(target.declared_size) {
+                tracing::warn!(
+                    session = %session_id,
+                    file = %relative,
+                    "the file under a session's final name is not the size it declared"
+                );
+                return Err(ServiceError::Invalid);
+            }
+        }
+
         // Recomputed, never taken on trust. The declared hash exists to avoid a
         // transfer; letting it establish an identity would let any authorised
         // member pass one file off as another, and turn the deduplication into
@@ -590,7 +619,17 @@ impl DomainServices {
     /// the file. Dropped here, on bytes that were not the ones declared,
     /// say, it would leave that file to nobody. Kept, it leads the sweep
     /// to the name once it expires, and the sweep removes the file unless a
-    /// track, another session or a publication holds it.
+    /// track, another session or a publication holds it. It is kept empty,
+    /// as a session that has received nothing, so that no later commit of
+    /// it takes that file for its own.
+    ///
+    /// The bytes go first and the row is decided after, in one hold. A
+    /// process that stops between the two, or a row that cannot be written
+    /// then, leaves a session complete with no staging file; should a file
+    /// of the declared bytes come under its final name before it expires, a
+    /// commit of it would resume there. Emptying the row first would close
+    /// that, at the price of a second hold of the gate around the removal,
+    /// with the look no longer in the hold the removal leads to.
     ///
     /// The final name is looked at under the writer gate, in the hold that
     /// drops the row. A commit that leaves a file to this session asks
@@ -618,6 +657,22 @@ impl DomainServices {
         let _writer = self.db.writer_guard().await;
         // A name that cannot be asked about is not an absent file.
         if final_file_is_there(final_path, relative, session_id, Some(LOOK)).await != Some(false) {
+            // The row stays, as a session that has received nothing: its
+            // bytes are gone, and the file under the final name is not one
+            // it sent. Left complete, its next commit would find no staging
+            // file and one under the final name, and resume on it: a file a
+            // worker's publication moved there, say, made a track before
+            // its manifest was done with it, by a member who sent other
+            // bytes. Sent again, the fragments start from the first.
+            if let Err(error) = sqlx::query(
+                "UPDATE upload_session SET next_chunk = 0, received_bytes = 0 WHERE id = ?",
+            )
+            .bind(session_id.to_string())
+            .execute(self.db.pool())
+            .await
+            {
+                tracing::warn!(%error, session = %session_id, "cannot empty an abandoned session");
+            }
             return;
         }
         if let Err(error) = sqlx::query("DELETE FROM upload_session WHERE id=?")
@@ -652,12 +707,17 @@ enum Received {
 /// received no fragment writes any more, so a staging file gone is not coming
 /// back, and nothing changes the answer under the session's lock.
 ///
-/// A file under the final name is most often this session's own, and need
-/// not be: another member's commit of the same bytes may stand there, or a
-/// file such a commit left to this session. The commit does not tell them
-/// apart and has no need to. The bytes are hashed again and are the ones
-/// declared, the member holds a session for them in this library, and the
-/// track made of them is the library's whichever session writes it.
+/// So a file found under the final name by a session with no staging file
+/// is the one an earlier commit of that session renamed. A session that
+/// gave its bytes up does not get here: `abandon` drops it or empties it,
+/// and an emptied session has not received every byte. That matters because
+/// the final name is shared: another member's commit, or a worker's
+/// publication, may have put the file there, and a session that sent other
+/// bytes must not make a track of it. What is left is a session complete
+/// with no staging file that renamed nothing: one whose staging file was
+/// removed from outside the server, or that `abandon` could not finish
+/// with. The commit holds the file it finds to the size the session
+/// received as well as to its hash.
 ///
 /// A name that cannot be asked about is an error, not an absence: reading it
 /// as absent would drop the session while its file may well be there.
