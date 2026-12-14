@@ -1,7 +1,7 @@
 //! Moving the bytes: a session's state, receiving its fragments, and
 //! committing the file it became.
 
-use super::sweep::staging_is_gone;
+use super::sweep::{final_file_is_there, staging_is_gone, LOOK};
 use super::*;
 
 /// What a session looks like to the code that has to act on it.
@@ -235,9 +235,10 @@ impl DomainServices {
     /// for a worker's publication to put its own file under the name and see
     /// it be the one removed. Run to its end, a commit leaves a retry one of
     /// two things to find: a commit still running, which it waits for on the
-    /// session's lock, or a finished one. A commit that made its track took
-    /// its session with it, so the retry of a request that lost that answer
-    /// hears 404, and a new negotiation answers `present` with the track.
+    /// session's lock as long as its own request lasts, or a finished one. A
+    /// commit that made its track took its session with it, so the retry of
+    /// a request that lost that answer hears 404, and a new negotiation
+    /// answers `present` with the track.
     pub async fn commit_upload(
         &self,
         user_id: Uuid,
@@ -247,10 +248,16 @@ impl DomainServices {
         // Resolved before a task or a lock exists for it, for the same reason
         // as above: neither is made for a session that is not the caller's.
         self.session_target(user_id, session_id, now_ms()).await?;
+        // The lock is waited for here, in the request, and the task made
+        // only once it is held: a session has one commit at work at most,
+        // and a request that goes away while it waits leaves nothing behind.
+        // Made before the lock, every call would leave a task waiting its
+        // turn to hash the file again, long after its caller had gone.
+        let held = self.session_lock(session_id).lock_owned().await;
         let services = self.clone();
         tokio::spawn(async move {
             services
-                .commit_session(user_id, session_id, origin_device_id)
+                .commit_session(held, user_id, session_id, origin_device_id)
                 .await
         })
         .await
@@ -280,14 +287,16 @@ impl DomainServices {
     /// with nothing left and drop the session: the file would then stand
     /// under its final name with no track and no session, where no sweep
     /// looks and, if the catalogue cannot read it, no scan either.
+    ///
+    /// `_held` is the session's lock, taken by the caller and kept to the
+    /// end.
     async fn commit_session(
         &self,
+        _held: tokio::sync::OwnedMutexGuard<()>,
         user_id: Uuid,
         session_id: Uuid,
         origin_device_id: Option<Uuid>,
     ) -> Result<CommittedUpload, ServiceError> {
-        let lock = self.session_lock(session_id);
-        let _held = lock.lock().await;
         let now = now_ms();
         let target = self.session_target(user_id, session_id, now).await?;
         let staging = target.staging_path(session_id);
@@ -305,7 +314,8 @@ impl DomainServices {
             None => {
                 // Under neither name: there is nothing left to commit, and
                 // nothing the row would remember.
-                self.abandon(session_id, &staging, &final_path).await;
+                self.abandon(session_id, &staging, (&final_path, &relative))
+                    .await;
                 return Err(ServiceError::Unavailable);
             }
         };
@@ -328,13 +338,15 @@ impl DomainServices {
         match received {
             Received::Staged => {
                 let Ok(hash) = hashed else {
-                    self.abandon(session_id, &staging, &final_path).await;
+                    self.abandon(session_id, &staging, (&final_path, &relative))
+                        .await;
                     return Err(ServiceError::Unavailable);
                 };
                 if hash != target.declared_hash {
                     // What arrived is not what was promised, and nothing about
                     // it is worth keeping.
-                    self.abandon(session_id, &staging, &final_path).await;
+                    self.abandon(session_id, &staging, (&final_path, &relative))
+                        .await;
                     return Err(ServiceError::Invalid);
                 }
                 tokio::fs::rename(&staging, &final_path)
@@ -447,7 +459,8 @@ impl DomainServices {
                 // Removes the staging file if it is back, and keeps the session
                 // if it will not go — the same rule as everywhere else, which
                 // is the point of putting the file back first.
-                self.abandon(session_id, &staging, &final_path).await;
+                self.abandon(session_id, &staging, (&final_path, &relative))
+                    .await;
                 return Err(ServiceError::Invalid);
             }
         };
@@ -578,11 +591,22 @@ impl DomainServices {
     /// say, it would leave that file to nobody. Kept, it leads the sweep
     /// to the name once it expires, and the sweep removes the file unless a
     /// track, another session or a publication holds it.
+    ///
+    /// The final name is looked at under the writer gate, in the hold that
+    /// drops the row. A commit that leaves a file to this session asks
+    /// whether the session is there, and drops its own row, under the gate
+    /// too: looked at before, the name could be free, that commit could then
+    /// find this session and leave its file to it, and this row would go on
+    /// an answer that was no longer true. In one hold, either this row goes
+    /// first and that commit finds no session to leave its file to, or the
+    /// file is seen and the row stays. The look gives up after [`LOOK`], as
+    /// the sweep's does under the gate, and a name that cannot be asked
+    /// about keeps the row.
     async fn abandon(
         &self,
         session_id: Uuid,
         staging: &std::path::Path,
-        final_path: &std::path::Path,
+        (final_path, relative): (&std::path::Path, &str),
     ) {
         if !staging_is_gone(staging, session_id).await {
             // Kept for the sweep, for the same reason it is kept there: the row
@@ -591,11 +615,11 @@ impl DomainServices {
             // until it does.
             return;
         }
+        let _writer = self.db.writer_guard().await;
         // A name that cannot be asked about is not an absent file.
-        if !matches!(tokio::fs::try_exists(final_path).await, Ok(false)) {
+        if final_file_is_there(final_path, relative, session_id, Some(LOOK)).await != Some(false) {
             return;
         }
-        let _writer = self.db.writer_guard().await;
         if let Err(error) = sqlx::query("DELETE FROM upload_session WHERE id=?")
             .bind(session_id.to_string())
             .execute(self.db.pool())

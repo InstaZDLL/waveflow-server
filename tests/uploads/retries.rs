@@ -296,3 +296,129 @@ async fn a_file_left_to_another_session_is_not_orphaned_by_that_session() {
     assert!(!placed.exists(), "and takes it along when it expires");
     assert_eq!(session_rows(&state, &other_session).await, 0);
 }
+
+/// The session that drops itself looks at its final name in the hold of the
+/// writer gate that drops its row. Looked at before, the name can be free,
+/// another member's commit can then leave its unreadable file there for this
+/// session, and the row would go on an answer that was no longer true.
+///
+/// Here a write holds the gate while the commit gives its bytes up, and a
+/// file arrives under the final name meanwhile, as that other commit would
+/// put it: the row must stay.
+#[tokio::test]
+async fn a_session_looks_at_its_final_name_in_the_hold_that_drops_it() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 4096).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "late-file").await;
+    // Bytes that are not the ones declared: the commit will give them up.
+    let wrong = vec![b'x'; bytes.len()];
+    let (status, body) = negotiate(
+        &config,
+        &state,
+        &fixture,
+        vec![serde_json::json!({
+            "full_hash": blake3_of(&bytes),
+            "size_bytes": wrong.len(),
+            "extension": "wav",
+        })],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = body["verdicts"][0]["session"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (sent, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &wrong).await;
+    assert_eq!(sent, StatusCode::OK);
+    let managed = state
+        .db
+        .library_for_user(fixture.owner, fixture.library)
+        .await
+        .unwrap()
+        .unwrap()
+        .root_path
+        .join(".waveflow-managed");
+    let staging = managed.join(format!("{session}.part"));
+    let placed = managed.join(format!("{}.wav", blake3_of(&bytes)));
+
+    // A write that holds the gate: it has it, and waits for the database a
+    // foreign transaction holds.
+    let mut foreign = state.db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *foreign)
+        .await
+        .unwrap();
+    let gate = tokio::spawn({
+        let (db, owner, library) = (state.db.clone(), fixture.owner, fixture.library);
+        async move {
+            db.set_library_accepts_uploads(owner, library, true, now_ms())
+                .await
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!gate.is_finished());
+
+    let committing = tokio::spawn({
+        let (config, state, token, session) = (
+            config.clone(),
+            state.clone(),
+            fixture.token.clone(),
+            session.clone(),
+        );
+        async move { commit(&config, &state, &token, &session).await.0 }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while staging.exists() {
+        assert!(std::time::Instant::now() < deadline);
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    // Time for a look made before the gate to have been made.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    std::fs::write(&placed, &bytes).unwrap();
+    sqlx::query("ROLLBACK")
+        .execute(&mut *foreign)
+        .await
+        .unwrap();
+    drop(foreign);
+    gate.await.unwrap().unwrap();
+
+    assert_eq!(committing.await.unwrap(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(placed.is_file());
+    assert_eq!(
+        session_rows(&state, &session).await,
+        1,
+        "a file that arrived before the row was dropped keeps the row"
+    );
+}
+
+/// One commit is at work on a session at most. A commit that finds another
+/// one at work waits for the session's lock in its own request, and goes
+/// away with it: nothing is left to run the commit again once the lock is
+/// free, long after the caller that asked for it.
+#[tokio::test]
+async fn a_commit_waiting_for_its_session_goes_away_with_its_request() {
+    let (_temp, config, state) = upload_app(|limits| limits.chunk_bytes = 1 << 20).await;
+    let (fixture, bytes) = ready_to_send(&config, &state, "waiting-commit").await;
+    let (session, staging, placed) = received(&config, &state, &fixture, &bytes, "wav").await;
+    // Held as a commit in progress holds it.
+    let lock = state.services.upload_session_lock(session.parse().unwrap());
+    let held = lock.lock().await;
+    {
+        let mut asked = std::pin::pin!(commit(&config, &state, &fixture.token, &session));
+        for _ in 0..50 {
+            assert!(futures_util::poll!(asked.as_mut()).is_pending());
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+    drop(held);
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        staging.is_file() && !placed.exists(),
+        "the commit whose request went away while it waited did not run"
+    );
+    assert_eq!(tracks(&state, &fixture).await, 0);
+    assert_eq!(session_rows(&state, &session).await, 1);
+
+    // And the session is as it was: a commit asked for again makes the track.
+    let (status, _) = commit(&config, &state, &fixture.token, &session).await;
+    assert_eq!(status, StatusCode::CREATED);
+}

@@ -308,15 +308,16 @@ struct Expired {
 /// that asked for it, and a look given up on still holds its thread until the
 /// mount answers, which a dead mount would otherwise cost once per session
 /// and per sweep.
-const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+pub(super) const LOOK: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Whether a file is under a session's final name; `None` when the sweep
-/// cannot tell, or was not told `within` the time it gave.
+/// Whether a file is under a session's final name; `None` when the caller,
+/// the sweep or a commit giving its bytes up, cannot tell, or was not told
+/// `within` the time it gave.
 ///
 /// That is not the same thing as absent, and reading it as absent would drop
 /// the row while the file it names may well be there — the orphan this whole
 /// path exists to prevent, one question earlier.
-async fn final_file_is_there(
+pub(super) async fn final_file_is_there(
     path: &std::path::Path,
     relative: &str,
     session_id: Uuid,
@@ -335,7 +336,7 @@ async fn final_file_is_there(
                 %error,
                 session = %session_id,
                 file = %relative,
-                "cannot tell whether a stuck file is there; keeping the session so the sweep retries"
+                "cannot tell whether a file is under a session's final name; keeping the session"
             );
             None
         }
