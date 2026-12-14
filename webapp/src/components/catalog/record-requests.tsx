@@ -241,8 +241,12 @@ export function RecordRequests({
       const held = await libraryHoldings(next.title, recordsOf(releases));
       // Counted anew unless the library could not be asked: what it held
       // before is all that is known then, and a record delivered since
-      // stays one it holds.
-      if (held !== null) setSettled(delivered);
+      // stays one it holds. A first look that could not ask it counts
+      // them all the same, so that a delivery after it is told from one
+      // before.
+      setSettled((before) =>
+        held !== null || before === null ? delivered : before,
+      );
       setAnswer({ ...next, releases, held });
     } catch (cause) {
       setFailure(cause);

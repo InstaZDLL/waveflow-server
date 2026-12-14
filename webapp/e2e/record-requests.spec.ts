@@ -622,6 +622,34 @@ test("does not offer a record delivered since the library was asked", async ({
 });
 
 /**
+ * The same where the first look could not ask the library: a record asked
+ * for from its card and delivered since is not offered again.
+ */
+test("does not offer a record delivered since a look that could not ask the library", async ({
+  page,
+}) => {
+  offering();
+  jobs.holdingsDown = true;
+  await page.clock.install();
+  const section = await searched(page, "homogenic");
+  await section.getByRole("button", { name: LOOK }).click();
+  const card = section.getByRole("listitem");
+  await card
+    .getByRole("button", { name: "Request: Homogenic — Björk" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Ask for Homogenic" })
+    .getByRole("button", { name: "Send the request" })
+    .click();
+  await expect(card).toContainText("Awaiting approval");
+
+  jobs.mine[0].job.state = "succeeded";
+  await page.clock.fastForward(REQUESTS_REFRESH_MS);
+  await expect(card).toContainText("Added to the library");
+  await expect(card.getByRole("button")).toHaveCount(0);
+});
+
+/**
  * A record that was delivered and is listed again, because the library no
  * longer holds it, can be asked for again: what stops a request is one
  * still under way.
