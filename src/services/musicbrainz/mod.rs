@@ -18,7 +18,7 @@
 //! `waveflow_core::enrichment::resolve` and records what it answers, and no
 //! threshold is written here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -94,9 +94,10 @@ pub struct EnrichmentStatus {
     pub running: bool,
     /// When the running pass began; `null` unless one is running.
     pub pass_started_at: Option<i64>,
-    /// Whether the last pass gave up because MusicBrainz stopped answering, or
-    /// never answered. What it did not reach waits for the next pass. An album
-    /// that fails alone, among others that are answered, is not that.
+    /// Whether the last pass found MusicBrainz down: it failed five albums in a
+    /// row, or every one it was asked about. What was not reached waits for the
+    /// next pass. Albums that had failed before do not count, since some always
+    /// do.
     pub unreachable: bool,
     pub albums: EnrichmentAlbumCounts,
 }
@@ -141,9 +142,9 @@ pub struct EnrichmentAlbum {
     pub release: Option<EnrichmentRelease>,
     /// When the album was last compared.
     pub compared_at: i64,
-    /// Whether the album has changed since, in something the comparison reads:
-    /// the rest is then what was found for it as it was, until a pass compares
-    /// it again.
+    /// Whether the album has changed since, in something the comparison reads.
+    /// `state`, `pending_reason`, `score`, `named_by_files` and `release` are
+    /// then about the album as it was, until a pass compares it again.
     pub outdated: bool,
 }
 
@@ -229,6 +230,14 @@ impl EnrichmentRuntime {
         } else {
             self.failed().remove(album_id);
         }
+    }
+
+    /// Forgets every failure but those of the albums in `due`. An album that is
+    /// gone, or that its tags now name another, will have no turn to clear its
+    /// own; one that is only away loses its place behind the others, and takes
+    /// it back if it fails again.
+    fn keep_failures(&self, due: &HashSet<&str>) {
+        self.failed().retain(|id, _| due.contains(id.as_str()));
     }
 
     fn leavings(&self) -> u64 {

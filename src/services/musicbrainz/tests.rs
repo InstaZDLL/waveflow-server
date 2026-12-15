@@ -1,8 +1,9 @@
 //! What moves an album's signature, and what an album is asked when it is due.
 
 use super::album::{Album, TrackRow};
-use super::pass::{due, Ask, Recorded, NO_MATCH_RETRY_MS};
-use super::AlbumDecisionState;
+use super::pass::{due, Ask, Outage, Recorded, NO_MATCH_RETRY_MS};
+use super::{AlbumDecisionState, EnrichmentRuntime};
+use crate::config::MusicBrainzSettings;
 
 const RELEASE: &str = "0f4b3b8e-8a3e-4b8c-9d7a-1a2b3c4d5e6f";
 const OTHER: &str = "1b022e01-4da6-387b-8658-8678046e4cef";
@@ -173,4 +174,50 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
     // Left to the step that applies.
     let applied = recorded(AlbumDecisionState::Applied, Some(RELEASE), now);
     assert_eq!(due("moved", None, Some(&applied), now), None);
+}
+
+#[test]
+fn only_albums_that_had_not_failed_before_tell_of_an_outage() {
+    // Nothing answered, from the first failure on.
+    let mut first = Outage::since(false);
+    first.failed(false);
+    assert!(first.is_down());
+    first.answered();
+    assert!(!first.is_down());
+    // Once something was, five in a row.
+    for _ in 0..4 {
+        first.failed(false);
+    }
+    assert!(!first.is_down());
+    first.failed(false);
+    assert!(first.is_down());
+
+    // The ones that always fail leave the last word standing, either way.
+    for before in [false, true] {
+        let mut known = Outage::since(before);
+        for _ in 0..10 {
+            known.failed(true);
+        }
+        assert_eq!(known.is_down(), before);
+        known.answered();
+        assert!(!known.is_down());
+    }
+}
+
+#[test]
+fn a_failure_is_forgotten_with_its_turn_or_its_album() {
+    let runtime = EnrichmentRuntime::new(&MusicBrainzSettings::off());
+    // One lock at a time: two in one expression would wait on each other.
+    let order = |album: &str| runtime.failed().get(album).copied();
+    for album in ["first", "second", "gone"] {
+        runtime.note_failure(album, true);
+    }
+    assert!(order("first") < order("second"));
+    // Failing again, it has waited less than the others.
+    runtime.note_failure("first", true);
+    assert!(order("first") > order("second"));
+    runtime.note_failure("second", false);
+    runtime.keep_failures(&["first"].into());
+    assert!(order("first").is_some());
+    assert_eq!((order("second"), order("gone")), (None, None));
 }

@@ -1872,7 +1872,7 @@ These routes are for a library's owner and managers; anyone else is answered
 
 | Route | What it does |
 |---|---|
-| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; whether a pass is `running`, and since when; `unreachable`, whether MusicBrainz stopped answering during the last one; and `albums`, the count in each state |
+| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; whether a pass is `running`, and since when; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
 | `PATCH /api/v2/libraries/{library_id}/enrichment` | `{"enabled": true}` enrols the library and starts a pass; `false` takes it out, which is always allowed. Answers the status |
 | `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
 | `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |
@@ -1889,8 +1889,9 @@ version that applies, and no album has them yet. `score` goes from 0 to 1;
 identifier: it was then looked up rather than searched for, and is confident as
 soon as every track pairs. `pending_reason` is `no_longer_confident` when an
 album that was confident changed and now waits for someone. `outdated` says the
-album changed after it was compared, at `compared_at`: the rest describes it as
-it was, until a pass compares it again.
+album changed after it was compared, at `compared_at`: until a pass compares it
+again, `state`, `pending_reason`, `score`, `named_by_files` and `release` are
+about the album as it was, beside a title and a `track_count` that are today's.
 
 In `release`, `date` is when that edition came out and `original_release_date`
 when the record first did, which is the date a match would fill; `genres` are the

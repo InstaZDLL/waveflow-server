@@ -48,7 +48,7 @@ pub struct EnrichmentPass {
     /// while MusicBrainz was being asked.
     pub dropped: usize,
     pub failed: usize,
-    /// MusicBrainz stopped answering, or never did.
+    /// MusicBrainz is taken to be down: see [`Outage`].
     pub unreachable: bool,
 }
 
@@ -132,6 +132,49 @@ enum TurnError {
     Service(#[from] MusicBrainzError),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+}
+
+/// Whether MusicBrainz is down, as far as its failures tell.
+///
+/// It is once it fails albums it had not failed before, five in a row or with
+/// nothing answered at all. An album that had already failed proves nothing
+/// by failing again, since some always do: it leaves the last word standing.
+/// Any answer takes it back.
+#[derive(Debug, Default)]
+pub(super) struct Outage {
+    down: bool,
+    answered: bool,
+    in_a_row: usize,
+    new: bool,
+}
+
+impl Outage {
+    /// `down` is what the last pass made of it.
+    pub(super) fn since(down: bool) -> Self {
+        Self {
+            down,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn answered(&mut self) {
+        *self = Self {
+            answered: true,
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn failed(&mut self, had_failed_before: bool) {
+        self.in_a_row += 1;
+        self.new |= !had_failed_before;
+        if self.new && (!self.answered || self.in_a_row >= MAX_CONSECUTIVE_FAILURES) {
+            self.down = true;
+        }
+    }
+
+    pub(super) fn is_down(&self) -> bool {
+        self.down
+    }
 }
 
 /// One library's albums waiting their turn.
@@ -230,7 +273,8 @@ impl DomainServices {
         // nothing due, is not running for whoever reads the status.
         let mut passing = None;
         let mut in_a_row = 0;
-        let mut answered = false;
+        let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
+        let mut asked_any = false;
         let mut served: Option<String> = None;
         'plan: loop {
             if *scans.borrow() > 0 {
@@ -267,7 +311,7 @@ impl DomainServices {
                 let next = (at + 1) % queues.len();
                 queues.rotate_left(next);
             }
-            for mut queues in [queues, failing] {
+            for (mut queues, had_failed) in [(queues, false), (failing, true)] {
                 while let Some(mut queue) = queues.pop_front() {
                     let Some(album_id) = queue.albums.pop_front() else {
                         continue;
@@ -282,8 +326,8 @@ impl DomainServices {
                         Ok(Turn::Settled) => {}
                         Ok(turn) => {
                             in_a_row = 0;
-                            answered = true;
-                            pass.unreachable = false;
+                            asked_any = true;
+                            outage.answered();
                             match turn {
                                 Turn::Recorded(AlbumDecisionState::Confident) => {
                                     pass.confident += 1
@@ -302,11 +346,12 @@ impl DomainServices {
                         Err(error) => {
                             pass.failed += 1;
                             in_a_row += 1;
-                            let service = matches!(error, TurnError::Service(_));
-                            pass.unreachable = service && !answered;
+                            asked_any = true;
+                            if matches!(error, TurnError::Service(_)) {
+                                outage.failed(had_failed);
+                            }
                             tracing::warn!(album_id, %error, "an album was not compared");
                             if in_a_row >= MAX_CONSECUTIVE_FAILURES {
-                                pass.unreachable = service;
                                 break 'plan;
                             }
                         }
@@ -323,6 +368,8 @@ impl DomainServices {
             }
             break;
         }
+        // With nothing due there is nothing to say of it.
+        pass.unreachable = asked_any && outage.is_down();
         self.enrichment_engine.pass().unreachable = pass.unreachable;
         Ok(pass)
     }
@@ -391,11 +438,12 @@ impl DomainServices {
             }
         }
         failing.sort_by_key(|(when, _)| *when);
-        // What is no longer due, gone or under another identifier, will have no
-        // turn to clear it.
-        self.enrichment_engine
-            .failed()
-            .retain(|id, _| failing.iter().any(|(_, queue)| queue.albums.contains(id)));
+        self.enrichment_engine.keep_failures(
+            &failing
+                .iter()
+                .flat_map(|(_, queue)| queue.albums.iter().map(String::as_str))
+                .collect(),
+        );
         Ok((
             queues,
             failing.into_iter().map(|(_, queue)| queue).collect(),

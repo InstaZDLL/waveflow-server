@@ -549,8 +549,11 @@ async fn albums_that_always_fail_do_not_hold_up_the_rest() {
     }
     let pass = shelf.pass().await;
     assert_eq!((pass.no_match, pass.failed), (0, 5));
+    assert!(pass.unreachable);
     let pass = shelf.pass().await;
     assert_eq!((pass.no_match, pass.failed), (2, 5));
+    // Five in a row again, after two answers and from the same five.
+    assert!(!pass.unreachable);
     let left = shelf.decisions(library).await;
     assert_eq!(left.len(), 2, "{left:?}");
 }
@@ -593,13 +596,10 @@ async fn one_failing_album_is_not_an_outage() {
     shelf.catalogue.fail("Broken", 500);
     let pass = shelf.pass().await;
     assert_eq!((pass.failed, pass.no_match), (1, 1));
-    sqlx::query("DELETE FROM musicbrainz_album_decision")
-        .execute(shelf.state.db.pool())
-        .await
-        .unwrap();
-    // Last in its turn now, its failure ends the pass.
+    assert!(!pass.unreachable);
+    // Nor is it one when it is all that is left to ask about.
     let pass = shelf.pass().await;
-    assert_eq!((pass.failed, pass.no_match), (1, 1));
+    assert_eq!((pass.failed, pass.no_match), (1, 0));
     assert!(!pass.unreachable);
 }
 
