@@ -6,7 +6,7 @@
 //! the recordings paired with the album's tracks, in tables no member's read
 //! touches.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use sqlx::SqliteConnection;
 use waveflow_core::enrichment::{
@@ -30,6 +30,10 @@ const MAX_CONSECUTIVE_FAILURES: usize = 5;
 
 /// How many albums are read at a time to see whether their signature moved.
 const PAGE: usize = 200;
+
+/// How long a pass waits before reading again what is due, after the database
+/// refused to say.
+const PLAN_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Why an album once confident waits for someone again.
 const NO_LONGER_CONFIDENT: &str = "no_longer_confident";
@@ -101,7 +105,6 @@ pub(super) fn due(
 /// What is to be recorded of an album.
 struct Finding {
     state: AlbumDecisionState,
-    pending_reason: Option<&'static str>,
     found: Option<(Resolution, Release)>,
 }
 
@@ -109,7 +112,6 @@ impl Finding {
     fn no_match() -> Self {
         Self {
             state: AlbumDecisionState::NoMatch,
-            pending_reason: None,
             found: None,
         }
     }
@@ -211,10 +213,9 @@ impl DomainServices {
         let (true, Ok(client)) = (self.enrichment_engine.0.available, musicbrainz.client()) else {
             return Ok(pass);
         };
-        let _passing = Passing::begin(&self.enrichment_engine);
-        // Failed in this pass, and left for the next one: planning again must
-        // not put them back at the head of the line.
-        let mut failed: HashSet<String> = HashSet::new();
+        // Once there is something to ask: a pass waiting for a scan, or with
+        // nothing due, is not running for whoever reads the status.
+        let mut passing = None;
         let mut in_a_row = 0;
         let mut served: Option<String> = None;
         'plan: loop {
@@ -222,7 +223,23 @@ impl DomainServices {
                 break;
             }
             asked.borrow_and_update();
-            let mut queues = self.due_albums(&failed).await?;
+            let mut queues = match self.due_albums().await {
+                Ok(queues) => queues,
+                // As an album's own failure: one busy moment must not end a
+                // pass that has been running since yesterday.
+                Err(error) => {
+                    in_a_row += 1;
+                    if in_a_row >= MAX_CONSECUTIVE_FAILURES {
+                        return Err(error.into());
+                    }
+                    tracing::warn!(%error, "the albums due were not read");
+                    tokio::time::sleep(PLAN_RETRY).await;
+                    continue;
+                }
+            };
+            if !queues.is_empty() {
+                passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
+            }
             // A pass planned again goes on after the library it served last,
             // or scans arriving one after another would leave every turn to
             // the first.
@@ -240,7 +257,10 @@ impl DomainServices {
                 if *scans.borrow() > 0 {
                     continue 'plan;
                 }
-                match self.compare_album(client, &album_id).await {
+                let turn = self.compare_album(client, &album_id).await;
+                self.enrichment_engine
+                    .note_failure(&album_id, turn.is_err());
+                match turn {
                     Ok(Turn::Settled) => {}
                     Ok(turn) => {
                         in_a_row = 0;
@@ -263,7 +283,6 @@ impl DomainServices {
                         in_a_row += 1;
                         pass.unreachable = matches!(error, TurnError::Service(_));
                         tracing::warn!(album_id, %error, "an album was not compared");
-                        failed.insert(album_id);
                         if in_a_row >= MAX_CONSECUTIVE_FAILURES {
                             break 'plan;
                         }
@@ -284,13 +303,16 @@ impl DomainServices {
     }
 
     /// The albums due in every enrolled library: those never compared, then
-    /// those whose signature moved, then the old `no_match` ones.
-    async fn due_albums(&self, failed: &HashSet<String>) -> Result<VecDeque<Queue>, sqlx::Error> {
+    /// those whose signature moved, then the old `no_match` ones. Last come
+    /// those whose last turn failed, whichever they are: at the head of every
+    /// pass, five that always fail would keep it from all the others.
+    async fn due_albums(&self) -> Result<VecDeque<Queue>, sqlx::Error> {
         let libraries: Vec<String> =
             sqlx::query_scalar("SELECT id FROM library WHERE enrich = 1 ORDER BY created_at, id")
                 .fetch_all(self.db.pool())
                 .await?;
         let now = now_ms();
+        let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
         for library_id in libraries {
             let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
@@ -306,9 +328,6 @@ impl DomainServices {
             let (mut never, mut moved, mut old) = (Vec::new(), Vec::new(), Vec::new());
             let mut compared = Vec::new();
             for (id, state, compared_at) in rows {
-                if failed.contains(&id) {
-                    continue;
-                }
                 match (state.as_deref(), compared_at) {
                     (None, _) => never.push(id),
                     (Some("no_match"), Some(at)) if at <= now - NO_MATCH_RETRY_MS => old.push(id),
@@ -325,9 +344,17 @@ impl DomainServices {
                     }
                 }
             }
-            let albums: VecDeque<String> = never.into_iter().chain(moved).chain(old).collect();
+            let (failing, mut albums): (Vec<String>, Vec<String>) = never
+                .into_iter()
+                .chain(moved)
+                .chain(old)
+                .partition(|id| failed.contains(id));
+            albums.extend(failing);
             if !albums.is_empty() {
-                queues.push_back(Queue { library_id, albums });
+                queues.push_back(Queue {
+                    library_id,
+                    albums: albums.into(),
+                });
             }
         }
         Ok(queues)
@@ -360,7 +387,11 @@ impl DomainServices {
         if !unmoved {
             return Ok(Turn::Dropped);
         }
-        record(&mut tx, &album, &finding).await?;
+        // An album someone could have accepted at a glance waits for them now.
+        let reason = (finding.state == AlbumDecisionState::Pending
+            && recorded.is_some_and(|then| then.state == AlbumDecisionState::Confident))
+        .then_some(NO_LONGER_CONFIDENT);
+        record(&mut tx, &album, &finding, reason).await?;
         tx.commit().await?;
         Ok(Turn::Recorded(finding.state))
     }
@@ -388,24 +419,24 @@ async fn ask_about(
 }
 
 async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Finding, LookupError> {
-    let tagged = album.tagged_release.as_deref();
-    if let Ask::StillFits(own) = ask {
-        // Gone from the catalogue, it is no release to compare with: the album
-        // is then searched for as if new.
-        if let Some(release) = client.get_release(&own).await? {
+    let mut tagged = album.tagged_release.as_deref();
+    if let Ask::StillFits(own) = &ask {
+        if let Some(release) = client.get_release(own).await? {
             let from_tags = tagged == Some(own.as_str());
             let resolution = resolve::resolution(&album.local, &release, from_tags);
-            let confident = resolution.verdict == Verdict::Confident;
             return Ok(Finding {
-                state: if confident {
+                state: if resolution.verdict == Verdict::Confident {
                     AlbumDecisionState::Confident
                 } else {
                     AlbumDecisionState::Pending
                 },
-                pending_reason: (!confident).then_some(NO_LONGER_CONFIDENT),
                 found: Some((resolution, release)),
             });
         }
+        // Gone from the catalogue, it is no release to compare with: the album
+        // is searched for as if new, and what the files name, which is that
+        // release or nothing, is not asked for a second time.
+        tagged = None;
     }
     let Some((resolution, release)) =
         resolve::resolve_album_release(client, &album.local, tagged).await?
@@ -419,7 +450,6 @@ async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Fin
     };
     Ok(Finding {
         state,
-        pending_reason: None,
         found: Some((resolution, release)),
     })
 }
@@ -486,6 +516,7 @@ async fn record(
     tx: &mut Transaction<'_, Sqlite>,
     album: &Album,
     finding: &Finding,
+    pending_reason: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     let now = now_ms();
     let found = finding.found.as_ref();
@@ -529,7 +560,7 @@ async fn record(
     .bind(facts.and_then(|facts| facts.original_date.as_deref().and_then(text)))
     .bind(facts.map(|facts| serde_json::json!(facts.genres).to_string()))
     .bind(found.is_some_and(|(resolution, _)| resolution.from_tags))
-    .bind(finding.pending_reason)
+    .bind(pending_reason)
     .bind(now)
     .bind(now)
     .execute(&mut **tx)

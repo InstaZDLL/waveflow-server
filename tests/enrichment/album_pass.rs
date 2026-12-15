@@ -103,10 +103,12 @@ async fn serve(
             .collect();
         return axum::Json(serde_json::json!({ "releases": found })).into_response();
     }
-    match releases
-        .iter()
-        .find(|release| wanted.ends_with(release["id"].as_str().unwrap()))
-    {
+    match releases.iter().find(|release| {
+        [&release["id"], &release["answers-to"]]
+            .iter()
+            .filter_map(|id| id.as_str())
+            .any(|id| wanted.ends_with(id))
+    }) {
         Some(release) => axum::Json(release.clone()).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
@@ -571,7 +573,7 @@ async fn a_confident_album_that_changes_is_held_to_its_own_release() {
     shelf.add(library, &nevermind(), "Breed", 4).await;
     assert_eq!(shelf.pass().await.confident, 1);
     let own = format!("/release/{}", mbid(1));
-    assert_eq!(shelf.catalogue.asked(), [own.clone()]);
+    assert_eq!(shelf.catalogue.asked(), [own.as_str()]);
     let album = shelf.decision(library, "Nevermind").await;
     assert_eq!((album.track_count, album.paired_tracks), (4, 4));
 
@@ -579,7 +581,7 @@ async fn a_confident_album_that_changes_is_held_to_its_own_release() {
         .add(library, &nevermind(), "An interview from 1993", 5)
         .await;
     assert_eq!(shelf.pass().await.pending, 1);
-    assert_eq!(shelf.catalogue.asked(), [own.clone()]);
+    assert_eq!(shelf.catalogue.asked(), [own.as_str()]);
     let album = shelf.decision(library, "Nevermind").await;
     assert_eq!(album.state, AlbumDecisionState::Pending);
     assert_eq!(album.pending_reason.as_deref(), Some("no_longer_confident"));
@@ -616,6 +618,35 @@ async fn a_confident_album_whose_release_is_gone_is_searched_for_again() {
     assert_eq!(shelf.pass().await.confident, 1);
     let album = shelf.decision(library, "Nevermind").await;
     assert_eq!(album.release.unwrap().id, mbid(2));
+    assert_eq!(album.pending_reason, None);
+    shelf.catalogue.asked();
+
+    // Named by the files, the one that is gone is still asked for once only.
+    let tagged = Record {
+        title: "Incesticide",
+        tagged: Some(mbid(3)),
+        titles: &["Dive", "Sliver"],
+        ..nevermind()
+    };
+    let titles = ["Dive", "Sliver"];
+    shelf
+        .catalogue
+        .knows(release(3, "Incesticide", "Nirvana", &titles));
+    let other = shelf.library("other", &[tagged]).await;
+    shelf.enrol(other).await;
+    assert_eq!(shelf.pass().await.confident, 1);
+    shelf.catalogue.forget();
+    shelf
+        .catalogue
+        .knows(release(4, "Incesticide", "Nirvana", &titles));
+    shelf.catalogue.asked();
+    let sliver = shelf.track("Sliver").await;
+    shelf.retitle(sliver, "Sliver!").await;
+    assert_eq!(shelf.pass().await.confident, 1);
+    let gone = format!("/release/{}", mbid(3));
+    let asked = shelf.catalogue.asked();
+    assert_eq!(asked.iter().filter(|path| **path == gone).count(), 1);
+    assert_eq!(asked.len(), 3, "{asked:?}");
 }
 
 /// A `no_match` is asked about again once it is thirty days old, and not
@@ -692,6 +723,100 @@ async fn an_outage_marks_no_album_and_ends_the_pass() {
     assert!(!status(&shelf).await.unreachable);
 }
 
+/// Five albums that always fail are asked about last, so they keep no pass
+/// from the others.
+#[tokio::test]
+async fn albums_that_always_fail_do_not_hold_up_the_rest() {
+    let titles: Vec<String> = (0..7).map(|n| format!("Album {n}")).collect();
+    let records: Vec<_> = titles
+        .iter()
+        .map(|title| Record {
+            title,
+            ..nevermind()
+        })
+        .collect();
+    let shelf = instance(true, false).await;
+    let library = shelf.library("shelf", &records).await;
+    shelf.enrol(library).await;
+    for title in &titles[..5] {
+        shelf.catalogue.fail(title, 500);
+    }
+    let pass = shelf.pass().await;
+    assert_eq!((pass.no_match, pass.failed), (0, 5));
+    let pass = shelf.pass().await;
+    assert_eq!((pass.no_match, pass.failed), (2, 5));
+    let left = shelf.decisions(library).await;
+    assert_eq!(left.len(), 2, "{left:?}");
+}
+
+/// A pass asked for while one runs takes in what failed before it was asked:
+/// the caller was told their request was accepted.
+#[tokio::test]
+async fn a_request_made_during_a_pass_retries_what_had_failed() {
+    let shelf = instance(true, false).await;
+    let library = shelf
+        .library(
+            "shelf",
+            &[
+                nevermind(),
+                Record {
+                    title: "Bleach",
+                    ..nevermind()
+                },
+            ],
+        )
+        .await;
+    shelf.enrol(library).await;
+    shelf.catalogue.fail("Nevermind", 500);
+    shelf.catalogue.close();
+    let services = shelf.state.services.clone();
+    let running = tokio::spawn(async move { services.enrich_due_albums().await.unwrap() });
+    shelf.catalogue.wait_until_asked().await;
+    shelf.catalogue.asked();
+    // Its failure is let through, and the next album is being asked about.
+    shelf.catalogue.gate.add_permits(1);
+    shelf.catalogue.wait_until_asked().await;
+    shelf.catalogue.failing.lock().unwrap().clear();
+    shelf
+        .state
+        .services
+        .request_enrichment_pass(shelf.owner, library)
+        .await
+        .unwrap();
+    shelf.catalogue.open();
+    let pass = running.await.unwrap();
+    assert_eq!((pass.failed, pass.no_match), (1, 2));
+    assert!(!pass.unreachable);
+}
+
+/// Files naming a release MusicBrainz merged into another are answered with
+/// the one that remains. The album was confident all the same, and says why it
+/// waits when it stops being so.
+#[tokio::test]
+async fn an_album_whose_files_name_a_merged_release_says_why_it_waits() {
+    let shelf = instance(true, false).await;
+    let mut merged = release(1, "Nevermind", "Nirvana", &["In Bloom", "Lithium", "Polly"]);
+    merged["answers-to"] = serde_json::json!(mbid(9));
+    shelf.catalogue.knows(merged);
+    let tagged = Record {
+        tagged: Some(mbid(9)),
+        ..nevermind()
+    };
+    let library = shelf.library("shelf", &[tagged]).await;
+    shelf.enrol(library).await;
+    assert_eq!(shelf.pass().await.confident, 1);
+    let album = shelf.decision(library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().id, mbid(1));
+    let tagged = Record {
+        tagged: Some(mbid(9)),
+        ..nevermind()
+    };
+    shelf.add(library, &tagged, "An interview", 4).await;
+    assert_eq!(shelf.pass().await.pending, 1);
+    let album = shelf.decision(library, "Nevermind").await;
+    assert_eq!(album.pending_reason.as_deref(), Some("no_longer_confident"));
+}
+
 /// Libraries take turns, whatever their sizes.
 #[tokio::test]
 async fn a_small_library_does_not_wait_for_a_large_one() {
@@ -742,6 +867,14 @@ async fn a_running_scan_holds_the_pass_back() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(shelf.catalogue.asked().is_empty());
     assert!(!running.is_finished());
+    // Held back, it compares nothing, and the status does not say it does.
+    let status = shelf
+        .state
+        .services
+        .enrichment_status(shelf.owner, library)
+        .await
+        .unwrap();
+    assert!(!status.running);
     drop(scan);
     assert_eq!(running.await.unwrap().no_match, 1);
 }

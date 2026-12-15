@@ -1887,8 +1887,8 @@ version that applies, and no album has them yet. `score` goes from 0 to 1;
 `paired_tracks` of the album's `track_count` are matched with one of the
 `release`'s `track_count`. `named_by_files` says the files carry the release's
 identifier: it was then looked up rather than searched for, and is confident as
-soon as every track pairs. `pending_reason` is `no_longer_confident` when a
-confident album changed and its release no longer fits it.
+soon as every track pairs. `pending_reason` is `no_longer_confident` when an
+album that was confident changed and now waits for someone.
 
 In `release`, `date` is when that edition came out and `original_release_date`
 when the record first did, which is the date a match would fill; `genres` are the

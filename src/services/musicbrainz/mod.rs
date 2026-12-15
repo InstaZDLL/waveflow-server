@@ -18,6 +18,7 @@
 //! `waveflow_core::enrichment::resolve` and records what it answers, and no
 //! threshold is written here.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use sqlx::{Sqlite, Transaction};
@@ -87,8 +88,8 @@ pub struct EnrichmentStatus {
     /// The fields the operator lets a match fill, of `genres`, `dates`,
     /// `covers` and `credits`.
     pub fields: Vec<&'static str>,
-    /// Whether a pass is running. There is one for the whole server, so it may
-    /// be on another library's albums.
+    /// Whether a pass is comparing albums. There is one for the whole server,
+    /// so they may be another library's.
     pub running: bool,
     /// When the running pass began; `null` unless one is running.
     pub pass_started_at: Option<i64>,
@@ -123,9 +124,8 @@ pub struct EnrichmentAlbum {
     /// The album's available tracks.
     pub track_count: i64,
     pub state: AlbumDecisionState,
-    /// Why an album that was confident waits for someone again:
-    /// `no_longer_confident` when its tracks changed and the release no longer
-    /// fits them. `null` otherwise.
+    /// `no_longer_confident` when the album was confident, changed, and now
+    /// waits for someone; `null` otherwise.
     pub pending_reason: Option<String>,
     /// How well the album and the release agree, from 0 to 1; `null` without a
     /// match.
@@ -173,6 +173,8 @@ struct EnrichmentInner {
     /// it has honoured does not start another.
     asked: watch::Sender<u64>,
     pass: Mutex<PassState>,
+    /// The albums whose last turn failed: the next plan puts them last.
+    failed: Mutex<HashSet<String>>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -188,11 +190,28 @@ impl EnrichmentRuntime {
             fields: settings.fields,
             asked: watch::Sender::new(0),
             pass: Mutex::new(PassState::default()),
+            failed: Mutex::default(),
         }))
     }
 
     fn ask(&self) {
         self.0.asked.send_modify(|count| *count += 1);
+    }
+
+    fn failed(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.0
+            .failed
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Records how an album's turn ended.
+    fn note_failure(&self, album_id: &str, failed: bool) {
+        if failed {
+            self.failed().insert(album_id.to_owned());
+        } else {
+            self.failed().remove(album_id);
+        }
     }
 
     fn pass(&self) -> std::sync::MutexGuard<'_, PassState> {
