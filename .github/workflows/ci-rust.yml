@@ -73,7 +73,10 @@ jobs:
   linux:
     name: Rust (ubuntu-24.04)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Half as much again as the suite takes on a slow runner. At twenty the
+    # Windows job was cancelled on every push to main with no test failing,
+    # and a slow package mirror alone can cost this one eight minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,7 +132,7 @@ jobs:
   windows:
     name: Rust (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
