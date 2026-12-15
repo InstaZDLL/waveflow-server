@@ -239,6 +239,63 @@ async fn leaving_drops_the_answer_in_flight_and_asks_nothing_more() {
     );
 }
 
+/// Enrolled again before the answer came back, the library is asked about
+/// afresh: what was asked under the consent that was withdrawn is not kept.
+#[tokio::test]
+async fn coming_back_does_not_keep_what_was_asked_before_leaving() {
+    let shelf = instance(true, false).await;
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    shelf.enrol(library).await;
+    shelf.catalogue.close();
+    let services = shelf.state.services.clone();
+    let running = tokio::spawn(async move { services.enrich_due_albums().await.unwrap() });
+    shelf.catalogue.wait_until_asked().await;
+    for enabled in [false, true] {
+        shelf
+            .state
+            .services
+            .set_library_enrichment(shelf.owner, library, enabled)
+            .await
+            .unwrap();
+    }
+    shelf.catalogue.open();
+    let pass = running.await.unwrap();
+    assert_eq!((pass.dropped, pass.no_match), (1, 1));
+}
+
+/// Once the server is shutting down nothing more is sent, and the album in
+/// hand is left for the next start.
+#[tokio::test]
+async fn a_server_shutting_down_asks_nothing_more() {
+    let shelf = instance(true, false).await;
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    shelf.enrol(library).await;
+    shelf.catalogue.close();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    shelf.state.services.spawn_album_enrichment(async move {
+        let _ = stopped.await;
+    });
+    shelf.catalogue.wait_until_asked().await;
+    shelf.catalogue.asked();
+    stop.send(()).unwrap();
+    for _ in 0..500 {
+        let status = shelf
+            .state
+            .services
+            .enrichment_status(shelf.owner, library)
+            .await
+            .unwrap();
+        if !status.running {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    shelf.catalogue.open();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(shelf.catalogue.asked().is_empty());
+    assert!(shelf.decisions(library).await.is_empty());
+}
+
 /// An album that was confident and gained a track is held to its own release,
 /// in one request: still confident when the track is on it, for someone to
 /// look at when it is not.
@@ -433,6 +490,56 @@ async fn albums_that_always_fail_do_not_hold_up_the_rest() {
     assert_eq!((pass.no_match, pass.failed), (2, 5));
     let left = shelf.decisions(library).await;
     assert_eq!(left.len(), 2, "{left:?}");
+}
+
+/// Nor from another library: one album failing in each of five, the sixth has
+/// its turn all the same.
+#[tokio::test]
+async fn libraries_whose_albums_always_fail_do_not_hold_up_another() {
+    let shelf = instance(true, false).await;
+    for n in 0..5 {
+        let title = format!("Broken {n}");
+        let record = Record {
+            title: &title,
+            ..nevermind()
+        };
+        let library = shelf.library(&title, &[record]).await;
+        shelf.enrol(library).await;
+        shelf.catalogue.fail(&title, 500);
+    }
+    let healthy = shelf.library("healthy", &[nevermind()]).await;
+    shelf.enrol(healthy).await;
+    assert_eq!(shelf.pass().await.failed, 5);
+    assert!(shelf.decisions(healthy).await.is_empty());
+    assert_eq!(shelf.pass().await.no_match, 1);
+    assert_eq!(shelf.decisions(healthy).await.len(), 1);
+}
+
+/// Among those that failed, the one that has waited longest goes first: five
+/// that always fail do not keep a sixth from being tried again.
+#[tokio::test]
+async fn an_album_that_failed_once_is_tried_again_among_those_that_always_do() {
+    let titles: Vec<String> = (0..6).map(|n| format!("Album {n}")).collect();
+    let records: Vec<_> = titles
+        .iter()
+        .map(|title| Record {
+            title,
+            ..nevermind()
+        })
+        .collect();
+    let shelf = instance(true, false).await;
+    let library = shelf.library("shelf", &records).await;
+    shelf.enrol(library).await;
+    shelf.catalogue.fail("Album", 500);
+    assert_eq!(shelf.pass().await.failed, 5);
+    assert_eq!(shelf.pass().await.failed, 5);
+    // The last one only, from here on, is answered.
+    shelf.catalogue.failing.lock().unwrap().clear();
+    for title in &titles[..5] {
+        shelf.catalogue.fail(title, 500);
+    }
+    assert_eq!(shelf.pass().await.no_match, 1);
+    assert_eq!(shelf.decision(library, "Album 5").await.title, "Album 5");
 }
 
 /// A pass asked for while one runs takes in what failed before it was asked:
@@ -692,7 +799,10 @@ async fn enrolling_starts_a_pass_and_joins_the_one_running() {
             }],
         )
         .await;
-    shelf.state.services.spawn_album_enrichment();
+    shelf
+        .state
+        .services
+        .spawn_album_enrichment(std::future::pending());
     shelf.catalogue.close();
     shelf.enrol(large).await;
     shelf.catalogue.wait_until_asked().await;

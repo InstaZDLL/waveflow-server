@@ -119,6 +119,9 @@ impl DomainServices {
             }
             let status = self.enrichment_status_in(&mut tx, library_id).await?;
             tx.commit().await?;
+            if changed && !enabled {
+                self.enrichment_engine.library_left();
+            }
             (status, changed && enabled)
         };
         if enrolled {

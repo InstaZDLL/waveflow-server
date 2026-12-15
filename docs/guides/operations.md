@@ -1041,7 +1041,8 @@ yet.
 
 **When MusicBrainz does not answer**, the pass ends after five failures in a
 row and marks no album. The status says `unreachable`, and what was left waits
-for the next of the moments above, after the albums that did not fail.
+for the next of the moments above, after the albums of every library that did
+not fail.
 
 **Enrich on one side.** The desktop app has the same engine. Run at home against
 a server in the same home, both leave from one address and together ask twice as

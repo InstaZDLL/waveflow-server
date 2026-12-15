@@ -261,8 +261,9 @@ The engine is the server's second background writer, built like the first.
 - **Libraries take turns.** Albums are taken one library after another, round
   robin, so a large library does not keep a small one waiting for hours behind
   a single pacer.
-- **It stops between two albums** when the server shuts down, and resumes where
-  the decisions say it was.
+- **It stops when the server is asked to shut down**: nothing more is sent, the
+  album in hand is left unrecorded, and the next start resumes where the
+  decisions say it was.
 
 **An album that changed after its decision is looked at again**, because a
 signature that moved means the matcher would read something else. A track

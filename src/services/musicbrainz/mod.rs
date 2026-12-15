@@ -18,7 +18,8 @@
 //! `waveflow_core::enrichment::resolve` and records what it answers, and no
 //! threshold is written here.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sqlx::{Sqlite, Transaction};
@@ -173,8 +174,14 @@ struct EnrichmentInner {
     /// it has honoured does not start another.
     asked: watch::Sender<u64>,
     pass: Mutex<PassState>,
-    /// The albums whose last turn failed: the next plan puts them last.
-    failed: Mutex<HashSet<String>>,
+    /// The albums whose last turn failed, numbered in the order they did: the
+    /// next plan puts them last.
+    failed: Mutex<HashMap<String, u64>>,
+    failures: AtomicU64,
+    /// How many times a library was taken out. An answer asked for before a
+    /// library left is not recorded after it came back: the consent it was
+    /// asked under was withdrawn.
+    left: AtomicU64,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -191,6 +198,8 @@ impl EnrichmentRuntime {
             asked: watch::Sender::new(0),
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),
+            failures: AtomicU64::new(0),
+            left: AtomicU64::new(0),
         }))
     }
 
@@ -198,7 +207,7 @@ impl EnrichmentRuntime {
         self.0.asked.send_modify(|count| *count += 1);
     }
 
-    fn failed(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
         self.0
             .failed
             .lock()
@@ -208,10 +217,21 @@ impl EnrichmentRuntime {
     /// Records how an album's turn ended.
     fn note_failure(&self, album_id: &str, failed: bool) {
         if failed {
-            self.failed().insert(album_id.to_owned());
+            let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
+            self.failed().insert(album_id.to_owned(), order);
         } else {
             self.failed().remove(album_id);
         }
+    }
+
+    fn libraries_left(&self) -> u64 {
+        self.0.left.load(Ordering::SeqCst)
+    }
+
+    /// Called under the writer gate, which whoever compares the count before
+    /// writing holds too.
+    fn library_left(&self) {
+        self.0.left.fetch_add(1, Ordering::SeqCst);
     }
 
     fn pass(&self) -> std::sync::MutexGuard<'_, PassState> {

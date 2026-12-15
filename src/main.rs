@@ -121,8 +121,11 @@ async fn serve(
     // analysed again; one core at most by default, and off at zero (RFC-016).
     state.services.spawn_quality_analyzer();
     // Off unless WAVEFLOW_MUSICBRAINZ says otherwise, and then it asks only
-    // about the libraries their owners enrolled (RFC-032).
-    state.services.spawn_album_enrichment();
+    // about the libraries their owners enrolled (RFC-032), and nothing once
+    // the server is shutting down.
+    state
+        .services
+        .spawn_album_enrichment(waveflow_server::shutdown_signal());
     // Abandoned transfers hold the operator's disk, and nothing else would
     // reclaim it until somebody offered another file.
     state.services.spawn_upload_sweeper();

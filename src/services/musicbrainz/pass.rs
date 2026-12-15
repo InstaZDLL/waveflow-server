@@ -158,40 +158,53 @@ impl Drop for Passing {
 
 impl DomainServices {
     /// Starts the background pass, unless the operator left the enrichment
-    /// off. It runs at boot, when a scan finishes, and when it is asked for.
-    pub fn spawn_album_enrichment(&self) {
+    /// off. It runs at boot, when a scan finishes, and when it is asked for,
+    /// until `shutdown`: from then on nothing more is sent, and the album in
+    /// hand is left as it was, for the next start to take.
+    pub fn spawn_album_enrichment(
+        &self,
+        shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
         if !self.enrichment_engine.0.available {
             return;
         }
         let services = self.clone();
         tokio::spawn(async move {
-            let mut asked = services.enrichment_engine.0.asked.subscribe();
-            let mut scans = services.scanner.scans_in_flight();
-            loop {
-                match services.album_pass(&mut asked, &mut scans).await {
-                    Ok(pass) if pass == EnrichmentPass::default() => {}
-                    Ok(pass) => tracing::info!(
-                        confident = pass.confident,
-                        pending = pass.pending,
-                        no_match = pass.no_match,
-                        failed = pass.failed,
-                        unreachable = pass.unreachable,
-                        "compared albums with MusicBrainz"
-                    ),
-                    Err(error) => {
-                        tracing::warn!(%error, "the MusicBrainz pass stopped early");
-                    }
-                }
-                tokio::select! {
-                    changed = asked.changed() => {
-                        if changed.is_err() {
-                            return;
-                        }
-                    }
-                    () = scan_finished(&mut scans) => {}
-                }
+            tokio::select! {
+                biased;
+                () = shutdown => {}
+                () = services.keep_enriching() => {}
             }
         });
+    }
+
+    async fn keep_enriching(&self) {
+        let mut asked = self.enrichment_engine.0.asked.subscribe();
+        let mut scans = self.scanner.scans_in_flight();
+        loop {
+            match self.album_pass(&mut asked, &mut scans).await {
+                Ok(pass) if pass == EnrichmentPass::default() => {}
+                Ok(pass) => tracing::info!(
+                    confident = pass.confident,
+                    pending = pass.pending,
+                    no_match = pass.no_match,
+                    failed = pass.failed,
+                    unreachable = pass.unreachable,
+                    "compared albums with MusicBrainz"
+                ),
+                Err(error) => {
+                    tracing::warn!(%error, "the MusicBrainz pass stopped early");
+                }
+            }
+            tokio::select! {
+                changed = asked.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+                () = scan_finished(&mut scans) => {}
+            }
+        }
     }
 
     /// One pass over every album due. The background task is this in a loop; a
@@ -226,8 +239,8 @@ impl DomainServices {
                 break;
             }
             asked.borrow_and_update();
-            let mut queues = match self.due_albums().await {
-                Ok(queues) => queues,
+            let (mut queues, failing) = match self.due_albums().await {
+                Ok(due) => due,
                 // As an album's own failure: one busy moment must not end a
                 // pass that has been running since yesterday.
                 Err(error) => {
@@ -240,7 +253,7 @@ impl DomainServices {
                     continue;
                 }
             };
-            if !queues.is_empty() {
+            if !queues.is_empty() || !failing.is_empty() {
                 passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
             }
             // A pass planned again goes on after the library it served last,
@@ -253,50 +266,55 @@ impl DomainServices {
                 let next = (at + 1) % queues.len();
                 queues.rotate_left(next);
             }
-            while let Some(mut queue) = queues.pop_front() {
-                let Some(album_id) = queue.albums.pop_front() else {
-                    continue;
-                };
-                if *scans.borrow() > 0 {
-                    continue 'plan;
-                }
-                let turn = self.compare_album(client, &album_id).await;
-                self.enrichment_engine
-                    .note_failure(&album_id, turn.is_err());
-                match turn {
-                    Ok(Turn::Settled) => {}
-                    Ok(turn) => {
-                        in_a_row = 0;
-                        pass.unreachable = false;
-                        match turn {
-                            Turn::Recorded(AlbumDecisionState::Confident) => pass.confident += 1,
-                            Turn::Recorded(AlbumDecisionState::NoMatch) => pass.no_match += 1,
-                            Turn::Recorded(_) => pass.pending += 1,
-                            // Behind the others; its turn reads it afresh, and
-                            // asks nothing if it is no longer due.
-                            Turn::Dropped => {
-                                pass.dropped += 1;
-                                queue.albums.push_back(album_id);
+            for mut queues in [queues, failing] {
+                while let Some(mut queue) = queues.pop_front() {
+                    let Some(album_id) = queue.albums.pop_front() else {
+                        continue;
+                    };
+                    if *scans.borrow() > 0 {
+                        continue 'plan;
+                    }
+                    let turn = self.compare_album(client, &album_id).await;
+                    self.enrichment_engine
+                        .note_failure(&album_id, turn.is_err());
+                    match turn {
+                        Ok(Turn::Settled) => {}
+                        Ok(turn) => {
+                            in_a_row = 0;
+                            pass.unreachable = false;
+                            match turn {
+                                Turn::Recorded(AlbumDecisionState::Confident) => {
+                                    pass.confident += 1
+                                }
+                                Turn::Recorded(AlbumDecisionState::NoMatch) => pass.no_match += 1,
+                                Turn::Recorded(_) => pass.pending += 1,
+                                // Behind the others; its turn reads it afresh, and
+                                // asks nothing if it is no longer due.
+                                Turn::Dropped => {
+                                    pass.dropped += 1;
+                                    queue.albums.push_back(album_id);
+                                }
+                                Turn::Settled => {}
                             }
-                            Turn::Settled => {}
+                        }
+                        Err(error) => {
+                            pass.failed += 1;
+                            in_a_row += 1;
+                            pass.unreachable = matches!(error, TurnError::Service(_));
+                            tracing::warn!(album_id, %error, "an album was not compared");
+                            if in_a_row >= MAX_CONSECUTIVE_FAILURES {
+                                break 'plan;
+                            }
                         }
                     }
-                    Err(error) => {
-                        pass.failed += 1;
-                        in_a_row += 1;
-                        pass.unreachable = matches!(error, TurnError::Service(_));
-                        tracing::warn!(album_id, %error, "an album was not compared");
-                        if in_a_row >= MAX_CONSECUTIVE_FAILURES {
-                            break 'plan;
-                        }
+                    served = Some(queue.library_id.clone());
+                    queues.push_back(queue);
+                    // After an album rather than before it, so a server scanning
+                    // without a pause still moves forward one album at a time.
+                    if scans.has_changed().unwrap_or(false) || asked.has_changed().unwrap_or(false)
+                    {
+                        continue 'plan;
                     }
-                }
-                served = Some(queue.library_id.clone());
-                queues.push_back(queue);
-                // After an album rather than before it, so a server scanning
-                // without a pause still moves forward one album at a time.
-                if scans.has_changed().unwrap_or(false) || asked.has_changed().unwrap_or(false) {
-                    continue 'plan;
                 }
             }
             break;
@@ -306,10 +324,13 @@ impl DomainServices {
     }
 
     /// The albums due in every enrolled library: those never compared, then
-    /// those whose signature moved, then the old `no_match` ones. Last come
-    /// those whose last turn failed, whichever they are: at the head of every
-    /// pass, five that always fail would keep it from all the others.
-    async fn due_albums(&self) -> Result<VecDeque<Queue>, sqlx::Error> {
+    /// those whose signature moved, then the old `no_match` ones.
+    ///
+    /// Apart, and for after all of them, come those whose last turn failed,
+    /// the longest ago first. Five that always fail end a pass: anywhere else
+    /// they would keep every pass from the same albums, of their library or of
+    /// another.
+    async fn due_albums(&self) -> Result<(VecDeque<Queue>, VecDeque<Queue>), sqlx::Error> {
         let libraries: Vec<String> =
             sqlx::query_scalar("SELECT id FROM library WHERE enrich = 1 ORDER BY created_at, id")
                 .fetch_all(self.db.pool())
@@ -317,6 +338,7 @@ impl DomainServices {
         let now = now_ms();
         let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
+        let mut failing: Vec<(u64, Queue)> = Vec::new();
         for library_id in libraries {
             let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
                 "SELECT al.id, d.state, d.compared_at FROM album al \
@@ -347,20 +369,28 @@ impl DomainServices {
                     }
                 }
             }
-            let (failing, mut albums): (Vec<String>, Vec<String>) = never
-                .into_iter()
-                .chain(moved)
-                .chain(old)
-                .partition(|id| failed.contains(id));
-            albums.extend(failing);
+            let mut albums = VecDeque::new();
+            for id in never.into_iter().chain(moved).chain(old) {
+                match failed.get(&id) {
+                    None => albums.push_back(id),
+                    Some(when) => failing.push((
+                        *when,
+                        Queue {
+                            library_id: library_id.clone(),
+                            albums: VecDeque::from([id]),
+                        },
+                    )),
+                }
+            }
             if !albums.is_empty() {
-                queues.push_back(Queue {
-                    library_id,
-                    albums: albums.into(),
-                });
+                queues.push_back(Queue { library_id, albums });
             }
         }
-        Ok(queues)
+        failing.sort_by_key(|(when, _)| *when);
+        Ok((
+            queues,
+            failing.into_iter().map(|(_, queue)| queue).collect(),
+        ))
     }
 
     /// One album's turn: read it, ask, and record the answer if nothing moved.
@@ -369,6 +399,9 @@ impl DomainServices {
         client: &MusicBrainzClient,
         album_id: &str,
     ) -> Result<Turn, TurnError> {
+        // Before the library is read: one that leaves after this is seen to
+        // have left, even if it is back by the time the answer is.
+        let left = self.enrichment_engine.libraries_left();
         let subject = {
             let mut tx = self.db.pool().begin().await?;
             read_enrolled(&mut tx, album_id).await?
@@ -384,9 +417,10 @@ impl DomainServices {
 
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
-        let unmoved = read_enrolled(&mut tx, album_id)
-            .await?
-            .is_some_and(|(now, then)| now.signature == album.signature && then == recorded);
+        let unmoved = self.enrichment_engine.libraries_left() == left
+            && read_enrolled(&mut tx, album_id)
+                .await?
+                .is_some_and(|(now, then)| now.signature == album.signature && then == recorded);
         if !unmoved {
             return Ok(Turn::Dropped);
         }
