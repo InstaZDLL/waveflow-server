@@ -1,0 +1,35 @@
+//! The routes and schemas of the MusicBrainz enrichment (RFC-032), kept apart
+//! from the rest of the document only for size, as the workers' are, and
+//! merged in at the same point.
+
+use utoipa::OpenApi;
+
+use crate::{api, services};
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        api::enrichment_status,
+        api::set_enrichment,
+        api::run_enrichment,
+        api::enrichment_albums,
+    ),
+    components(schemas(
+        api::SetEnrichmentRequest,
+        services::EnrichmentStatus,
+        services::EnrichmentAlbumCounts,
+        services::AlbumDecisionState,
+        services::EnrichmentAlbum,
+        services::EnrichmentRelease,
+    ))
+)]
+struct EnrichmentApi;
+
+/// Merges the enrichment's routes into the document.
+pub(super) struct EnrichmentDocs;
+
+impl utoipa::Modify for EnrichmentDocs {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        openapi.merge(EnrichmentApi::openapi());
+    }
+}

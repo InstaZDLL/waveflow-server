@@ -59,6 +59,9 @@ services:
       WAVEFLOW_PODCASTS: ${WAVEFLOW_PODCASTS:-}
       # Internet radio stations found on radio-browser.info: true.
       WAVEFLOW_RADIO_DIRECTORY: ${WAVEFLOW_RADIO_DIRECTORY:-}
+      # Albums compared with MusicBrainz ("Completing albums from MusicBrainz"):
+      # true, then each library is enrolled by its owner.
+      WAVEFLOW_MUSICBRAINZ: ${WAVEFLOW_MUSICBRAINZ:-}
       # External workers ("External workers"): true lets registered ones connect.
       WAVEFLOW_WORKERS: ${WAVEFLOW_WORKERS:-}
       # Scrobbling ("Switching scrobbling on"). ListenBrainz needs nothing

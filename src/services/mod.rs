@@ -145,6 +145,9 @@ pub struct DomainServices {
     /// The MusicBrainz client (RFC-032). Disabled at construction and placed
     /// by [`Self::use_musicbrainz`], like the radio directory.
     musicbrainz: Arc<std::sync::RwLock<crate::remote::musicbrainz::MusicBrainz>>,
+    /// The album pass of RFC-032: whether the operator allows it, which
+    /// fields it may fill, and where the running pass stands.
+    enrichment_engine: musicbrainz::EnrichmentRuntime,
     /// Podcasts (RFC-025): the settings, and the one download permit and one
     /// refresh lock the background work shares.
     podcasts: podcasts::PodcastRuntime,
@@ -363,6 +366,10 @@ pub use library_lifecycle::{
 pub use library_tree::{DiskFolder, DiskListing, DiskTrack};
 pub use lyrics_uploads::{LyricsFile, MAX_UPLOAD_BYTES as MAX_LYRICS_UPLOAD_BYTES};
 pub use mixes::{Mix, MixQuery, MixSummary, DEFAULT_MIX_SIZE, MAX_MIX_SIZE};
+pub use musicbrainz::{
+    AlbumDecisionState, EnrichmentAlbum, EnrichmentAlbumCounts, EnrichmentPass, EnrichmentRelease,
+    EnrichmentStatus,
+};
 pub use podcasts::{
     EpisodeBookmark, PodcastChannelItem, PodcastEpisodeItem, PodcastFailure, PodcastOverview,
     MAX_EPISODES_LISTED, NEWEST_EPISODES_DEFAULT,
@@ -487,6 +494,7 @@ impl DomainServices {
             musicbrainz: Arc::new(std::sync::RwLock::new(
                 crate::remote::musicbrainz::MusicBrainz::disabled(),
             )),
+            enrichment_engine: musicbrainz::EnrichmentRuntime::new(&config.musicbrainz),
             podcasts: podcasts::PodcastRuntime::new(config.podcasts.clone()),
             remote_artwork: config.remote_artwork,
             station_images: remote_artwork::FetchBudget::default(),

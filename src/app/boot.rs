@@ -200,10 +200,9 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
     )?);
     // Built when the operator set `WAVEFLOW_MUSICBRAINZ`, or let workers in:
     // approving a worker's job reads its edition from MusicBrainz (RFC-033,
-    // step 3). Either way it asks nothing on its own: no pass runs yet, none
-    // will for a library its owner has not enrolled (RFC-032 decision 2), and
-    // the pass answers to `WAVEFLOW_MUSICBRAINZ` alone, never to the client
-    // being there.
+    // step 3). Being there allows no pass: that answers to
+    // `WAVEFLOW_MUSICBRAINZ` alone, and asks only about the libraries their
+    // owners enrolled (RFC-032 decision 2).
     services.use_musicbrainz(crate::remote::musicbrainz::MusicBrainz::new(
         &config.musicbrainz_client(),
     )?);

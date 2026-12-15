@@ -88,6 +88,9 @@ pub enum ApiError {
     /// grant has moved since (RFC-033 decision 3): nothing was written, and
     /// the client reads the worker again and makes its change on that.
     WorkerGrantMoved,
+    /// The MusicBrainz enrichment asked for where a switch is off: the
+    /// operator's, or the library's own (RFC-032 decision 2). Nothing is sent.
+    EnrichmentOff,
     /// A job operation refused for a reason of its own (RFC-033 decisions 4
     /// and 5), each with its own code so a worker or a client can act on it.
     Job(JobRefusal),
@@ -244,6 +247,11 @@ impl IntoResponse for ApiError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
                 "The previous request is still running",
+            ),
+            Self::EnrichmentOff => (
+                StatusCode::CONFLICT,
+                "enrichment_off",
+                "The MusicBrainz enrichment is off for this server or this library",
             ),
             Self::DirectoryUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,

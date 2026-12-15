@@ -29,6 +29,7 @@ mod bookmarks;
 mod catalog;
 mod catalog_search;
 mod discovery;
+mod enrichment;
 mod error;
 mod favorites;
 mod folders;
@@ -66,6 +67,7 @@ pub use bookmarks::*;
 pub use catalog::*;
 pub use catalog_search::*;
 pub use discovery::*;
+pub use enrichment::*;
 pub use error::*;
 pub use favorites::*;
 pub use folders::*;
@@ -224,6 +226,18 @@ pub fn router(state: AppState) -> Router {
             post(request_quality_analysis),
         )
         .route("/api/v2/tracks/{track_id}/quality", get(track_quality))
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment",
+            get(enrichment_status).patch(set_enrichment),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/run",
+            post(run_enrichment),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums",
+            get(enrichment_albums),
+        )
         .route(
             "/api/v2/tracks/{track_id}/spectrogram",
             get(track_spectrogram),

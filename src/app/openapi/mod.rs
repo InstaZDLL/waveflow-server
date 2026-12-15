@@ -10,8 +10,10 @@ use crate::{
     storage::database, storage::sync,
 };
 
+mod enrichment;
 mod workers;
 
+use enrichment::EnrichmentDocs;
 use workers::WorkerDocs;
 
 pub const OPENAPI_JSON_PATH: &str = "/openapi.json";
@@ -423,7 +425,7 @@ pub const SCALAR_PATH: &str = "/reference";
         media::CanvasResponse,
         api::LibraryEventAckRequest
     )),
-    modifiers(&WorkerDocs, &SecurityAddon, &SourceOffer),
+    modifiers(&WorkerDocs, &EnrichmentDocs, &SecurityAddon, &SourceOffer),
     tags(
         (name = "probes", description = "Process and SQLite health"),
         (name = "authentication", description = "Local WaveFlow sessions")
@@ -437,6 +439,7 @@ pub const SCALAR_PATH: &str = "/reference";
         ,(name = "server", description = "Telling an administrator a new version is out, once they agree to the check (RFC-028)")
         ,(name = "smart-playlists", description = "Playlists defined by rules, evaluated when read (RFC-025)")
         ,(name = "podcasts", description = "Podcast channels and episodes, one list per instance (RFC-025)")
+        ,(name = "enrichment", description = "Completing a library's albums from MusicBrainz (RFC-032)")
         ,(name = "workers", description = "External workers: the registry an administrator keeps, and the routes a worker calls with a token of its own (RFC-033)")
     )
 )]

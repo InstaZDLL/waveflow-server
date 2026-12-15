@@ -993,15 +993,27 @@ image.
 
 ## Completing albums from MusicBrainz
 
-The server will complete what a library's files leave out — genres, original
-release dates, covers and credits — from MusicBrainz
+The server can look each album up on MusicBrainz, to complete what a library's
+files leave out — genres, original release dates, covers and credits
 ([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). **In this
-version nothing runs yet**: the settings below are read and checked at boot,
-and the tables the enrichment will keep are created, but no request is sent
-and nothing in a library changes, whatever they say. The pass that uses them
-comes in a later version, with its own section here. With `WAVEFLOW_WORKERS`
-on, the same client is built for approving a worker's job, which reads the
-edition approved from MusicBrainz ([External workers](#external-workers)).
+version it looks and records, and fills nothing**: every album is compared with
+a release and the verdict is kept for the library's owner and managers to read,
+so that the matches can be checked on real libraries before any is applied.
+Nothing a member sees changes, and no audio file is ever written.
+
+Two switches are needed, and both start off. `WAVEFLOW_MUSICBRAINZ=true` allows
+the feature on the server. Then an owner or a manager enrols a library, which is
+what lets its album titles and artist names leave; there is no screen for it
+yet:
+
+```sh
+curl -X PATCH "$SERVER/api/v2/libraries/$LIBRARY/enrichment" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"enabled":true}'
+```
+
+Taking a library out (`"enabled":false`) stops the requests about it from the
+next album on, drops the answer in flight, and keeps what was recorded.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -1011,7 +1023,29 @@ edition approved from MusicBrainz ([External workers](#external-workers)).
 
 The server identifies itself to MusicBrainz as `WaveFlowServer/<version>` with
 this project's address, and sends at most one request every 1.1 seconds, for
-every library together, as the service asks.
+every library together, as the service asks. With `WAVEFLOW_WORKERS` on, the
+same client is built for approving a worker's job ([External
+workers](#external-workers)); that alone enrols nothing and starts no pass.
+
+**When it runs.** At start, when a scan finishes, when a library is enrolled,
+and when an owner or a manager asks for it (`POST …/enrichment/run`). It starts
+no album while a scan runs, and libraries take turns, one album each. An album
+is asked about once, then again only when something the comparison reads has
+changed — its title, its artist, a track added, removed or corrected — or thirty
+days after MusicBrainz had nothing for it.
+
+**How long it takes.** An album costs one to six requests, two or three in the
+usual case, so a library of ten thousand albums takes most of a day the first
+time. Stopping the server loses nothing: it goes on from the albums not compared
+yet.
+
+**When MusicBrainz does not answer**, the pass ends after five failures in a
+row and marks no album. The status says `unreachable`, and what was left waits
+for the next of the moments above.
+
+**Enrich on one side.** The desktop app has the same engine. Run at home against
+a server in the same home, both leave from one address and together ask twice as
+often as MusicBrainz allows; it then slows both down.
 
 ## External workers
 

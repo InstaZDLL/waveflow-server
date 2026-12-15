@@ -11,8 +11,9 @@ the code is the authority if the two ever disagree: `src/remote/outbound/`,
 **A server left at its defaults sends nothing on its own.** Booting makes no
 request, and no background task does unless an operator configured it *and*,
 for scrobbling, an account linked a destination — or, for podcasts, an
-administrator subscribed to a feed. The clients are built at boot;
-building one sends nothing. The one request a default server makes is one an
+administrator subscribed to a feed, and, for comparing albums with
+MusicBrainz, an owner or a manager enrolled a library. The clients are built
+at boot; building one sends nothing. The one request a default server makes is one an
 account asks for by name: the image of a radio station, fetched once when the
 account sets it (below; `WAVEFLOW_REMOTE_ARTWORK=off` stops it). The update
 check asks an administrator before it sends anything (below).
@@ -42,14 +43,16 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
   verdict, never with its URL or its body.
 
 The server never turns a request it receives into a request of its own, with
-five exceptions: an administrator subscribing to a podcast, or asking for an
+six exceptions: an administrator subscribing to a podcast, or asking for an
 episode, which an operator switches on; an account setting a radio
 station's image, which an operator can switch off; a member browsing the radio
 directory, which an operator switches on; a member looking a record up, or a
 library's owner or manager approving a worker's job, which ask MusicBrainz
-and which an operator switches on; and a sign-in through an
+and which an operator switches on; an owner or a manager enrolling a library
+for comparison with MusicBrainz, or asking for a pass over it, which an
+operator switches on; and a sign-in through an
 identity provider, which an operator switches on, and which asks that
-provider to vouch for the person signing in — all five below (the last under
+provider to vouch for the person signing in — all six below (the last under
 [Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
 station stream URLs are stored and handed to clients, never fetched; remote entries in
 an imported playlist are dropped; FFmpeg and ffprobe are only ever given local
@@ -196,9 +199,9 @@ is held in memory with the answer, and is not written to a log.
 **Off by default.** On when `WAVEFLOW_WORKERS`
 ([RFC-033](../rfcs/RFC-033-external-workers.md)) or `WAVEFLOW_MUSICBRAINZ`
 is set: either builds the one MusicBrainz client, and an approval reads
-through it whichever switch built it. RFC-032's enrichment, which
-`WAVEFLOW_MUSICBRAINZ` alone governs, sends nothing yet. With both off, an
-approval sends nothing and answers that MusicBrainz is unavailable.
+through it whichever switch built it. With both off, an approval sends nothing
+and answers that MusicBrainz is unavailable. Comparing a library's albums is
+another matter, with switches of its own ([below](#comparing-a-librarys-albums-musicbrainz)).
 
 **When.** When a library's owner or a manager approves a job that fetches a
 record, once per approval; and when somebody looks a record up, to choose the
@@ -208,7 +211,7 @@ ask for a release is refused before anything is sent. One case needs nobody:
 a library whose policy is `auto` approves on its own a request that names its
 edition, so the server reads that edition when the request arrives, and asks
 again every fifteen seconds for as long as MusicBrainz has not answered.
-Nothing else runs at boot, at scan time or on a timer.
+For the workers, nothing else runs at boot, at scan time or on a timer.
 
 **What.** With no credential:
 
@@ -232,6 +235,40 @@ frozen into the job, where the worker reads it.
 **Pacing.** One request every 1.1 seconds at most, for the whole instance, as
 MusicBrainz asks; each bounded by `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS`
 (15).
+
+## Comparing a library's albums: MusicBrainz
+
+**Off by default, twice.** The operator sets `WAVEFLOW_MUSICBRAINZ`
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)), and then an
+owner or a manager of each library enrols it. Neither does anything without the
+other, an upgrade changes neither, and `WAVEFLOW_WORKERS` allows no part of
+this.
+
+**When.** On its own, in the background: at boot, after a scan, when a library
+is enrolled, and when an owner or a manager asks. It goes through every album of
+the enrolled libraries, once each, then again when the album changes or thirty
+days after nothing was found.
+
+**What.** With no credential:
+
+| Host | Request | Sent |
+| --- | --- | --- |
+| `musicbrainz.org` | `GET /ws/2/release?query=…` | The album's title and its artist. Sent a second time as loose words when the exact phrase finds nothing |
+| `musicbrainz.org` | `GET /ws/2/release/{mbid}` | The MusicBrainz identifier of a release found that way, or the one the files already carry, and the fields asked for with it |
+
+Track titles, lengths and numbers are compared on the server with the release it
+received, and are never sent. Nor is anything about the members: who listens to
+what, or who enrolled the library. The User-Agent and the pace are those of the
+section above, and so is the request's deadline.
+
+**Stopping it.** Taking the library out stops the requests about it from the
+next album on: one already being looked up may still send the few requests it has
+left, and their answer is thrown away.
+
+**Kept.** For each album, the release it was matched with — identifiers, title,
+artist, dates, country, number of tracks, genres — with a score, and the
+recording each track was paired with. Read by the library's owner and managers
+only, and deleted with the album.
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 

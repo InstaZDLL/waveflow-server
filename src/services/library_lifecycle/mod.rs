@@ -235,7 +235,7 @@ async fn standing_on(
 }
 
 /// An audit row with what it is about, in the transaction of the change.
-async fn audit(
+pub(super) async fn audit(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     actor_id: Option<Uuid>,
     kind: &str,
