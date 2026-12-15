@@ -192,6 +192,15 @@ fn only_albums_that_had_not_failed_before_tell_of_an_outage() {
     first.failed(false);
     assert!(first.is_down());
 
+    // Four that always fail do not turn one new failure into five.
+    let mut mixed = Outage::since(false);
+    mixed.answered();
+    mixed.failed(false);
+    for _ in 0..4 {
+        mixed.failed(true);
+    }
+    assert!(!mixed.is_down());
+
     // The ones that always fail leave the last word standing, either way.
     for before in [false, true] {
         let mut known = Outage::since(before);

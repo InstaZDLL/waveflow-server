@@ -48,7 +48,7 @@ pub struct EnrichmentPass {
     /// while MusicBrainz was being asked.
     pub dropped: usize,
     pub failed: usize,
-    /// MusicBrainz is taken to be down: see [`Outage`].
+    /// MusicBrainz is taken to be down, as the status says it.
     pub unreachable: bool,
 }
 
@@ -144,8 +144,8 @@ enum TurnError {
 pub(super) struct Outage {
     down: bool,
     answered: bool,
+    /// New failures since the last answer.
     in_a_row: usize,
-    new: bool,
 }
 
 impl Outage {
@@ -165,9 +165,11 @@ impl Outage {
     }
 
     pub(super) fn failed(&mut self, had_failed_before: bool) {
+        if had_failed_before {
+            return;
+        }
         self.in_a_row += 1;
-        self.new |= !had_failed_before;
-        if self.new && (!self.answered || self.in_a_row >= MAX_CONSECUTIVE_FAILURES) {
+        if !self.answered || self.in_a_row >= MAX_CONSECUTIVE_FAILURES {
             self.down = true;
         }
     }
