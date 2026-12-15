@@ -141,6 +141,10 @@ pub struct EnrichmentAlbum {
     pub release: Option<EnrichmentRelease>,
     /// When the album was last compared.
     pub compared_at: i64,
+    /// Whether the album has changed since, in something the comparison reads:
+    /// the rest is then what was found for it as it was, until a pass compares
+    /// it again.
+    pub outdated: bool,
 }
 
 /// The release an album was matched with, as MusicBrainz described it then.

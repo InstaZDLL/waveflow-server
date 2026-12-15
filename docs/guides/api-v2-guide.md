@@ -1888,7 +1888,9 @@ version that applies, and no album has them yet. `score` goes from 0 to 1;
 `release`'s `track_count`. `named_by_files` says the files carry the release's
 identifier: it was then looked up rather than searched for, and is confident as
 soon as every track pairs. `pending_reason` is `no_longer_confident` when an
-album that was confident changed and now waits for someone.
+album that was confident changed and now waits for someone. `outdated` says the
+album changed after it was compared, at `compared_at`: the rest describes it as
+it was, until a pass compares it again.
 
 In `release`, `date` is when that edition came out and `original_release_date`
 when the record first did, which is the date a match would fill; `genres` are the

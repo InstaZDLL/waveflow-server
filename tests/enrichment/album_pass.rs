@@ -263,6 +263,39 @@ async fn coming_back_does_not_keep_what_was_asked_before_leaving() {
     assert_eq!((pass.dropped, pass.no_match), (1, 1));
 }
 
+/// A library taken out leaves, whether the caller waited for the answer or not.
+#[tokio::test]
+async fn a_caller_that_hangs_up_still_takes_its_library_out() {
+    let shelf = instance(true, false).await;
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    shelf.enrol(library).await;
+    let services = &shelf.state.services;
+    // The database is busy, so the caller gives up before anything is written.
+    let busy = shelf
+        .state
+        .db
+        .pool()
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let leaving = services.set_library_enrichment(shelf.owner, library, false);
+    assert!(tokio::time::timeout(Duration::from_millis(100), leaving)
+        .await
+        .is_err());
+    busy.rollback().await.unwrap();
+    for _ in 0..500 {
+        let status = services
+            .enrichment_status(shelf.owner, library)
+            .await
+            .unwrap();
+        if !status.enabled {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the library is still enrolled");
+}
+
 /// Only that library's answer: another one leaving costs this one nothing.
 #[tokio::test]
 async fn a_library_that_leaves_drops_no_answer_of_another() {
@@ -336,8 +369,15 @@ async fn a_confident_album_that_changes_is_held_to_its_own_release() {
     assert_eq!(shelf.pass().await.confident, 1);
     shelf.catalogue.asked();
 
+    let album = shelf.decision(library, "Nevermind").await;
+    assert!(!album.outdated);
     shelf.add(library, &nevermind(), "Breed", 4).await;
+    // Until it is compared again, what is shown is not about this album.
+    let album = shelf.decision(library, "Nevermind").await;
+    assert_eq!(album.state, AlbumDecisionState::Confident);
+    assert!(album.outdated);
     assert_eq!(shelf.pass().await.confident, 1);
+    assert!(!shelf.decision(library, "Nevermind").await.outdated);
     let own = format!("/release/{}", mbid(1));
     assert_eq!(shelf.catalogue.asked(), [own.as_str()]);
     let album = shelf.decision(library, "Nevermind").await;

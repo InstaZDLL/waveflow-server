@@ -2,6 +2,7 @@
 //! two things they ask of it: enrolling the library, and a pass (RFC-032
 //! decisions 2, 9 and 10). Anyone else gets the `404` of a foreign library.
 
+use super::album::load_albums;
 use super::*;
 
 /// A stored state. The table's own check allows no other.
@@ -83,7 +84,27 @@ impl DomainServices {
     /// operator's switch is off; leaving never is, since it withdraws a
     /// consent. Leaving keeps what was recorded, and nothing more is asked
     /// about the library from the next album on.
+    ///
+    /// Carried through whoever asked stays or not. A caller gone while the
+    /// change is being committed would otherwise leave it written with the
+    /// pass told nothing: of the consent withdrawn, or of the albums to take.
     pub async fn set_library_enrichment(
+        &self,
+        user_id: Uuid,
+        library_id: Uuid,
+        enabled: bool,
+    ) -> Result<EnrichmentStatus, ServiceError> {
+        let services = self.clone();
+        tokio::spawn(async move {
+            services
+                .set_library_enrichment_now(user_id, library_id, enabled)
+                .await
+        })
+        .await
+        .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn set_library_enrichment_now(
         &self,
         user_id: Uuid,
         library_id: Uuid,
@@ -177,11 +198,28 @@ impl DomainServices {
         .bind(page.offset)
         .fetch_all(&mut *tx)
         .await?;
-        rows.iter().map(enriched_album_from_row).collect()
+        let ids = rows
+            .iter()
+            .map(|row| row.try_get("album_id"))
+            .collect::<Result<Vec<String>, _>>()?;
+        let now: HashMap<String, String> = load_albums(&mut tx, &ids)
+            .await?
+            .into_iter()
+            .map(|album| (album.id, album.signature))
+            .collect();
+        rows.iter()
+            .map(|row| enriched_album_from_row(row, &now))
+            .collect()
     }
 }
 
-fn enriched_album_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<EnrichmentAlbum, ServiceError> {
+/// `signatures` is what each album reads as now.
+fn enriched_album_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+    signatures: &HashMap<String, String>,
+) -> Result<EnrichmentAlbum, ServiceError> {
+    let id: String = row.try_get("album_id")?;
+    let compared: String = row.try_get("signature")?;
     let release = match row.try_get::<Option<String>, _>("release_id")? {
         None => None,
         Some(id) => Some(EnrichmentRelease {
@@ -202,7 +240,8 @@ fn enriched_album_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<EnrichmentAl
         }),
     };
     Ok(EnrichmentAlbum {
-        album_id: parse_uuid(row.try_get("album_id")?)?,
+        outdated: signatures.get(&id) != Some(&compared),
+        album_id: parse_uuid(id)?,
         title: row.try_get("title")?,
         artist: row.try_get("artist")?,
         year: row.try_get("year")?,
