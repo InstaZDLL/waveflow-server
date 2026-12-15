@@ -1,7 +1,7 @@
 //! The routes of RFC-032's preview: who reaches them, what they refuse, and
-//! what they answer. Over the fixtures of `album_pass`.
+//! what they answer. Over the fixtures of `album_fixtures`.
 
-use super::album_pass::{instance, release, Record, Shelf};
+use super::album_fixtures::{instance, release, Record, Shelf};
 use super::*;
 
 use uuid::Uuid;

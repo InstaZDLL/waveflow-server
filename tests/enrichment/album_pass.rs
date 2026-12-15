@@ -1,330 +1,16 @@
 //! The album pass of RFC-032's preview: what it asks of MusicBrainz, when,
-//! and what it records. Over a fake MusicBrainz that knows the releases a test
-//! gives it, holds a request when told to, and keeps what it was asked.
-//!
-//! The catalogue rows are applied as a scan applies them; no audio file is
-//! written, since nothing here reads one.
+//! and what it records. Over the fixtures of `album_fixtures`.
 
+use super::album_fixtures::{instance, mbid, nevermind, release, Record, Shelf, LENGTH};
 use super::*;
 
 use std::collections::HashSet;
 
-use axum::response::Response;
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 use waveflow_core::enrichment::{matching::Verdict, resolve, LocalAlbum, LocalTrack};
 use waveflow_core::metadata::album_match::TrackSignals;
 use waveflow_server::auth::authentication::now_ms;
-use waveflow_server::config::MusicBrainzSettings;
-use waveflow_server::remote::musicbrainz::MusicBrainz;
-use waveflow_server::services::{
-    AlbumDecisionState, BrowsePage, EnrichmentAlbum, EnrichmentPass, TrackMetadataPatch,
-};
-use waveflow_server::storage::database::LibraryVisibility;
-
-pub(super) const LENGTH: i64 = 120_000;
-
-/// The releases the fake knows, and what it was asked.
-#[derive(Clone)]
-pub(super) struct Catalogue {
-    releases: Arc<Mutex<Vec<serde_json::Value>>>,
-    /// Answered to every request whose path or query holds the text.
-    failing: Arc<Mutex<Vec<(String, u16)>>>,
-    asked: Arc<Mutex<Vec<String>>>,
-    /// One permit per request let through; wide open unless a test closes it.
-    gate: Arc<Semaphore>,
-}
-
-impl Catalogue {
-    pub(super) fn knows(&self, release: serde_json::Value) {
-        self.releases.lock().unwrap().push(release);
-    }
-
-    fn forget(&self) {
-        self.releases.lock().unwrap().clear();
-    }
-
-    fn fail(&self, text: &str, status: u16) {
-        self.failing.lock().unwrap().push((text.into(), status));
-    }
-
-    fn close(&self) {
-        let open = self.gate.available_permits() as u32;
-        self.gate.try_acquire_many(open).unwrap().forget();
-    }
-
-    fn open(&self) {
-        self.gate.add_permits(10_000);
-    }
-
-    /// What was asked since the last look: a release's path, or a query.
-    pub(super) fn asked(&self) -> Vec<String> {
-        std::mem::take(&mut *self.asked.lock().unwrap())
-    }
-
-    async fn wait_until_asked(&self) {
-        for _ in 0..500 {
-            if !self.asked.lock().unwrap().is_empty() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("nothing was asked");
-    }
-}
-
-async fn serve(
-    State(catalogue): State<Catalogue>,
-    uri: axum::http::Uri,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    let wanted = match query.get("query") {
-        Some(query) => query.clone(),
-        None => uri.path().to_owned(),
-    };
-    catalogue.asked.lock().unwrap().push(wanted.clone());
-    catalogue.gate.acquire().await.unwrap().forget();
-    let failing = catalogue.failing.lock().unwrap().clone();
-    if let Some((_, status)) = failing.iter().find(|(text, _)| wanted.contains(text)) {
-        return StatusCode::from_u16(*status).unwrap().into_response();
-    }
-    let releases = catalogue.releases.lock().unwrap().clone();
-    if query.contains_key("query") {
-        let found: Vec<_> = releases
-            .iter()
-            .filter(|release| wanted.contains(release["title"].as_str().unwrap()))
-            .map(|release| {
-                let mut hit = release.clone();
-                hit.as_object_mut().unwrap().remove("media");
-                hit["track-count"] =
-                    serde_json::json!(release["media"][0]["tracks"].as_array().unwrap().len());
-                hit
-            })
-            .collect();
-        return axum::Json(serde_json::json!({ "releases": found })).into_response();
-    }
-    match releases.iter().find(|release| {
-        [&release["id"], &release["answers-to"]]
-            .iter()
-            .filter_map(|id| id.as_str())
-            .any(|id| wanted.ends_with(id))
-    }) {
-        Some(release) => axum::Json(release.clone()).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-pub(super) fn mbid(n: u32) -> String {
-    format!("00000000-0000-4000-8000-{n:012}")
-}
-
-/// A release as MusicBrainz answers one: a 2011 edition of a 1991 record.
-pub(super) fn release(n: u32, title: &str, artist: &str, titles: &[&str]) -> serde_json::Value {
-    let tracks: Vec<_> = titles
-        .iter()
-        .enumerate()
-        .map(|(index, title)| {
-            serde_json::json!({
-                "id": mbid(n * 1000 + index as u32),
-                "position": index + 1,
-                "title": title,
-                "length": LENGTH,
-                "recording": {"id": mbid(n * 1000 + 500 + index as u32), "title": title},
-            })
-        })
-        .collect();
-    serde_json::json!({
-        "id": mbid(n),
-        "title": title,
-        "date": "2011-09-27",
-        "country": "DE",
-        "artist-credit": [{"name": artist, "artist": {"id": mbid(n + 900), "name": artist}}],
-        "release-group": {
-            "id": mbid(n + 800),
-            "title": title,
-            "first-release-date": "1991-09-24",
-            "genres": [{"name": "grunge", "count": 9}, {"name": "alternative rock", "count": 5}],
-        },
-        "media": [{"position": 1, "tracks": tracks}],
-    })
-}
-
-pub(super) struct Shelf {
-    pub(super) state: waveflow_server::AppState,
-    pub(super) owner: Uuid,
-    pub(super) token: String,
-    pub(super) catalogue: Catalogue,
-    pub(super) config: waveflow_server::Config,
-    rows: std::cell::Cell<usize>,
-    _temp: tempfile::TempDir,
-}
-
-/// One album of a test library.
-pub(super) struct Record<'a> {
-    pub(super) title: &'a str,
-    pub(super) artist: &'a str,
-    /// The release its files name.
-    pub(super) tagged: Option<String>,
-    pub(super) titles: &'a [&'a str],
-}
-
-/// An instance whose operator set `WAVEFLOW_MUSICBRAINZ` to `enrichment` and
-/// `WAVEFLOW_WORKERS` to `workers`, on the fake MusicBrainz.
-pub(super) async fn instance(enrichment: bool, workers: bool) -> Shelf {
-    let temp = tempfile::tempdir().unwrap();
-    let mut config = waveflow_server::Config::for_data_dir(temp.path().join("data"));
-    config.musicbrainz.enabled = enrichment;
-    config.workers.enabled = workers;
-    let state = waveflow_server::initialize(&config).await.unwrap();
-    let catalogue = Catalogue {
-        releases: Arc::default(),
-        failing: Arc::default(),
-        asked: Arc::default(),
-        gate: Arc::new(Semaphore::new(10_000)),
-    };
-    let router = Router::new()
-        .fallback(get(serve))
-        .with_state(catalogue.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    state.services.use_musicbrainz(
-        MusicBrainz::with_base(
-            &MusicBrainzSettings {
-                enabled: true,
-                ..MusicBrainzSettings::off()
-            },
-            &base,
-            Duration::ZERO,
-            Duration::from_millis(1),
-        )
-        .unwrap(),
-    );
-    let (owner, token) = support::admin_with_api_token(&state, "mb-owner").await;
-    Shelf {
-        state,
-        owner,
-        token,
-        catalogue,
-        config,
-        rows: std::cell::Cell::new(0),
-        _temp: temp,
-    }
-}
-
-impl Shelf {
-    pub(super) async fn library(&self, name: &str, records: &[Record<'_>]) -> Uuid {
-        let root = self.config.data_dir.join(name);
-        std::fs::create_dir_all(&root).unwrap();
-        let library = self
-            .state
-            .db
-            .create_library(
-                self.owner,
-                name,
-                &std::fs::canonicalize(&root).unwrap(),
-                LibraryVisibility::Private,
-                now_ms(),
-            )
-            .await
-            .unwrap();
-        for record in records {
-            for (index, title) in record.titles.iter().enumerate() {
-                self.add(library, record, title, index as i64 + 1).await;
-            }
-        }
-        library
-    }
-
-    /// One more track of `record`, as a scan finding its file would add it.
-    async fn add(&self, library: Uuid, record: &Record<'_>, title: &str, number: i64) {
-        let row = self.rows.replace(self.rows.get() + 1);
-        let db = &self.state.db;
-        let scan = db
-            .create_scan_job(library, Some(self.owner), "manual")
-            .await
-            .unwrap();
-        db.start_scan_job(scan, 1, false).await.unwrap();
-        let mut input = support::browse_input(
-            row,
-            title,
-            record.title,
-            record.artist,
-            Some(number),
-            Some(1),
-        );
-        input.musicbrainz_release_id = record.tagged.clone();
-        input.year = None;
-        input.genre = None;
-        db.apply_catalog_track(library, scan, &input, None, false)
-            .await
-            .unwrap();
-        db.consolidate_catalog_derivations(library).await.unwrap();
-        db.finish_scan_job(scan, 0).await.unwrap();
-    }
-
-    pub(super) async fn enrol(&self, library: Uuid) {
-        self.state
-            .services
-            .set_library_enrichment(self.owner, library, true)
-            .await
-            .unwrap();
-    }
-
-    pub(super) async fn pass(&self) -> EnrichmentPass {
-        self.state.services.enrich_due_albums().await.unwrap()
-    }
-
-    async fn decisions(&self, library: Uuid) -> Vec<EnrichmentAlbum> {
-        self.state
-            .services
-            .enrichment_albums(self.owner, library, None, BrowsePage::default())
-            .await
-            .unwrap()
-    }
-
-    async fn decision(&self, library: Uuid, title: &str) -> EnrichmentAlbum {
-        let decisions = self.decisions(library).await;
-        decisions
-            .into_iter()
-            .find(|album| album.title == title)
-            .unwrap_or_else(|| panic!("no decision on {title}"))
-    }
-
-    async fn track(&self, title: &str) -> Uuid {
-        let id: String = sqlx::query_scalar("SELECT id FROM track WHERE title = ?")
-            .bind(title)
-            .fetch_one(self.state.db.pool())
-            .await
-            .unwrap();
-        id.parse().unwrap()
-    }
-
-    async fn retitle(&self, track: Uuid, title: &str) {
-        self.state
-            .services
-            .set_track_metadata(
-                self.owner,
-                track,
-                TrackMetadataPatch {
-                    title: Some(Some(title.into())),
-                    ..TrackMetadataPatch::default()
-                },
-                None,
-            )
-            .await
-            .unwrap();
-    }
-}
-
-fn nevermind() -> Record<'static> {
-    Record {
-        title: "Nevermind",
-        artist: "Nirvana",
-        tagged: None,
-        titles: &["In Bloom", "Lithium", "Polly"],
-    }
-}
+use waveflow_server::services::{AlbumDecisionState, EnrichmentPass};
 
 /// The preview records a verdict per album, the core's own, and writes
 /// nothing a member sees. A second pass has nothing left to ask.
@@ -877,6 +563,55 @@ async fn a_running_scan_holds_the_pass_back() {
     assert!(!status.running);
     drop(scan);
     assert_eq!(running.await.unwrap().no_match, 1);
+}
+
+/// The same for a scan that starts in the middle of a pass: the album in hand
+/// is finished, the next waits, and the status says nothing is being compared.
+#[tokio::test]
+async fn a_scan_that_starts_during_a_pass_holds_the_next_album_back() {
+    let shelf = instance(true, false).await;
+    let library = shelf
+        .library(
+            "shelf",
+            &[
+                nevermind(),
+                Record {
+                    title: "Bleach",
+                    ..nevermind()
+                },
+            ],
+        )
+        .await;
+    shelf.enrol(library).await;
+    shelf.catalogue.close();
+    let services = shelf.state.services.clone();
+    let running = tokio::spawn(async move { services.enrich_due_albums().await.unwrap() });
+    shelf.catalogue.wait_until_asked().await;
+    let status = || {
+        let services = shelf.state.services.clone();
+        let owner = shelf.owner;
+        async move { services.enrichment_status(owner, library).await.unwrap() }
+    };
+    assert!(status().await.running);
+    let scan = shelf.state.scanner.begin_scan(Uuid::new_v4());
+    shelf.catalogue.open();
+    let mut held = status().await;
+    for _ in 0..500 {
+        if !held.running {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        held = status().await;
+    }
+    assert!(!held.running);
+    assert_eq!((held.albums.no_match, held.albums.undecided), (1, 1));
+    let asked = shelf.catalogue.asked();
+    assert!(
+        asked.iter().all(|query| query.contains("Nevermind")),
+        "{asked:?}"
+    );
+    drop(scan);
+    assert_eq!(running.await.unwrap().no_match, 2);
 }
 
 /// The pairs of an album follow its tracks: a track that moved to another

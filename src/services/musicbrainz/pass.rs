@@ -219,6 +219,9 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut served: Option<String> = None;
         'plan: loop {
+            if *scans.borrow() > 0 {
+                passing = None;
+            }
             if scans.wait_for(|running| *running == 0).await.is_err() {
                 break;
             }
