@@ -120,7 +120,7 @@ impl DomainServices {
             let status = self.enrichment_status_in(&mut tx, library_id).await?;
             tx.commit().await?;
             if changed && !enabled {
-                self.enrichment_engine.library_left();
+                self.enrichment_engine.library_left(&library_id.to_string());
             }
             (status, changed && enabled)
         };

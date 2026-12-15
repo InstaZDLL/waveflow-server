@@ -94,8 +94,9 @@ pub struct EnrichmentStatus {
     pub running: bool,
     /// When the running pass began; `null` unless one is running.
     pub pass_started_at: Option<i64>,
-    /// Whether the last pass ended on MusicBrainz failing to answer. What it
-    /// did not reach waits for the next pass.
+    /// Whether the last pass gave up because MusicBrainz stopped answering, or
+    /// never answered. What it did not reach waits for the next pass. An album
+    /// that fails alone, among others that are answered, is not that.
     pub unreachable: bool,
     pub albums: EnrichmentAlbumCounts,
 }
@@ -178,10 +179,11 @@ struct EnrichmentInner {
     /// next plan puts them last.
     failed: Mutex<HashMap<String, u64>>,
     failures: AtomicU64,
-    /// How many times a library was taken out. An answer asked for before a
-    /// library left is not recorded after it came back: the consent it was
-    /// asked under was withdrawn.
-    left: AtomicU64,
+    /// How many times libraries were taken out, and at which of them each last
+    /// was. An answer asked for before a library left is not recorded after it
+    /// came back: the consent it was asked under was withdrawn.
+    leavings: AtomicU64,
+    left: Mutex<HashMap<String, u64>>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -199,7 +201,8 @@ impl EnrichmentRuntime {
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),
             failures: AtomicU64::new(0),
-            left: AtomicU64::new(0),
+            leavings: AtomicU64::new(0),
+            left: Mutex::default(),
         }))
     }
 
@@ -224,14 +227,29 @@ impl EnrichmentRuntime {
         }
     }
 
-    fn libraries_left(&self) -> u64 {
-        self.0.left.load(Ordering::SeqCst)
+    fn leavings(&self) -> u64 {
+        self.0.leavings.load(Ordering::SeqCst)
     }
 
-    /// Called under the writer gate, which whoever compares the count before
-    /// writing holds too.
-    fn library_left(&self) {
-        self.0.left.fetch_add(1, Ordering::SeqCst);
+    /// Called under the writer gate, which whoever asks [`Self::left_since`]
+    /// before writing holds too.
+    fn library_left(&self, library_id: &str) {
+        let count = self.0.leavings.fetch_add(1, Ordering::SeqCst) + 1;
+        self.left().insert(library_id.to_owned(), count);
+    }
+
+    /// Whether the library was taken out after `leavings` was read.
+    fn left_since(&self, library_id: &str, leavings: u64) -> bool {
+        self.left()
+            .get(library_id)
+            .is_some_and(|count| *count > leavings)
+    }
+
+    fn left(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+        self.0
+            .left
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 
     fn pass(&self) -> std::sync::MutexGuard<'_, PassState> {

@@ -258,6 +258,10 @@ The engine is the server's second background writer, built like the first.
      older than thirty days, since the catalogue grows;
   2. the covers an earlier pass could not fetch (decision 7);
   3. the artists no matched album named (decision 5).
+- **What failed goes last.** An album whose last turn failed is asked about
+  after every other album due, of every library, the one that failed the longest
+  ago first. Five failures in a row end a pass, so anywhere else five albums
+  that always fail would keep every pass from the same ones.
 - **Libraries take turns.** Albums are taken one library after another, round
   robin, so a large library does not keep a small one waiting for hours behind
   a single pacer.

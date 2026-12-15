@@ -263,6 +263,29 @@ async fn coming_back_does_not_keep_what_was_asked_before_leaving() {
     assert_eq!((pass.dropped, pass.no_match), (1, 1));
 }
 
+/// Only that library's answer: another one leaving costs this one nothing.
+#[tokio::test]
+async fn a_library_that_leaves_drops_no_answer_of_another() {
+    let shelf = instance(true, false).await;
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    let other = shelf.library("other", &[]).await;
+    shelf.enrol(library).await;
+    shelf.enrol(other).await;
+    shelf.catalogue.close();
+    let services = shelf.state.services.clone();
+    let running = tokio::spawn(async move { services.enrich_due_albums().await.unwrap() });
+    shelf.catalogue.wait_until_asked().await;
+    shelf
+        .state
+        .services
+        .set_library_enrichment(shelf.owner, other, false)
+        .await
+        .unwrap();
+    shelf.catalogue.open();
+    let pass = running.await.unwrap();
+    assert_eq!((pass.dropped, pass.no_match), (0, 1));
+}
+
 /// Once the server is shutting down nothing more is sent, and the album in
 /// hand is left for the next start.
 #[tokio::test]
@@ -509,10 +532,35 @@ async fn libraries_whose_albums_always_fail_do_not_hold_up_another() {
     }
     let healthy = shelf.library("healthy", &[nevermind()]).await;
     shelf.enrol(healthy).await;
-    assert_eq!(shelf.pass().await.failed, 5);
+    let down = shelf.pass().await;
+    assert_eq!((down.failed, down.unreachable), (5, true));
     assert!(shelf.decisions(healthy).await.is_empty());
     assert_eq!(shelf.pass().await.no_match, 1);
     assert_eq!(shelf.decisions(healthy).await.len(), 1);
+}
+
+/// One album that always fails says nothing of the service, which answers for
+/// the others.
+#[tokio::test]
+async fn one_failing_album_is_not_an_outage() {
+    let shelf = instance(true, false).await;
+    let broken = Record {
+        title: "Broken",
+        ..nevermind()
+    };
+    let library = shelf.library("shelf", &[broken, nevermind()]).await;
+    shelf.enrol(library).await;
+    shelf.catalogue.fail("Broken", 500);
+    let pass = shelf.pass().await;
+    assert_eq!((pass.failed, pass.no_match), (1, 1));
+    sqlx::query("DELETE FROM musicbrainz_album_decision")
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    // Last in its turn now, its failure ends the pass.
+    let pass = shelf.pass().await;
+    assert_eq!((pass.failed, pass.no_match), (1, 1));
+    assert!(!pass.unreachable);
 }
 
 /// Among those that failed, the one that has waited longest goes first: five

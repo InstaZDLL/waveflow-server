@@ -48,7 +48,7 @@ pub struct EnrichmentPass {
     /// while MusicBrainz was being asked.
     pub dropped: usize,
     pub failed: usize,
-    /// The pass ended on MusicBrainz failing to answer.
+    /// MusicBrainz stopped answering, or never did.
     pub unreachable: bool,
 }
 
@@ -230,6 +230,7 @@ impl DomainServices {
         // nothing due, is not running for whoever reads the status.
         let mut passing = None;
         let mut in_a_row = 0;
+        let mut answered = false;
         let mut served: Option<String> = None;
         'plan: loop {
             if *scans.borrow() > 0 {
@@ -281,6 +282,7 @@ impl DomainServices {
                         Ok(Turn::Settled) => {}
                         Ok(turn) => {
                             in_a_row = 0;
+                            answered = true;
                             pass.unreachable = false;
                             match turn {
                                 Turn::Recorded(AlbumDecisionState::Confident) => {
@@ -300,9 +302,11 @@ impl DomainServices {
                         Err(error) => {
                             pass.failed += 1;
                             in_a_row += 1;
-                            pass.unreachable = matches!(error, TurnError::Service(_));
+                            let service = matches!(error, TurnError::Service(_));
+                            pass.unreachable = service && !answered;
                             tracing::warn!(album_id, %error, "an album was not compared");
                             if in_a_row >= MAX_CONSECUTIVE_FAILURES {
+                                pass.unreachable = service;
                                 break 'plan;
                             }
                         }
@@ -387,6 +391,11 @@ impl DomainServices {
             }
         }
         failing.sort_by_key(|(when, _)| *when);
+        // What is no longer due, gone or under another identifier, will have no
+        // turn to clear it.
+        self.enrichment_engine
+            .failed()
+            .retain(|id, _| failing.iter().any(|(_, queue)| queue.albums.contains(id)));
         Ok((
             queues,
             failing.into_iter().map(|(_, queue)| queue).collect(),
@@ -401,7 +410,7 @@ impl DomainServices {
     ) -> Result<Turn, TurnError> {
         // Before the library is read: one that leaves after this is seen to
         // have left, even if it is back by the time the answer is.
-        let left = self.enrichment_engine.libraries_left();
+        let left = self.enrichment_engine.leavings();
         let subject = {
             let mut tx = self.db.pool().begin().await?;
             read_enrolled(&mut tx, album_id).await?
@@ -417,7 +426,7 @@ impl DomainServices {
 
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
-        let unmoved = self.enrichment_engine.libraries_left() == left
+        let unmoved = !self.enrichment_engine.left_since(&album.library_id, left)
             && read_enrolled(&mut tx, album_id)
                 .await?
                 .is_some_and(|(now, then)| now.signature == album.signature && then == recorded);
