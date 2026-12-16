@@ -4,8 +4,8 @@
 - **Implemented by**: step 1 (the settings, the client and the tables) in
   [#517](https://github.com/InstaZDLL/waveflow-server/pull/517); step 2 (the
   album pass as a preview, and the routes that enrol a library and read it) in
-  the pull request that adds this line; applying a match and everything after it are not
-  built yet. The pull requests are listed
+  [#537](https://github.com/InstaZDLL/waveflow-server/pull/537); applying a
+  match and everything after it are not built yet. The pull requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.
