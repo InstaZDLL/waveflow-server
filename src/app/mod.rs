@@ -10,12 +10,14 @@ mod boot;
 pub mod laptop;
 mod openapi;
 mod router;
+mod shutdown;
 mod source;
 mod state;
 
-pub use boot::{initialize, shutdown_signal};
+pub use boot::initialize;
 pub use openapi::{ApiDoc, OPENAPI_JSON_PATH, SCALAR_PATH};
 pub use router::{app, ingress_app};
+pub use shutdown::Stopping;
 pub(crate) use source::{LICENSE_URL, SOURCE_URL};
 pub use state::AppState;
 

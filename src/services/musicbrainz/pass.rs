@@ -124,6 +124,8 @@ enum Turn {
     Settled,
     /// Asked, and not written: something moved meanwhile.
     Dropped,
+    /// Nothing was asked: a scan had started. It is still due.
+    Held,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -132,6 +134,9 @@ enum TurnError {
     Service(#[from] MusicBrainzError),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    /// MusicBrainz answered, and the database did not take it.
+    #[error("the answer was not written: {0}")]
+    Unwritten(sqlx::Error),
 }
 
 /// Whether MusicBrainz is down, as far as its failures tell.
@@ -181,7 +186,8 @@ impl Outage {
 
 /// One library's albums waiting their turn.
 struct Queue {
-    library_id: String,
+    /// The library, after when it was created: its place in the order.
+    library: (i64, String),
     albums: VecDeque<String>,
 }
 
@@ -277,7 +283,7 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
         let mut asked_any = false;
-        let mut served: Option<String> = None;
+        let mut served: Option<(i64, String)> = None;
         'plan: loop {
             if *scans.borrow() > 0 {
                 passing = None;
@@ -305,12 +311,11 @@ impl DomainServices {
             }
             // A pass planned again goes on after the library it served last,
             // or scans arriving one after another would leave every turn to
-            // the first.
-            if let Some(at) = served
+            // the first. That one may have nothing left due.
+            if let Some(next) = served
                 .as_ref()
-                .and_then(|last| queues.iter().position(|queue| queue.library_id == *last))
+                .and_then(|last| queues.iter().position(|queue| queue.library > *last))
             {
-                let next = (at + 1) % queues.len();
                 queues.rotate_left(next);
             }
             for (mut queues, had_failed) in [(queues, false), (failing, true)] {
@@ -318,14 +323,14 @@ impl DomainServices {
                     let Some(album_id) = queue.albums.pop_front() else {
                         continue;
                     };
-                    if *scans.borrow() > 0 {
+                    let turn = self.compare_album(client, &album_id).await;
+                    if matches!(turn, Ok(Turn::Held)) {
                         continue 'plan;
                     }
-                    let turn = self.compare_album(client, &album_id).await;
                     self.enrichment_engine
                         .note_failure(&album_id, turn.is_err());
                     match turn {
-                        Ok(Turn::Settled) => {}
+                        Ok(Turn::Settled | Turn::Held) => {}
                         Ok(turn) => {
                             in_a_row = 0;
                             asked_any = true;
@@ -342,15 +347,17 @@ impl DomainServices {
                                     pass.dropped += 1;
                                     queue.albums.push_back(album_id);
                                 }
-                                Turn::Settled => {}
+                                Turn::Settled | Turn::Held => {}
                             }
                         }
                         Err(error) => {
                             pass.failed += 1;
                             in_a_row += 1;
                             asked_any = true;
-                            if matches!(error, TurnError::Service(_)) {
-                                outage.failed(had_failed);
+                            match &error {
+                                TurnError::Service(_) => outage.failed(had_failed),
+                                TurnError::Unwritten(_) => outage.answered(),
+                                TurnError::Database(_) => {}
                             }
                             tracing::warn!(album_id, %error, "an album was not compared");
                             if in_a_row >= MAX_CONSECUTIVE_FAILURES {
@@ -358,7 +365,7 @@ impl DomainServices {
                             }
                         }
                     }
-                    served = Some(queue.library_id.clone());
+                    served = Some(queue.library.clone());
                     queues.push_back(queue);
                     // After an album rather than before it, so a server scanning
                     // without a pause still moves forward one album at a time.
@@ -384,15 +391,16 @@ impl DomainServices {
     /// they would keep every pass from the same albums, of their library or of
     /// another.
     async fn due_albums(&self) -> Result<(VecDeque<Queue>, VecDeque<Queue>), sqlx::Error> {
-        let libraries: Vec<String> =
-            sqlx::query_scalar("SELECT id FROM library WHERE enrich = 1 ORDER BY created_at, id")
-                .fetch_all(self.db.pool())
-                .await?;
+        let libraries: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT created_at, id FROM library WHERE enrich = 1 ORDER BY created_at, id",
+        )
+        .fetch_all(self.db.pool())
+        .await?;
         let now = now_ms();
         let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
         let mut failing: Vec<(u64, Queue)> = Vec::new();
-        for library_id in libraries {
+        for library in libraries {
             let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
                 "SELECT al.id, d.state, d.compared_at FROM album al \
                  LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
@@ -400,7 +408,7 @@ impl DomainServices {
                    WHERE t.album_id = al.id AND t.is_available = 1) \
                  ORDER BY al.created_at, al.id",
             )
-            .bind(&library_id)
+            .bind(&library.1)
             .fetch_all(self.db.pool())
             .await?;
             let (mut never, mut moved, mut old) = (Vec::new(), Vec::new(), Vec::new());
@@ -429,14 +437,14 @@ impl DomainServices {
                     Some(when) => failing.push((
                         *when,
                         Queue {
-                            library_id: library_id.clone(),
+                            library: library.clone(),
                             albums: VecDeque::from([id]),
                         },
                     )),
                 }
             }
             if !albums.is_empty() {
-                queues.push_back(Queue { library_id, albums });
+                queues.push_back(Queue { library, albums });
             }
         }
         failing.sort_by_key(|(when, _)| *when);
@@ -472,12 +480,29 @@ impl DomainServices {
         let Some(ask) = due(&album.signature, tagged, recorded.as_ref(), now_ms()) else {
             return Ok(Turn::Settled);
         };
+        // After the read, which a scan may have begun during.
+        if *self.scanner.scans_in_flight().borrow() > 0 {
+            return Ok(Turn::Held);
+        }
         let finding = ask_about(client, &album, ask).await?;
+        self.record_if_unmoved(&album, recorded, &finding, left)
+            .await
+            .map_err(TurnError::Unwritten)
+    }
 
+    /// Records what was found of an album, if it is still the one compared:
+    /// `recorded` is the decision it had then, and `left` the leavings counted.
+    async fn record_if_unmoved(
+        &self,
+        album: &Album,
+        recorded: Option<Recorded>,
+        finding: &Finding,
+        left: u64,
+    ) -> Result<Turn, sqlx::Error> {
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
         let unmoved = !self.enrichment_engine.left_since(&album.library_id, left)
-            && read_enrolled(&mut tx, album_id)
+            && read_enrolled(&mut tx, &album.id)
                 .await?
                 .is_some_and(|(now, then)| now.signature == album.signature && then == recorded);
         if !unmoved {
@@ -487,7 +512,7 @@ impl DomainServices {
         let reason = (finding.state == AlbumDecisionState::Pending
             && recorded.is_some_and(|then| then.state == AlbumDecisionState::Confident))
         .then_some(NO_LONGER_CONFIDENT);
-        record(&mut tx, &album, &finding, reason).await?;
+        record(&mut tx, album, finding, reason).await?;
         tx.commit().await?;
         Ok(Turn::Recorded(finding.state))
     }
@@ -503,11 +528,19 @@ async fn ask_about(
 ) -> Result<Finding, MusicBrainzError> {
     match find(client, album, ask).await.map_err(Into::into) {
         // An identifier that is not one is an answer out of shape, which is
-        // the service's fault and never the album's.
+        // the service's fault and never the album's. A recording's too: a
+        // verdict that counts on a pair must not be kept without it.
         Ok(Finding {
             found: Some((resolution, _)),
             ..
-        }) if !is_mbid(&resolution.facts.release_mbid) => Err(MusicBrainzError::Unreached),
+        }) if !is_mbid(&resolution.facts.release_mbid)
+            || resolution
+                .tracks
+                .iter()
+                .any(|pair| !is_mbid(&pair.recording_mbid)) =>
+        {
+            Err(MusicBrainzError::Unreached)
+        }
         Ok(finding) => Ok(finding),
         Err(MusicBrainzError::Refused) => Ok(Finding::no_match()),
         Err(error) => Err(error),
@@ -665,11 +698,7 @@ async fn record(
         .bind(&album.id)
         .execute(&mut **tx)
         .await?;
-    for pair in found
-        .iter()
-        .flat_map(|(resolution, _)| &resolution.tracks)
-        .filter(|pair| is_mbid(&pair.recording_mbid))
-    {
+    for pair in found.iter().flat_map(|(resolution, _)| &resolution.tracks) {
         let Some(track_id) = usize::try_from(pair.track_id)
             .ok()
             .and_then(|index| album.track_ids.get(index))

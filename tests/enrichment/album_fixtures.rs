@@ -150,6 +150,7 @@ pub(super) struct Shelf {
     pub(super) catalogue: Catalogue,
     pub(super) config: waveflow_server::Config,
     rows: std::cell::Cell<usize>,
+    moments: std::cell::Cell<i64>,
     _temp: tempfile::TempDir,
 }
 
@@ -202,6 +203,7 @@ pub(super) async fn instance(enrichment: bool, workers: bool) -> Shelf {
         catalogue,
         config,
         rows: std::cell::Cell::new(0),
+        moments: std::cell::Cell::new(now_ms()),
         _temp: temp,
     }
 }
@@ -218,7 +220,9 @@ impl Shelf {
                 name,
                 &std::fs::canonicalize(&root).unwrap(),
                 LibraryVisibility::Private,
-                now_ms(),
+                // One after the other, whatever the clock's grain: the pass
+                // takes libraries, and their albums, in the order they came.
+                self.next_moment(),
             )
             .await
             .unwrap();
@@ -226,8 +230,19 @@ impl Shelf {
             for (index, title) in record.titles.iter().enumerate() {
                 self.add(library, record, title, index as i64 + 1).await;
             }
+            sqlx::query("UPDATE album SET created_at = ? WHERE library_id = ? AND title = ?")
+                .bind(self.next_moment())
+                .bind(library.to_string())
+                .bind(record.title)
+                .execute(self.state.db.pool())
+                .await
+                .unwrap();
         }
         library
+    }
+
+    fn next_moment(&self) -> i64 {
+        self.moments.replace(self.moments.get() + 1)
     }
 
     /// One more track of `record`, as a scan finding its file would add it.

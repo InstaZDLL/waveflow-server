@@ -159,8 +159,8 @@ pub struct EnrichmentRelease {
     /// When this edition came out: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
     pub date: Option<String>,
     pub country: Option<String>,
-    /// When the record first came out, whatever the edition: the date a match
-    /// fills.
+    /// The date a match fills: when the record first came out, whatever the
+    /// edition, or this edition's own when MusicBrainz does not say.
     pub original_release_date: Option<String>,
     /// The genres a match fills, at most three.
     pub genres: Vec<String>,

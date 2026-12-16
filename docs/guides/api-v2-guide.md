@@ -1894,7 +1894,8 @@ again, `state`, `pending_reason`, `score`, `named_by_files` and `release` are
 about the album as it was, beside a title and a `track_count` that are today's.
 
 In `release`, `date` is when that edition came out and `original_release_date`
-when the record first did, which is the date a match would fill; `genres` are the
+when the record first did, which is the date a match would fill, or the
+edition's again when MusicBrainz does not know the first; `genres` are the
 three at most it would fill. Its page is
 `https://musicbrainz.org/release/{id}`.
 

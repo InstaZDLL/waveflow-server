@@ -106,12 +106,9 @@ async fn serve(
         ),
         None => {}
     }
-    // Listened for once, before any background task, and shared by everything
-    // that stops on it. A listener of its own per task would take the signal's
-    // default action away from the process as soon as the first one waits: a
-    // stop asked for before the last is listening would end that task alone,
-    // and the server would go on.
-    let stopping = Stopping::listen();
+    // Before any background task: from here on a stop is heard by everything
+    // that waits on it, whenever it starts to.
+    let stopping = waveflow_server::Stopping::listen();
     state.scanner.spawn_background(config.scan_interval);
     // A change scanned once it settles, on top of the interval (RFC-021).
     if config.watch {
@@ -158,6 +155,10 @@ async fn serve(
     state.db.spawn_authorization_pruning();
     // Refused sign-ins, counted and logged once a minute (RFC-017).
     state.auth.sign_in_guard().spawn_summary();
+    // Asked to stop while it was starting, it opens nothing.
+    if stopping.is_asked() {
+        return Ok(());
+    }
     let router = waveflow_server::app(&config, state);
     let listener = match listener {
         Some(listener) => listener,
@@ -175,7 +176,7 @@ async fn serve(
                 address,
                 config.ingress.peers.clone(),
                 router.clone(),
-                stopping.asked(),
+                stopping.listeners_asked(),
             )
             .await?,
         ),
@@ -191,7 +192,7 @@ async fn serve(
     // (`Config::laptop_open_browser`). Spawned, so a slow opener never holds
     // up serving: the listener is bound, and the browser's first request
     // waits in its queue until `axum::serve` reads it.
-    if config.laptop_open_browser {
+    if config.laptop_open_browser && !stopping.is_asked() {
         let address = laptop::browser_url(local_addr);
         // The token only where no other account reads it off the command
         // line and the address opened is the listener's own.
@@ -213,7 +214,7 @@ async fn serve(
         listener,
         router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(stopping.asked())
+    .with_graceful_shutdown(stopping.listeners_asked())
     .await
     .context("HTTP server failed")?;
     if let Some(ingress) = ingress {
@@ -223,28 +224,6 @@ async fn serve(
             .context("ingress listener failed")?;
     }
     Ok(())
-}
-
-/// The one wait for the signal that takes the server down.
-struct Stopping(tokio::sync::watch::Receiver<bool>);
-
-impl Stopping {
-    fn listen() -> Self {
-        let (asked, stopping) = tokio::sync::watch::channel(false);
-        tokio::spawn(async move {
-            waveflow_server::shutdown_signal().await;
-            asked.send_replace(true);
-        });
-        Self(stopping)
-    }
-
-    /// Resolves once the signal has come, whenever this was first waited on.
-    fn asked(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
-        let mut stopping = self.0.clone();
-        async move {
-            let _ = stopping.wait_for(|asked| *asked).await;
-        }
-    }
 }
 
 /// Binds the ingress listener and serves it in the background until the same

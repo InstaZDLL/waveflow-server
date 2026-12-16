@@ -1,6 +1,6 @@
 //! Metadata enrichment's cache and engine — RFC-011 decisions 3, 5, 6 and 9 —
 //! and RFC-032: its MusicBrainz client (`musicbrainz`), and the pass that
-//! compares albums with it (`album_pass`, `album_routes`).
+//! compares albums with it (`album_pass`, `album_turns`, `album_routes`).
 //!
 //! Every test points the engine at a fake Last.fm on a loopback listener of its
 //! own; the suite never reaches a real provider. The fake counts what it is
@@ -40,6 +40,7 @@ use waveflow_server::{
 mod album_fixtures;
 mod album_pass;
 mod album_routes;
+mod album_turns;
 mod artist_info;
 mod banners;
 mod image_search;
