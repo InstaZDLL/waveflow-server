@@ -336,9 +336,14 @@ impl DomainServices {
                             self.enrichment_engine.forget_failure(&album_id);
                             false
                         }
-                        Err(error) => self
-                            .enrichment_engine
-                            .note_failure(&album_id, matches!(error, TurnError::Service(_))),
+                        Err(error) => self.enrichment_engine.note_failure(
+                            &album_id,
+                            match error {
+                                TurnError::Service(_) => Some(true),
+                                TurnError::Unwritten(_) => Some(false),
+                                TurnError::Database(_) => None,
+                            },
+                        ),
                     };
                     match turn {
                         Ok(Turn::Settled | Turn::Held) => {}

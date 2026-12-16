@@ -219,11 +219,11 @@ fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     // One lock at a time: two in one expression would wait on each other.
     let order = |album: &str| runtime.failed().get(album).map(|failure| failure.order);
     for album in ["first", "second", "gone"] {
-        runtime.note_failure(album, true);
+        runtime.note_failure(album, Some(true));
     }
     assert!(order("first") < order("second"));
     // Failing again, it has waited less than the others.
-    runtime.note_failure("first", true);
+    runtime.note_failure("first", Some(true));
     assert!(order("first") > order("second"));
     runtime.forget_failure("second");
     runtime.keep_failures(&["first"].into());
@@ -231,17 +231,23 @@ fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     assert_eq!((order("second"), order("gone")), (None, None));
 }
 
-/// What MusicBrainz failing an album says depends on what became of it the time
-/// before, and an answer, or the database's own failure, makes it news again.
+/// What MusicBrainz failing an album says depends on what it did the last time
+/// it was asked: an answer makes the next failure news, kept or not, and a turn
+/// in which nothing was asked changes nothing.
 #[test]
-fn a_failure_is_repeated_only_right_after_one_of_the_same_kind() {
+fn a_failure_is_repeated_only_when_musicbrainz_failed_the_album_last() {
     let runtime = EnrichmentRuntime::new(&MusicBrainzSettings::off());
-    assert!(!runtime.note_failure("album", true));
-    assert!(runtime.note_failure("album", true));
+    let failed = Some(true);
+    let answered = Some(false);
+    assert!(!runtime.note_failure("album", failed));
+    assert!(runtime.note_failure("album", failed));
     runtime.forget_failure("album");
-    assert!(!runtime.note_failure("album", true));
-    assert!(runtime.note_failure("album", false));
-    assert!(!runtime.note_failure("album", true));
+    assert!(!runtime.note_failure("album", None));
+    assert!(!runtime.note_failure("album", failed));
+    assert!(runtime.note_failure("album", None));
+    assert!(runtime.note_failure("album", failed));
+    assert!(runtime.note_failure("album", answered));
+    assert!(!runtime.note_failure("album", failed));
 }
 
 /// A scan that begins after the plan, or while the album is being read, holds

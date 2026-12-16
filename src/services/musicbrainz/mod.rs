@@ -200,8 +200,8 @@ struct EnrichmentInner {
 struct Failure {
     /// Among all failures: the longest ago is asked about first.
     order: u64,
-    /// Whether MusicBrainz failed it, rather than the database. Only then does
-    /// its failing again say nothing new of MusicBrainz.
+    /// Whether MusicBrainz failed it the last time it was asked about it. Only
+    /// then does its failing again say nothing new of MusicBrainz.
     by_service: bool,
 }
 
@@ -237,13 +237,18 @@ impl EnrichmentRuntime {
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
-    /// Records that an album's turn failed, and whether MusicBrainz failed it.
-    /// Says whether MusicBrainz had already failed it the time before.
-    fn note_failure(&self, album_id: &str, by_service: bool) -> bool {
+    /// Records that an album's turn failed, and whether MusicBrainz failed it:
+    /// `None` when it was not asked, which leaves what was known of it. Says
+    /// whether MusicBrainz had already failed it the last time it was asked.
+    fn note_failure(&self, album_id: &str, by_service: Option<bool>) -> bool {
         let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
-        self.failed()
-            .insert(album_id.to_owned(), Failure { order, by_service })
-            .is_some_and(|before| before.by_service)
+        let mut failed = self.failed();
+        let before = failed
+            .get(album_id)
+            .is_some_and(|failure| failure.by_service);
+        let by_service = by_service.unwrap_or(before);
+        failed.insert(album_id.to_owned(), Failure { order, by_service });
+        before
     }
 
     fn served(&self) -> std::sync::MutexGuard<'_, Option<(i64, String)>> {
