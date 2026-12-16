@@ -1040,10 +1040,13 @@ time. Stopping the server loses nothing: it goes on from the albums not compared
 yet.
 
 **When MusicBrainz does not answer**, the pass ends after five failures in a
-row and marks no album. The status says `unreachable`, as it does when nothing
-at all was answered, and what was left waits for the next of the moments above,
-after the albums of every library that did not fail. An album that fails every
-time does not count as an outage.
+row and marks no album. What was left waits for the next of the moments above,
+where the albums that failed come after those of every library that did not.
+
+The status says `unreachable` when MusicBrainz looks down: five albums in a row
+failed that had not failed before, or the first one did with nothing answered
+yet. Albums that fail every time can end a pass too, but they leave
+`unreachable` as it was, and any answer clears it.
 
 **Enrich on one side.** The desktop app has the same engine. Run at home against
 a server in the same home, both leave from one address and together ask twice as
