@@ -184,6 +184,10 @@ struct EnrichmentInner {
     /// next plan puts them last.
     failed: Mutex<HashMap<String, Failure>>,
     failures: AtomicU64,
+    /// The library that had the last turn, after when it was created. Kept from
+    /// one pass to the next, so that one cut short does not start over with the
+    /// same library.
+    served: Mutex<Option<(i64, String)>>,
     /// How many times libraries were taken out, and at which of them each last
     /// was. An answer asked for before a library left is not recorded after it
     /// came back: the consent it was asked under was withdrawn.
@@ -216,6 +220,7 @@ impl EnrichmentRuntime {
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),
             failures: AtomicU64::new(0),
+            served: Mutex::default(),
             leavings: AtomicU64::new(0),
             left: Mutex::default(),
         }))
@@ -233,10 +238,19 @@ impl EnrichmentRuntime {
     }
 
     /// Records that an album's turn failed, and whether MusicBrainz failed it.
-    fn note_failure(&self, album_id: &str, by_service: bool) {
+    /// Says whether MusicBrainz had already failed it the time before.
+    fn note_failure(&self, album_id: &str, by_service: bool) -> bool {
         let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
         self.failed()
-            .insert(album_id.to_owned(), Failure { order, by_service });
+            .insert(album_id.to_owned(), Failure { order, by_service })
+            .is_some_and(|before| before.by_service)
+    }
+
+    fn served(&self) -> std::sync::MutexGuard<'_, Option<(i64, String)>> {
+        self.0
+            .served
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 
     fn forget_failure(&self, album_id: &str) {

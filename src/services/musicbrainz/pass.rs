@@ -190,8 +190,6 @@ struct Queue {
     /// The library, after when it was created: its place in the order.
     library: (i64, String),
     albums: VecDeque<String>,
-    /// Whether MusicBrainz failed them the last time they were asked about.
-    failed_before: bool,
 }
 
 /// Marks a pass as running for as long as it lives.
@@ -286,13 +284,12 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
         let mut asked_any = false;
-        let mut served: Option<(i64, String)> = None;
         'plan: loop {
-            if *scans.borrow() > 0 {
+            while *scans.borrow_and_update() > 0 {
                 passing = None;
-            }
-            if scans.wait_for(|running| *running == 0).await.is_err() {
-                break;
+                if scans.changed().await.is_err() {
+                    break 'plan;
+                }
             }
             asked.borrow_and_update();
             let (mut queues, failing) = match self.due_albums().await {
@@ -312,9 +309,10 @@ impl DomainServices {
             if !queues.is_empty() || !failing.is_empty() {
                 passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
             }
-            // A pass planned again goes on after the library it served last,
-            // or scans arriving one after another would leave every turn to
-            // the first. That one may have nothing left due.
+            // A plan goes on after the library served last, in this pass or the
+            // one before, or scans arriving one after another would leave
+            // every turn to the first. That one may have nothing left due.
+            let served = self.enrichment_engine.served().clone();
             if let Some(next) = served
                 .as_ref()
                 .and_then(|last| queues.iter().position(|queue| queue.library > *last))
@@ -330,12 +328,18 @@ impl DomainServices {
                     if matches!(turn, Ok(Turn::Held)) {
                         continue 'plan;
                     }
-                    match &turn {
-                        Ok(_) => self.enrichment_engine.forget_failure(&album_id),
+                    *self.enrichment_engine.served() = Some(queue.library.clone());
+                    // Read as the turn ends, not from the plan: an album asked
+                    // about twice in it may have been answered in between.
+                    let had_failed = match &turn {
+                        Ok(_) => {
+                            self.enrichment_engine.forget_failure(&album_id);
+                            false
+                        }
                         Err(error) => self
                             .enrichment_engine
                             .note_failure(&album_id, matches!(error, TurnError::Service(_))),
-                    }
+                    };
                     match turn {
                         Ok(Turn::Settled | Turn::Held) => {}
                         Ok(turn) => {
@@ -362,7 +366,7 @@ impl DomainServices {
                             in_a_row += 1;
                             asked_any = true;
                             match &error {
-                                TurnError::Service(_) => outage.failed(queue.failed_before),
+                                TurnError::Service(_) => outage.failed(had_failed),
                                 TurnError::Unwritten(_) => outage.answered(),
                                 TurnError::Database(_) => {}
                             }
@@ -372,7 +376,6 @@ impl DomainServices {
                             }
                         }
                     }
-                    served = Some(queue.library.clone());
                     queues.push_back(queue);
                     // After an album rather than before it, so a server scanning
                     // without a pause still moves forward one album at a time.
@@ -446,17 +449,12 @@ impl DomainServices {
                         Queue {
                             library: library.clone(),
                             albums: VecDeque::from([id]),
-                            failed_before: failure.by_service,
                         },
                     )),
                 }
             }
             if !albums.is_empty() {
-                queues.push_back(Queue {
-                    library,
-                    albums,
-                    failed_before: false,
-                });
+                queues.push_back(Queue { library, albums });
             }
         }
         failing.sort_by_key(|(failure, _)| failure.order);

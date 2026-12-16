@@ -231,6 +231,19 @@ fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     assert_eq!((order("second"), order("gone")), (None, None));
 }
 
+/// What MusicBrainz failing an album says depends on what became of it the time
+/// before, and an answer, or the database's own failure, makes it news again.
+#[test]
+fn a_failure_is_repeated_only_right_after_one_of_the_same_kind() {
+    let runtime = EnrichmentRuntime::new(&MusicBrainzSettings::off());
+    assert!(!runtime.note_failure("album", true));
+    assert!(runtime.note_failure("album", true));
+    runtime.forget_failure("album");
+    assert!(!runtime.note_failure("album", true));
+    assert!(runtime.note_failure("album", false));
+    assert!(!runtime.note_failure("album", true));
+}
+
 /// A scan that begins after the plan, or while the album is being read, holds
 /// the album back before anything is asked. Both are too short to land a scan
 /// in from outside, so the turn is taken here with one already running.

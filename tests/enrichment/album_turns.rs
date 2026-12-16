@@ -291,6 +291,32 @@ async fn a_pass_planned_again_goes_on_from_the_next_library() {
     assert_eq!(order, ["First one", "Second", "Third", "First two"]);
 }
 
+/// Nor does a pass cut short by an outage start the next one over with the same
+/// library.
+#[tokio::test]
+async fn a_pass_goes_on_from_where_the_one_before_was_cut() {
+    let shelf = instance(true, false).await;
+    let titles: Vec<String> = (0..6).map(|n| format!("First {n}")).collect();
+    let records: Vec<_> = titles
+        .iter()
+        .map(|title| Record {
+            title,
+            ..nevermind()
+        })
+        .collect();
+    let first = shelf.library("first", &records).await;
+    let second = shelf.library("second", &[nevermind()]).await;
+    shelf.enrol(first).await;
+    shelf.catalogue.fail("First", 500);
+    assert_eq!(shelf.pass().await.failed, 5);
+    shelf.catalogue.failing.lock().unwrap().clear();
+    shelf.catalogue.asked();
+    shelf.enrol(second).await;
+    assert_eq!(shelf.pass().await.no_match, 7);
+    let asked = shelf.catalogue.asked();
+    assert!(asked[0].contains("Nevermind"), "{asked:?}");
+}
+
 /// MusicBrainz answered, so it is not down, whatever the database did with it.
 #[tokio::test]
 async fn an_answer_the_database_refuses_is_still_an_answer() {
