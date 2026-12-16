@@ -155,8 +155,9 @@ async fn serve(
     state.db.spawn_authorization_pruning();
     // Refused sign-ins, counted and logged once a minute (RFC-017).
     state.auth.sign_in_guard().spawn_summary();
-    // Asked to stop while it was starting, it opens nothing.
+    // Asked to stop while it was starting, it serves nothing.
     if stopping.is_asked() {
+        tracing::info!("asked to stop while starting");
         return Ok(());
     }
     let router = waveflow_server::app(&config, state);

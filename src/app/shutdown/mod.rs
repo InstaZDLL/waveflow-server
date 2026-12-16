@@ -41,7 +41,7 @@ impl Stopping {
     pub fn asked(&self) -> impl Future<Output = ()> + Send + 'static {
         let mut stopping = self.0.clone();
         async move {
-            // An event that ended without happening stops nothing.
+            // An event that was abandoned, its task gone, stops nothing.
             if stopping.wait_for(|asked| *asked).await.is_err() {
                 std::future::pending::<()>().await;
             }
@@ -63,6 +63,8 @@ async fn signal() {
     let ctrl_c = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
             tracing::error!(error = %error, "failed to install Ctrl-C handler");
+            // Not being able to hear of a stop is not being asked for one.
+            std::future::pending::<()>().await;
         }
     };
 
@@ -72,7 +74,10 @@ async fn signal() {
             Ok(mut signal) => {
                 signal.recv().await;
             }
-            Err(error) => tracing::error!(error = %error, "failed to install terminate handler"),
+            Err(error) => {
+                tracing::error!(error = %error, "failed to install terminate handler");
+                std::future::pending::<()>().await;
+            }
         }
     };
 

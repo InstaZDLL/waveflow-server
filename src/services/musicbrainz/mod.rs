@@ -180,15 +180,25 @@ struct EnrichmentInner {
     /// it has honoured does not start another.
     asked: watch::Sender<u64>,
     pass: Mutex<PassState>,
-    /// The albums whose last turn failed, numbered in the order they did: the
+    /// The albums whose last turn failed, and how: the
     /// next plan puts them last.
-    failed: Mutex<HashMap<String, u64>>,
+    failed: Mutex<HashMap<String, Failure>>,
     failures: AtomicU64,
     /// How many times libraries were taken out, and at which of them each last
     /// was. An answer asked for before a library left is not recorded after it
     /// came back: the consent it was asked under was withdrawn.
     leavings: AtomicU64,
     left: Mutex<HashMap<String, u64>>,
+}
+
+/// An album's last turn, when it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Failure {
+    /// Among all failures: the longest ago is asked about first.
+    order: u64,
+    /// Whether MusicBrainz failed it, rather than the database. Only then does
+    /// its failing again say nothing new of MusicBrainz.
+    by_service: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -215,21 +225,22 @@ impl EnrichmentRuntime {
         self.0.asked.send_modify(|count| *count += 1);
     }
 
-    fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+    fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failure>> {
         self.0
             .failed
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
-    /// Records how an album's turn ended.
-    fn note_failure(&self, album_id: &str, failed: bool) {
-        if failed {
-            let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
-            self.failed().insert(album_id.to_owned(), order);
-        } else {
-            self.failed().remove(album_id);
-        }
+    /// Records that an album's turn failed, and whether MusicBrainz failed it.
+    fn note_failure(&self, album_id: &str, by_service: bool) {
+        let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
+        self.failed()
+            .insert(album_id.to_owned(), Failure { order, by_service });
+    }
+
+    fn forget_failure(&self, album_id: &str) {
+        self.failed().remove(album_id);
     }
 
     /// Forgets every failure but those of the albums in `due`. An album that is

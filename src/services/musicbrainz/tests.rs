@@ -1,7 +1,7 @@
 //! What moves an album's signature, and what an album is asked when it is due.
 
 use super::album::{Album, TrackRow};
-use super::pass::{due, Ask, Outage, Recorded, NO_MATCH_RETRY_MS};
+use super::pass::{due, Ask, Outage, Recorded, Turn, TurnError, NO_MATCH_RETRY_MS};
 use super::{AlbumDecisionState, EnrichmentRuntime};
 use crate::config::MusicBrainzSettings;
 
@@ -217,7 +217,7 @@ fn only_albums_that_had_not_failed_before_tell_of_an_outage() {
 fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     let runtime = EnrichmentRuntime::new(&MusicBrainzSettings::off());
     // One lock at a time: two in one expression would wait on each other.
-    let order = |album: &str| runtime.failed().get(album).copied();
+    let order = |album: &str| runtime.failed().get(album).map(|failure| failure.order);
     for album in ["first", "second", "gone"] {
         runtime.note_failure(album, true);
     }
@@ -225,8 +225,59 @@ fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     // Failing again, it has waited less than the others.
     runtime.note_failure("first", true);
     assert!(order("first") > order("second"));
-    runtime.note_failure("second", false);
+    runtime.forget_failure("second");
     runtime.keep_failures(&["first"].into());
     assert!(order("first").is_some());
     assert_eq!((order("second"), order("gone")), (None, None));
+}
+
+/// A scan that begins after the plan, or while the album is being read, holds
+/// the album back before anything is asked. Both are too short to land a scan
+/// in from outside, so the turn is taken here with one already running.
+#[tokio::test]
+async fn an_album_whose_turn_comes_during_a_scan_is_held() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = crate::initialize(&crate::config::Config::for_data_dir(
+        temp.path().join("data"),
+    ))
+    .await
+    .unwrap();
+    for statement in [
+        "INSERT INTO account (id, username, password_hash, role, disabled, created_at, updated_at) \
+         VALUES ('00000000-0000-4000-8000-000000000001', 'owner', \
+                 'this-account-never-authenticates', 'user', 0, 1, 1)",
+        "INSERT INTO library (id, owner_user_id, name, root_path, visibility, created_at, \
+           updated_at, enrich) \
+         VALUES ('00000000-0000-4000-8000-000000000002', \
+                 '00000000-0000-4000-8000-000000000001', 'shelf', '/shelf', 'private', 1, 1, 1)",
+        "INSERT INTO album (id, library_id, title, canonical_title, created_at, updated_at) \
+         VALUES ('album', '00000000-0000-4000-8000-000000000002', 'Nevermind', 'nevermind', 1, 1)",
+        "INSERT INTO track (id, library_id, album_id, relative_path, file_size, \
+           file_modified_at, quick_hash, full_hash, title, duration_ms, created_at, updated_at) \
+         VALUES ('track', '00000000-0000-4000-8000-000000000002', 'album', 'a.flac', 1, 1, \
+                 printf('%064d', 1), printf('%064d', 1), 'Polly', 180000, 1, 1)",
+    ] {
+        sqlx::query(statement)
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+    }
+    // Nothing listens there: an album that is asked about fails.
+    let musicbrainz = crate::remote::musicbrainz::MusicBrainz::with_base(
+        &MusicBrainzSettings {
+            enabled: true,
+            ..MusicBrainzSettings::off()
+        },
+        "http://127.0.0.1:1",
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+    )
+    .unwrap();
+    let client = musicbrainz.client().unwrap();
+    let scan = state.scanner.begin_scan(uuid::Uuid::new_v4());
+    let held = state.services.compare_album(client, "album").await;
+    assert!(matches!(held, Ok(Turn::Held)), "{held:?}");
+    drop(scan);
+    let asked = state.services.compare_album(client, "album").await;
+    assert!(matches!(asked, Err(TurnError::Service(_))), "{asked:?}");
 }

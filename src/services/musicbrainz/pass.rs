@@ -118,7 +118,8 @@ impl Finding {
 }
 
 /// What became of one album's turn.
-enum Turn {
+#[derive(Debug)]
+pub(super) enum Turn {
     Recorded(AlbumDecisionState),
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
@@ -129,7 +130,7 @@ enum Turn {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum TurnError {
+pub(super) enum TurnError {
     #[error(transparent)]
     Service(#[from] MusicBrainzError),
     #[error(transparent)]
@@ -189,6 +190,8 @@ struct Queue {
     /// The library, after when it was created: its place in the order.
     library: (i64, String),
     albums: VecDeque<String>,
+    /// Whether MusicBrainz failed them the last time they were asked about.
+    failed_before: bool,
 }
 
 /// Marks a pass as running for as long as it lives.
@@ -318,7 +321,7 @@ impl DomainServices {
             {
                 queues.rotate_left(next);
             }
-            for (mut queues, had_failed) in [(queues, false), (failing, true)] {
+            for mut queues in [queues, failing] {
                 while let Some(mut queue) = queues.pop_front() {
                     let Some(album_id) = queue.albums.pop_front() else {
                         continue;
@@ -327,8 +330,12 @@ impl DomainServices {
                     if matches!(turn, Ok(Turn::Held)) {
                         continue 'plan;
                     }
-                    self.enrichment_engine
-                        .note_failure(&album_id, turn.is_err());
+                    match &turn {
+                        Ok(_) => self.enrichment_engine.forget_failure(&album_id),
+                        Err(error) => self
+                            .enrichment_engine
+                            .note_failure(&album_id, matches!(error, TurnError::Service(_))),
+                    }
                     match turn {
                         Ok(Turn::Settled | Turn::Held) => {}
                         Ok(turn) => {
@@ -355,7 +362,7 @@ impl DomainServices {
                             in_a_row += 1;
                             asked_any = true;
                             match &error {
-                                TurnError::Service(_) => outage.failed(had_failed),
+                                TurnError::Service(_) => outage.failed(queue.failed_before),
                                 TurnError::Unwritten(_) => outage.answered(),
                                 TurnError::Database(_) => {}
                             }
@@ -399,7 +406,7 @@ impl DomainServices {
         let now = now_ms();
         let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
-        let mut failing: Vec<(u64, Queue)> = Vec::new();
+        let mut failing: Vec<(Failure, Queue)> = Vec::new();
         for library in libraries {
             let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
                 "SELECT al.id, d.state, d.compared_at FROM album al \
@@ -434,20 +441,25 @@ impl DomainServices {
             for id in never.into_iter().chain(moved).chain(old) {
                 match failed.get(&id) {
                     None => albums.push_back(id),
-                    Some(when) => failing.push((
-                        *when,
+                    Some(failure) => failing.push((
+                        *failure,
                         Queue {
                             library: library.clone(),
                             albums: VecDeque::from([id]),
+                            failed_before: failure.by_service,
                         },
                     )),
                 }
             }
             if !albums.is_empty() {
-                queues.push_back(Queue { library, albums });
+                queues.push_back(Queue {
+                    library,
+                    albums,
+                    failed_before: false,
+                });
             }
         }
-        failing.sort_by_key(|(when, _)| *when);
+        failing.sort_by_key(|(failure, _)| failure.order);
         self.enrichment_engine.keep_failures(
             &failing
                 .iter()
@@ -461,7 +473,7 @@ impl DomainServices {
     }
 
     /// One album's turn: read it, ask, and record the answer if nothing moved.
-    async fn compare_album(
+    pub(super) async fn compare_album(
         &self,
         client: &MusicBrainzClient,
         album_id: &str,
@@ -528,12 +540,14 @@ async fn ask_about(
 ) -> Result<Finding, MusicBrainzError> {
     match find(client, album, ask).await.map_err(Into::into) {
         // An identifier that is not one is an answer out of shape, which is
-        // the service's fault and never the album's. A recording's too: a
-        // verdict that counts on a pair must not be kept without it.
+        // the service's fault and never the album's. A recording's too, or a
+        // recording left out, which the core drops from the pairs but not from
+        // the score: a verdict that counts on a pair is not kept without it.
         Ok(Finding {
             found: Some((resolution, _)),
             ..
         }) if !is_mbid(&resolution.facts.release_mbid)
+            || resolution.tracks.len() != resolution.score.paired
             || resolution
                 .tracks
                 .iter()

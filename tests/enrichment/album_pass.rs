@@ -521,15 +521,27 @@ async fn an_album_whose_files_name_a_merged_release_says_why_it_waits() {
 #[tokio::test]
 async fn a_pair_without_an_identifier_records_nothing() {
     let shelf = instance(true, false).await;
-    let mut bad = release(1, "Nevermind", "Nirvana", &["In Bloom", "Lithium", "Polly"]);
-    // As long as one, so that nothing further on would refuse it.
-    bad["media"][0]["tracks"][1]["recording"]["id"] = "z".repeat(36).into();
-    shelf.catalogue.knows(bad);
     let library = shelf.library("shelf", &[nevermind()]).await;
     shelf.enrol(library).await;
-    let pass = shelf.pass().await;
-    assert_eq!((pass.failed, pass.confident), (1, 0));
-    assert!(shelf.decisions(library).await.is_empty());
+    let good = release(1, "Nevermind", "Nirvana", &["In Bloom", "Lithium", "Polly"]);
+    let mut bad = good.clone();
+    // As long as one, so that nothing further on would refuse it.
+    bad["media"][0]["tracks"][1]["recording"]["id"] = "z".repeat(36).into();
+    let mut missing = good.clone();
+    missing["media"][0]["tracks"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("recording");
+    for answer in [bad, missing] {
+        shelf.catalogue.forget();
+        shelf.catalogue.knows(answer);
+        let pass = shelf.pass().await;
+        assert_eq!((pass.failed, pass.confident), (1, 0));
+        assert!(shelf.decisions(library).await.is_empty());
+    }
+    shelf.catalogue.forget();
+    shelf.catalogue.knows(good);
+    assert_eq!(shelf.pass().await.confident, 1);
 }
 
 /// The pairs of an album follow its tracks: a track that moved to another

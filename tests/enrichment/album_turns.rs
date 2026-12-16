@@ -246,6 +246,7 @@ async fn a_small_library_does_not_wait_for_a_large_one() {
 #[tokio::test]
 async fn a_pass_planned_again_goes_on_from_the_next_library() {
     let shelf = instance(true, false).await;
+    let mut libraries = Vec::new();
     for (name, titles) in [
         ("first", &["First one", "First two"][..]),
         ("second", &["Second"]),
@@ -258,9 +259,11 @@ async fn a_pass_planned_again_goes_on_from_the_next_library() {
                 ..nevermind()
             })
             .collect();
-        let library = shelf.library(name, &records).await;
-        shelf.enrol(library).await;
+        libraries.push(shelf.library(name, &records).await);
     }
+    // The third is not in the plan the pass starts on.
+    shelf.enrol(libraries[0]).await;
+    shelf.enrol(libraries[1]).await;
     shelf.catalogue.close();
     let services = shelf.state.services.clone();
     let running = tokio::spawn(async move { services.enrich_due_albums().await.unwrap() });
@@ -274,16 +277,8 @@ async fn a_pass_planned_again_goes_on_from_the_next_library() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let second: String = sqlx::query_scalar("SELECT id FROM library WHERE name = 'second'")
-        .fetch_one(shelf.state.db.pool())
-        .await
-        .unwrap();
-    shelf
-        .state
-        .services
-        .request_enrichment_pass(shelf.owner, second.parse().unwrap())
-        .await
-        .unwrap();
+    assert!(asked.iter().any(|query| query.contains("Second")));
+    shelf.enrol(libraries[2]).await;
     shelf.catalogue.open();
     assert_eq!(running.await.unwrap().no_match, 4);
     asked.extend(shelf.catalogue.asked());
@@ -316,6 +311,9 @@ async fn an_answer_the_database_refuses_is_still_an_answer() {
     assert_eq!((pass.failed, pass.no_match), (1, 0));
     assert!(!pass.unreachable);
     assert!(shelf.decisions(library).await.is_empty());
+    // The database failed the album, so MusicBrainz failing it now is news.
+    shelf.catalogue.fail("Nevermind", 500);
+    assert!(shelf.pass().await.unreachable);
 }
 
 /// No album is started while a scan runs, of any library.
