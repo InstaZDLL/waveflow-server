@@ -158,6 +158,13 @@ guide the routes.
   administrator's token minted for another account ends with the
   administrator's account. Credentials made before the upgrade carry no such
   record and are not reached.
+- **Advisories are read every day, for `main` and for the latest release.**
+  2.5.0 carried a `serde_json` that three advisories named the day after it
+  shipped, and it took eleven days to replace, because nothing was looking: an
+  advisory is published against code that has not changed. A daily workflow
+  now audits both lock files against the RustSec database and opens an issue
+  when one is named; a pull request that changes `Cargo.lock` is audited
+  before it merges. What is accepted, and why, is `.cargo/audit.toml`.
 - **The administration route no longer mints a token past its caller's
   deadline.** `POST /api/v2/admin/users/{username}/tokens` gave a token without
   an expiry whatever asked for it, so an administrator signed in with an

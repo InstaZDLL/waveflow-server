@@ -57,6 +57,7 @@ cargo test --all-features --test subsonic_contract <name>   # one test, in one t
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features   # CI gate; a link that resolves nowhere fails
 sh scripts/check-rust-layout.sh        # CI gate; file sizes and no inline unit tests
 sh scripts/check-toolchain-pin.sh      # CI gate; every place names rust-toolchain.toml's compiler
+sh scripts/audit-advisories.sh         # daily in CI; RustSec advisories against Cargo.lock (needs cargo-audit)
 
 bun --cwd=webapp install
 bun run build                          # webapp first, then cargo — the order matters

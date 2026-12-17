@@ -1,0 +1,58 @@
+# What `cargo audit` holds this repository to. It reads this file by itself
+# when run from the repository root, so a bare `cargo audit` and the daily
+# watch (`scripts/audit-advisories.sh`, `.github/workflows/audit.yml`) judge
+# alike. The same list is applied to the lock file of the latest stable
+# release, which the watch audits beside `main`'s.
+
+[advisories]
+# An advisory listed here is one somebody read and decided to live with. Each
+# entry is preceded by its reason and by what would let it go: the script
+# refuses an identifier with no comment above it. Remove an entry as soon as
+# the crate it names is fixed or gone, and check that the reason holds for the
+# released lock file too, not only for `main`'s.
+ignore = [
+  # rsa 0.9, the Marvin attack: a timing side channel on private-key
+  # operations. rsa comes only through openidconnect 4.1, which the server
+  # uses as a relying party: it verifies RS256 ID token signatures with the
+  # provider's public key and holds no RSA private key. Dependabot alert 8,
+  # dismissed as "not used" on 2026-12-04. Goes when openidconnect accepts
+  # rsa 0.10.
+  "RUSTSEC-2023-0071",
+
+  # chrono is unmaintained (2026-09-14); no fixed version exists. It is a
+  # direct dependency and one of waveflow-core, oauth2 and openidconnect, so
+  # it leaves only with a migration of all four. An unmaintained crate is a
+  # risk to schedule, not a defect to patch: a vulnerability found in it gets
+  # an advisory of its own, which this list does not cover.
+  "RUSTSEC-2026-0543",
+
+  # paste is unmaintained (2024-10-07); no fixed version exists. A
+  # procedural macro that lofty 0.25 uses at compile time, so none of it is
+  # in the binary. Goes when lofty drops it; a lofty bump needs waveflow-core
+  # to move first.
+  "RUSTSEC-2024-0436",
+]
+# Named rather than left to the default, so the `deny` below is read against
+# the list it applies to.
+informational_warnings = ["unmaintained", "unsound", "notice"]
+
+[output]
+# A vulnerability always fails. So does an unmaintained or unsound crate
+# until it is listed above: the first sighting is a decision somebody takes
+# and writes down, not a warning nobody reads.
+#
+# A yanked version is reported and does not fail. Crates are yanked for
+# reasons that have nothing to do with security (a broken build on one
+# platform, a semver mistake), a released lock file cannot be changed without
+# a release, and a yank that hides a vulnerability gets an advisory, which
+# does fail. The watch turns each one into an annotation on the run.
+deny = ["unmaintained", "unsound"]
+# cargo-audit 0.23 refuses an [output] table that leaves this one out.
+quiet = false
+# The tree of every dependent runs to hundreds of lines for a crate such as
+# serde_json and buries the advisory; `cargo tree -i <crate>` answers it.
+show_tree = false
+
+[yanked]
+enabled = true
+update_index = true

@@ -20,6 +20,78 @@ A tag `vX.Y.Z` (or `vX.Y.Z-suffix`) starts
    [`release-notes.sh`](../../scripts/release/release-notes.sh).
 4. `mirror` copies the release onto the second home described below.
 
+## The advisory watch
+
+An advisory is published against code that has not changed, so nothing in a
+push-triggered pipeline can see it. 2.5.0 shipped `serde_json` 1.0.154 on
+2026-12-05, three advisories named it on the 6th, `main` was bumped by hand on
+the 12th, and 2.5.1 came out on the 17th: nobody had looked at the release, and
+Dependabot, which reads `main` only, had raised nothing.
+
+[`audit.yml`](../../.github/workflows/audit.yml) looks every day, at two lock
+files: `main`'s, and the one of the latest stable tag, read out of git. Both go
+through [`audit-advisories.sh`](../../scripts/audit-advisories.sh), which runs
+`cargo audit` under [`.cargo/audit.toml`](../../.cargo/audit.toml):
+
+- a vulnerability fails;
+- an unmaintained or unsound crate fails until its advisory is listed in that
+  file, each entry under the comment that says why it is accepted and what
+  would let it go. The script refuses an entry with no reason;
+- a yanked version is reported, as an annotation on the run, and does not
+  fail. A crate is yanked for reasons that are not security, a released lock
+  file cannot change without a release, and a yank that hides a vulnerability
+  gets an advisory of its own.
+
+The same workflow runs on a pull request that touches `Cargo.lock`, on that
+lock file alone.
+
+A failure of the daily run opens an issue, **Advisory audit: main** or
+**Advisory audit: latest release**, with the report in it. Later failures
+rewrite its body instead of commenting, and the first green run closes it. The
+issue is written with the workflow's own token (`issues: write` on that one
+job), so there is no secret to keep. An issue whose report shows no advisory
+is the audit itself failing, a database that could not be fetched for
+instance: the script exits 2 for those, 1 for an advisory. GitHub turns a
+scheduled workflow off after sixty days without a commit to the repository; it
+says so by mail, and the Actions tab turns it back on.
+
+Only the latest stable release is watched. An older line that is still
+supported is audited by hand, with the last command below.
+
+### When it fails
+
+1. **Read the advisory against the server's code**, not only the crate's
+   name: what the flaw needs, and whether a request, a file or a remote answer
+   can bring it. The 2.5.1 notes are the model, including what was not
+   verified.
+2. **Fix `main`**: `cargo update -p <crate> --precise <version>`, through a
+   pull request like any other change. If no fixed version exists, or the flaw
+   cannot reach the server, add the identifier to `.cargo/audit.toml` with the
+   reason, in a pull request as well: an ignore is a decision, and it is
+   reviewed.
+3. **If the release is named too, release a fix**, from a branch of that line
+   and not from `main`, which carries unreleased work:
+   - `release/X.Y`, cut from the tag `vX.Y.Z` if the branch does not exist
+     yet;
+   - the same `cargo update` there, the version bumped in `Cargo.toml`, the
+     notes in `docs/releases/vX.Y.(Z+1).md`, through a pull request against
+     that branch (2.5.1 was #541 against `release/2.5`);
+   - check the branch before tagging, from a checkout of `main`, since the
+     branch may predate the script:
+     `sh scripts/audit-advisories.sh <path to the branch's Cargo.lock>`;
+   - a signed tag on the merged commit, which starts `release.yml` as any
+     other tag does;
+   - then carry the changelog entry and the notes over to `main`.
+4. **Check that the issues closed.** The next daily run does it, or
+   `gh workflow run audit.yml` at once.
+
+```bash
+cargo install cargo-audit --locked
+sh scripts/audit-advisories.sh              # this checkout's Cargo.lock
+sh scripts/audit-advisories.sh --release    # the latest stable tag's
+sh scripts/audit-advisories.sh <Cargo.lock> # any other, a release branch's
+```
+
 ## The second home
 
 Everything a release is, kept where the GitHub account's fate does not reach:
@@ -73,7 +145,7 @@ time of the release: an edit made on GitHub afterwards reaches it only when
 
 [`.gitlab-ci.yml`](../../.gitlab-ci.yml) is the twin of the GitHub workflows:
 the checks of `ci-rust.yml`, `ci-web.yml` and `ci-image.yml` on a merge request
-and on `main`, and on a tag what `release.yml`, `standalone.yml` and
+and on `main`, the advisory audit of `audit.yml` on a schedule, and on a tag what `release.yml`, `standalone.yml` and
 `ffmpeg.yml` do, publishing to GitLab's registry, Docker Hub, R2 and a GitLab
 release. The release logic it shares with GitHub lives in `scripts/release/`
 and `packaging/`, so the two cannot drift apart on what a release is.
@@ -159,7 +231,12 @@ Three things differ from GitHub on purpose:
 7. **Run a pipeline on `main`** (Build → Pipelines → Run pipeline) and read it
    to the end before tagging anything. Run by hand on `main`, it runs every
    check whatever changed.
-8. **Recreate any release page the backup lacks**, with a personal access token
+8. **Schedule the advisory audit** (Build → Pipeline schedules): daily, on
+   `main`. The `advisories` job is the only one a schedule runs, and it audits
+   both lock files as [the watch](#the-advisory-watch) does on GitHub. A failed
+   scheduled pipeline is mailed to the owner of the schedule; no issue is
+   opened.
+9. **Recreate any release page the backup lacks**, with a personal access token
    (`api` scope, short expiry, revoked afterwards). The page is the one kept
    on R2 when there is one, GitHub's generated list and hand edits included;
    only when R2 answers that there is none (404) is it written again from the
@@ -197,7 +274,7 @@ Three things differ from GitHub on purpose:
    done
    ```
 
-9. **Release by tagging**: bump `Cargo.toml`, write `docs/releases/<tag>.md`,
+10. **Release by tagging**: bump `Cargo.toml`, write `docs/releases/<tag>.md`,
    push a signed tag. The pipeline does the rest.
 
 ### What does not come across
