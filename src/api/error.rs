@@ -105,6 +105,12 @@ pub enum ApiError {
     Job(JobRefusal),
     Unavailable,
     NotFound,
+    /// The track a request names is not one the account can see: it never was,
+    /// its file is gone, or it is in a library the account is not a member of,
+    /// and the answer does not say which. Its own code, because the router
+    /// answers `not_found` for a path no route handles: a client holding a
+    /// listen to deliver drops it on this one and keeps it on that one.
+    TrackNotFound,
 }
 
 /// Why a job operation was refused, as the wire says it.
@@ -308,6 +314,11 @@ impl IntoResponse for ApiError {
                 "Authentication is temporarily unavailable",
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "Resource not found"),
+            Self::TrackNotFound => (
+                StatusCode::NOT_FOUND,
+                "track_not_found",
+                "No such track for this account",
+            ),
             Self::Job(refusal) => match refusal {
                 JobRefusal::AttemptEnded => (
                     StatusCode::CONFLICT,
@@ -400,6 +411,17 @@ pub(super) fn sync_error(error: crate::storage::sync::SyncError) -> ApiError {
         crate::storage::sync::SyncError::Conflict => ApiError::Conflict,
         crate::storage::sync::SyncError::CursorExpired => ApiError::CursorExpired,
         crate::storage::sync::SyncError::Database(error) => db_error(error),
+    }
+}
+
+/// [`service_error`] for a request whose only resource is one track, so that a
+/// missing resource can be nothing else. `Forbidden` is named with `NotFound`:
+/// a code of its own here would say that the track exists.
+pub(super) fn track_error(error: crate::services::ServiceError) -> ApiError {
+    use crate::services::ServiceError;
+    match error {
+        ServiceError::NotFound | ServiceError::Forbidden => ApiError::TrackNotFound,
+        other => service_error(other),
     }
 }
 

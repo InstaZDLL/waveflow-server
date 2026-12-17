@@ -32,6 +32,11 @@ journal's `queue` event carries it in its payload. `PUT /api/v2/queue` takes an
 optional `revision` and answers `412 queue_revision_moved` when the queue has
 moved past it; a write that names none is what it was.
 
+**One code is new on three routes.** `POST /api/v2/scrobbles`,
+`GET /api/v2/tracks/{track_id}` and `GET /api/v2/tracks/{track_id}/lyrics`
+answer `track_not_found` where they answered `not_found`. The status is still
+404. A client that compares the code rather than the status must accept both.
+
 **Seven routes are new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
 artists by id, up to 500 of each, in the shapes of the browse routes.
 `POST /api/v2/libraries/{library_id}/folders/from-disk` files a library's
@@ -184,6 +189,13 @@ guide the routes.
   `worker_grant_moved`. A body without it
   replaces the grant as before. The web client sends it, and makes its one
   change again on the grant as it stands.
+- **A track that is gone is told from a route that is missing** (#538). A
+  scrobble naming a track the account cannot see answered `404` `not_found`,
+  word for word what a path no route handles answers. A client with listens
+  to deliver had to choose between emptying its queue in front of a server
+  that lacks the route and keeping a deleted track's listen for ever. The
+  first case says `track_not_found` now, and so do a track and its lyrics
+  read by id.
 - **A queue write can name the queue it replaces** (#515, RFC-033 decision 8).
   A client that sent its empty queue late, after coming back online, erased
   the queue another device had saved meanwhile: the last write won, whoever

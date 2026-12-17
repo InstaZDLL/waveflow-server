@@ -58,7 +58,7 @@ pub struct TranscodeStatusResponse {
     pub formats: Vec<&'static str>,
 }
 
-#[utoipa::path(post, path = "/api/v2/scrobbles", tag = "user-data", request_body = ScrobbleRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/scrobbles", tag = "user-data", request_body = ScrobbleRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track, so the listen can never be recorded. Any other 404 is the path not being served: keep the listen", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_scrobble(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -76,7 +76,7 @@ pub async fn create_scrobble(
             context,
         )
         .await
-        .map_err(service_error)?;
+        .map_err(track_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
