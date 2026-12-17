@@ -44,6 +44,22 @@
 
 set -eu
 
+# A command of this script that fails ends it under `set -e` with that
+# command's status, most often 1: the answer that means "an advisory
+# applies". Only the last lines of the script may say that, so anything else
+# leaves as 2. Set before the first command that can fail.
+workdir=""
+decided=0
+leave() {
+  code=$?
+  [ -z "$workdir" ] || rm -rf "$workdir"
+  if [ "$code" -eq 1 ] && [ "$decided" -ne 1 ]; then
+    echo "audit-advisories.sh stopped on an error of its own: nothing is known." >&2
+    exit 2
+  fi
+}
+trap leave EXIT
+
 case "${1:-}" in
   -h | --help)
     sed -n '2,/^$/ s/^# \{0,1\}//p' "$0"
@@ -89,22 +105,7 @@ esac
 cd "$(dirname "$0")/.."
 
 config=.cargo/audit.toml
-
-# A command of this script that fails ends it under `set -e` with that
-# command's status, most often 1: the answer that means "an advisory
-# applies". Only the last lines of the script may say that, so anything else
-# leaves as 2.
 workdir="$(mktemp -d)"
-decided=0
-leave() {
-  code=$?
-  rm -rf "$workdir"
-  if [ "$code" -eq 1 ] && [ "$decided" -ne 1 ]; then
-    echo "audit-advisories.sh stopped on an error of its own: nothing is known." >&2
-    exit 2
-  fi
-}
-trap leave EXIT
 
 command -v cargo-audit >/dev/null 2>&1 || {
   echo "cargo-audit is not installed: cargo install cargo-audit --locked" >&2
