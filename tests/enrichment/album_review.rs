@@ -253,6 +253,37 @@ async fn accepting_writes_only_what_musicbrainz_says_now() {
     assert_eq!(shelf.genres("Nevermind").await, [Some("Punk".into())]);
 }
 
+/// A manager who is one no more by the time MusicBrainz answers decides
+/// nothing.
+#[tokio::test]
+async fn a_role_withdrawn_meanwhile_decides_nothing() {
+    let shelf = instance(true, false).await;
+    shelf
+        .catalogue
+        .knows(release(1, "Nevermind", "Nirvana", TITLES));
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    let role = Some(LibraryRole::Manager);
+    let manager = shelf.somebody("manager", library, role).await;
+    shelf.catalogue.asked();
+    shelf.catalogue.close();
+    let accepting = shelf.act(&manager, library, "Nevermind", "accept");
+    let withdrawing = async {
+        shelf.catalogue.wait_until_asked().await;
+        sqlx::query("UPDATE library_member SET role = 'listener' WHERE role = 'manager'")
+            .execute(shelf.state.db.pool())
+            .await
+            .unwrap();
+        shelf.catalogue.open();
+    };
+    let (answer, ()) = tokio::join!(accepting, withdrawing);
+    assert_eq!(answer.0, StatusCode::NOT_FOUND);
+    assert_eq!(shelf.genres("Nevermind").await, [None]);
+    let album = shelf.decision(library, "Nevermind").await;
+    assert_eq!(album.state, AlbumDecisionState::Confident);
+}
+
 /// An accept waits on MusicBrainz longer than other requests may take, as a
 /// job's approval does: it is answered once it is done, not cut short.
 #[tokio::test]

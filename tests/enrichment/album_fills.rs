@@ -353,6 +353,9 @@ async fn a_tag_that_goes_uncovers_the_fill() {
     held.write("Lithium", &[]);
     held.scan().await;
     assert_eq!(held.shown("Lithium").await, filled());
+    // Put back by a scan, it is a fill still, and undone like one.
+    held.undo().await;
+    assert_eq!(held.shown("Lithium").await, blank());
 }
 
 /// The RFC's own test: a correction covers the fill, removing it brings the
@@ -393,12 +396,15 @@ async fn removing_a_correction_brings_the_fill_back() {
 /// what shows once it is removed.
 #[tokio::test]
 async fn a_correction_made_first_is_left_alone() {
-    let held = Crate::new(false).await;
-    held.correct("Lithium", Some(vec!["Punk".into()])).await;
-    held.accept().await;
-    assert_eq!(held.shown("Lithium").await.genres, ["Punk"]);
-    held.correct("Lithium", None).await;
-    assert_eq!(held.shown("Lithium").await, filled());
+    for correction in [vec!["Punk".to_owned()], vec![]] {
+        let held = Crate::new(false).await;
+        held.correct("Lithium", Some(correction.clone())).await;
+        held.accept().await;
+        // Saying a track has no genre is not leaving it out.
+        assert_eq!(held.shown("Lithium").await.genres, correction);
+        held.correct("Lithium", None).await;
+        assert_eq!(held.shown("Lithium").await, filled());
+    }
 }
 
 /// A file retagged into another album takes nothing with it.
