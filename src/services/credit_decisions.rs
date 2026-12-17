@@ -80,13 +80,18 @@ pub(super) async fn curated_library(
     user_id: Uuid,
     library_id: Uuid,
 ) -> Result<(), ServiceError> {
-    let role: String =
-        sqlx::query_scalar("SELECT role FROM library_member WHERE user_id=? AND library_id=?")
-            .bind(user_id.to_string())
-            .bind(library_id.to_string())
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or(ServiceError::NotFound)?;
+    // An account disabled keeps its memberships, and decides nothing more: the
+    // request was let in before, and may have waited since.
+    let role: String = sqlx::query_scalar(
+        "SELECT m.role FROM library_member m \
+         JOIN account a ON a.id = m.user_id AND a.disabled = 0 \
+         WHERE m.user_id=? AND m.library_id=?",
+    )
+    .bind(user_id.to_string())
+    .bind(library_id.to_string())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ServiceError::NotFound)?;
     let role = LibraryRole::from_str(&role).map_err(|_| ServiceError::Invalid)?;
     if role.may_write_metadata() {
         Ok(())

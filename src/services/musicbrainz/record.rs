@@ -356,6 +356,26 @@ pub(super) async fn fill(
         }
         given.push((id.as_str(), Some(fallback)));
     }
+    // A track whose file is away was not compared. What it was given stays only
+    // where this release says the same: it would come back with the values of
+    // one that the album has left.
+    let away: Vec<String> = sqlx::query_scalar(
+        "SELECT f.track_id FROM musicbrainz_track_fill f JOIN track t ON t.id = f.track_id \
+         WHERE t.album_id = ? AND t.is_available = 0",
+    )
+    .bind(&album.id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for id in &away {
+        let mut kept = stored_track_fallback(tx, id).await?.unwrap_or_default();
+        if fields.dates && kept.year != on_tracks.year {
+            kept.year = None;
+        }
+        if fields.genres && kept.genres != on_tracks.genres {
+            kept.genres = None;
+        }
+        given.push((id.as_str(), Some(kept)));
+    }
     write_fills(tx, &album.library_id, &album.id, Some(&on_album), &given).await
 }
 

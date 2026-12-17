@@ -6,7 +6,7 @@ use super::album_fixtures::{instance, instance_set, mbid, nevermind, release, Re
 use super::*;
 
 use uuid::Uuid;
-use waveflow_server::services::{AlbumDecisionState, EnrichmentPass};
+use waveflow_server::services::{AlbumDecisionState, CatalogueQuery, EnrichmentPass};
 use waveflow_server::storage::database::LibraryRole;
 
 const TITLES: &[&str] = &["In Bloom", "Lithium", "Polly"];
@@ -355,34 +355,40 @@ async fn accepting_writes_only_what_musicbrainz_says_now() {
 }
 
 /// A manager who is one no more by the time MusicBrainz answers decides
-/// nothing.
+/// nothing, nor one whose account was disabled, which keeps its role.
 #[tokio::test]
-async fn a_role_withdrawn_meanwhile_decides_nothing() {
-    let shelf = instance(true, false).await;
-    shelf
-        .catalogue
-        .knows(release(1, "Nevermind", "Nirvana", TITLES));
-    let library = shelf.library("shelf", &[nevermind()]).await;
-    shelf.enrol(library).await;
-    shelf.pass().await;
-    let role = Some(LibraryRole::Manager);
-    let manager = shelf.somebody("manager", library, role).await;
-    shelf.catalogue.asked();
-    shelf.catalogue.close();
-    let accepting = shelf.act(&manager, library, "Nevermind", "accept");
-    let withdrawing = async {
-        shelf.catalogue.wait_until_asked().await;
-        sqlx::query("UPDATE library_member SET role = 'listener' WHERE role = 'manager'")
-            .execute(shelf.state.db.pool())
-            .await
-            .unwrap();
-        shelf.catalogue.open();
-    };
-    let (answer, ()) = tokio::join!(accepting, withdrawing);
-    assert_eq!(answer.0, StatusCode::NOT_FOUND);
-    assert_eq!(shelf.genres("Nevermind").await, [None]);
-    let album = shelf.decision(library, "Nevermind").await;
-    assert_eq!(album.state, AlbumDecisionState::Confident);
+async fn a_right_withdrawn_meanwhile_decides_nothing() {
+    for withdrawn in [
+        "UPDATE library_member SET role = 'listener' WHERE role = 'manager'",
+        "UPDATE account SET disabled = 1 WHERE username = 'manager'",
+    ] {
+        let shelf = instance(true, false).await;
+        shelf
+            .catalogue
+            .knows(release(1, "Nevermind", "Nirvana", TITLES));
+        let library = shelf.library("shelf", &[nevermind()]).await;
+        shelf.enrol(library).await;
+        shelf.pass().await;
+        let role = Some(LibraryRole::Manager);
+        let manager = shelf.somebody("manager", library, role).await;
+        shelf.catalogue.asked();
+        shelf.catalogue.close();
+        let accepting = shelf.act(&manager, library, "Nevermind", "accept");
+        let withdrawing = async {
+            shelf.catalogue.wait_until_asked().await;
+            let changed = sqlx::query(withdrawn)
+                .execute(shelf.state.db.pool())
+                .await
+                .unwrap();
+            assert_eq!(changed.rows_affected(), 1, "{withdrawn}");
+            shelf.catalogue.open();
+        };
+        let (answer, ()) = tokio::join!(accepting, withdrawing);
+        assert_eq!(answer.0, StatusCode::NOT_FOUND, "{withdrawn}");
+        assert_eq!(shelf.genres("Nevermind").await, [None]);
+        let album = shelf.decision(library, "Nevermind").await;
+        assert_eq!(album.state, AlbumDecisionState::Confident);
+    }
 }
 
 /// An accept waits on MusicBrainz longer than other requests may take, as a
@@ -441,7 +447,8 @@ async fn a_merged_release_the_files_name_is_accepted_as_theirs() {
 }
 
 /// One account takes one place in the queue everybody shares, however many
-/// albums it accepts at once.
+/// albums it accepts at once, and its searches of the catalogue do not wait
+/// behind them.
 #[tokio::test]
 async fn an_account_accepts_one_album_at_a_time() {
     let shelf = instance(true, false).await;
@@ -462,11 +469,25 @@ async fn an_account_accepts_one_album_at_a_time() {
         shelf.catalogue.wait_until_asked().await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         let asked = shelf.catalogue.asked();
+        let services = shelf.state.services.clone();
+        let owner = shelf.owner;
+        let query = CatalogueQuery {
+            title: "Nevermind".into(),
+            artist: None,
+            release_group_mbid: None,
+            limit: None,
+        };
+        let searching =
+            tokio::spawn(async move { services.search_catalogue(owner, query).await.is_ok() });
+        shelf.catalogue.wait_until_asked().await;
+        let searched = shelf.catalogue.asked();
         shelf.catalogue.open();
-        asked
+        assert!(searching.await.unwrap());
+        (asked, searched)
     };
-    let (first, second, asked) = tokio::join!(first, second, watching);
+    let (first, second, (asked, searched)) = tokio::join!(first, second, watching);
     assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(searched[0].contains("Nevermind"), "{searched:?}");
     assert_eq!((first.0, second.0), (StatusCode::OK, StatusCode::OK));
 }
 

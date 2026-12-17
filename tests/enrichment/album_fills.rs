@@ -757,6 +757,32 @@ async fn a_field_left_out_is_never_filled() {
     }
 }
 
+/// A file that was away when the album was filled anew does not come back with
+/// what the release said before, the enrichment off or not.
+#[tokio::test]
+async fn a_track_that_was_away_keeps_only_what_still_holds() {
+    let held = Crate::new(true).await;
+    held.shelf.pass().await;
+    let path = held.shelf.config.data_dir.join("crate/2.flac");
+    let kept = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    held.scan().await;
+    held.knows("1995");
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    assert_eq!(held.shown("Lithium").await.track_year, Some(1995));
+    held.shelf
+        .state
+        .services
+        .set_library_enrichment(held.shelf.owner, held.library, false)
+        .await
+        .unwrap();
+    std::fs::write(&path, kept).unwrap();
+    held.scan().await;
+    let polly = held.shown("Polly").await;
+    assert_eq!(polly.track_year, None);
+    assert_eq!(polly.genres, filled().genres);
+}
+
 /// And with every one of them away, when no list shows the album any more.
 #[tokio::test]
 async fn an_album_whose_files_are_all_away_is_undone_too() {

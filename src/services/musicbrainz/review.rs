@@ -87,13 +87,13 @@ impl DomainServices {
             return Err(ReviewError::Moved);
         }
         // One at a time for an account, like its searches of the catalogue, and
-        // bounded as a job's approval is: past it the caller is told so, and
+        // apart from them; bounded as a job's approval is: past it the caller is told so, and
         // nothing is applied after they were.
         let wanted = own.clone();
         let asked = self
             .ask_catalogue(
                 user_id,
-                APPROVAL_LOOKUP_BUDGET,
+                worker_jobs::CatalogueQuestion::Accept,
                 move |musicbrainz| async move { musicbrainz.release(&wanted).await },
             )
             .await
