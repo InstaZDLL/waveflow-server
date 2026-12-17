@@ -882,3 +882,101 @@ async fn a_library_condition_matches_whatever_spelling_the_id_was_sent_in() {
         );
     }
 }
+
+/// One request with the body and content type the case names, and its status.
+async fn raw(
+    router: &axum::Router,
+    (method, uri): &(&str, String),
+    token: Option<&str>,
+    (body, content_type, _): &(String, Option<&str>, StatusCode),
+) -> StatusCode {
+    use tower::ServiceExt;
+    let mut request = axum::http::Request::builder().method(*method).uri(uri);
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    if let Some(content_type) = content_type {
+        request = request.header("content-type", *content_type);
+    }
+    let request = request.body(axum::body::Body::from(body.clone())).unwrap();
+    router.clone().oneshot(request).await.unwrap().status()
+}
+
+/// The three routes that take a body ask who is calling before they read it:
+/// a caller with no session is answered 401 whatever it sent, where the body
+/// used to be parsed first and a body that could not be read answered for it.
+/// A caller with a session is answered as before, body by body.
+#[tokio::test]
+async fn a_body_is_read_only_once_the_caller_is_known() {
+    let (_temp, config, state) = test_app().await;
+    let (owner, password, _) = account(&state, "smart-order").await;
+    library(&state, &config, owner, "smart-order", 7_900, &SEEDS[..2]).await;
+    let router = waveflow_server::app(&config, state.clone());
+    let token = login_token(&router, "smart-order", &password).await;
+
+    let created = send_json(
+        &router,
+        "POST",
+        "/api/v2/smart-playlists",
+        &token,
+        Some(json!({"name": "Kept", "rules": {}})),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let kept = json_body(created).await["id"].as_str().unwrap().to_owned();
+    let routes = [
+        ("POST", "/api/v2/smart-playlists".to_owned()),
+        ("POST", "/api/v2/smart-playlists/preview".to_owned()),
+        ("PATCH", format!("/api/v2/smart-playlists/{kept}")),
+    ];
+
+    // What each body answers a caller the server knows: axum's own refusals,
+    // and the 16 KiB every route of the API stops at.
+    let json = Some("application/json");
+    let bodies = [
+        ("{\"rules\": ".to_owned(), json, StatusCode::BAD_REQUEST),
+        (
+            "{\"rules\": 1, \"public\": \"yes\", \"name\": 2}".to_owned(),
+            json,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "{\"rules\": {}}".to_owned(),
+            None,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (
+            format!("{{\"name\": \"{}\"}}", "a".repeat(17 * 1024)),
+            json,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ];
+    let stranger = Uuid::new_v4().to_string();
+    for route in &routes {
+        for body in &bodies {
+            for credential in [None, Some(stranger.as_str())] {
+                let status = raw(&router, route, credential, body).await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{route:?} {credential:?}");
+            }
+            let status = raw(&router, route, Some(&token), body).await;
+            assert_eq!(status, body.2, "{route:?}");
+        }
+    }
+
+    // And a body the route takes is still taken.
+    let second = json!({"name": "Second", "rules": {}});
+    for ((method, uri), body, status) in [
+        (&routes[0], second, StatusCode::CREATED),
+        (&routes[1], json!({"rules": {}}), StatusCode::OK),
+        (&routes[2], json!({"name": "Renamed"}), StatusCode::OK),
+    ] {
+        let response = send_json(&router, method, uri, &token, Some(body)).await;
+        assert_eq!(response.status(), status, "{method} {uri}");
+    }
+    // Nothing a refused body carried was stored: the two created above.
+    let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM smart_playlist")
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, 2);
+}
