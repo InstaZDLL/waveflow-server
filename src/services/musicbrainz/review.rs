@@ -55,23 +55,10 @@ impl DomainServices {
     /// score, since someone looked at it. `release_id` is the one they looked
     /// at, and no other is applied. One refused before can be accepted after
     /// all.
+    ///
+    /// Not carried through without its caller, unlike the acts that wake the
+    /// pass: one told that it took too long is not to find it done later.
     pub async fn accept_enrichment_album(
-        &self,
-        user_id: Uuid,
-        library_id: Uuid,
-        album_id: Uuid,
-        release_id: String,
-    ) -> Result<EnrichmentAlbum, ReviewError> {
-        let services = self.clone();
-        detached(async move {
-            services
-                .accept_now(user_id, library_id, album_id, &release_id)
-                .await
-        })
-        .await
-    }
-
-    async fn accept_now(
         &self,
         user_id: Uuid,
         library_id: Uuid,

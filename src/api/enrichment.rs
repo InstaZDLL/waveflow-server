@@ -148,7 +148,7 @@ pub async fn accept_enrichment_album(
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .accept_enrichment_album(user.id, library_id, album_id, request.release_id)
+        .accept_enrichment_album(user.id, library_id, album_id, &request.release_id)
         .await
         .map(Json)
         .map_err(review_error)

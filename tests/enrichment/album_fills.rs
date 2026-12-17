@@ -154,7 +154,7 @@ impl Crate {
                 shelf.owner,
                 self.library,
                 self.album().await,
-                found.unwrap().id,
+                &found.unwrap().id,
             )
             .await
             .unwrap();
