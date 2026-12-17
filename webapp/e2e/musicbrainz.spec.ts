@@ -170,22 +170,38 @@ test("accepts every sure album in two clicks", async ({ page }) => {
 test("accepts the albums that were counted when it was asked", async ({
   page,
 }) => {
-  await page.clock.install();
+  const start = new Date("2026-01-01T00:00:00Z");
+  await page.clock.install({ time: start });
+  let readings = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === ROOT) readings += 1;
+  });
   enrichment.queued = true;
   enrichment.albums = [match("one", "First Record")];
   await page.goto("/maintenance/musicbrainz");
   const all = page.getByRole("button", { name: "Accept all" });
   await expect(all).toBeVisible();
-  // The status is read every five seconds, and the button waits four.
-  await page.clock.runFor(3_000);
+  // Stopped from here on: the status is read every five seconds and the
+  // button waits four, so where the first click falls between two readings
+  // must not depend on how fast the browser is. By small steps, each with the
+  // time an answer takes to come, since what is drawn waits on the clock too.
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  const step = async () => {
+    await page.clock.runFor(250);
+    await page.waitForTimeout(40);
+  };
+  const before = readings;
+  while (readings === before) await step();
+  for (let quarter = 0; quarter < 12; quarter += 1) await step();
   await all.click();
   enrichment.albums = [
     match("one", "First Record"),
     match("two", "Second Record"),
   ];
   enrichment.confidentAsOf = 1_800_000_000_000;
-  await page.clock.runFor(2_500);
-  await expect(filters(page).first()).toHaveText(/Sure\s*2/);
+  const sure = filters(page).first();
+  for (let quarter = 0; quarter < 12; quarter += 1) await step();
+  await expect(sure).toHaveText(/Sure\s*2/);
   await page
     .getByRole("button", { name: "Confirm: accept 1 album", exact: true })
     .click();
