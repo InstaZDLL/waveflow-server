@@ -163,8 +163,10 @@ guide the routes.
   shipped, and it took eleven days to replace, because nothing was looking: an
   advisory is published against code that has not changed. A daily workflow
   now audits both lock files against the RustSec database and opens an issue
-  when one is named; a pull request that changes `Cargo.lock` is audited
-  before it merges. What is accepted, and why, is `.cargo/audit.toml`.
+  when one is named; an audit that could not run opens a different one and
+  closes nothing. A pull request that changes `Cargo.lock` is audited before
+  it merges. What is accepted is `.cargo/audit.toml`, each entry with its
+  reason, the date it was last reviewed and what would reopen it.
 - **The administration route no longer mints a token past its caller's
   deadline.** `POST /api/v2/admin/users/{username}/tokens` gave a token without
   an expiry whatever asked for it, so an administrator signed in with an

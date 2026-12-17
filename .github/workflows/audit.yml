@@ -19,20 +19,37 @@ on:
     # :00, when everybody's are.
     - cron: "23 5 * * *"
   workflow_dispatch:
-  # A dependency change is judged before it merges, not the morning after.
+    inputs:
+      release-tag:
+        description: >-
+          Audit this tag instead of the latest stable one. For a drill:
+          v2.5.0 is known to fail. Such a run can open the release's issue
+          and never closes it; the next run started without a tag does.
+        required: false
+        type: string
+  # A dependency change is judged before it merges, not the morning after,
+  # and so is a change to the guard itself: its list of accepted advisories,
+  # its scripts, this workflow and its GitLab twin.
   pull_request:
     paths:
       - "Cargo.lock"
       - ".cargo/audit.toml"
       - "scripts/audit-advisories.sh"
+      - "scripts/audit-issues.sh"
       - ".github/workflows/audit.yml"
+      - ".gitlab-ci.yml"
 
 permissions:
   contents: read
 
+# A pull request cancels its own older run. On `main` nothing is cancelled and
+# runs take turns instead: two that report at once could open the same issue
+# twice, and an older one that finished last would overwrite the newer
+# verdict. GitHub keeps one run waiting per group and drops the ones before
+# it, so the latest always gets its turn.
 concurrency:
-  group: audit-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The lock file of the ref the run is on: `main` for the schedule, the merge
@@ -42,6 +59,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      verdict: ${{ steps.audit.outputs.verdict }}
       report: ${{ steps.audit.outputs.report }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,13 +75,31 @@ jobs:
 
       - name: Audit
         id: audit
+        env:
+          # An accepted advisory whose review date ran out fails the daily
+          # run, and only warns on a pull request: a date that expired
+          # overnight is not the fault of the diff that happens to be open.
+          AUDIT_ENFORCE_REVIEW: ${{ github.event_name != 'pull_request' && '1' || '' }}
         run: |
+          # No pipe into tee: a step with no `shell:` runs under bash without
+          # pipefail, and the status kept would be tee's, always 0. Every
+          # advisory would then be reported as a clean audit.
           status=0
-          sh scripts/audit-advisories.sh 2>&1 | tee report.txt || status=$?
+          sh scripts/audit-advisories.sh > report.txt 2>&1 || status=$?
+          cat report.txt
 
-          # Handed to the `report` job, which is the only one allowed to write
-          # an issue and runs no code from this checkout. The text comes from
-          # the advisory database, so the delimiter is one it cannot guess.
+          # The script's three answers, by name. Anything but 0 and 1 is an
+          # audit that did not run to the end: nothing was learnt.
+          case "$status" in
+            0) verdict=clean ;;
+            1) verdict=advisory ;;
+            *) verdict=unknown ;;
+          esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+          # Handed to the `report` job, the only one allowed to write an
+          # issue. The text comes from the advisory database, so the
+          # delimiter is one it cannot guess.
           delimiter="report-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
           {
             echo "report<<$delimiter"
@@ -82,6 +118,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      verdict: ${{ steps.audit.outputs.verdict }}
       report: ${{ steps.audit.outputs.report }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,9 +134,21 @@ jobs:
 
       - name: Audit
         id: audit
+        env:
+          # Empty on the schedule: the latest stable tag.
+          RELEASE_TAG: ${{ inputs.release-tag }}
         run: |
+          # No pipe, as above.
           status=0
-          sh scripts/audit-advisories.sh --release 2>&1 | tee report.txt || status=$?
+          sh scripts/audit-advisories.sh --release "$RELEASE_TAG" > report.txt 2>&1 || status=$?
+          cat report.txt
+
+          case "$status" in
+            0) verdict=clean ;;
+            1) verdict=advisory ;;
+            *) verdict=unknown ;;
+          esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
 
           delimiter="report-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
           {
@@ -116,80 +165,49 @@ jobs:
   # repository, stays open until the cause is gone, and needs no secret: the
   # workflow's own token, with `issues: write` on this job alone.
   #
-  # One issue per lock file, found again by its title: opened on the first
-  # failure, its body rewritten on the following days rather than commented
-  # on, so a week of red is one notification and not seven, and closed by the
-  # first green run. Advisories are public the moment they are published, so
-  # the issue tells nobody anything the database does not.
+  # `scripts/audit-issues.sh` keeps three of them: one per lock file an
+  # advisory applies to, and one for an audit that could not run, which
+  # never closes the other two. Advisories are public the moment they are
+  # published, so an issue tells nobody anything the database does not.
   #
-  # Only for `main`: a run started by hand on another branch says nothing
-  # about what is released, and a pull request shows its own red check.
+  # The write permission is for a scheduled or hand-started run on `main`,
+  # and for nothing else. Never a pull request, whose token
+  # GitHub keeps read-only when it comes from a fork, and never
+  # `pull_request_target`, which would hand a writing token to a workflow
+  # triggered by somebody else's diff. The script it runs is therefore the
+  # one already merged.
   report:
     name: Report
     needs: [main, release]
     if: >-
-      always() && github.event_name != 'pull_request'
-      && github.ref_name == github.event.repository.default_branch
+      always()
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      # To ask whether this run is still the latest one.
+      actions: read
+      contents: read
       issues: write
     steps:
-      - name: Open, update or close the issues
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Open, rewrite or close the issues
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GUIDE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/guides/releasing.md#the-advisory-watch
+          RUN_ID: ${{ github.run_id }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
           MAIN_RESULT: ${{ needs.main.result }}
+          MAIN_VERDICT: ${{ needs.main.outputs.verdict }}
           MAIN_REPORT: ${{ needs.main.outputs.report }}
           RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_VERDICT: ${{ needs.release.outputs.verdict }}
           RELEASE_REPORT: ${{ needs.release.outputs.report }}
-        run: |
-          set -euo pipefail
-
-          sync_issue() {
-            local title=$1 result=$2 report=$3 number
-            # Exact title, written by this workflow: a search matches loosely
-            # and would adopt an issue somebody else opened.
-            number=$(TITLE="$title" gh issue list --state open --author "app/github-actions" \
-              --limit 200 --json number,title \
-              --jq 'map(select(.title == env.TITLE)) | (.[0].number // empty)')
-
-            case "$result" in
-              success)
-                if [ -n "$number" ]; then
-                  gh issue close "$number" --comment "Green again: $RUN_URL"
-                fi
-                ;;
-              failure)
-                {
-                  echo "The daily advisory audit failed. Last run: $RUN_URL"
-                  echo
-                  echo "What to do: $GUIDE_URL"
-                  echo "This issue is rewritten by each failing run and closed by the first green one."
-                  echo
-                  if [ -n "$report" ]; then
-                    # Four backticks: advisory text may hold a fence of three.
-                    echo '````text'
-                    printf '%s\n' "$report"
-                    echo '````'
-                  else
-                    echo "The job failed before the audit wrote anything; the run has the log."
-                  fi
-                } > body.md
-                if [ -n "$number" ]; then
-                  gh issue edit "$number" --body-file body.md
-                else
-                  gh issue create --title "$title" --body-file body.md
-                fi
-                ;;
-              *)
-                # Cancelled or skipped: nothing was learnt either way.
-                echo "$title: $result, issue left as it is"
-                ;;
-            esac
-          }
-
-          sync_issue "Advisory audit: main" "$MAIN_RESULT" "$MAIN_REPORT"
-          sync_issue "Advisory audit: latest release" "$RELEASE_RESULT" "$RELEASE_REPORT"
+        run: sh scripts/audit-issues.sh

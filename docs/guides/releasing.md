@@ -34,31 +34,78 @@ through [`audit-advisories.sh`](../../scripts/audit-advisories.sh), which runs
 `cargo audit` under [`.cargo/audit.toml`](../../.cargo/audit.toml):
 
 - a vulnerability fails;
-- an unmaintained or unsound crate fails until its advisory is listed in that
-  file, each entry under the comment that says why it is accepted and what
-  would let it go. The script refuses an entry with no reason;
+- an unmaintained or unsound crate fails until its advisory is accepted in
+  that file;
 - a yanked version is reported, as an annotation on the run, and does not
   fail. A crate is yanked for reasons that are not security, a released lock
   file cannot change without a release, and a yank that hides a vulnerability
   gets an advisory of its own.
 
-The same workflow runs on a pull request that touches `Cargo.lock`, on that
-lock file alone.
+The script gives one of three answers, read from cargo-audit's JSON report
+rather than from its messages, and everything downstream keeps them apart:
 
-A failure of the daily run opens an issue, **Advisory audit: main** or
-**Advisory audit: latest release**, with the report in it. Later failures
-rewrite its body instead of commenting, and the first green run closes it. The
-issue is written with the workflow's own token (`issues: write` on that one
-job), so there is no secret to keep. An issue whose report shows no advisory
-is the audit itself failing, a database that could not be fetched for
-instance: the script exits 2 for those, 1 for an advisory. GitHub turns a
-scheduled workflow off after sixty days without a commit to the repository; it
-says so by mail, and the Actions tab turns it back on.
+| Exit | Meaning | What the daily run does |
+| --- | --- | --- |
+| 0 | The audit ran and nothing applies. | Closes that lock file's issue, if one is open. |
+| 1 | The audit ran and something applies. | Opens **Advisory audit: main** or **Advisory audit: latest release** with the report, or rewrites its body. |
+| 2 | The audit did not run to the end: no report, because the database could not be fetched, the tool did not install, or the list of accepted advisories is malformed. | Opens or rewrites **Advisory audit: the watch is failing**, and leaves the two others exactly as they are. |
+
+An audit that cannot reach the database has learnt nothing, so it never closes
+an alert and is never counted as a pass. The third issue closes once both
+audits ran again, whatever they found. An issue is rewritten rather than
+commented on, so a week of red is one notification.
+
+The issues are written by [`audit-issues.sh`](../../scripts/audit-issues.sh)
+with the workflow's own token, so there is no secret to keep. That token can
+write issues in one job only, which runs for the schedule or a run started by
+hand, on `main`, and never for a pull request. Runs on `main` take turns
+instead of overlapping, and only the latest one writes, so two cannot open the
+same issue, and a run started again days later cannot close what a newer one
+opened. A job that runs out of time counts as an audit that did not run. GitHub turns a scheduled workflow off after sixty
+days without a commit to the repository; it says so by mail, and the Actions
+tab turns it back on.
+
+The same workflow runs on a pull request that touches `Cargo.lock` or the
+guard itself (`.cargo/audit.toml`, the two scripts, the workflow,
+`.gitlab-ci.yml`), on that pull request's lock file alone and with no issue.
 
 Only the latest stable release is watched. An older line that is still
-supported is audited by hand, with the last command below.
+supported is audited by hand, with the last commands below.
+
+### Accepted advisories
+
+An entry of `ignore` in `.cargo/audit.toml` is a risk somebody read and
+accepted. The comment block above its identifier carries the reason,
+`Tracking:` when the way out is followed somewhere, `Reviewed:` with the date
+it was last checked, and `Review again when:` with what would make the reason
+stop holding. The script refuses an entry that lacks the reason or either of
+the last two, a date that is none or is in the future, and an identifier that
+is not alone on its line in double quotes; and it stops if cargo-audit skipped
+more advisories than it checked.
+
+A review older than 180 days fails the daily run, as an advisory would, until
+somebody reads the reason against the code again and moves the date; on a pull
+request it only warns. Three are accepted today: `rsa`
+(RUSTSEC-2023-0071, no RSA private key is used), `chrono` (RUSTSEC-2026-0543,
+unmaintained, followed by
+[#543](https://github.com/InstaZDLL/waveflow-server/issues/543)) and `paste`
+(RUSTSEC-2024-0436, unmaintained, a compile-time macro of `lofty`). The file
+is the list; this sentence is dated 2026-12-17.
+
+### A drill
+
+`gh workflow run audit.yml -f release-tag=v2.5.0` audits a tag known to fail:
+**Advisory audit: latest release** opens, a second such run rewrites it, and a
+run without the tag closes it. A run that names a tag never closes that
+issue, so a clean old tag cannot hide the latest one. Worth doing after any change to the workflow or
+to `audit-issues.sh`, since the part that writes issues only runs on `main`
+and no pull request can exercise it.
 
 ### When it fails
+
+If the issue is **the watch is failing**, read the run's log: nothing is known
+about the lock files until an audit runs again, and `gh workflow run
+audit.yml` starts one. Otherwise:
 
 1. **Read the advisory against the server's code**, not only the crate's
    name: what the flaw needs, and whether a request, a file or a remote answer
@@ -66,9 +113,9 @@ supported is audited by hand, with the last command below.
    verified.
 2. **Fix `main`**: `cargo update -p <crate> --precise <version>`, through a
    pull request like any other change. If no fixed version exists, or the flaw
-   cannot reach the server, add the identifier to `.cargo/audit.toml` with the
-   reason, in a pull request as well: an ignore is a decision, and it is
-   reviewed.
+   cannot reach the server, add the identifier to `.cargo/audit.toml` with
+   its block, in a pull request as well: an acceptance is a decision, and it
+   is reviewed.
 3. **If the release is named too, release a fix**, from a branch of that line
    and not from `main`, which carries unreleased work:
    - `release/X.Y`, cut from the tag `vX.Y.Z` if the branch does not exist
@@ -89,6 +136,7 @@ supported is audited by hand, with the last command below.
 cargo install cargo-audit --locked
 sh scripts/audit-advisories.sh              # this checkout's Cargo.lock
 sh scripts/audit-advisories.sh --release    # the latest stable tag's
+sh scripts/audit-advisories.sh --release v2.4.0   # that tag's
 sh scripts/audit-advisories.sh <Cargo.lock> # any other, a release branch's
 ```
 

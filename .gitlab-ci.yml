@@ -256,7 +256,9 @@ nix:
 # (Build → Pipeline schedules, daily, on main), which has to be created the
 # day of the switch: an advisory is published against code that has not
 # changed, so no push runs this. GitLab mails a failed scheduled pipeline to
-# the schedule's owner; no issue is opened, unlike audit.yml.
+# the schedule's owner; no issue is opened, unlike audit.yml, so the log is
+# where an advisory (the script's exit 1) is told from an audit that could not
+# run (its exit 2).
 #
 # cargo-audit is compiled here, a few minutes, where GitHub downloads a
 # binary: nothing on this side checks one against a checksum.
@@ -282,10 +284,14 @@ advisories:
     - cargo install cargo-audit --locked --version 0.23.0
     - |
       status=0
-      sh scripts/audit-advisories.sh || status=1
-      if [ "$CI_PIPELINE_SOURCE" != "merge_request_event" ]; then
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        sh scripts/audit-advisories.sh || status=$?
+      else
+        # As audit.yml: an overdue review fails the scheduled run only, and
+        # the released lock file is not a merge request's business.
+        AUDIT_ENFORCE_REVIEW=1 sh scripts/audit-advisories.sh || status=$?
         git fetch --tags --quiet origin
-        sh scripts/audit-advisories.sh --release || status=1
+        sh scripts/audit-advisories.sh --release || status=$?
       fi
       exit "$status"
 
