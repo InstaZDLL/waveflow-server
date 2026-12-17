@@ -10,6 +10,40 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+## [2.5.1] — 2026-12-17
+
+A security release. No response changes shape, the schema is 2.5.0's, and
+no source file of the server changes: only the versions of six dependencies
+do.
+
+### Security
+
+- **`serde_json` moves from 1.0.154 to 1.0.157**, for three advisories
+  published on 2026-12-06. One concerns this server:
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html),
+  in which a crafted JSON document read as a free-form value gets past the
+  parser's nesting limit and overflows the stack, which ends the process.
+  The server reads such a value from a request body in one place, the
+  `rules` of a smart playlist (`/api/v2/smart-playlists`, its `preview` and
+  `/api/v2/smart-playlists/{playlist_id}`), and it reads the body before it
+  looks at the session: a request with no account reaches the parser, within
+  the 16 KiB a body may weigh there. It reads one from other sources too:
+  what `ffprobe` says of an uploaded canvas, and the answers of the identity
+  provider and of Last.fm. No crash was provoked: these places are named
+  from reading the code. The other two,
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html)
+  and
+  [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html),
+  are about `RawValue` read from a map and about maps keyed by a boolean,
+  and the server's code does neither.
+
+### Changed
+
+- **Five crates leave versions their authors withdrew.** `serde`,
+  `serde_core` and `serde_derive` move from 1.0.229 to 1.0.230, `ecdsa`
+  from 0.17.0 to 0.17.1 and `pin-project-lite` from 0.2.18 to 0.2.19. No
+  advisory names them.
+
 ## [2.5.0] — 2026-12-05
 
 The schema gains a table, `session_id_token`, and a trigger on `session`, so
@@ -1014,7 +1048,8 @@ FFmpeg for transcoding, an OpenSubsonic façade, and a React client compiled int
 the binary. The accepted design is
 [RFC-002](docs/rfcs/RFC-002-waveflow-server-v2.md).
 
-[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.5.0...main
+[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.5.1...main
+[2.5.1]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.5.1
 [2.5.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.5.0
 [2.4.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.4.0
 [2.3.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.3.0
