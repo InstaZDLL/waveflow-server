@@ -35,7 +35,17 @@ impl Shelf {
                 .await
                 .unwrap();
         let path = format!("/api/v2/libraries/{library}/enrichment/albums/{id}/{act}");
-        self.call("POST", &path, token, None).await
+        let release: Option<String> = sqlx::query_scalar(
+            "SELECT release_id FROM musicbrainz_album_decision WHERE album_id = ?",
+        )
+        .bind(&id)
+        .fetch_optional(self.state.db.pool())
+        .await
+        .unwrap()
+        .flatten();
+        let body = (act == "accept")
+            .then(|| serde_json::json!({ "release_id": release.unwrap_or_else(|| mbid(9)) }));
+        self.call("POST", &path, token, body).await
     }
 
     async fn accept_all(&self, library: Uuid) -> (StatusCode, serde_json::Value) {
@@ -84,7 +94,8 @@ async fn only_an_owner_or_a_manager_decides() {
         }
         // An album of another library is not found in this one, by its owner.
         let path = format!("/api/v2/libraries/{other}/enrichment/albums/{album}/{act}");
-        let (status, _) = shelf.call("POST", &path, &shelf.token, None).await;
+        let body = (act == "accept").then(|| serde_json::json!({ "release_id": mbid(1) }));
+        let (status, _) = shelf.call("POST", &path, &shelf.token, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{act}");
     }
     let path = format!("/api/v2/libraries/{library}/enrichment/albums/accept-confident");
@@ -187,6 +198,27 @@ async fn an_act_that_does_not_apply_changes_nothing() {
         (status, &album["state"]),
         (StatusCode::OK, &"rejected".into())
     );
+    assert_eq!(shelf.genres("Nevermind").await, [None]);
+}
+
+/// The release someone accepted is the one they were shown. Another proposed
+/// since is not applied in its place, and nothing is asked.
+#[tokio::test]
+async fn only_the_release_that_was_shown_is_accepted() {
+    let shelf = instance(true, false).await;
+    shelf
+        .catalogue
+        .knows(release(1, "Nevermind", "Nirvana", TITLES));
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    let album = shelf.decision(library, "Nevermind").await.album_id;
+    shelf.catalogue.asked();
+    let path = format!("/api/v2/libraries/{library}/enrichment/albums/{album}/accept");
+    let body = serde_json::json!({ "release_id": mbid(2) });
+    let answer = shelf.call("POST", &path, &shelf.token, Some(body)).await;
+    assert_eq!(refused(&answer), (StatusCode::CONFLICT, "enrichment_moved"));
+    assert!(shelf.catalogue.asked().is_empty());
     assert_eq!(shelf.genres("Nevermind").await, [None]);
 }
 

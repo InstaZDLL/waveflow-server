@@ -146,10 +146,16 @@ impl Crate {
     async fn accept(&self) {
         let shelf = &self.shelf;
         shelf.pass().await;
+        let found = shelf.decision(self.library, "Nevermind").await.release;
         let album = shelf
             .state
             .services
-            .accept_enrichment_album(shelf.owner, self.library, self.album().await)
+            .accept_enrichment_album(
+                shelf.owner,
+                self.library,
+                self.album().await,
+                found.unwrap().id,
+            )
             .await
             .unwrap();
         assert_eq!(album.state, AlbumDecisionState::Applied);
@@ -541,6 +547,20 @@ async fn narrowing_the_fields_takes_nothing_back() {
     held.scan().await;
     assert_eq!(held.shelf.pass().await.applied, 1);
     assert_eq!(held.shown("Polly").await, filled());
+
+    // Nor from a track that the accepted release has no more.
+    let mut shorter = release(1, "Nevermind", "Nirvana", &["In Bloom", "Lithium"]);
+    for track in shorter["media"][0]["tracks"].as_array_mut().unwrap() {
+        track["length"] = serde_json::json!(100);
+    }
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(shorter);
+    let polly = held.shelf.track("Polly").await;
+    held.shelf.retitle(polly, "Wholly unlike the others").await;
+    assert_eq!(held.shelf.pass().await.pending, 1);
+    held.accept().await;
+    let polly = held.shown("Polly").await;
+    assert_eq!((polly.track_year, polly.display), (Some(1991), None));
 }
 
 /// A genre the library already writes one way is not renamed by a match that
@@ -621,6 +641,46 @@ async fn an_album_dated_before_the_record_waits() {
     let shown = held.shown("Lithium").await;
     assert_eq!((shown.year, shown.track_year), (Some(1995), Some(1995)));
     assert_eq!(shown.original.as_deref(), Some("1995"));
+}
+
+/// A year that arrives while MusicBrainz is being asked, or after, is held
+/// against the release like one that was there.
+#[tokio::test]
+async fn a_year_learned_late_is_held_against_the_release_too() {
+    for while_asked in [true, false] {
+        let held = Crate::new(while_asked).await;
+        held.knows("2000-10-23");
+        let dated = |to: i64| {
+            let pool = held.shelf.state.db.pool().clone();
+            async move {
+                sqlx::query("UPDATE album SET year = ? WHERE title = 'Nevermind'")
+                    .bind(to)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        };
+        if while_asked {
+            held.shelf.catalogue.close();
+            let services = held.shelf.state.services.clone();
+            let running = tokio::spawn(async move { services.enrich_due_albums().await.unwrap() });
+            held.shelf.catalogue.wait_until_asked().await;
+            dated(1999).await;
+            held.shelf.catalogue.open();
+            let pass = running.await.unwrap();
+            assert_eq!((pass.applied, pass.dropped, pass.pending), (0, 1, 1));
+        } else {
+            assert_eq!(held.shelf.pass().await.confident, 1);
+            dated(1999).await;
+            assert_eq!(held.shelf.pass().await.pending, 1);
+        }
+        let album = held.shelf.decision(held.library, "Nevermind").await;
+        assert_eq!(album.pending_reason.as_deref(), Some("dated_earlier"));
+        // And the year put right lifts the doubt.
+        dated(2000).await;
+        let pass = held.shelf.pass().await;
+        assert_eq!(pass.applied + pass.confident, 1);
+    }
 }
 
 /// An applied album its release no longer fits waits again, with what it was

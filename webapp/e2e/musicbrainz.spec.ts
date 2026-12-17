@@ -57,7 +57,7 @@ test("accepts an album and takes it back", async ({ page }) => {
   await filters(page).filter({ hasText: "Applied" }).click();
   await expect(page).toHaveURL(/state=applied/);
   await expect(row(page, "First Record")).toContainText(
-    "Given where it was missing: 1991-09-24 · Grunge",
+    "Fills what is missing with: 1991-09-24 · Grunge",
   );
   await page.getByRole("button", { name: "Undo: First Record" }).click();
   expect(enrichment.writes).toHaveLength(1);
@@ -68,7 +68,7 @@ test("accepts an album and takes it back", async ({ page }) => {
     .click();
   await expect(page.getByText("No album here.")).toBeVisible();
   expect(enrichment.writes).toEqual([
-    `POST ${ROOT}/albums/one/accept`,
+    `POST ${ROOT}/albums/one/accept {"release_id":"1b022e01-4da6-387b-8658-8678046e4cef"}`,
     `POST ${ROOT}/albums/one/undo`,
   ]);
 });

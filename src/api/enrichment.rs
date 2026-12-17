@@ -14,6 +14,13 @@ pub struct SetEnrichmentRequest {
     pub enabled: bool,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AcceptEnrichmentRequest {
+    /// The `release.id` being accepted, as the album was read: another one the
+    /// server has proposed since is not applied in its place.
+    pub release_id: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EnrichmentAlbumsQuery {
     pub state: Option<String>,
@@ -129,18 +136,19 @@ pub async fn enrichment_albums(
 /// is what is answered. An album refused before can be accepted after all.
 /// **409** `enrichment_off` while a switch is off, `enrichment_not_waiting`
 /// when there is nothing to accept, `enrichment_moved` when the album changed
-/// meanwhile and `enrichment_unfit` when the release no longer has any of its
+/// meanwhile or waits with another release than `release_id`, and `enrichment_unfit` when the release no longer has any of its
 /// tracks; **503** when MusicBrainz does not answer. Owners and managers only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = AcceptEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
 pub async fn accept_enrichment_album(
     State(state): State<AppState>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
+    Json(request): Json<AcceptEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .accept_enrichment_album(user.id, library_id, album_id)
+        .accept_enrichment_album(user.id, library_id, album_id, request.release_id)
         .await
         .map(Json)
         .map_err(review_error)

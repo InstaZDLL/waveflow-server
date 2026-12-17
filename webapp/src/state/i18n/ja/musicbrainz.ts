@@ -26,8 +26,8 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.reason.datedEarlier":
     "ファイルの年がこの作品の発売より前です。同じタイトルの別の作品かもしれません。",
   "mb.status.accepting": {
-    one: "承認済みの {count} 枚を適用中です。",
-    other: "承認済みの {count} 枚を適用中です。",
+    one: "承認済みのアルバムがあと {count} 枚、適用を待っています。",
+    other: "承認済みのアルバムがあと {count} 枚、適用を待っています。",
   },
   "mb.status.running": "照合中: {total} 枚中 {done} 枚。",
   "mb.status.unreachable":
@@ -55,7 +55,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     other: "{count} 曲中 {paired} 曲が一致",
   },
   "mb.openRelease": "「{title}」を MusicBrainz で見る",
-  "mb.gave": "欠けていた項目に追加: {facts}",
+  "mb.gave": "欠けている項目を補う内容: {facts}",
   "mb.wouldGive": "欠けている項目に追加される内容: {facts}",
   "mb.givesNothing": "このリリースから補うものはありません",
   "mb.score": "一致度 {score}",

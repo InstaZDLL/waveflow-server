@@ -1037,7 +1037,7 @@ workers](#external-workers)); that alone enrols nothing and starts no pass.
 and when an owner or a manager asks for it (`POST …/enrichment/run`). It starts
 no album while a scan runs, and libraries take turns, one album each. An album
 is asked about once, once more when it is accepted, then again only when something the comparison reads has
-changed — its title, its artist, a track added, removed or corrected — or thirty
+changed — its title, its artist, its year, a track added, removed or corrected — or thirty
 days after MusicBrainz had nothing for it.
 
 **How long it takes.** An album costs one to six requests, two or three in the

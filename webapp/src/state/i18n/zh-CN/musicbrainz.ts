@@ -51,7 +51,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     other: "{count} 首曲目中匹配 {paired} 首",
   },
   "mb.openRelease": "在 MusicBrainz 上查看“{title}”",
-  "mb.gave": "已补充缺少的内容：{facts}",
+  "mb.gave": "用以下内容补充缺少的项目：{facts}",
   "mb.wouldGive": "将补充缺少的内容：{facts}",
   "mb.givesNothing": "此发行版本没有可补充的内容",
   "mb.score": "匹配度 {score}",

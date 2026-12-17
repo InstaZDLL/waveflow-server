@@ -52,16 +52,23 @@ async fn detached<T: Send + 'static>(
 
 impl DomainServices {
     /// Applies the release an album waits with, looked up again: whatever its
-    /// score, since someone looked at it. One refused before can be accepted
-    /// after all.
+    /// score, since someone looked at it. `release_id` is the one they looked
+    /// at, and no other is applied. One refused before can be accepted after
+    /// all.
     pub async fn accept_enrichment_album(
         &self,
         user_id: Uuid,
         library_id: Uuid,
         album_id: Uuid,
+        release_id: String,
     ) -> Result<EnrichmentAlbum, ReviewError> {
         let services = self.clone();
-        detached(async move { services.accept_now(user_id, library_id, album_id).await }).await
+        detached(async move {
+            services
+                .accept_now(user_id, library_id, album_id, &release_id)
+                .await
+        })
+        .await
     }
 
     async fn accept_now(
@@ -69,6 +76,7 @@ impl DomainServices {
         user_id: Uuid,
         library_id: Uuid,
         album_id: Uuid,
+        release_id: &str,
     ) -> Result<EnrichmentAlbum, ReviewError> {
         let id = album_id.to_string();
         // Before the library is read, as a pass does.
@@ -87,6 +95,10 @@ impl DomainServices {
             .filter(|recorded| waits(recorded.state))
             .and_then(|recorded| recorded.release_id.clone())
             .ok_or(ReviewError::NotWaiting)?;
+        // A pass has proposed another since they looked.
+        if own != release_id {
+            return Err(ReviewError::Moved);
+        }
         let musicbrainz = self.musicbrainz();
         let asked = match musicbrainz.client() {
             // Bounded as a job's approval is: past it the caller is told so, and

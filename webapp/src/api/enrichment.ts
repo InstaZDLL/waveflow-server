@@ -116,10 +116,17 @@ export const decideEnrichmentAlbum = (
   libraryId: string,
   albumId: string,
   act: EnrichmentAct,
+  /** The release being accepted, as it was shown. */
+  releaseId?: string,
 ) =>
   call<unknown>(
     `${root(libraryId)}/albums/${encodeURIComponent(albumId)}/${act}`,
-    { method: "POST" },
+    {
+      method: "POST",
+      ...(act === "accept"
+        ? { body: JSON.stringify({ release_id: releaseId }) }
+        : {}),
+    },
   );
 
 /** Accepts every confident album; the server applies them one by one. */

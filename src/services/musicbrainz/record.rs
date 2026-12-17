@@ -330,7 +330,8 @@ pub(super) async fn fill(
         .filter_map(|pair| album.track_id(pair.track_id))
         .collect();
     // A field the operator no longer lets a match fill is not filled; nor is
-    // what it was given before taken away, which is for someone to undo.
+    // what it was given before taken away, of a track that pairs or of one that
+    // does not: that is for someone to undo.
     let mut on_album = on_album;
     if !fields.dates {
         on_album = stored_album_fallback(tx, &album.id)
@@ -339,11 +340,12 @@ pub(super) async fn fill(
     }
     let mut given = Vec::with_capacity(album.track_ids.len());
     for id in &album.track_ids {
-        let mut fallback = paired.contains(id.as_str()).then(|| on_tracks.clone());
-        if let Some(fallback) = fallback
-            .as_mut()
-            .filter(|_| !(fields.dates && fields.genres))
-        {
+        let mut fallback = if paired.contains(id.as_str()) {
+            on_tracks.clone()
+        } else {
+            TrackFallback::default()
+        };
+        if !(fields.dates && fields.genres) {
             let before = stored_track_fallback(tx, id).await?.unwrap_or_default();
             if !fields.dates {
                 fallback.year = before.year;
@@ -352,7 +354,7 @@ pub(super) async fn fill(
                 fallback.genres = before.genres;
             }
         }
-        given.push((id.as_str(), fallback));
+        given.push((id.as_str(), Some(fallback)));
     }
     write_fills(tx, &album.library_id, &album.id, Some(&on_album), &given).await
 }

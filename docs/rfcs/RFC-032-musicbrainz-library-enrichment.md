@@ -247,8 +247,8 @@ The engine is the server's second background writer, built like the first.
 - **A result is bound to the album it compared.** Between the read and the
   write, a scan may add a track, move one to another album or change the
   release identifier the files name. So the pass reads the album with its
-  **signature** — a hash of exactly what the matcher reads: the album's title
-  and artist, and for each track its id, title, length, track and disc numbers
+  **signature** — a hash of exactly what decides: the album's title, artist and
+  the year its files give it, and for each track its id, title, length, track and disc numbers
   and tagged release, with corrections applied. Under the gate, before writing,
   it checks again that the signature is the same, that the library is still
   enrolled and that the decision is in the state it read. If any has moved, the
@@ -392,6 +392,9 @@ after the fill, even one equal to it.
 - **A track that leaves the album leaves its fill.** A file retagged into another
   album is another album's, and what was said of the first is not said of it.
   The album it left is then due, so a file that comes back is filled again.
+- **An album keeps a tag's value after the tag is gone**, fill or no fill: its
+  columns have always been written through `COALESCE`, and nothing says which file
+  gave one. The track's year and genres do go back to the fill.
 - **Narrowing `WAVEFLOW_MUSICBRAINZ_FIELDS` takes nothing back**: a field left
   out is written nowhere new, and what it gave stays until someone undoes it.
 - **A fill names a genre as the library already does**, and renames none: the
@@ -476,7 +479,8 @@ route in the OpenAPI document:
 - `POST /albums/{album_id}/accept`, `/reject`, `/undo`, `/retry`, and the same
   for artists, plus `POST /artists/accept-credited`. **Accept looks the release
   or the artist up again** before applying it, so nothing stale is written; it
-  takes the pacer's next slot ahead of the running pass and answers `503` when
+  takes the pacer's next slot ahead of the running pass, names the release that
+  was shown so that no other is applied in its place, and answers `503` when
   MusicBrainz cannot be reached. `POST /albums/accept-confident` accepts
   every `confident` album of the library. Undo works with the library off;
   Accept, Run now, Retry and the bulk accepts do not. Retry undoes an applied

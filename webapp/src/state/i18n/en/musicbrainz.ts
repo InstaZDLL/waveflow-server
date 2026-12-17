@@ -52,7 +52,7 @@ export const musicbrainz = {
     other: "{paired} of {count} tracks matched",
   },
   "mb.openRelease": "See “{title}” on MusicBrainz",
-  "mb.gave": "Given where it was missing: {facts}",
+  "mb.gave": "Fills what is missing with: {facts}",
   "mb.wouldGive": "Would give where it is missing: {facts}",
   "mb.givesNothing": "Nothing to complete from this release",
   "mb.score": "match {score}",

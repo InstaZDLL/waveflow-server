@@ -28,6 +28,7 @@ fn album(tracks: Vec<TrackRow>) -> Album {
         "library".into(),
         "Nevermind".into(),
         Some("Nirvana".into()),
+        Some(1991),
         tracks,
     )
 }
@@ -45,7 +46,7 @@ fn tagged(releases: &[Option<&str>]) -> Option<String> {
 }
 
 #[test]
-fn the_signature_moves_with_everything_the_matcher_reads_and_not_with_the_order() {
+fn the_signature_moves_with_everything_that_decides_and_not_with_the_order() {
     let one = track("a", "In Bloom", 1);
     let two = track("b", "Lithium", 2);
     let base = album(vec![one.clone(), two.clone()]);
@@ -85,19 +86,25 @@ fn the_signature_moves_with_everything_the_matcher_reads_and_not_with_the_order(
         assert_ne!(base.signature, moved.signature, "{row:?}");
     }
     assert_ne!(base.signature, album(vec![one.clone()]).signature);
-    let named = |title: &str, artist: Option<&str>| {
+    let dated = |title: &str, artist: Option<&str>, year: Option<i64>| {
         Album::new(
             "album".into(),
             "library".into(),
             title.into(),
             artist.map(str::to_owned),
+            year,
             vec![one.clone(), two.clone()],
         )
         .signature
     };
+    let named = |title, artist| dated(title, artist, Some(1991));
     assert_eq!(base.signature, named("Nevermind", Some("Nirvana")));
     assert_ne!(base.signature, named("Nevermind 2", Some("Nirvana")));
     assert_ne!(base.signature, named("Nevermind", None));
+    let nirvana = Some("Nirvana");
+    for year in [None, Some(1990)] {
+        assert_ne!(base.signature, dated("Nevermind", nirvana, year));
+    }
 }
 
 #[test]

@@ -1877,7 +1877,7 @@ These routes are for a library's owner and managers; anyone else is answered
 | `PATCH /api/v2/libraries/{library_id}/enrichment` | `{"enabled": true}` enrols the library and starts a pass; `false` takes it out, which is always allowed. Answers the status |
 | `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
 | `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |
-| `POST …/enrichment/albums/{album_id}/accept` | looks the release up again and fills the album from it, whatever its score. Answers the album |
+| `POST …/enrichment/albums/{album_id}/accept` | `{"release_id": "…"}`, the `release.id` that was read: looks it up again and fills the album from it, whatever its score. Answers the album |
 | `POST …/enrichment/albums/{album_id}/reject` | refuses the release. No pass looks at the album again unless it is retried. Answers the album |
 | `POST …/enrichment/albums/{album_id}/undo` | empties what a match filled, and refuses the album as `reject` does. Answers the album |
 | `POST …/enrichment/albums/{album_id}/retry` | forgets the decision, undoing it first, and asks for a pass to look again, **202** |
@@ -1888,7 +1888,8 @@ retrying while either is, answer **409** `enrichment_off`; refusing and undoing
 work with both off, since they ask nothing of MusicBrainz. The other refusals,
 each a **409** that wrote nothing, are `enrichment_not_waiting` when the album
 has no match the act applies to, `enrichment_moved` when it changed while
-MusicBrainz was being asked, and `enrichment_unfit` when the release is gone from
+MusicBrainz was being asked or waits with another release than the one accepted,
+and `enrichment_unfit` when the release is gone from
 MusicBrainz or has none of the album's tracks any more. Accepting answers **503**
 when MusicBrainz does not. Turning the library's switch off forgets the albums
 accepted together whose turn had not come.

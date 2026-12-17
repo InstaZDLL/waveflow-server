@@ -22,10 +22,10 @@ pub(super) struct Album {
     /// The one release the files name. Files naming two name none (decision
     /// 5), and so does a tag that is not an identifier.
     pub tagged_release: Option<String>,
-    /// The year its files give the album, not one a match filled. Not part of
-    /// the signature: the matcher does not read it.
+    /// The year its files give the album, not one a match filled: the server
+    /// holds a release against it, though the matcher does not read it.
     pub file_year: Option<i64>,
-    /// A hash of everything above that the matcher weighs.
+    /// A hash of everything above that decides what is made of a release.
     pub signature: String,
 }
 
@@ -51,6 +51,7 @@ impl Album {
         library_id: String,
         title: String,
         artist: Option<String>,
+        file_year: Option<i64>,
         mut tracks: Vec<TrackRow>,
     ) -> Self {
         // By what the matcher reads, and the id last: two reads of one album
@@ -66,7 +67,7 @@ impl Album {
             1 => named.into_iter().next(),
             _ => None,
         };
-        let signature = signature(&title, artist.as_deref(), &tracks);
+        let signature = signature(&title, artist.as_deref(), file_year, &tracks);
         let track_ids = tracks.iter().map(|track| track.id.clone()).collect();
         let local = LocalAlbum {
             album_id: 0,
@@ -96,7 +97,7 @@ impl Album {
             local,
             track_ids,
             tagged_release,
-            file_year: None,
+            file_year,
             signature,
         }
     }
@@ -108,13 +109,18 @@ impl Album {
     }
 }
 
-/// Exactly what the matcher reads, hashed: the album's title and artist, and
-/// for each track its id, title, length, numbers and tagged release. Written
-/// as JSON first, so that no value can run into the next.
+/// Exactly what decides, hashed: the album's title, artist and year, and for
+/// each track its id, title, length, numbers and tagged release. Written as
+/// JSON first, so that no value can run into the next.
 ///
-/// A rating, a play, a lyric or a year moves none of it, and an album whose
-/// signature did not move is not asked about again.
-fn signature(title: &str, artist: Option<&str>, tracks: &[TrackRow]) -> String {
+/// A rating, a play or a lyric moves none of it, nor a year that a match
+/// filled, and an album whose signature did not move is not asked about again.
+fn signature(
+    title: &str,
+    artist: Option<&str>,
+    file_year: Option<i64>,
+    tracks: &[TrackRow],
+) -> String {
     let tracks: Vec<_> = tracks
         .iter()
         .map(|track| {
@@ -129,7 +135,7 @@ fn signature(title: &str, artist: Option<&str>, tracks: &[TrackRow]) -> String {
         })
         .collect();
     hex::encode(Sha256::digest(
-        serde_json::json!([title, artist, tracks]).to_string(),
+        serde_json::json!([title, artist, file_year, tracks]).to_string(),
     ))
 }
 
@@ -182,10 +188,7 @@ pub(super) async fn load_albums(
         .into_iter()
         .filter_map(|(id, library_id, title, artist, file_year)| {
             let tracks = tracks.remove(&id)?;
-            Some(Album {
-                file_year,
-                ..Album::new(id, library_id, title, artist, tracks)
-            })
+            Some(Album::new(id, library_id, title, artist, file_year, tracks))
         })
         .collect())
 }

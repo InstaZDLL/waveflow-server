@@ -31,6 +31,9 @@ import { refusal, STATE_LABEL } from "./album-text";
 /** How often the counts are asked again while the server compares albums. */
 const REFRESH_MS = 5_000;
 
+/** And while it does not: a scan that ends starts a pass on its own. */
+const IDLE_REFRESH_MS = 30_000;
+
 /** How long "Accept all" waits for its second click. */
 const CONFIRM_MS = 4_000;
 
@@ -93,15 +96,18 @@ function Review({
     refetchInterval: (query) =>
       query.state.data?.running || query.state.data?.queued
         ? REFRESH_MS
-        : false,
+        : IDLE_REFRESH_MS,
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
 
   // The list follows the counts: the pass moves albums from one to another
-  // while it is being read. Not on the first answer, which the list was asked
-  // beside.
-  const counts = status.data ? JSON.stringify(status.data.albums) : undefined;
+  // while it is being read. It follows the pass's end too, which can leave the
+  // counts as they were and an album changed. Not on the first answer, which
+  // the list was asked beside.
+  const counts = status.data
+    ? JSON.stringify([status.data.albums, status.data.running])
+    : undefined;
   const lastCounts = useRef<string | undefined>(undefined);
   useEffect(() => {
     const previous = lastCounts.current;
@@ -334,12 +340,22 @@ function AlbumList({
             busy={busy}
             onDecide={(decision) =>
               void act(() =>
-                decideEnrichmentAlbum(libraryId, album.album_id, decision),
+                decideEnrichmentAlbum(
+                  libraryId,
+                  album.album_id,
+                  decision,
+                  album.release?.id,
+                ),
               )
             }
           />
         ))}
       </ul>
+      {listing.isFetchNextPageError ? (
+        <p className="error" role="alert">
+          {t("common.loadError")}
+        </p>
+      ) : null}
       {listing.hasNextPage ? (
         <div className="actions list-more">
           <button
