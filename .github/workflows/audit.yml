@@ -1,0 +1,213 @@
+name: Advisory audit
+
+# Reads the RustSec advisory database against two lock files every day: the
+# one on `main`, and the one of the latest stable release.
+#
+# 2.5.0 shipped serde_json 1.0.154 and three advisories named it the next
+# day. `main` was bumped by hand six days later and the release was left
+# exposed for eleven, because nothing looked: Dependabot raised no alert, and
+# it reads `main` only. An advisory is published against code that has not
+# changed, so no push triggers this; only the calendar can.
+#
+# What fails and what is accepted is `.cargo/audit.toml`; the run itself is
+# `scripts/audit-advisories.sh`, shared with `.gitlab-ci.yml`. What to do when
+# it fails: docs/guides/releasing.md, "The advisory watch".
+
+on:
+  schedule:
+    # Daily, off the hour: GitHub delays or drops scheduled runs queued at
+    # :00, when everybody's are.
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: >-
+          Audit this tag instead of the latest stable one. For a drill:
+          v2.5.0 is known to fail. Such a run can open the release's issue
+          and never closes it; the next run started without a tag does.
+        required: false
+        type: string
+  # A dependency change is judged before it merges, not the morning after,
+  # and so is a change to the guard itself: its list of accepted advisories,
+  # its scripts, this workflow and its GitLab twin.
+  pull_request:
+    paths:
+      - "Cargo.lock"
+      - ".cargo/audit.toml"
+      - "scripts/audit-advisories.sh"
+      - "scripts/audit-issues.sh"
+      - ".github/workflows/audit.yml"
+      - ".gitlab-ci.yml"
+
+permissions:
+  contents: read
+
+# A pull request cancels its own older run. On `main` nothing is cancelled and
+# runs take turns instead: two that report at once could open the same issue
+# twice, and an older one that finished last would overwrite the newer
+# verdict. GitHub keeps one run waiting per group and drops the ones before
+# it, so the latest always gets its turn.
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The lock file of the ref the run is on: `main` for the schedule, the merge
+  # result for a pull request.
+  main:
+    name: Advisories (Cargo.lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      verdict: ${{ steps.audit.outputs.verdict }}
+      report: ${{ steps.audit.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A prebuilt binary, checked against the checksum the action carries:
+      # compiling cargo-audit takes longer than every audit of the month. No
+      # Rust toolchain is installed, the script calls the binary by its name.
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit@0.23.0
+
+      - name: Audit
+        id: audit
+        env:
+          # An accepted advisory whose review date ran out fails the daily
+          # run, and only warns on a pull request: a date that expired
+          # overnight is not the fault of the diff that happens to be open.
+          AUDIT_ENFORCE_REVIEW: ${{ github.event_name != 'pull_request' && '1' || '' }}
+        run: |
+          # No pipe into tee: a step with no `shell:` runs under bash without
+          # pipefail, and the status kept would be tee's, always 0. Every
+          # advisory would then be reported as a clean audit.
+          status=0
+          sh scripts/audit-advisories.sh > report.txt 2>&1 || status=$?
+          cat report.txt
+
+          # The script's three answers, by name. Anything but 0 and 1 is an
+          # audit that did not run to the end: nothing was learnt.
+          case "$status" in
+            0) verdict=clean ;;
+            1) verdict=advisory ;;
+            *) verdict=unknown ;;
+          esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+          # Handed to the `report` job, the only one allowed to write an
+          # issue. The text comes from the advisory database, so the
+          # delimiter is one it cannot guess.
+          delimiter="report-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            echo "report<<$delimiter"
+            tail -c 30000 report.txt
+            echo
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+  # The lock file people actually run. Not on a pull request: a release
+  # nobody has patched yet would turn every dependency bump red for a reason
+  # its diff has nothing to do with.
+  release:
+    name: Advisories (latest release)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      verdict: ${{ steps.audit.outputs.verdict }}
+      report: ${{ steps.audit.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Every tag, and the commits they name: the script picks the latest
+          # stable one and reads its Cargo.lock out of git.
+          fetch-depth: 0
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit@0.23.0
+
+      - name: Audit
+        id: audit
+        env:
+          # Empty on the schedule: the latest stable tag.
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          # No pipe, as above.
+          status=0
+          sh scripts/audit-advisories.sh --release "$RELEASE_TAG" > report.txt 2>&1 || status=$?
+          cat report.txt
+
+          case "$status" in
+            0) verdict=clean ;;
+            1) verdict=advisory ;;
+            *) verdict=unknown ;;
+          esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+          delimiter="report-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            echo "report<<$delimiter"
+            tail -c 30000 report.txt
+            echo
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+  # A red scheduled run is seen by whoever opens the Actions tab, and mailed
+  # to one person: the last to have edited the cron line, if their
+  # notifications allow it. An issue is seen by everyone who watches the
+  # repository, stays open until the cause is gone, and needs no secret: the
+  # workflow's own token, with `issues: write` on this job alone.
+  #
+  # `scripts/audit-issues.sh` keeps three of them: one per lock file an
+  # advisory applies to, and one for an audit that could not run, which
+  # never closes the other two. Advisories are public the moment they are
+  # published, so an issue tells nobody anything the database does not.
+  #
+  # The write permission is for a scheduled or hand-started run on `main`,
+  # and for nothing else. Never a pull request, whose token
+  # GitHub keeps read-only when it comes from a fork, and never
+  # `pull_request_target`, which would hand a writing token to a workflow
+  # triggered by somebody else's diff. The script it runs is therefore the
+  # one already merged.
+  report:
+    name: Report
+    needs: [main, release]
+    if: >-
+      always()
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # To ask whether this run is still the latest one.
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Open, rewrite or close the issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GUIDE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/guides/releasing.md#the-advisory-watch
+          RUN_ID: ${{ github.run_id }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+          MAIN_RESULT: ${{ needs.main.result }}
+          MAIN_VERDICT: ${{ needs.main.outputs.verdict }}
+          MAIN_REPORT: ${{ needs.main.outputs.report }}
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_VERDICT: ${{ needs.release.outputs.verdict }}
+          RELEASE_REPORT: ${{ needs.release.outputs.report }}
+        run: sh scripts/audit-issues.sh

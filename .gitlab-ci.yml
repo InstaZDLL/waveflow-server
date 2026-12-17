@@ -46,6 +46,8 @@ workflow:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
     - if: $CI_PIPELINE_SOURCE == "web"
+    # The daily advisory audit, the one job a schedule runs.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
   auto_cancel:
     on_new_commit: interruptible
 
@@ -246,6 +248,55 @@ nix:
   script:
     - nix build --print-build-logs .#waveflow-server
     - nix flake check --print-build-logs
+
+# --------------------------------------------------- checks (audit.yml)
+
+# The lock file of this ref, and outside a merge request the one of the latest
+# stable release, against the RustSec database. Meant for a pipeline schedule
+# (Build → Pipeline schedules, daily, on main), which has to be created the
+# day of the switch: an advisory is published against code that has not
+# changed, so no push runs this. GitLab mails a failed scheduled pipeline to
+# the schedule's owner; no issue is opened, unlike audit.yml, so the log is
+# where an advisory (the script's exit 1) is told from an audit that could not
+# run (its exit 2).
+#
+# cargo-audit is compiled here, a few minutes, where GitHub downloads a
+# binary: nothing on this side checks one against a checksum.
+advisories:
+  extends: .linux
+  stage: check
+  image: rust:1.100.1-trixie
+  interruptible: true
+  timeout: 30m
+  variables:
+    # Every tag: the script reads the release's Cargo.lock out of git.
+    GIT_DEPTH: 0
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - Cargo.lock
+        - .cargo/audit.toml
+        - scripts/audit-advisories.sh
+        - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "web"
+  script:
+    - cargo install cargo-audit --locked --version 0.23.0
+    - |
+      # The job ends on the worse of the two answers: 2, an audit that could
+      # not run, is not to be replaced by the 1 of the other lock file.
+      status=0
+      worse() { [ "$1" -le "$status" ] || status=$1; }
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        sh scripts/audit-advisories.sh || worse $?
+      else
+        # As audit.yml: an overdue review fails the scheduled run only, and
+        # the released lock file is not a merge request's business.
+        AUDIT_ENFORCE_REVIEW=1 sh scripts/audit-advisories.sh || worse $?
+        git fetch --tags --quiet origin
+        sh scripts/audit-advisories.sh --release || worse $?
+      fi
+      exit "$status"
 
 # ------------------------------------------------ checks (ci-image.yml)
 
