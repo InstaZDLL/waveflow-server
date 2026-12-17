@@ -120,16 +120,23 @@ command -v cargo-audit >/dev/null 2>&1 || {
 # that is not whole, and `reviewed <id> <date>` for each one that is.
 today="$(date -u +%Y-%m-%d)"
 exceptions="$(awk -v today="$today" '
-  function check(id,    date, month, day) {
+  # The days of a month, so that 2026-02-31 is no more a date than 2026-13-01:
+  # it would sort after every real day of February and expire late.
+  function days_in(year, month) {
+    if (month == 2) return (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) ? 29 : 28
+    return (month == 4 || month == 6 || month == 9 || month == 11) ? 30 : 31
+  }
+  function check(id,    date, year, month, day) {
     if (first == "" || first ~ /(Tracking|Reviewed|Review again when):/)
       print "problem " FNR ": " id " has no reason above it"
     if (!match(block, /Reviewed: [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/))
       print "problem " FNR ": " id " has no \"Reviewed: YYYY-MM-DD\" above it"
     else {
       date = substr(block, RSTART + 10, 10)
+      year = substr(date, 1, 4) + 0
       month = substr(date, 6, 2) + 0
       day = substr(date, 9, 2) + 0
-      if (month < 1 || month > 12 || day < 1 || day > 31)
+      if (month < 1 || month > 12 || day < 1 || day > days_in(year, month))
         print "problem " FNR ": " id " was reviewed on " date ", which is no date"
       else if (date > today)
         print "problem " FNR ": " id " was reviewed on " date ", which is not yet"

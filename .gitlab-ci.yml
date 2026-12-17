@@ -283,15 +283,18 @@ advisories:
   script:
     - cargo install cargo-audit --locked --version 0.23.0
     - |
+      # The job ends on the worse of the two answers: 2, an audit that could
+      # not run, is not to be replaced by the 1 of the other lock file.
       status=0
+      worse() { [ "$1" -le "$status" ] || status=$1; }
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
-        sh scripts/audit-advisories.sh || status=$?
+        sh scripts/audit-advisories.sh || worse $?
       else
         # As audit.yml: an overdue review fails the scheduled run only, and
         # the released lock file is not a merge request's business.
-        AUDIT_ENFORCE_REVIEW=1 sh scripts/audit-advisories.sh || status=$?
+        AUDIT_ENFORCE_REVIEW=1 sh scripts/audit-advisories.sh || worse $?
         git fetch --tags --quiet origin
-        sh scripts/audit-advisories.sh --release || status=$?
+        sh scripts/audit-advisories.sh --release || worse $?
       fi
       exit "$status"
 
