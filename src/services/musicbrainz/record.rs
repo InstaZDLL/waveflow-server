@@ -154,7 +154,9 @@ pub(super) async fn settle(
     let decided = match before {
         _ if state != AlbumDecisionState::Applied => Decided::default(),
         // Extended to the tracks now there: the decision is the one it was.
-        Some(before) if before.state == AlbumDecisionState::Applied => before.decided.clone(),
+        Some(before) if own && before.state == AlbumDecisionState::Applied => {
+            before.decided.clone()
+        }
         _ => Decided {
             by: asked_by.filter(|_| own),
             at: Some(now_ms()),

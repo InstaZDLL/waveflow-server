@@ -460,6 +460,36 @@ async fn a_merged_release_is_still_the_albums_own() {
     assert_eq!(by, Some(held.shelf.owner.to_string()));
 }
 
+/// Another release the files come to name is applied by the server's setting,
+/// not by whoever accepted the one before.
+#[tokio::test]
+async fn another_release_is_not_the_decision_of_who_accepted_the_first() {
+    let mut held = Crate::new(false).await;
+    held.accept().await;
+    let mut second = release(2, "Nevermind", "Nirvana", &TITLES);
+    for track in second["media"][0]["tracks"].as_array_mut().unwrap() {
+        track["length"] = serde_json::json!(100);
+    }
+    held.shelf.catalogue.knows(second);
+    held.shelf
+        .restart(|config| config.musicbrainz.auto_apply = true)
+        .await;
+    sqlx::query("UPDATE track SET musicbrainz_release_id = ?")
+        .bind(mbid(2))
+        .execute(held.shelf.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().id, mbid(2));
+    let by: Option<String> =
+        sqlx::query_scalar("SELECT decided_by FROM musicbrainz_album_decision")
+            .fetch_one(held.shelf.state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(by, None);
+}
+
 /// The editor shows what the file says beside a correction. A year a match
 /// filled is not that.
 #[tokio::test]

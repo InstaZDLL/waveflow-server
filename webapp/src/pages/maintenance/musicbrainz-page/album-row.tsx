@@ -34,7 +34,9 @@ export function AlbumRow({
   const reason = album.pending_reason
     ? REASON_LABEL[album.pending_reason]
     : undefined;
-  const fills = release ? wouldFill(release, fields) : [];
+  // Applied to an album whose files left nothing out, a match gave nothing.
+  const gave = album.state !== "applied" || album.filled;
+  const fills = release && gave ? wouldFill(release, fields) : [];
   const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     maximumFractionDigits: 0,

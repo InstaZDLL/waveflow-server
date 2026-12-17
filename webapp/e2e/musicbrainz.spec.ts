@@ -62,7 +62,9 @@ test("accepts an album and takes it back", async ({ page }) => {
   await page.getByRole("button", { name: "Undo: First Record" }).click();
   expect(enrichment.writes).toHaveLength(1);
   await page
-    .getByRole("button", { name: /Confirm — Undo: First Record/ })
+    .getByRole("button", {
+      name: /Click again to confirm — Undo: First Record/,
+    })
     .click();
   await expect(page.getByText("No album here.")).toBeVisible();
   expect(enrichment.writes).toEqual([
@@ -168,10 +170,14 @@ test("says what the server refused", async ({ page }) => {
   ] as const) {
     enrichment.refuseNext = { status, code };
     await accept.click();
-    await expect(page.getByRole("alert")).toContainText(words);
+    await expect(
+      page.locator(".musicbrainz-page").getByRole("alert"),
+    ).toContainText(words);
   }
   await accept.click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.locator(".musicbrainz-page").getByRole("alert"),
+  ).toHaveCount(0);
 });
 
 /**

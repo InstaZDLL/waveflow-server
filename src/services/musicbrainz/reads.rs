@@ -60,6 +60,9 @@ impl DomainServices {
             } = count;
         }
         let engine = &self.enrichment_engine;
+        // Before the pass is read: one that begins in between is then said to be
+        // queued, running or both, and never neither.
+        let queued = engine.queued();
         let pass = *engine.pass();
         let fields = engine.0.fields;
         Ok(EnrichmentStatus {
@@ -76,7 +79,7 @@ impl DomainServices {
             .collect(),
             auto_apply: engine.0.auto_apply,
             running: pass.started_at.is_some(),
-            queued: engine.queued(),
+            queued,
             pass_started_at: pass.started_at,
             unreachable: pass.unreachable,
             albums,
@@ -113,7 +116,7 @@ impl DomainServices {
         library_id: Uuid,
         enabled: bool,
     ) -> Result<EnrichmentStatus, ServiceError> {
-        let (status, enrolled) = {
+        let (mut status, enrolled) = {
             let writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&writer).await?;
             curated_library(&mut tx, user_id, library_id).await?;
@@ -160,9 +163,15 @@ impl DomainServices {
             (status, changed && enabled)
         };
         if enrolled {
-            self.enrichment_engine.ask();
+            self.ask_for_pass(&mut status);
         }
         Ok(status)
+    }
+
+    /// Wakes the pass, and says so in a status read before it was.
+    pub(super) fn ask_for_pass(&self, status: &mut EnrichmentStatus) {
+        self.enrichment_engine.ask();
+        status.queued = true;
     }
 
     /// Asks for a pass. Refused while nothing would be asked about this

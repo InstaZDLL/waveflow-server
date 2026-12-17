@@ -308,6 +308,7 @@ async fn accepting_every_confident_album_is_the_passes_work() {
     let (status, answer) = shelf.accept_all(library).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(answer["albums"]["accepting"], 2);
+    assert_eq!(answer["queued"], true);
     assert_eq!(answer["albums"]["confident"], 2);
     assert_eq!(shelf.genres("Nevermind").await, [None]);
     assert!(shelf.decision(library, "Bleach").await.accepting);

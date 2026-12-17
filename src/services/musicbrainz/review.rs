@@ -164,7 +164,8 @@ impl DomainServices {
     /// Accepts every confident album of the library. Each is looked up again by
     /// the background pass, ahead of the albums not compared yet, and applied
     /// if MusicBrainz still leaves no doubt. Answers at once, with how many now
-    /// wait in the status.
+    /// wait in the status. What was accepted stands, like any decision taken,
+    /// if whoever took it is no longer a manager by the time it is applied.
     pub async fn accept_confident_albums(
         &self,
         user_id: Uuid,
@@ -172,7 +173,7 @@ impl DomainServices {
     ) -> Result<EnrichmentStatus, ReviewError> {
         let services = self.clone();
         detached(async move {
-            let status = {
+            let mut status = {
                 let writer = services.db.writer_guard().await;
                 let mut tx = services.db.begin_write(&writer).await?;
                 curated_library(&mut tx, user_id, library_id).await?;
@@ -191,7 +192,7 @@ impl DomainServices {
                 tx.commit().await?;
                 status
             };
-            services.enrichment_engine.ask();
+            services.ask_for_pass(&mut status);
             Ok(status)
         })
         .await
