@@ -150,11 +150,15 @@ impl DomainServices {
             None => limit,
         };
         let answer = self
-            .ask_catalogue(user_id, move |musicbrainz| async move {
-                musicbrainz
-                    .search_releases(&title, artist.as_deref(), asked)
-                    .await
-            })
+            .ask_catalogue(
+                user_id,
+                CATALOGUE_SEARCH_BUDGET,
+                move |musicbrainz| async move {
+                    musicbrainz
+                        .search_releases(&title, artist.as_deref(), asked)
+                        .await
+                },
+            )
             .await?;
         let found = match answer {
             Ok(found) => found,
@@ -196,9 +200,11 @@ impl DomainServices {
         self.require_catalogue_reader(user_id).await?;
         let mbid = release_mbid.to_string();
         let answer = self
-            .ask_catalogue(user_id, move |musicbrainz| async move {
-                musicbrainz.release(&mbid).await
-            })
+            .ask_catalogue(
+                user_id,
+                CATALOGUE_SEARCH_BUDGET,
+                move |musicbrainz| async move { musicbrainz.release(&mbid).await },
+            )
             .await?;
         let release = match answer {
             Ok(Some(release)) => release,
@@ -236,7 +242,12 @@ impl DomainServices {
 
     /// Puts one question to MusicBrainz for `user_id`, after the account's
     /// question before it, and answers what MusicBrainz said, or
-    /// [`JobError::CatalogueUnavailable`] past the budget.
+    /// [`JobError::CatalogueUnavailable`] past `budget`.
+    ///
+    /// Every question one account asks takes the same turn, whatever it is for:
+    /// a search of the catalogue, or a match it accepts (RFC-032). So an account
+    /// asking a hundred at once holds one place in the pacer's queue, not a
+    /// hundred.
     ///
     /// The account's turn is waited for here, where giving up costs nothing.
     /// The question itself then runs in a task of its own, holding that turn
@@ -244,9 +255,10 @@ impl DomainServices {
     /// takes one back, so a question dropped with its request would leave a
     /// turn unused, and an account opening and closing requests would push
     /// every other caller as far away as it liked.
-    async fn ask_catalogue<T, Asked>(
+    pub(in crate::services) async fn ask_catalogue<T, Asked>(
         &self,
         user_id: Uuid,
+        budget: std::time::Duration,
         question: impl FnOnce(crate::remote::musicbrainz::MusicBrainz) -> Asked + Send + 'static,
     ) -> Result<Result<T, MusicBrainzError>, JobError>
     where
@@ -263,7 +275,7 @@ impl DomainServices {
             })
             .await
         };
-        match tokio::time::timeout(CATALOGUE_SEARCH_BUDGET, asked).await {
+        match tokio::time::timeout(budget, asked).await {
             Ok(Ok(answer)) => Ok(answer),
             // Past the budget, or a task that did not end as one should.
             Ok(Err(_)) | Err(_) => Err(JobError::CatalogueUnavailable),

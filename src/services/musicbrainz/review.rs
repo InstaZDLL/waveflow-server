@@ -86,17 +86,17 @@ impl DomainServices {
         if own != release_id {
             return Err(ReviewError::Moved);
         }
-        // Bounded as a job's approval is: past it the caller is told so, and
-        // nothing is applied after they were. And in a task of its own, for the
-        // reason `edition_from_musicbrainz` gives: the pacer never takes a turn
-        // back, so a lookup given up on has to run to its end.
-        let musicbrainz = self.musicbrainz();
+        // One at a time for an account, like its searches of the catalogue, and
+        // bounded as a job's approval is: past it the caller is told so, and
+        // nothing is applied after they were.
         let wanted = own.clone();
-        let asked = tokio::spawn(async move { musicbrainz.release(&wanted).await });
-        let asked = tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, asked)
+        let asked = self
+            .ask_catalogue(
+                user_id,
+                APPROVAL_LOOKUP_BUDGET,
+                move |musicbrainz| async move { musicbrainz.release(&wanted).await },
+            )
             .await
-            .ok()
-            .and_then(Result::ok)
             .unwrap_or(Err(MusicBrainzError::Unreached));
         let release = match asked {
             Ok(release) => release.ok_or(ReviewError::Unfit)?,

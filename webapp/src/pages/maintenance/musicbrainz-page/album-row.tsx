@@ -142,6 +142,8 @@ export function AlbumRow({
         ) : null}
         {acts.includes("undo") ? (
           <Armed
+            // Armed for this release: another one starts unarmed.
+            key={release?.id}
             label="mb.undo"
             title={album.title}
             busy={busy}

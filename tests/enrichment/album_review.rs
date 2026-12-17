@@ -440,6 +440,36 @@ async fn a_merged_release_the_files_name_is_accepted_as_theirs() {
     assert_eq!(album["named_by_files"], true);
 }
 
+/// One account takes one place in the queue everybody shares, however many
+/// albums it accepts at once.
+#[tokio::test]
+async fn an_account_accepts_one_album_at_a_time() {
+    let shelf = instance(true, false).await;
+    for (n, title) in [(1, "Nevermind"), (2, "Bleach")] {
+        shelf.catalogue.knows(release(n, title, "Nirvana", TITLES));
+    }
+    let library = shelf
+        .library("shelf", &[nevermind(), titled("Bleach")])
+        .await;
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    shelf.catalogue.asked();
+    shelf.catalogue.close();
+    let token = shelf.token.clone();
+    let first = shelf.act(&token, library, "Nevermind", "accept");
+    let second = shelf.act(&token, library, "Bleach", "accept");
+    let watching = async {
+        shelf.catalogue.wait_until_asked().await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = shelf.catalogue.asked();
+        shelf.catalogue.open();
+        asked
+    };
+    let (first, second, asked) = tokio::join!(first, second, watching);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((first.0, second.0), (StatusCode::OK, StatusCode::OK));
+}
+
 /// Accepted together, the confident albums are applied by the pass, before the
 /// ones it has never seen; a doubtful one is not, nor one that is no longer
 /// sure by the time its turn comes.
