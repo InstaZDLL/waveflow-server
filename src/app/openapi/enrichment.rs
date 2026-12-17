@@ -13,6 +13,11 @@ use crate::{api, services};
         api::set_enrichment,
         api::run_enrichment,
         api::enrichment_albums,
+        api::accept_confident_albums,
+        api::accept_enrichment_album,
+        api::reject_enrichment_album,
+        api::undo_enrichment_album,
+        api::retry_enrichment_album,
     ),
     components(schemas(
         api::SetEnrichmentRequest,

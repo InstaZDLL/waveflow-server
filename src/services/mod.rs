@@ -368,7 +368,7 @@ pub use lyrics_uploads::{LyricsFile, MAX_UPLOAD_BYTES as MAX_LYRICS_UPLOAD_BYTES
 pub use mixes::{Mix, MixQuery, MixSummary, DEFAULT_MIX_SIZE, MAX_MIX_SIZE};
 pub use musicbrainz::{
     AlbumDecisionState, EnrichmentAlbum, EnrichmentAlbumCounts, EnrichmentPass, EnrichmentRelease,
-    EnrichmentStatus,
+    EnrichmentStatus, ReviewError,
 };
 pub use podcasts::{
     EpisodeBookmark, PodcastChannelItem, PodcastEpisodeItem, PodcastFailure, PodcastOverview,

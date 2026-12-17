@@ -239,6 +239,26 @@ pub fn router(state: AppState) -> Router {
             get(enrichment_albums),
         )
         .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums/accept-confident",
+            post(accept_confident_albums),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept",
+            post(accept_enrichment_album),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/reject",
+            post(reject_enrichment_album),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/undo",
+            post(undo_enrichment_album),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/retry",
+            post(retry_enrichment_album),
+        )
+        .route(
             "/api/v2/tracks/{track_id}/spectrogram",
             get(track_spectrogram),
         )

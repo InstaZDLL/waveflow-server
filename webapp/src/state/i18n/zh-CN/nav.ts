@@ -37,6 +37,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.missing": "缺失文件",
   "nav.maintenance": "维护",
   "nav.requests": "请求",
+  "nav.musicbrainz": "MusicBrainz",
   "nav.stats": "统计",
   "nav.podcasts": "播客",
   "notFound.title": "这里一片寂静",

@@ -236,7 +236,7 @@ frozen into the job, where the worker reads it.
 MusicBrainz asks; each bounded by `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS`
 (15).
 
-## Comparing a library's albums: MusicBrainz
+## Completing a library's albums: MusicBrainz
 
 **Off by default, twice.** The operator sets `WAVEFLOW_MUSICBRAINZ`
 ([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)), and then an
@@ -246,8 +246,8 @@ this.
 
 **When.** On its own, in the background: at boot, after a scan, when a library
 is enrolled, and when an owner or a manager asks. It goes through every album of
-the enrolled libraries, once each, then again when the album changes or thirty
-days after nothing was found.
+the enrolled libraries, once each, then again when the album changes, when its
+match is accepted, or thirty days after nothing was found.
 
 **What.** With no credential:
 
@@ -267,8 +267,9 @@ left, and their answer is thrown away.
 
 **Kept.** For each album, the release it was matched with — identifiers, title,
 artist, dates, country, number of tracks, genres — with a score, and the
-recording each track was paired with. Read by the library's owner and managers
-only, and deleted with the album.
+recording each track was paired with, and who accepted or refused it. Read by the
+library's owner and managers only, and deleted with the album. What an accepted
+match fills, genres and dates, shows to every member like a tag would.
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 

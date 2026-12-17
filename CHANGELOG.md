@@ -112,21 +112,25 @@ that a granted worker could fetch and deliver, and whether such a worker
 called the server in the last five minutes. A client offers to ask where a
 kind is listed.
 
-**Five settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
+**Six settings are new.** `WAVEFLOW_RADIO_DIRECTORY`, off by default, lets the
 server browse radio-browser.info for its members. `WAVEFLOW_WORKERS`, off by
 default, mounts the routes a worker calls; the registry is kept either way.
-`WAVEFLOW_MUSICBRAINZ`, `WAVEFLOW_MUSICBRAINZ_FIELDS` and
+`WAVEFLOW_MUSICBRAINZ`, `WAVEFLOW_MUSICBRAINZ_FIELDS`,
+`WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` and
 `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` govern the MusicBrainz enrichment,
 off by default.
 
-**A library's albums can be compared with MusicBrainz** (RFC-032, its second
-step), and nothing is filled in yet. With `WAVEFLOW_MUSICBRAINZ` on, an owner or
-a manager enrols a library with `PATCH
-/api/v2/libraries/{library_id}/enrichment`, and a background pass finds the
-release each album is, at one request every 1.1 seconds. `GET` on the same path
-says how far it got, `GET …/enrichment/albums` lists what it found, and `POST
-…/enrichment/run` asks for a pass. An enrolled library sends its album titles
-and artist names to `musicbrainz.org`; the privacy guide has the detail.
+**A library's albums can be completed from MusicBrainz** (RFC-032, its second and
+third steps). With `WAVEFLOW_MUSICBRAINZ` on, an owner or a manager enrols a
+library in Maintenance › MusicBrainz, and a background pass finds the release
+each album is, at one request every 1.1 seconds. The matches wait there, the sure
+ones apart: accepting one gives the album the genres, the year and the original
+release date its files leave out. A tag and a correction always win over what was
+filled, no file is written, and a match can be undone whole. Nothing is applied
+without being accepted unless `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` is on. Covers and
+credits are for later steps. An enrolled library sends its album titles and
+artist names to `musicbrainz.org`; the privacy guide has the detail, and the API
+guide the routes.
 
 ### Security
 

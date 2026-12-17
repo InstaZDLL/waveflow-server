@@ -91,6 +91,15 @@ pub enum ApiError {
     /// The MusicBrainz enrichment asked for where a switch is off: the
     /// operator's, or the library's own (RFC-032 decision 2). Nothing is sent.
     EnrichmentOff,
+    /// The album has no match the act applies to: nothing to accept, to refuse
+    /// or to take back (RFC-032 decision 10).
+    EnrichmentNotWaiting,
+    /// The album, its match or its library changed while MusicBrainz was being
+    /// asked. Nothing was written.
+    EnrichmentMoved,
+    /// The release is gone from MusicBrainz, or none of the album's tracks is
+    /// on it any more. Nothing was written.
+    EnrichmentUnfit,
     /// A job operation refused for a reason of its own (RFC-033 decisions 4
     /// and 5), each with its own code so a worker or a client can act on it.
     Job(JobRefusal),
@@ -252,6 +261,21 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 "enrichment_off",
                 "The MusicBrainz enrichment is off for this server or this library",
+            ),
+            Self::EnrichmentNotWaiting => (
+                StatusCode::CONFLICT,
+                "enrichment_not_waiting",
+                "This album has no match this applies to",
+            ),
+            Self::EnrichmentMoved => (
+                StatusCode::CONFLICT,
+                "enrichment_moved",
+                "The album changed while MusicBrainz was being asked; read it again",
+            ),
+            Self::EnrichmentUnfit => (
+                StatusCode::CONFLICT,
+                "enrichment_unfit",
+                "MusicBrainz no longer has this release, or none of the album's tracks is on it",
             ),
             Self::DirectoryUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,

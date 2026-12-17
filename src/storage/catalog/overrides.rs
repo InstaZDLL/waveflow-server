@@ -4,7 +4,10 @@
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
-use super::apply::{upsert_artist, upsert_genre};
+use super::{
+    apply::{upsert_artist, upsert_genre},
+    fills::unmark_track_genres,
+};
 
 /// The display string a correction implies, or the file's when there is none.
 ///
@@ -106,6 +109,9 @@ pub(crate) async fn apply_track_override_lists(
             .bind(track_id.to_string())
             .execute(&mut **tx)
             .await?;
+        if track_id.is_nil() {
+            unmark_track_genres(tx, track_id).await?;
+        }
         for name in names {
             let genre_id = upsert_genre(tx, library_id, name, now).await?;
             // A correction may repeat a genre as the tags may: one row.

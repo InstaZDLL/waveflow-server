@@ -1,10 +1,11 @@
 //! Completing the library from MusicBrainz (RFC-032): the client every caller
-//! shares, and the pass that compares each album with a release.
+//! shares, the pass that compares each album with a release, and what a
+//! library's owner and managers decide of it.
 //!
-//! **A preview.** The second step of the RFC records what the engine would
-//! say of every album, and writes nothing a member sees: no genre, no date,
-//! no cover. Its decisions are read by a library's owner and managers, and
-//! are what a hand-checked sample is taken from before anything is applied.
+//! **Nothing is filled in without being accepted**, unless the operator set
+//! `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`. A match then gives an album the genres
+//! and the dates its files leave empty, and can be taken back whole: the rule
+//! of what shows, and of what is left alone, is in `storage::catalog::fills`.
 //!
 //! **Two switches, read where they matter.** The operator's
 //! `WAVEFLOW_MUSICBRAINZ` allows the engine on the instance, and an owner or a
@@ -15,8 +16,8 @@
 //!
 //! **The parts that decide are the core's** (decision 1). `album` reads a
 //! local album as the matcher takes it, `pass` asks
-//! `waveflow_core::enrichment::resolve` and records what it answers, and no
-//! threshold is written here.
+//! `waveflow_core::enrichment::resolve`, `record` writes what comes of it,
+//! `review` is what people decide, and no threshold is written here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,8 +34,11 @@ use crate::remote::musicbrainz::MusicBrainz;
 mod album;
 mod pass;
 mod reads;
+mod record;
+mod review;
 
 pub use pass::EnrichmentPass;
+pub use review::ReviewError;
 
 /// Where an album stands with MusicBrainz (decision 8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -89,6 +93,9 @@ pub struct EnrichmentStatus {
     /// The fields the operator lets a match fill, of `genres`, `dates`,
     /// `covers` and `credits`.
     pub fields: Vec<&'static str>,
+    /// Whether a match that leaves no doubt is applied without asking
+    /// (`WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`).
+    pub auto_apply: bool,
     /// Whether a pass is comparing albums. There is one for the whole server,
     /// so they may be another library's.
     pub running: bool,
@@ -111,6 +118,9 @@ pub struct EnrichmentAlbumCounts {
     pub undecided: i64,
     pub applied: i64,
     pub confident: i64,
+    /// Of the `confident` ones, those accepted together whose turn has not
+    /// come yet.
+    pub accepting: i64,
     pub pending: i64,
     pub rejected: i64,
     pub no_match: i64,
@@ -127,8 +137,10 @@ pub struct EnrichmentAlbum {
     /// The album's available tracks.
     pub track_count: i64,
     pub state: AlbumDecisionState,
-    /// `no_longer_confident` when the album was confident, changed, and now
-    /// waits for someone; `null` otherwise.
+    /// Why an album that could have been sure waits for someone:
+    /// `no_longer_confident` when it was confident or applied and no longer
+    /// is, `dated_earlier` when its files date it from before the record came
+    /// out, which is often another record of the same title. `null` otherwise.
     pub pending_reason: Option<String>,
     /// How well the album and the release agree, from 0 to 1; `null` without a
     /// match.
@@ -140,6 +152,16 @@ pub struct EnrichmentAlbum {
     pub named_by_files: bool,
     /// `null` when nothing was found.
     pub release: Option<EnrichmentRelease>,
+    /// Whether a match has filled something of the album, so that it can be
+    /// taken back. It can be so in any state, of an earlier match than
+    /// `release`.
+    pub filled: bool,
+    /// Whether it was accepted with the library's other confident albums, and
+    /// waits for its turn.
+    pub accepting: bool,
+    /// When someone accepted or refused it, or the server applied it; `null`
+    /// while nobody has.
+    pub decided_at: Option<i64>,
     /// When the album was last compared.
     pub compared_at: i64,
     /// Whether the album has changed since, in something the comparison reads.
@@ -175,6 +197,8 @@ struct EnrichmentInner {
     /// external workers, and its being there allows no pass.
     available: bool,
     fields: MusicBrainzFields,
+    /// `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`.
+    auto_apply: bool,
     /// Moves when a pass is asked for. A count rather than a notification, so
     /// a pass already running can see that it was asked again, and a request
     /// it has honoured does not start another.
@@ -216,6 +240,7 @@ impl EnrichmentRuntime {
         Self(Arc::new(EnrichmentInner {
             available: settings.enabled,
             fields: settings.fields,
+            auto_apply: settings.auto_apply,
             asked: watch::Sender::new(0),
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),

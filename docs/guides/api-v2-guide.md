@@ -1861,42 +1861,66 @@ The Subsonic `changePassword` method is **not** this route and still requires
 an administrator. It is part of the frozen v2.0-beta contract, and the native
 surface is where a new rule belongs.
 
-### Comparing albums with MusicBrainz
+### Completing albums from MusicBrainz
 
 With `WAVEFLOW_MUSICBRAINZ` on, the server compares the albums of the libraries
 enrolled for it with MusicBrainz
-([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). It records what
-it finds and **fills nothing yet**: no field of an album or of a track changes.
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)), and fills what
+the files leave empty once a match is accepted: the genres of the tracks, the
+year of the album and of the tracks, and the album's `original_release_date`.
 These routes are for a library's owner and managers; anyone else is answered
 **404**, an administrator who is not one of them included.
 
 | Route | What it does |
 |---|---|
-| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; whether a pass is `running`, and since when; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
+| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; `auto_apply`, whether a sure match is applied without asking; whether a pass is `running`, and since when; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
 | `PATCH /api/v2/libraries/{library_id}/enrichment` | `{"enabled": true}` enrols the library and starts a pass; `false` takes it out, which is always allowed. Answers the status |
 | `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
 | `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |
+| `POST …/enrichment/albums/{album_id}/accept` | looks the release up again and fills the album from it, whatever its score. Answers the album |
+| `POST …/enrichment/albums/{album_id}/reject` | refuses the release, which no pass proposes again. Answers the album |
+| `POST …/enrichment/albums/{album_id}/undo` | empties what a match filled, and refuses the release. Answers the album |
+| `POST …/enrichment/albums/{album_id}/retry` | forgets the decision, undoing it first, and asks for a pass to look again, **202** |
+| `POST …/enrichment/albums/accept-confident` | accepts every `confident` album, **202** with the status. The pass applies them one after another, looking each up again: `albums.accepting` says how many are left |
 
-Enrolling while the operator's switch is off, and asking for a pass while either
-is, answer **409** `enrichment_off`.
+Enrolling while the operator's switch is off, and asking for a pass, accepting or
+retrying while either is, answer **409** `enrichment_off`; refusing and undoing
+work with both off, since they ask nothing of MusicBrainz. The other refusals,
+each a **409** that wrote nothing, are `enrichment_not_waiting` when the album
+has no match the act applies to, `enrichment_moved` when it changed while
+MusicBrainz was being asked, and `enrichment_unfit` when the release is gone from
+MusicBrainz or has none of the album's tracks any more. Accepting answers **503**
+when MusicBrainz does not. Turning the library's switch off forgets the albums
+accepted together whose turn had not come.
+
+**A fill never replaces a value.** What shows is the correction, else the file's
+tag, else the fill. A tag that appears later takes the field, a correction that
+is removed gives the fill back, and undoing leaves both alone: it empties only
+what still shows the fill. The tracks and the album that changed are announced as
+`upsert` events on the library's feed, with no origin device.
 
 An album's `state` is `confident` when the evidence leaves no doubt, `pending`
 when the release is plausible and for someone to judge, and `no_match`, with no
-`release`, when nothing was worth proposing. `applied` and `rejected` are for the
-version that applies, and no album has them yet. `score` goes from 0 to 1;
+`release`, when nothing was worth proposing. It is `applied` once its release was
+accepted, by someone or by the server, and `rejected` once that was refused or
+undone; `decided_at` says when. `filled` says a match has given something to the
+album, so that it can be undone, whatever its state: an album that stops fitting
+its release waits again with what it was given. `score` goes from 0 to 1;
 `paired_tracks` of the album's `track_count` are matched with one of the
 `release`'s `track_count`. `named_by_files` says the files carry the release's
 identifier: it was then looked up rather than searched for, and is confident as
-soon as every track pairs. `pending_reason` is `no_longer_confident` when an
-album that was confident changed and now waits for someone. `outdated` says the
+soon as every track pairs. `pending_reason` says why an album that could have been
+sure waits: `no_longer_confident` when it was confident or applied and changed,
+`dated_earlier` when its files date it from before the record came out, which is
+often another record of the same title. `outdated` says the
 album changed after it was compared, at `compared_at`: until a pass compares it
 again, `state`, `pending_reason`, `score`, `named_by_files` and `release` are
 about the album as it was, beside a title and a `track_count` that are today's.
 
 In `release`, `date` is when that edition came out and `original_release_date`
-when the record first did, which is the date a match would fill, or the
+when the record first did, which is the date a match fills, or the
 edition's again when MusicBrainz does not know the first; `genres` are the
-three at most it would fill. Its page is
+three at most it fills. Its page is
 `https://musicbrainz.org/release/{id}`.
 
 ### External workers
@@ -2339,7 +2363,10 @@ Native JSON errors use:
 | 409 | `worker_attempt_ended` | A worker's attempt no longer holds its job: drop the job, and claim again. |
 | 409 | `worker_hello_required` | Say `hello` under the current worker token before claiming. |
 | 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
-| 409 | `enrichment_off` | Comparing albums with MusicBrainz is off, for the server or for this library: nothing was asked. Read the status to see which. |
+| 409 | `enrichment_off` | Completing albums from MusicBrainz is off, for the server or for this library: nothing was asked. Read the status to see which. |
+| 409 | `enrichment_not_waiting` | The album has no match to accept, to refuse or to undo. Read it again. |
+| 409 | `enrichment_moved` | The album, its match or its library changed while MusicBrainz was being asked. Nothing was written. |
+| 409 | `enrichment_unfit` | MusicBrainz no longer has the release, or none of the album's tracks is on it. Nothing was written; `retry` looks for another. |
 | 412 | `queue_revision_moved` | `PUT /api/v2/queue` named a revision the queue has moved past: nothing was written. Read the queue again and decide what to write. |
 | 412 | `worker_grant_moved` | `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` named a grant that is no longer the library's: nothing was written. Read the worker again and make the change on what it is granted now. |
 | 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |

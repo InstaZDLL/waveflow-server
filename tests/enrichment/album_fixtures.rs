@@ -166,10 +166,18 @@ pub(super) struct Record<'a> {
 /// An instance whose operator set `WAVEFLOW_MUSICBRAINZ` to `enrichment` and
 /// `WAVEFLOW_WORKERS` to `workers`, on the fake MusicBrainz.
 pub(super) async fn instance(enrichment: bool, workers: bool) -> Shelf {
+    instance_set(|config| {
+        config.musicbrainz.enabled = enrichment;
+        config.workers.enabled = workers;
+    })
+    .await
+}
+
+/// The same with the settings `set` writes.
+pub(super) async fn instance_set(set: impl FnOnce(&mut waveflow_server::Config)) -> Shelf {
     let temp = tempfile::tempdir().unwrap();
     let mut config = waveflow_server::Config::for_data_dir(temp.path().join("data"));
-    config.musicbrainz.enabled = enrichment;
-    config.workers.enabled = workers;
+    set(&mut config);
     let state = waveflow_server::initialize(&config).await.unwrap();
     let catalogue = Catalogue {
         releases: Arc::default(),

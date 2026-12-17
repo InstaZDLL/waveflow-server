@@ -2,6 +2,7 @@
 
 use super::album::{Album, TrackRow};
 use super::pass::{due, Ask, Outage, Recorded, Turn, TurnError, NO_MATCH_RETRY_MS};
+use super::record::{outcome, whole_date, Decided, Known, Outcome};
 use super::{AlbumDecisionState, EnrichmentRuntime};
 use crate::config::MusicBrainzSettings;
 
@@ -139,8 +140,10 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
         release_id: release.map(str::to_owned),
         compared_at,
         updated_at: compared_at,
+        decided: Decided::default(),
+        accept_asked_by: None,
     };
-    assert_eq!(due("same", None, None, now), Some(Ask::Anew));
+    assert_eq!(due("same", None, None, false, now), Some(Ask::Anew));
 
     // Settled while it reads the same, however old.
     for state in [
@@ -150,30 +153,154 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
         AlbumDecisionState::Rejected,
     ] {
         let old = recorded(state, Some(RELEASE), 0);
-        assert_eq!(due("same", None, Some(&old), now), None, "{state:?}");
+        assert_eq!(due("same", None, Some(&old), false, now), None, "{state:?}");
     }
     let no_match = |at| recorded(AlbumDecisionState::NoMatch, None, at);
     let fresh = no_match(now - NO_MATCH_RETRY_MS + 1);
-    assert_eq!(due("same", None, Some(&fresh), now), None);
+    assert_eq!(due("same", None, Some(&fresh), false, now), None);
     let stale = no_match(now - NO_MATCH_RETRY_MS);
-    assert_eq!(due("same", None, Some(&stale), now), Some(Ask::Anew));
-    assert_eq!(due("moved", None, Some(&fresh), now), Some(Ask::Anew));
+    assert_eq!(due("same", None, Some(&stale), false, now), Some(Ask::Anew));
+    assert_eq!(
+        due("moved", None, Some(&fresh), false, now),
+        Some(Ask::Anew)
+    );
 
     // A confident album that moved is held to its own release, unless its
     // files now name another.
     let confident = recorded(AlbumDecisionState::Confident, Some(RELEASE), now);
     let own = Some(Ask::StillFits(RELEASE.into()));
-    assert_eq!(due("moved", None, Some(&confident), now), own);
-    assert_eq!(due("moved", Some(RELEASE), Some(&confident), now), own);
+    assert_eq!(due("moved", None, Some(&confident), false, now), own);
     assert_eq!(
-        due("moved", Some(OTHER), Some(&confident), now),
+        due("moved", Some(RELEASE), Some(&confident), false, now),
+        own
+    );
+    assert_eq!(
+        due("moved", Some(OTHER), Some(&confident), false, now),
         Some(Ask::Anew)
     );
     let pending = recorded(AlbumDecisionState::Pending, Some(RELEASE), now);
-    assert_eq!(due("moved", None, Some(&pending), now), Some(Ask::Anew));
-    // Left to the step that applies.
+    assert_eq!(
+        due("moved", None, Some(&pending), false, now),
+        Some(Ask::Anew)
+    );
+    // An applied one too, so that what it filled reaches its new tracks.
     let applied = recorded(AlbumDecisionState::Applied, Some(RELEASE), now);
-    assert_eq!(due("moved", None, Some(&applied), now), None);
+    assert_eq!(due("moved", None, Some(&applied), false, now), own);
+
+    // A confident one is due as it stands when it is to be applied: by the
+    // operator's setting, or because a manager accepted it. Nothing else is.
+    assert_eq!(due("same", None, Some(&confident), true, now), own);
+    let accepted = Recorded {
+        accept_asked_by: Some("manager".into()),
+        ..confident.clone()
+    };
+    assert_eq!(due("same", None, Some(&accepted), false, now), own);
+    for settled in [&pending, &applied, &fresh] {
+        assert_eq!(due("same", None, Some(settled), true, now), None);
+    }
+}
+
+#[test]
+fn what_is_recorded_depends_on_what_was_decided_before() {
+    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending, Rejected};
+    let lost = Some("no_longer_confident");
+    let dated = Some("dated_earlier");
+    let known = |before| Known {
+        before,
+        ..Known::default()
+    };
+    let own = |before| Known {
+        own: true,
+        ..known(Some(before))
+    };
+    // Nothing decided before: the core's word, unless the files are older than
+    // the record, and applied only where that was asked for.
+    for state in [Confident, Pending, NoMatch] {
+        assert_eq!(outcome(state, known(None)), Outcome::Record(state, None));
+    }
+    let apply = Known {
+        apply: true,
+        ..known(None)
+    };
+    assert_eq!(outcome(Confident, apply), Outcome::Record(Applied, None));
+    assert_eq!(outcome(Pending, apply), Outcome::Record(Pending, None));
+    let earlier = Known {
+        earlier: true,
+        ..apply
+    };
+    assert_eq!(outcome(Confident, earlier), Outcome::Record(Pending, dated));
+
+    // An applied album stays so with its own release, over an old doubt too,
+    // and waits for someone with another.
+    let extended = Known {
+        earlier: true,
+        ..own(Applied)
+    };
+    assert_eq!(outcome(Confident, extended), Outcome::Record(Applied, None));
+    assert_eq!(
+        outcome(Confident, known(Some(Applied))),
+        Outcome::Record(Confident, None)
+    );
+    for before in [Applied, Confident] {
+        assert_eq!(
+            outcome(Pending, own(before)),
+            Outcome::Record(Pending, lost)
+        );
+    }
+    assert_eq!(
+        outcome(Pending, own(Pending)),
+        Outcome::Record(Pending, None)
+    );
+
+    // Nothing found does not orphan what was filled.
+    let filled = Known {
+        filled: true,
+        ..known(Some(Pending))
+    };
+    assert_eq!(outcome(NoMatch, filled), Outcome::Keep(Pending, lost));
+    assert_eq!(
+        outcome(NoMatch, known(Some(Applied))),
+        Outcome::Keep(Pending, lost)
+    );
+    assert_eq!(
+        outcome(NoMatch, known(Some(Confident))),
+        Outcome::Record(NoMatch, None)
+    );
+
+    // Refused once, a release is not proposed again, let alone applied.
+    let refused = Known {
+        apply: true,
+        ..own(Rejected)
+    };
+    assert_eq!(outcome(Confident, refused), Outcome::Keep(Rejected, None));
+    assert_eq!(
+        outcome(NoMatch, known(Some(Rejected))),
+        Outcome::Keep(Rejected, None)
+    );
+    assert_eq!(
+        outcome(Pending, known(Some(Rejected))),
+        Outcome::Record(Pending, None)
+    );
+}
+
+#[test]
+fn only_a_whole_date_is_filled() {
+    for date in ["1991", "1991-09", "1991-09-24"] {
+        assert_eq!(whole_date(date), Some(date));
+    }
+    for date in [
+        "",
+        "91",
+        "????-09-24",
+        "1991-",
+        "1991-9",
+        "1991-09-24-01",
+        "1991/09",
+        "0001",
+        "\u{661}\u{669}\u{669}\u{661}",
+    ] {
+        assert_eq!(whole_date(date), None, "{date:?}");
+    }
 }
 
 #[test]

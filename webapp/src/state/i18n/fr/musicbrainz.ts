@@ -1,0 +1,78 @@
+// Completing a library's albums from MusicBrainz (RFC-032).
+import type { TranslationValue } from "..";
+import type { musicbrainz as en } from "../en/musicbrainz";
+
+export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
+  "mb.detail":
+    "Les genres et les dates d’origine absents de vos fichiers, pris dans la sortie qui correspond à chaque album. Vos fichiers ne sont jamais modifiés, et un tag l’emporte toujours.",
+  "mb.notYours":
+    "Seul un propriétaire ou un gestionnaire de cette bibliothèque décide de ce qui est complété.",
+  "mb.enrol": "Comparer cette bibliothèque à MusicBrainz",
+  "mb.enrolDetail":
+    "Le titre et l’artiste de chaque album sont envoyés à musicbrainz.org, à raison d’une requête par seconde. Rien ne l’est sur vous ni sur vos écoutes.",
+  "mb.unavailable":
+    "Désactivé sur ce serveur. Un administrateur l’autorise avec WAVEFLOW_MUSICBRAINZ.",
+  "mb.fillsNothing":
+    "Ce serveur ne remplit ni les genres ni les dates : accepter un album ne change rien pour l’instant.",
+  "mb.autoApply": "Ce serveur applique de lui-même les correspondances sûres.",
+  "mb.filters": "Correspondances",
+  "mb.state.confident": "Sûrs",
+  "mb.state.pending": "À vérifier",
+  "mb.state.applied": "Appliqués",
+  "mb.state.rejected": "Refusés",
+  "mb.state.no_match": "Rien trouvé",
+  "mb.reason.noLongerConfident":
+    "Il a changé, et correspond moins sûrement à cette sortie.",
+  "mb.reason.datedEarlier":
+    "Vos fichiers le datent d’avant la parution de ce disque : il s’agit peut-être d’un autre disque du même titre.",
+  "mb.status.accepting": {
+    one: "{count} album accepté reste à appliquer.",
+    other: "{count} albums acceptés restent à appliquer.",
+  },
+  "mb.status.running": "Comparaison en cours : {done} albums sur {total}.",
+  "mb.status.unreachable":
+    "MusicBrainz n’a pas répondu. Le reste sera demandé plus tard.",
+  "mb.status.asked":
+    "C’est demandé. La comparaison commence dès qu’aucune analyse n’est en cours.",
+  "mb.status.left": {
+    one: "{count} album pas encore comparé.",
+    other: "{count} albums pas encore comparés.",
+  },
+  "mb.status.done": {
+    one: "{count} album comparé.",
+    other: "{count} albums comparés.",
+  },
+  "mb.run": "Comparer maintenant",
+  "mb.acceptAll": "Tout accepter",
+  "mb.confirmAcceptAll": {
+    one: "Confirmer : accepter {count} album",
+    other: "Confirmer : accepter {count} albums",
+  },
+  "mb.empty": "Aucun album ici.",
+  "mb.more": "Plus d’albums",
+  "mb.tracks": { one: "{count} piste", other: "{count} pistes" },
+  "mb.paired": {
+    one: "{paired} piste associée sur {count}",
+    other: "{paired} pistes associées sur {count}",
+  },
+  "mb.openRelease": "Voir « {title} » sur MusicBrainz",
+  "mb.gave": "Ajouté là où il manquait : {facts}",
+  "mb.wouldGive": "Serait ajouté là où il manque : {facts}",
+  "mb.givesNothing": "Rien à compléter depuis cette sortie",
+  "mb.score": "correspondance à {score}",
+  "mb.namedByFiles": "nommée par vos fichiers",
+  "mb.nothingFound": "Rien trouvé sur MusicBrainz",
+  "mb.outdated": "L’album a changé depuis sa comparaison.",
+  "mb.accepting": "Accepté, en attente de son tour",
+  "mb.accept": "Accepter",
+  "mb.reject": "Refuser",
+  "mb.undo": "Annuler",
+  "mb.retry": "Chercher à nouveau",
+  "mb.failed": "L’opération a échoué. Réessayez.",
+  "mb.off": "MusicBrainz est désactivé pour ce serveur ou cette bibliothèque.",
+  "mb.unfit":
+    "MusicBrainz n’a plus cette sortie, ou aucune de ses pistes n’est dans cet album. Cherchez à nouveau pour en trouver une autre.",
+  "mb.unreachable": "MusicBrainz n’a pas répondu. Réessayez dans un instant.",
+  "mb.moved":
+    "Cet album avait changé entre-temps. Le voici tel qu’il est maintenant.",
+};

@@ -10,6 +10,7 @@ use super::{
     credit_decisions,
     credits::{credit_names, with_album_artist_sorts},
     display_of,
+    fills::{genre_as_written, joined, mark_track_fill, scanned_track_fallback, unmark_album_fill},
     identity::{album_artist_display, track_credits, TrackIdentity},
     parse_uuid, record_library_event, track_override_lists, track_pid, write_track_credits,
     LibraryChange,
@@ -290,7 +291,6 @@ impl Database {
         // rather than an empty string: `Some("")` would render as a blank name
         // where `None` renders as none at all.
         let artist_display = display_of(overrides.artists.as_deref(), input.artist.as_deref());
-        let genre_display = display_of(overrides.genres.as_deref(), input.genre.as_deref());
         let artwork_hash = upsert_artwork(tx, input.artwork.as_ref(), now).await?;
         // The credits arrive already split, already paired with their sort
         // forms and already carrying the album-artist fallback — that is the
@@ -327,6 +327,16 @@ impl Database {
         )
         .await?;
         let album_id = album.map(|(id, _)| id);
+        if let Some(id) = album_id {
+            unmark_album_fill(
+                tx,
+                id,
+                input.year.is_some(),
+                input.original_release_date.is_some(),
+                artwork_hash.is_some(),
+            )
+            .await?;
+        }
         // RFC-007 left open whether an album needs its own event or whether a
         // client can derive one from the tracks. It cannot, and the desktop
         // named the case: its incremental mirror skips an album whose
@@ -363,10 +373,41 @@ impl Database {
         let genres = overrides
             .genres
             .clone()
-            .unwrap_or_else(|| split_values(genre_display.as_deref()));
+            .unwrap_or_else(|| split_values(input.genre.as_deref()));
         let mut genre_ids = Vec::with_capacity(genres.len());
         for genre in &genres {
-            genre_ids.push(upsert_genre(tx, library_id, genre, now).await?);
+            genre_ids.push(upsert_genre(tx, library_id, genre, now).await?.to_string());
+        }
+        // Where neither a correction nor the file says anything, what a
+        // MusicBrainz match filled does (RFC-032 decision 6). Written here, in
+        // the scan's own transaction, so a file whose tags changed never shows
+        // without it and no pass has to come and put it back.
+        let fallback = match existing_id {
+            Some(_) => scanned_track_fallback(tx, track_id, album_id).await?,
+            None => None,
+        };
+        let year = input
+            .year
+            .or(fallback.as_ref().and_then(|fallback| fallback.year));
+        let mut genre_display = display_of(overrides.genres.as_deref(), input.genre.as_deref());
+        if let Some(fallback) = &fallback {
+            let mut filled = Vec::new();
+            if overrides.genres.is_none() && genres.is_empty() {
+                for name in fallback.genres.iter().flatten() {
+                    filled.push(genre_as_written(tx, library_id, name, now).await?);
+                }
+            }
+            mark_track_fill(
+                tx,
+                track_id,
+                input.year.is_none() && fallback.year.is_some(),
+                !filled.is_empty(),
+            )
+            .await?;
+            if !filled.is_empty() {
+                genre_display = joined(&filled);
+                genre_ids = filled.into_iter().map(|(id, _)| id).collect();
+            }
         }
 
         sqlx::query(
@@ -414,7 +455,7 @@ impl Database {
         .bind(&input.relative_path).bind(input.file_size).bind(input.modified_at)
         .bind(&input.quick_hash).bind(&input.full_hash).bind(&input.title)
         .bind(input.album.as_deref()).bind(artist_display.as_deref()).bind(genre_display.as_deref())
-        .bind(input.year).bind(input.track_number).bind(input.disc_number).bind(input.duration_ms)
+        .bind(year).bind(input.track_number).bind(input.disc_number).bind(input.duration_ms)
         .bind(input.bitrate).bind(input.sample_rate).bind(input.channels).bind(input.bit_depth)
         .bind(input.codec.as_deref()).bind(input.musical_key.as_deref()).bind(input.tag_rating)
         .bind(input.musicbrainz_recording_id.as_deref())
@@ -507,7 +548,7 @@ impl Database {
                  ON CONFLICT (track_id, genre_id) DO NOTHING",
             )
             .bind(track_id.to_string())
-            .bind(genre_id.to_string())
+            .bind(genre_id)
             .bind(library_id.to_string())
             .execute(&mut **tx)
             .await?;

@@ -22,9 +22,15 @@ pub(super) struct Album {
     /// The one release the files name. Files naming two name none (decision
     /// 5), and so does a tag that is not an identifier.
     pub tagged_release: Option<String>,
+    /// The year its files give the album, not one a match filled. Not part of
+    /// the signature: the matcher does not read it.
+    pub file_year: Option<i64>,
     /// A hash of everything above that the matcher weighs.
     pub signature: String,
 }
+
+/// An album's id, library, title, artist, and the year its files give it.
+type AlbumRow = (String, String, String, Option<String>, Option<i64>);
 
 /// One track's row, in the order the matcher is given them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,8 +96,15 @@ impl Album {
             local,
             track_ids,
             tagged_release,
+            file_year: None,
             signature,
         }
+    }
+
+    /// The track a pair of the core's is about, by the position it was given.
+    pub(super) fn track_id(&self, position: i64) -> Option<&str> {
+        let index = usize::try_from(position).ok()?;
+        self.track_ids.get(index).map(String::as_str)
     }
 }
 
@@ -155,9 +168,11 @@ pub(super) async fn load_albums(
                 release: row.try_get("musicbrainz_release_id")?,
             });
     }
-    let albums: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT al.id, al.library_id, al.title, COALESCE(al.album_artist_name, ar.name) \
+    let albums: Vec<AlbumRow> = sqlx::query_as(
+        "SELECT al.id, al.library_id, al.title, COALESCE(al.album_artist_name, ar.name), \
+           CASE WHEN f.year_in_catalog = 1 THEN NULL ELSE al.year END \
          FROM album al LEFT JOIN artist ar ON ar.id = al.album_artist_id \
+         LEFT JOIN musicbrainz_album_fill f ON f.album_id = al.id \
          WHERE al.id IN (SELECT value FROM json_each(?)) ORDER BY al.created_at, al.id",
     )
     .bind(&ids)
@@ -165,9 +180,12 @@ pub(super) async fn load_albums(
     .await?;
     Ok(albums
         .into_iter()
-        .filter_map(|(id, library_id, title, artist)| {
+        .filter_map(|(id, library_id, title, artist, file_year)| {
             let tracks = tracks.remove(&id)?;
-            Some(Album::new(id, library_id, title, artist, tracks))
+            Some(Album {
+                file_year,
+                ..Album::new(id, library_id, title, artist, tracks)
+            })
         })
         .collect())
 }

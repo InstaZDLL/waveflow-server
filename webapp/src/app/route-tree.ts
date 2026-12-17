@@ -33,6 +33,7 @@ import {
   maintenanceIndexRoute,
   maintenanceRoute,
   missingRoute,
+  musicbrainzRoute,
   qualityRoute,
   requestsRoute,
 } from "./routes/maintenance";
@@ -76,6 +77,7 @@ export const routeTree = rootRoute.addChildren([
       missingRoute,
       qualityRoute,
       requestsRoute,
+      musicbrainzRoute,
     ]),
     legacyAttentionRoute,
     legacyMissingRoute,

@@ -1,0 +1,402 @@
+//! Writing what was decided of an album (RFC-032 decisions 4 to 6): the
+//! decision, the recordings paired with its tracks, and what a match fills.
+//!
+//! Everything here runs inside the caller's transaction, under the writer
+//! gate, once the caller has seen that the album is still the one it asked
+//! about.
+
+use sqlx::SqliteConnection;
+use waveflow_core::enrichment::{extract::year_of, resolve::Resolution};
+use waveflow_core::metadata::musicbrainz::{is_mbid, Release};
+
+use super::album::Album;
+use super::pass::Recorded;
+use super::*;
+use crate::storage::catalog::{
+    record_library_event, settle_album_fill, settle_track_fill, AlbumFallback, LibraryChange,
+    TrackFallback,
+};
+
+/// Why an album once sure waits for someone again.
+const NO_LONGER_CONFIDENT: &str = "no_longer_confident";
+/// Why an album that agrees with a release is not sure of it: the files date it
+/// from before the record came out, which is another record of the same title.
+const DATED_EARLIER: &str = "dated_earlier";
+
+/// What MusicBrainz answered about an album, before anything is made of it.
+pub(super) struct Finding {
+    /// `Confident`, `Pending` or `NoMatch`, as the core has it.
+    pub state: AlbumDecisionState,
+    pub found: Option<(Resolution, Release)>,
+}
+
+impl Finding {
+    pub(super) fn no_match() -> Self {
+        Self {
+            state: AlbumDecisionState::NoMatch,
+            found: None,
+        }
+    }
+}
+
+/// Who decided, and when.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Decided {
+    pub by: Option<String>,
+    pub at: Option<i64>,
+}
+
+/// What is to be recorded of a finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outcome {
+    /// The release the decision names stays: nothing better was found.
+    Keep(AlbumDecisionState, Option<&'static str>),
+    Record(AlbumDecisionState, Option<&'static str>),
+}
+
+/// What is known of an album beside the finding itself.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Known {
+    /// What was decided of it before.
+    pub before: Option<AlbumDecisionState>,
+    /// The release found is the one that decision names.
+    pub own: bool,
+    /// It carries what an earlier match filled.
+    pub filled: bool,
+    /// Its files date it from before the record found came out.
+    pub earlier: bool,
+    /// A sure match is applied without asking.
+    pub apply: bool,
+}
+
+/// What a finding makes of an album.
+pub(super) fn outcome(found: AlbumDecisionState, known: Known) -> Outcome {
+    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending, Rejected};
+    let before = known.before;
+    // No pass goes back on a refusal: only another release is news.
+    if before == Some(Rejected) && (known.own || found == NoMatch) {
+        return Outcome::Keep(Rejected, None);
+    }
+    match found {
+        // What was filled stays until someone takes it back, and so does the
+        // release that says where it came from.
+        NoMatch if known.filled || before == Some(Applied) => {
+            Outcome::Keep(Pending, Some(NO_LONGER_CONFIDENT))
+        }
+        // Applied already, so the tracks now there are filled as the others
+        // were, whoever decided it and whatever the dates said then.
+        Confident if before == Some(Applied) && known.own => Outcome::Record(Applied, None),
+        Confident if known.earlier => Outcome::Record(Pending, Some(DATED_EARLIER)),
+        Confident if known.apply => Outcome::Record(Applied, None),
+        Pending if matches!(before, Some(Applied | Confident)) => {
+            Outcome::Record(Pending, Some(NO_LONGER_CONFIDENT))
+        }
+        state => Outcome::Record(state, None),
+    }
+}
+
+/// Whether the files date the album from before its record came out. A release
+/// the files name is not doubted over it: a tagger knew which one it was.
+fn dated_earlier(album: &Album, resolution: &Resolution) -> bool {
+    !resolution.from_tags
+        && album
+            .file_year
+            .zip(resolution.facts.original_year)
+            .is_some_and(|(file, first)| file < first)
+}
+
+/// Whether a match has filled anything of the album.
+pub(super) async fn is_filled(
+    connection: &mut SqliteConnection,
+    album_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM musicbrainz_album_fill WHERE album_id = ?1) \
+           OR EXISTS (SELECT 1 FROM track t JOIN musicbrainz_track_fill f ON f.track_id = t.id \
+                      WHERE t.album_id = ?1)",
+    )
+    .bind(album_id)
+    .fetch_one(connection)
+    .await
+}
+
+/// Records what a pass found of an album, and fills it when that applies it.
+pub(super) async fn settle(
+    tx: &mut Transaction<'_, Sqlite>,
+    album: &Album,
+    before: Option<&Recorded>,
+    finding: &Finding,
+    fields: MusicBrainzFields,
+    auto_apply: bool,
+) -> Result<AlbumDecisionState, sqlx::Error> {
+    let found = finding.found.as_ref();
+    let asked_by = before.and_then(|before| before.accept_asked_by.clone());
+    let own = found.is_some_and(|(resolution, _)| {
+        before.and_then(|before| before.release_id.as_deref())
+            == Some(resolution.facts.release_mbid.as_str())
+    });
+    let known = Known {
+        before: before.map(|before| before.state),
+        own,
+        filled: is_filled(tx, &album.id).await?,
+        earlier: found.is_some_and(|(resolution, _)| dated_earlier(album, resolution)),
+        // What was accepted is the release shown then, and no other.
+        apply: auto_apply || (own && asked_by.is_some()),
+    };
+    let (state, reason) = match outcome(finding.state, known) {
+        Outcome::Keep(state, reason) => {
+            keep(tx, album, state, reason).await?;
+            return Ok(state);
+        }
+        Outcome::Record(state, reason) => (state, reason),
+    };
+    let decided = match before {
+        _ if state != AlbumDecisionState::Applied => Decided::default(),
+        // Extended to the tracks now there: the decision is the one it was.
+        Some(before) if before.state == AlbumDecisionState::Applied => before.decided.clone(),
+        _ => Decided {
+            by: asked_by.filter(|_| own),
+            at: Some(now_ms()),
+        },
+    };
+    record(tx, album, finding, state, reason, &decided).await?;
+    if let (AlbumDecisionState::Applied, Some((resolution, _))) = (state, found) {
+        fill(tx, album, resolution, fields).await?;
+    }
+    Ok(state)
+}
+
+/// The decision as it stands, about the album as it now reads.
+async fn keep(
+    tx: &mut Transaction<'_, Sqlite>,
+    album: &Album,
+    state: AlbumDecisionState,
+    reason: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let now = now_ms();
+    sqlx::query(
+        "UPDATE musicbrainz_album_decision SET state = ?, pending_reason = ?, signature = ?, \
+           compared_at = ?, updated_at = ?, accept_asked_by = NULL, accept_asked_at = NULL \
+         WHERE album_id = ?",
+    )
+    .bind(state.as_str())
+    .bind(reason)
+    .bind(&album.signature)
+    .bind(now)
+    .bind(now)
+    .bind(&album.id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// An empty answer is an absent one.
+fn text(value: &str) -> Option<&str> {
+    Some(value).filter(|value| !value.is_empty())
+}
+
+/// The decision and the pairs, together: the album's earlier pairs go, and a
+/// track another album's decision had paired, which has moved here since, is
+/// this one's now.
+pub(super) async fn record(
+    tx: &mut Transaction<'_, Sqlite>,
+    album: &Album,
+    finding: &Finding,
+    state: AlbumDecisionState,
+    pending_reason: Option<&str>,
+    decided: &Decided,
+) -> Result<(), sqlx::Error> {
+    let now = now_ms();
+    let found = finding.found.as_ref();
+    let facts = found.map(|(resolution, _)| &resolution.facts);
+    sqlx::query(
+        "INSERT INTO musicbrainz_album_decision \
+           (album_id, library_id, state, signature, release_id, release_group_id, score, \
+            release_title, release_credit, release_track_count, release_date, release_country, \
+            original_release_date, release_genres_json, named_by_files, pending_reason, \
+            compared_at, updated_at, decided_by, decided_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+         ON CONFLICT (album_id) DO UPDATE SET state = excluded.state, \
+           signature = excluded.signature, release_id = excluded.release_id, \
+           release_group_id = excluded.release_group_id, score = excluded.score, \
+           release_title = excluded.release_title, release_credit = excluded.release_credit, \
+           release_track_count = excluded.release_track_count, \
+           release_date = excluded.release_date, release_country = excluded.release_country, \
+           original_release_date = excluded.original_release_date, \
+           release_genres_json = excluded.release_genres_json, \
+           named_by_files = excluded.named_by_files, \
+           pending_reason = excluded.pending_reason, cover_state = NULL, \
+           compared_at = excluded.compared_at, decided_by = excluded.decided_by, \
+           decided_at = excluded.decided_at, accept_asked_by = NULL, accept_asked_at = NULL, \
+           updated_at = excluded.updated_at",
+    )
+    .bind(&album.id)
+    .bind(&album.library_id)
+    .bind(state.as_str())
+    .bind(&album.signature)
+    .bind(facts.map(|facts| &facts.release_mbid))
+    .bind(
+        facts
+            .and_then(|facts| facts.release_group_mbid.as_deref())
+            .filter(|id| is_mbid(id)),
+    )
+    .bind(found.map(|(resolution, _)| resolution.score.total.clamp(0.0, 1.0)))
+    .bind(facts.and_then(|facts| text(&facts.release_title)))
+    .bind(facts.and_then(|facts| text(&facts.release_artist)))
+    .bind(facts.map(|facts| facts.release_track_count))
+    .bind(found.and_then(|(_, release)| release.date.as_deref().and_then(text)))
+    .bind(facts.and_then(|facts| facts.release_country.as_deref().and_then(text)))
+    .bind(facts.and_then(|facts| facts.original_date.as_deref().and_then(text)))
+    .bind(facts.map(|facts| serde_json::json!(facts.genres).to_string()))
+    .bind(found.is_some_and(|(resolution, _)| resolution.from_tags))
+    .bind(pending_reason)
+    .bind(now)
+    .bind(now)
+    .bind(&decided.by)
+    .bind(decided.at)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")
+        .bind(&album.id)
+        .execute(&mut **tx)
+        .await?;
+    for pair in found.iter().flat_map(|(resolution, _)| &resolution.tracks) {
+        let Some(track_id) = album.track_id(pair.track_id) else {
+            continue;
+        };
+        sqlx::query(
+            "INSERT INTO musicbrainz_track_match \
+               (track_id, library_id, album_id, recording_id, score) VALUES (?, ?, ?, ?, ?) \
+             ON CONFLICT (track_id) DO UPDATE SET album_id = excluded.album_id, \
+               recording_id = excluded.recording_id, score = excluded.score",
+        )
+        .bind(track_id)
+        .bind(&album.library_id)
+        .bind(&album.id)
+        .bind(&pair.recording_mbid)
+        .bind(pair.score.clamp(0.0, 1.0))
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// A date the catalogue can hold: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, of a year
+/// a record can be from. MusicBrainz is typed by hand, and may hold anything.
+pub(super) fn whole_date(date: &str) -> Option<&str> {
+    let parts: Vec<&str> = date.split('-').collect();
+    let digits = |part: &str, length: usize| {
+        part.len() == length && part.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let shaped = match parts.as_slice() {
+        [year, rest @ ..] if rest.len() <= 2 => {
+            digits(year, 4) && rest.iter().all(|part| digits(part, 2))
+        }
+        _ => false,
+    };
+    (shaped && year_of(date).is_some()).then_some(date)
+}
+
+/// Fills what the album's files leave empty from the release it was matched
+/// with: its first date on the album, its year and its genres on the tracks
+/// that pair. A track there that no longer pairs loses what it was given.
+pub(super) async fn fill(
+    tx: &mut Transaction<'_, Sqlite>,
+    album: &Album,
+    resolution: &Resolution,
+    fields: MusicBrainzFields,
+) -> Result<(), sqlx::Error> {
+    let facts = &resolution.facts;
+    let date = facts
+        .original_date
+        .as_deref()
+        .filter(|_| fields.dates)
+        .and_then(whole_date);
+    let year = date.and(facts.original_year);
+    let on_album = AlbumFallback {
+        year,
+        original_release_date: date.map(str::to_owned),
+    };
+    let on_tracks = TrackFallback {
+        year,
+        genres: Some(facts.genres.clone()).filter(|genres| fields.genres && !genres.is_empty()),
+    };
+    let paired: HashSet<&str> = resolution
+        .tracks
+        .iter()
+        .filter_map(|pair| album.track_id(pair.track_id))
+        .collect();
+    let given: Vec<_> = album
+        .track_ids
+        .iter()
+        .map(|id| {
+            let pairs = paired.contains(id.as_str());
+            (id.as_str(), pairs.then_some(&on_tracks))
+        })
+        .collect();
+    write_fills(tx, &album.library_id, &album.id, Some(&on_album), &given).await
+}
+
+/// Empties the columns that still show what a match filled of the album, and
+/// forgets the rest of it, the tracks whose files are away included.
+pub(super) async fn take_back(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: &str,
+    album_id: &str,
+) -> Result<(), sqlx::Error> {
+    let filled: Vec<String> = sqlx::query_scalar(
+        "SELECT f.track_id FROM musicbrainz_track_fill f JOIN track t ON t.id = f.track_id \
+         WHERE t.album_id = ?",
+    )
+    .bind(album_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let given: Vec<_> = filled.iter().map(|id| (id.as_str(), None)).collect();
+    write_fills(tx, library_id, album_id, None, &given).await
+}
+
+async fn write_fills(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: &str,
+    album_id: &str,
+    on_album: Option<&AlbumFallback>,
+    on_tracks: &[(&str, Option<&TrackFallback>)],
+) -> Result<(), sqlx::Error> {
+    let now = now_ms();
+    let library = row_uuid(library_id)?;
+    let mut moved = settle_album_fill(tx, library, album_id, on_album, now).await?;
+    for (track_id, fallback) in on_tracks {
+        moved |= settle_track_fill(tx, library, row_uuid(track_id)?, *fallback, now).await?;
+    }
+    // The album too when only its tracks moved: its genres are theirs, and a
+    // client that mirrors albums reads one again only when it is named.
+    let readable = moved
+        && sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM track WHERE album_id = ? AND is_available = 1)",
+        )
+        .bind(album_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    if readable {
+        record_library_event(
+            tx,
+            LibraryChange {
+                library_id: library,
+                entity_type: "album",
+                entity_id: row_uuid(album_id)?,
+                action: "upsert",
+                payload: serde_json::json!({}),
+                changed_at: now,
+                origin_device_id: None,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+fn row_uuid(value: &str) -> Result<Uuid, sqlx::Error> {
+    value
+        .parse()
+        .map_err(|error: uuid::Error| sqlx::Error::Decode(Box::new(error)))
+}

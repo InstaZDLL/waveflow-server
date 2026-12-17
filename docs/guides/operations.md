@@ -993,32 +993,38 @@ image.
 
 ## Completing albums from MusicBrainz
 
-The server can look each album up on MusicBrainz, to complete what a library's
-files leave out — genres, original release dates, covers and credits
-([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). **In this
-version it looks and records, and fills nothing**: every album is compared with
-a release and the verdict is kept for the library's owner and managers to read,
-so that the matches can be checked on real libraries before any is applied.
-Nothing a member sees changes, and no audio file is ever written.
+The server can look each album up on MusicBrainz and complete what a library's
+files leave out
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). In this version
+that is the genres of the tracks, the year, and the date a record first came out;
+covers and credits are for a later one. **No value is ever replaced**, from a
+file or from a member, and no audio file is ever written.
 
 Two switches are needed, and both start off. `WAVEFLOW_MUSICBRAINZ=true` allows
-the feature on the server. Then an owner or a manager enrols a library, which is
-what lets its album titles and artist names leave; there is no screen for it
-yet:
+the feature on the server. Then an owner or a manager enrols a library in
+Maintenance › MusicBrainz, which is what lets its album titles and artist names
+leave.
 
-```sh
-curl -X PATCH "$SERVER/api/v2/libraries/$LIBRARY/enrichment" \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"enabled":true}'
-```
+**Nothing is filled without being accepted.** Each album is compared with a
+release and waits on that page, the sure ones apart from those to check: accept
+it, refuse it, or accept every sure one at once. The server then looks each up
+again and applies them one after another, at the pace below. What was filled can
+be undone, album by album, at any time, the enrichment switched off included.
+`WAVEFLOW_MUSICBRAINZ_AUTO_APPLY=true` applies the sure ones without asking,
+those that already waited included, in every enrolled library. It is off because
+a sure match can still be wrong, above all when a library holds one track of a
+record that came out in several forms. An album whose files date it from before
+the record came out is never sure.
 
-Taking a library out (`"enabled":false`) stops the requests about it from the
-next album on, drops the answer in flight, and keeps what was recorded.
+Taking a library out stops the requests about it from the next album on, drops
+the answer in flight and the albums accepted whose turn had not come, and keeps
+what was recorded and filled.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `WAVEFLOW_MUSICBRAINZ` | `false` | The switch for the instance. Even on, a library is enriched only once its owner or a manager enrols it |
-| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start |
+| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start. `covers` and `credits` are read and fill nothing yet |
+| `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` | `false` | Whether a match that leaves no doubt is applied without asking |
 | `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` | 15 | How long one request may take before it counts as unanswered; at most 120 |
 
 The server identifies itself to MusicBrainz as `WaveFlowServer/<version>` with
@@ -1030,7 +1036,7 @@ workers](#external-workers)); that alone enrols nothing and starts no pass.
 **When it runs.** At start, when a scan finishes, when a library is enrolled,
 and when an owner or a manager asks for it (`POST …/enrichment/run`). It starts
 no album while a scan runs, and libraries take turns, one album each. An album
-is asked about once, then again only when something the comparison reads has
+is asked about once, once more when it is accepted, then again only when something the comparison reads has
 changed — its title, its artist, a track added, removed or corrected — or thirty
 days after MusicBrainz had nothing for it.
 

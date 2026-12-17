@@ -3,13 +3,17 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   ATTENTION_TRACKS_PAGE,
+  ENRICHMENT_PAGE,
+  type EnrichmentState,
   FOLDER_TRACKS_PAGE,
   getAttentionSummary,
+  getEnrichmentStatus,
   getQualitySummary,
   getTrackQuality,
   listAttentionTracks,
   listCreditCandidates,
   listCreditDecisions,
+  listEnrichmentAlbums,
   listFolders,
   listFolderTracks,
   listPurgedTracks,
@@ -64,6 +68,30 @@ export const attentionTracksQuery = (
       last.length < ATTENTION_TRACKS_PAGE
         ? undefined
         : lastParam + ATTENTION_TRACKS_PAGE,
+  });
+
+/**
+ * The MusicBrainz page (RFC-032): keyed under `enrichment` and the library, so
+ * one invalidation after a decision refreshes the counts and every list.
+ */
+export const enrichmentStatusQuery = (libraryId: string) =>
+  queryOptions({
+    queryKey: ["enrichment", libraryId, "status"],
+    queryFn: () => getEnrichmentStatus(libraryId),
+  });
+
+/** The albums in one state, a page at a time. A short page is the end. */
+export const enrichmentAlbumsQuery = (
+  libraryId: string,
+  state: EnrichmentState,
+) =>
+  infiniteQueryOptions({
+    queryKey: ["enrichment", libraryId, "albums", state],
+    queryFn: ({ pageParam, signal }) =>
+      listEnrichmentAlbums(libraryId, state, pageParam, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last, _pages, lastParam) =>
+      last.length < ENRICHMENT_PAGE ? undefined : lastParam + ENRICHMENT_PAGE,
   });
 
 /**

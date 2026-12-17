@@ -4,8 +4,10 @@
 - **Implemented by**: step 1 (the settings, the client and the tables) in
   [#517](https://github.com/InstaZDLL/waveflow-server/pull/517); step 2 (the
   album pass as a preview, and the routes that enrol a library and read it) in
-  [#537](https://github.com/InstaZDLL/waveflow-server/pull/537); applying a
-  match and everything after it are not built yet. The pull requests are listed
+  [#537](https://github.com/InstaZDLL/waveflow-server/pull/537); step 3
+  (applying a match and taking it back, the review page, the events) in
+  [#539](https://github.com/InstaZDLL/waveflow-server/pull/539); covers and
+  everything after them are not built yet. The pull requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.
@@ -281,7 +283,9 @@ decides what is asked:
   `confident` album no release of its own to be held to, and it is then
   searched for as if new: its files now name another release, or MusicBrainz no
   longer has the one it was matched with;
-- any other album is searched again, as if new.
+- any other album is searched again, as if new, except that a release once
+  refused is not proposed again, and that an album with nothing found keeps the
+  release it was filled from until someone undoes it.
 
 What the matcher does not read does not move the signature: a rating, a play,
 a lyric, a comment, a correction of a field it ignores.
@@ -301,6 +305,13 @@ outcomes.
 - **Confident** — applied at once when `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` is
   on, as decision 6 says; otherwise recorded as `confident`, waiting for an
   owner or a manager like a proposal.
+- **Confident, but dated earlier** — when the files date the album from before
+  the release group's first release, it waits as `pending` with that reason,
+  whatever the setting. The matcher does not read the year, and a file older
+  than the record is of another record: a lone track of a 1999 album also sits,
+  under the same title, on a compilation of 2000. A release the files name is
+  not doubted over it. On the library measured below, this set aside six of 692
+  confident albums, one of them matched with the wrong record.
 - **Doubtful** — recorded as `pending`, waiting for an owner or a manager.
 - **No match** — recorded, and asked again after thirty days.
 
@@ -310,7 +321,8 @@ none of whose files carried a release identifier. Three cases it did not reach
 are common on a server: albums whose files name their release, reissues and
 editions beside their original, and albums of which only some tracks are here.
 Until a pass has been sampled by hand on a real server library in those cases
-(see [what is still open](#what-is-still-open)), a confident match is a
+(see [what is still open](#what-is-still-open) for where that stands), a
+confident match is a
 proposal with a better score, not a write.
 
 **A release the files name skips the search.** When the album's tracks carry
@@ -375,6 +387,11 @@ file had nothing there.
 Two tests hold this down before anything is applied on its own: removing a
 correction brings the fill back, and Undo leaves alone a tag that appeared
 after the fill, even one equal to it.
+
+- **A track that leaves the album leaves its fill.** A file retagged into another
+  album is another album's, and what was said of the first is not said of it.
+- **A fill names a genre as the library already does**, and renames none: the
+  core writes "Hip Hop", and a library whose files say "hip hop" keeps that.
 
 A genre a member deletes through a correction stays deleted: the correction is
 an empty list, which wins. That differs from the desktop, where a deleted genre
@@ -458,8 +475,14 @@ route in the OpenAPI document:
   takes the pacer's next slot ahead of the running pass and answers `503` when
   MusicBrainz cannot be reached. `POST /albums/accept-confident` accepts
   every `confident` album of the library. Undo works with the library off;
-  Accept, Run now and the bulk accepts do not. Retry undoes an applied album
-  first, then forgets the decision so the next pass looks again.
+  Accept, Run now, Retry and the bulk accepts do not. Retry undoes an applied
+  album first, then forgets the decision so the next pass looks again.
+  **The bulk accept is the pass's work**: at a request every 1.1 seconds a
+  thousand albums take twenty minutes, so it answers `202`, the decisions keep
+  who asked, and the pass looks each up and applies it, ahead of everything else
+  due and across a restart. It applies the release that was accepted and no
+  other, only if it is still confident, and a library taken out forgets what was
+  left.
 
 A track's credits gain the MusicBrainz ones, labelled with their source, in the
 response Properties already reads. An artist's detail gains its accepted facts,
@@ -546,17 +569,17 @@ Each step is one pull request, and each leaves the server working.
   up twice. A cache keyed by release identifier would be instance-wide and
   public, as RFC-011's artist cache is, and is deliberately not taken until a
   server with many overlapping libraries shows the cost.
-- **Measurement on a server library, and the default of auto-apply.** The
-  thresholds were measured on desktop libraries that are mostly singles, with
-  no release identifier in their files. Step 2's preview is sampled by hand the
-  way the desktop's pass was, aiming at what that measure did not reach:
-  albums whose files name their release, reissues and editions beside their
-  original, and albums only partly here — the last being the one where "every
-  local track pairs" proves least. Whether `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`
-  may then default to on is that measurement's answer, recorded here.
-- **The genre canonicalisation.** The core capitalises a filled genre
-  (`display_genre`), while a tagged one is kept as written; the library's
-  `genre` rows fold case through their canonical name, so "hip hop" from a file
-  and "Hip Hop" from a fill are one genre, displayed as whichever was written
-  last. A fill could leave an existing genre's name alone; whether it should is
-  for step 2 to see.
+- **The default of auto-apply.** Step 2's preview was run on a server library of
+  1,082 albums, 962 of them of a single track, and sampled by hand on
+  2026-12-17. 692 were confident, 130 pending and 260 without a match. Of 93
+  confident ones drawn at random, in strata by reissue and by how much of the
+  album is here, none was found wrong, which leaves the true rate under about 6%
+  at 95% confidence; every one of ten without a match was rightly so; of twenty
+  pending, sixteen were right, three were the right record in another edition
+  and one was wrong. The sample does not say the rate is zero: going through the
+  fourteen whose year contradicts the files found one matched with a compilation
+  of the same title, which a reader of the titles alone had passed, and decision
+  5 now holds such an album back. Two of the three cases this aimed at are
+  answered, reissues and albums only partly here. **The third is not**: one album
+  of that library named its release in its files. Until a tagged library has been
+  measured, `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` stays off.
