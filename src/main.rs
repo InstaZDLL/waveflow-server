@@ -106,6 +106,9 @@ async fn serve(
         ),
         None => {}
     }
+    // Before any background task: from here on a stop is heard by everything
+    // that waits on it, whenever it starts to.
+    let stopping = waveflow_server::Stopping::listen();
     state.scanner.spawn_background(config.scan_interval);
     // A change scanned once it settles, on top of the interval (RFC-021).
     if config.watch {
@@ -120,6 +123,10 @@ async fn serve(
     // At boot, then whenever a scan finishes or a library is asked to be
     // analysed again; one core at most by default, and off at zero (RFC-016).
     state.services.spawn_quality_analyzer();
+    // Off unless WAVEFLOW_MUSICBRAINZ says otherwise, and then it asks only
+    // about the libraries their owners enrolled (RFC-032), and nothing once
+    // the server is shutting down.
+    state.services.spawn_album_enrichment(stopping.asked());
     // Abandoned transfers hold the operator's disk, and nothing else would
     // reclaim it until somebody offered another file.
     state.services.spawn_upload_sweeper();
@@ -148,6 +155,11 @@ async fn serve(
     state.db.spawn_authorization_pruning();
     // Refused sign-ins, counted and logged once a minute (RFC-017).
     state.auth.sign_in_guard().spawn_summary();
+    // Asked to stop while it was starting, it serves nothing.
+    if stopping.is_asked() {
+        tracing::info!("asked to stop while starting");
+        return Ok(());
+    }
     let router = waveflow_server::app(&config, state);
     let listener = match listener {
         Some(listener) => listener,
@@ -160,9 +172,15 @@ async fn serve(
     // The web client inside Home Assistant (RFC-030), on a listener of its own
     // that only the Supervisor may reach, and only when the app asks for it.
     let ingress = match config.ingress.bind {
-        Some(address) => {
-            Some(serve_ingress(address, config.ingress.peers.clone(), router.clone()).await?)
-        }
+        Some(address) => Some(
+            serve_ingress(
+                address,
+                config.ingress.peers.clone(),
+                router.clone(),
+                stopping.listeners_asked(),
+            )
+            .await?,
+        ),
         None => None,
     };
     if config.laptop {
@@ -175,7 +193,7 @@ async fn serve(
     // (`Config::laptop_open_browser`). Spawned, so a slow opener never holds
     // up serving: the listener is bound, and the browser's first request
     // waits in its queue until `axum::serve` reads it.
-    if config.laptop_open_browser {
+    if config.laptop_open_browser && !stopping.is_asked() {
         let address = laptop::browser_url(local_addr);
         // The token only where no other account reads it off the command
         // line and the address opened is the listener's own.
@@ -197,7 +215,7 @@ async fn serve(
         listener,
         router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(waveflow_server::shutdown_signal())
+    .with_graceful_shutdown(stopping.listeners_asked())
     .await
     .context("HTTP server failed")?;
     if let Some(ingress) = ingress {
@@ -215,6 +233,7 @@ async fn serve_ingress(
     address: std::net::SocketAddr,
     peers: Vec<ipnet::IpNet>,
     router: axum::Router,
+    stopping: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<tokio::task::JoinHandle<std::io::Result<()>>> {
     use axum::serve::ListenerExt;
     let listener = tokio::net::TcpListener::bind(address)
@@ -231,7 +250,7 @@ async fn serve_ingress(
             listener,
             router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
         )
-        .with_graceful_shutdown(waveflow_server::shutdown_signal())
+        .with_graceful_shutdown(stopping)
         .await
     }))
 }

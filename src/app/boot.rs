@@ -1,7 +1,7 @@
-//! Bringing the state up — the migrations, the instance key, every service
-//! and outbound adapter — and the signal that takes the server down.
+//! Bringing the state up: the migrations, the instance key, every service
+//! and outbound adapter.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use super::state::{canvas_body_limit, chunk_body_limit, negotiation_body_limit, AppState};
 use crate::{
@@ -200,10 +200,9 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
     )?);
     // Built when the operator set `WAVEFLOW_MUSICBRAINZ`, or let workers in:
     // approving a worker's job reads its edition from MusicBrainz (RFC-033,
-    // step 3). Either way it asks nothing on its own: no pass runs yet, none
-    // will for a library its owner has not enrolled (RFC-032 decision 2), and
-    // the pass answers to `WAVEFLOW_MUSICBRAINZ` alone, never to the client
-    // being there.
+    // step 3). Being there allows no pass: that answers to
+    // `WAVEFLOW_MUSICBRAINZ` alone, and asks only about the libraries their
+    // owners enrolled (RFC-032 decision 2).
     services.use_musicbrainz(crate::remote::musicbrainz::MusicBrainz::new(
         &config.musicbrainz_client(),
     )?);
@@ -256,31 +255,4 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
         music_dir: config.music_dir.clone(),
         request_timeout: config.request_timeout,
     })
-}
-
-pub async fn shutdown_signal() {
-    let ctrl_c = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::error!(error = %error, "failed to install Ctrl-C handler");
-        }
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(error) => tracing::error!(error = %error, "failed to install terminate handler"),
-        }
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        () = ctrl_c => {},
-        () = terminate => {},
-    }
-    tokio::time::sleep(Duration::from_millis(25)).await;
 }

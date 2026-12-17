@@ -251,7 +251,7 @@ impl DomainServices {
 
 /// Resolves when the number of running scans falls back to zero after having
 /// changed; never, once the scanner is gone.
-async fn scan_finished(scans: &mut tokio::sync::watch::Receiver<usize>) {
+pub(in crate::services) async fn scan_finished(scans: &mut tokio::sync::watch::Receiver<usize>) {
     loop {
         if scans.changed().await.is_err() {
             std::future::pending::<()>().await;

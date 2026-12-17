@@ -1,0 +1,329 @@
+//! Completing the library from MusicBrainz (RFC-032): the client every caller
+//! shares, and the pass that compares each album with a release.
+//!
+//! **A preview.** The second step of the RFC records what the engine would
+//! say of every album, and writes nothing a member sees: no genre, no date,
+//! no cover. Its decisions are read by a library's owner and managers, and
+//! are what a hand-checked sample is taken from before anything is applied.
+//!
+//! **Two switches, read where they matter.** The operator's
+//! `WAVEFLOW_MUSICBRAINZ` allows the engine on the instance, and an owner or a
+//! manager enrols each library (decision 2). The first is fixed for the life
+//! of the process; the second is read before an album is asked about and again
+//! under the writer gate before anything is recorded. The client being there
+//! proves neither: external workers build it too.
+//!
+//! **The parts that decide are the core's** (decision 1). `album` reads a
+//! local album as the matcher takes it, `pass` asks
+//! `waveflow_core::enrichment::resolve` and records what it answers, and no
+//! threshold is written here.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use sqlx::{Sqlite, Transaction};
+use tokio::sync::watch;
+
+use super::credit_decisions::curated_library;
+use super::*;
+use crate::config::{MusicBrainzFields, MusicBrainzSettings};
+use crate::remote::musicbrainz::MusicBrainz;
+
+mod album;
+mod pass;
+mod reads;
+
+pub use pass::EnrichmentPass;
+
+/// Where an album stands with MusicBrainz (decision 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AlbumDecisionState {
+    /// The release's fields are filled in.
+    Applied,
+    /// The evidence leaves no doubt: the titles and the artists agree and
+    /// every track pairs, or the files name the release and every track pairs.
+    Confident,
+    /// Plausible, and for someone to decide.
+    Pending,
+    /// Someone said no.
+    Rejected,
+    /// MusicBrainz has nothing worth proposing. Asked again after thirty days.
+    NoMatch,
+}
+
+impl AlbumDecisionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Applied => "applied",
+            Self::Confident => "confident",
+            Self::Pending => "pending",
+            Self::Rejected => "rejected",
+            Self::NoMatch => "no_match",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [
+            Self::Applied,
+            Self::Confident,
+            Self::Pending,
+            Self::Rejected,
+            Self::NoMatch,
+        ]
+        .into_iter()
+        .find(|state| state.as_str() == value)
+    }
+}
+
+/// One library's enrichment at a glance (decision 10).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EnrichmentStatus {
+    /// Whether the operator allows the enrichment on this server
+    /// (`WAVEFLOW_MUSICBRAINZ`).
+    pub available: bool,
+    /// Whether this library is enrolled: its album titles and artist names may
+    /// be sent to MusicBrainz.
+    pub enabled: bool,
+    /// The fields the operator lets a match fill, of `genres`, `dates`,
+    /// `covers` and `credits`.
+    pub fields: Vec<&'static str>,
+    /// Whether a pass is comparing albums. There is one for the whole server,
+    /// so they may be another library's.
+    pub running: bool,
+    /// When the running pass began; `null` unless one is running.
+    pub pass_started_at: Option<i64>,
+    /// Whether the last pass found MusicBrainz down: it failed five albums in a
+    /// row, or every one it was asked about. What was not reached waits for the
+    /// next pass. Albums that had failed before do not count, since some always
+    /// do.
+    pub unreachable: bool,
+    pub albums: EnrichmentAlbumCounts,
+}
+
+/// How many of a library's albums are in each state. Only albums with a track
+/// still there are counted, as everywhere albums are listed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct EnrichmentAlbumCounts {
+    pub total: i64,
+    /// Not compared yet.
+    pub undecided: i64,
+    pub applied: i64,
+    pub confident: i64,
+    pub pending: i64,
+    pub rejected: i64,
+    pub no_match: i64,
+}
+
+/// One album, and what the engine found for it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EnrichmentAlbum {
+    pub album_id: Uuid,
+    pub title: String,
+    pub artist: Option<String>,
+    pub year: Option<i64>,
+    pub artwork_hash: Option<String>,
+    /// The album's available tracks.
+    pub track_count: i64,
+    pub state: AlbumDecisionState,
+    /// `no_longer_confident` when the album was confident, changed, and now
+    /// waits for someone; `null` otherwise.
+    pub pending_reason: Option<String>,
+    /// How well the album and the release agree, from 0 to 1; `null` without a
+    /// match.
+    pub score: Option<f64>,
+    /// How many of the album's tracks are paired with one of the release's.
+    pub paired_tracks: i64,
+    /// Whether the files carry this release's identifier, which makes it
+    /// confident as soon as every track pairs.
+    pub named_by_files: bool,
+    /// `null` when nothing was found.
+    pub release: Option<EnrichmentRelease>,
+    /// When the album was last compared.
+    pub compared_at: i64,
+    /// Whether the album has changed since, in something the comparison reads.
+    /// `state`, `pending_reason`, `score`, `named_by_files` and `release` are
+    /// then about the album as it was, until a pass compares it again.
+    pub outdated: bool,
+}
+
+/// The release an album was matched with, as MusicBrainz described it then.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EnrichmentRelease {
+    pub id: String,
+    pub release_group_id: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub track_count: Option<i64>,
+    /// When this edition came out: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
+    pub date: Option<String>,
+    pub country: Option<String>,
+    /// The date a match fills: when the record first came out, whatever the
+    /// edition, or this edition's own when MusicBrainz does not say.
+    pub original_release_date: Option<String>,
+    /// The genres a match fills, at most three.
+    pub genres: Vec<String>,
+}
+
+/// The engine's own state, shared by every clone of [`DomainServices`].
+#[derive(Clone)]
+pub(super) struct EnrichmentRuntime(Arc<EnrichmentInner>);
+
+struct EnrichmentInner {
+    /// `WAVEFLOW_MUSICBRAINZ`, and nothing else: the client is also built for
+    /// external workers, and its being there allows no pass.
+    available: bool,
+    fields: MusicBrainzFields,
+    /// Moves when a pass is asked for. A count rather than a notification, so
+    /// a pass already running can see that it was asked again, and a request
+    /// it has honoured does not start another.
+    asked: watch::Sender<u64>,
+    pass: Mutex<PassState>,
+    /// The albums whose last turn failed, and how: the
+    /// next plan puts them last.
+    failed: Mutex<HashMap<String, Failure>>,
+    failures: AtomicU64,
+    /// The library that had the last turn, after when it was created. Kept from
+    /// one pass to the next, so that one cut short does not start over with the
+    /// same library.
+    served: Mutex<Option<(i64, String)>>,
+    /// How many times libraries were taken out, and at which of them each last
+    /// was. An answer asked for before a library left is not recorded after it
+    /// came back: the consent it was asked under was withdrawn.
+    leavings: AtomicU64,
+    left: Mutex<HashMap<String, u64>>,
+}
+
+/// An album's last turn, when it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Failure {
+    /// Among all failures: the longest ago is asked about first.
+    order: u64,
+    /// Whether MusicBrainz failed it the last time it was asked about it. Only
+    /// then does its failing again say nothing new of MusicBrainz.
+    by_service: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+struct PassState {
+    started_at: Option<i64>,
+    unreachable: bool,
+}
+
+impl EnrichmentRuntime {
+    pub(super) fn new(settings: &MusicBrainzSettings) -> Self {
+        Self(Arc::new(EnrichmentInner {
+            available: settings.enabled,
+            fields: settings.fields,
+            asked: watch::Sender::new(0),
+            pass: Mutex::new(PassState::default()),
+            failed: Mutex::default(),
+            failures: AtomicU64::new(0),
+            served: Mutex::default(),
+            leavings: AtomicU64::new(0),
+            left: Mutex::default(),
+        }))
+    }
+
+    fn ask(&self) {
+        self.0.asked.send_modify(|count| *count += 1);
+    }
+
+    fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failure>> {
+        self.0
+            .failed
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Records that an album's turn failed, and whether MusicBrainz failed it:
+    /// `None` when it was not asked, which leaves what was known of it. Says
+    /// whether MusicBrainz had already failed it the last time it was asked.
+    fn note_failure(&self, album_id: &str, by_service: Option<bool>) -> bool {
+        let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
+        let mut failed = self.failed();
+        let before = failed
+            .get(album_id)
+            .is_some_and(|failure| failure.by_service);
+        let by_service = by_service.unwrap_or(before);
+        failed.insert(album_id.to_owned(), Failure { order, by_service });
+        before
+    }
+
+    fn served(&self) -> std::sync::MutexGuard<'_, Option<(i64, String)>> {
+        self.0
+            .served
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn forget_failure(&self, album_id: &str) {
+        self.failed().remove(album_id);
+    }
+
+    /// Forgets every failure but those of the albums in `due`. An album that is
+    /// gone, or that its tags now name another, will have no turn to clear its
+    /// own; one that is only away loses its place behind the others, and takes
+    /// it back if it fails again.
+    fn keep_failures(&self, due: &HashSet<&str>) {
+        self.failed().retain(|id, _| due.contains(id.as_str()));
+    }
+
+    fn leavings(&self) -> u64 {
+        self.0.leavings.load(Ordering::SeqCst)
+    }
+
+    /// Called under the writer gate, which whoever asks [`Self::left_since`]
+    /// before writing holds too.
+    fn library_left(&self, library_id: &str) {
+        let count = self.0.leavings.fetch_add(1, Ordering::SeqCst) + 1;
+        self.left().insert(library_id.to_owned(), count);
+    }
+
+    /// Whether the library was taken out after `leavings` was read.
+    fn left_since(&self, library_id: &str, leavings: u64) -> bool {
+        self.left()
+            .get(library_id)
+            .is_some_and(|count| *count > leavings)
+    }
+
+    fn left(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+        self.0
+            .left
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn pass(&self) -> std::sync::MutexGuard<'_, PassState> {
+        self.0
+            .pass
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+}
+
+impl DomainServices {
+    /// Places the client built from the operator's settings at boot. Until
+    /// then the services hold a disabled one, so a test that never calls this
+    /// sends nothing.
+    pub fn use_musicbrainz(&self, client: MusicBrainz) {
+        *self
+            .musicbrainz
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner()) = client;
+    }
+
+    /// The client in use: disabled unless the operator set
+    /// `WAVEFLOW_MUSICBRAINZ` or let workers in. Every caller shares its one
+    /// pacer.
+    pub fn musicbrainz(&self) -> MusicBrainz {
+        self.musicbrainz
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+    }
+}
+
+#[cfg(test)]
+mod tests;

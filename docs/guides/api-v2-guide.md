@@ -1861,6 +1861,44 @@ The Subsonic `changePassword` method is **not** this route and still requires
 an administrator. It is part of the frozen v2.0-beta contract, and the native
 surface is where a new rule belongs.
 
+### Comparing albums with MusicBrainz
+
+With `WAVEFLOW_MUSICBRAINZ` on, the server compares the albums of the libraries
+enrolled for it with MusicBrainz
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). It records what
+it finds and **fills nothing yet**: no field of an album or of a track changes.
+These routes are for a library's owner and managers; anyone else is answered
+**404**, an administrator who is not one of them included.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; whether a pass is `running`, and since when; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
+| `PATCH /api/v2/libraries/{library_id}/enrichment` | `{"enabled": true}` enrols the library and starts a pass; `false` takes it out, which is always allowed. Answers the status |
+| `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
+| `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |
+
+Enrolling while the operator's switch is off, and asking for a pass while either
+is, answer **409** `enrichment_off`.
+
+An album's `state` is `confident` when the evidence leaves no doubt, `pending`
+when the release is plausible and for someone to judge, and `no_match`, with no
+`release`, when nothing was worth proposing. `applied` and `rejected` are for the
+version that applies, and no album has them yet. `score` goes from 0 to 1;
+`paired_tracks` of the album's `track_count` are matched with one of the
+`release`'s `track_count`. `named_by_files` says the files carry the release's
+identifier: it was then looked up rather than searched for, and is confident as
+soon as every track pairs. `pending_reason` is `no_longer_confident` when an
+album that was confident changed and now waits for someone. `outdated` says the
+album changed after it was compared, at `compared_at`: until a pass compares it
+again, `state`, `pending_reason`, `score`, `named_by_files` and `release` are
+about the album as it was, beside a title and a `track_count` that are today's.
+
+In `release`, `date` is when that edition came out and `original_release_date`
+when the record first did, which is the date a match would fill, or the
+edition's again when MusicBrainz does not know the first; `genres` are the
+three at most it would fill. Its page is
+`https://musicbrainz.org/release/{id}`.
+
 ### External workers
 
 A worker is a program an operator runs beside the server — one that acquires
@@ -2301,6 +2339,7 @@ Native JSON errors use:
 | 409 | `worker_attempt_ended` | A worker's attempt no longer holds its job: drop the job, and claim again. |
 | 409 | `worker_hello_required` | Say `hello` under the current worker token before claiming. |
 | 409 | `job_kind_off` | The library does not take requests of this kind; nothing to retry. |
+| 409 | `enrichment_off` | Comparing albums with MusicBrainz is off, for the server or for this library: nothing was asked. Read the status to see which. |
 | 412 | `queue_revision_moved` | `PUT /api/v2/queue` named a revision the queue has moved past: nothing was written. Read the queue again and decide what to write. |
 | 412 | `worker_grant_moved` | `PUT /api/v2/libraries/{library_id}/workers/{worker_id}` named a grant that is no longer the library's: nothing was written. Read the worker again and make the change on what it is granted now. |
 | 410 | `worker_job_stopped` | The job was cancelled or failed past its limit while the attempt ran: stop working on it. |

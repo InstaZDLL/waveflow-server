@@ -2,8 +2,10 @@
 
 - **Status**: Proposed
 - **Implemented by**: step 1 (the settings, the client and the tables) in
-  [#517](https://github.com/InstaZDLL/waveflow-server/pull/517); the album
-  pass and everything after it are not built yet. The pull requests are listed
+  [#517](https://github.com/InstaZDLL/waveflow-server/pull/517); step 2 (the
+  album pass as a preview, and the routes that enrol a library and read it) in
+  [#537](https://github.com/InstaZDLL/waveflow-server/pull/537); applying a
+  match and everything after it are not built yet. The pull requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.
@@ -231,8 +233,10 @@ The engine is the server's second background writer, built like the first.
 
 - **When it wakes**: at boot, after every finished scan of a library, when an
   owner or a manager asks for a pass from the review page, and when the switch
-  of decision 2 is turned on for a library. One pass at a time; a request made
-  while one runs is honoured when it ends.
+  of decision 2 is turned on for a library. One pass at a time. A request made
+  while one runs, or a scan that finishes meanwhile, is taken in after the album
+  in hand: the pass reads again what is due and goes on from the next library.
+  Waiting for its end would have a library enrolled today answered tomorrow.
 - **It parks while any scan runs**, and starts no album until the scan is over.
 - **It never holds the writer gate across a network wait.** Each album is
   resolved first, with no transaction open, then written in one short
@@ -254,11 +258,16 @@ The engine is the server's second background writer, built like the first.
      older than thirty days, since the catalogue grows;
   2. the covers an earlier pass could not fetch (decision 7);
   3. the artists no matched album named (decision 5).
+- **What failed goes last.** An album whose last turn failed is asked about
+  after every other album due, of every library, the one that failed the longest
+  ago first. Five failures in a row end a pass, so anywhere else five albums
+  that always fail would keep every pass from the same ones.
 - **Libraries take turns.** Albums are taken one library after another, round
   robin, so a large library does not keep a small one waiting for hours behind
   a single pacer.
-- **It stops between two albums** when the server shuts down, and resumes where
-  the decisions say it was.
+- **It stops when the server is asked to shut down**: nothing more is sent, the
+  album in hand is left unrecorded, and the next start resumes where the
+  decisions say it was.
 
 **An album that changed after its decision is looked at again**, because a
 signature that moved means the matcher would read something else. A track
@@ -268,7 +277,10 @@ decides what is asked:
 - an `applied` or `confident` album is resolved again against **its own
   release**, one request: still confident, its matches and fills extend to the
   tracks now there; no longer, it becomes `pending` with the reason shown, and
-  its fills stay until someone accepts or undoes it;
+  its fills stay until someone accepts or undoes it. Two cases leave a
+  `confident` album no release of its own to be held to, and it is then
+  searched for as if new: its files now name another release, or MusicBrainz no
+  longer has the one it was matched with;
 - any other album is searched again, as if new.
 
 What the matcher does not read does not move the signature: a rating, a play,
@@ -400,7 +412,7 @@ the cost is one lookup more every thirty days.
 
 | table | key | what it holds |
 |---|---|---|
-| `musicbrainz_album_decision` | `album_id` | state (`applied`, `confident`, `pending`, `rejected`, `no_match`), the album's signature when it was compared, the release and release group identifiers, the score, what the review shows of the release (title, credit, track count, date, country, genres), whether the files named it, the cover's state, why it is pending again when it is, when and by whom it was decided |
+| `musicbrainz_album_decision` | `album_id` | state (`applied`, `confident`, `pending`, `rejected`, `no_match`), the album's signature when it was compared, the release and release group identifiers, the score, what the review shows of the release (title, credit, track count, the edition's date and the record's first one, country, genres), whether the files named it, the cover's state, why it is pending again when it is, when and by whom it was decided |
 | `musicbrainz_track_match` | `track_id` | the recording paired with the track, and the pairing's score |
 | `musicbrainz_album_fill` | `album_id` | the fallback year, original release date and cover hash, each with whether it is the value in the catalogue |
 | `musicbrainz_track_fill` | `track_id` | the fallback year and genres, each with whether it is the value in the catalogue |

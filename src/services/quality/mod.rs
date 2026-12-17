@@ -399,3 +399,5 @@ const MAX_DEADLINE: Duration = Duration::from_secs(30 * 60);
 
 mod analysis;
 mod reads;
+
+pub(super) use analysis::scan_finished;

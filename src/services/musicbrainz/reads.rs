@@ -1,0 +1,258 @@
+//! What a library's owner and managers are shown of the enrichment, and the
+//! two things they ask of it: enrolling the library, and a pass (RFC-032
+//! decisions 2, 9 and 10). Anyone else gets the `404` of a foreign library.
+
+use super::album::load_albums;
+use super::*;
+
+/// A stored state. The table's own check allows no other.
+pub(super) fn decision_state(
+    row: &sqlx::sqlite::SqliteRow,
+) -> Result<AlbumDecisionState, sqlx::Error> {
+    let state: String = row.try_get("state")?;
+    AlbumDecisionState::parse(&state)
+        .ok_or_else(|| sqlx::Error::Decode(format!("unknown album decision {state:?}").into()))
+}
+
+impl DomainServices {
+    /// Where the enrichment stands for a library.
+    pub async fn enrichment_status(
+        &self,
+        user_id: Uuid,
+        library_id: Uuid,
+    ) -> Result<EnrichmentStatus, ServiceError> {
+        let mut tx = self.db.pool().begin().await?;
+        curated_library(&mut tx, user_id, library_id).await?;
+        self.enrichment_status_in(&mut tx, library_id).await
+    }
+
+    async fn enrichment_status_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        library_id: Uuid,
+    ) -> Result<EnrichmentStatus, ServiceError> {
+        let enabled: bool = sqlx::query_scalar("SELECT enrich FROM library WHERE id = ?")
+            .bind(library_id.to_string())
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(ServiceError::NotFound)?;
+        let rows: Vec<(Option<String>, i64)> = sqlx::query_as(
+            "SELECT d.state, COUNT(*) FROM album al \
+             LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
+             WHERE al.library_id = ? AND EXISTS (SELECT 1 FROM track t \
+               WHERE t.album_id = al.id AND t.is_available = 1) \
+             GROUP BY d.state",
+        )
+        .bind(library_id.to_string())
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut albums = EnrichmentAlbumCounts::default();
+        for (state, count) in rows {
+            albums.total += count;
+            *match state.as_deref().and_then(AlbumDecisionState::parse) {
+                None => &mut albums.undecided,
+                Some(AlbumDecisionState::Applied) => &mut albums.applied,
+                Some(AlbumDecisionState::Confident) => &mut albums.confident,
+                Some(AlbumDecisionState::Pending) => &mut albums.pending,
+                Some(AlbumDecisionState::Rejected) => &mut albums.rejected,
+                Some(AlbumDecisionState::NoMatch) => &mut albums.no_match,
+            } = count;
+        }
+        let engine = &self.enrichment_engine;
+        let pass = *engine.pass();
+        let fields = engine.0.fields;
+        Ok(EnrichmentStatus {
+            available: engine.0.available,
+            enabled,
+            fields: [
+                (fields.genres, "genres"),
+                (fields.dates, "dates"),
+                (fields.covers, "covers"),
+                (fields.credits, "credits"),
+            ]
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect(),
+            running: pass.started_at.is_some(),
+            pass_started_at: pass.started_at,
+            unreachable: pass.unreachable,
+            albums,
+        })
+    }
+
+    /// Enrols a library, or takes it out. Enrolling is refused while the
+    /// operator's switch is off; leaving never is, since it withdraws a
+    /// consent. Leaving keeps what was recorded, and nothing more is asked
+    /// about the library from the next album on.
+    ///
+    /// Carried through whoever asked stays or not. A caller gone while the
+    /// change is being committed would otherwise leave it written with the
+    /// pass told nothing: of the consent withdrawn, or of the albums to take.
+    pub async fn set_library_enrichment(
+        &self,
+        user_id: Uuid,
+        library_id: Uuid,
+        enabled: bool,
+    ) -> Result<EnrichmentStatus, ServiceError> {
+        let services = self.clone();
+        tokio::spawn(async move {
+            services
+                .set_library_enrichment_now(user_id, library_id, enabled)
+                .await
+        })
+        .await
+        .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn set_library_enrichment_now(
+        &self,
+        user_id: Uuid,
+        library_id: Uuid,
+        enabled: bool,
+    ) -> Result<EnrichmentStatus, ServiceError> {
+        let (status, enrolled) = {
+            let writer = self.db.writer_guard().await;
+            let mut tx = self.db.begin_write(&writer).await?;
+            curated_library(&mut tx, user_id, library_id).await?;
+            if enabled && !self.enrichment_engine.0.available {
+                return Err(ServiceError::Conflict);
+            }
+            let changed = sqlx::query(
+                "UPDATE library SET enrich = ?, updated_at = ? WHERE id = ? AND enrich <> ?",
+            )
+            .bind(enabled)
+            .bind(now_ms())
+            .bind(library_id.to_string())
+            .bind(enabled)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+            if changed {
+                library_lifecycle::audit(
+                    &mut tx,
+                    Some(user_id),
+                    "library.enrichment_set",
+                    library_id,
+                    serde_json::json!({ "enabled": enabled }),
+                )
+                .await?;
+            }
+            let status = self.enrichment_status_in(&mut tx, library_id).await?;
+            tx.commit().await?;
+            if changed && !enabled {
+                self.enrichment_engine.library_left(&library_id.to_string());
+            }
+            (status, changed && enabled)
+        };
+        if enrolled {
+            self.enrichment_engine.ask();
+        }
+        Ok(status)
+    }
+
+    /// Asks for a pass. Refused while nothing would be asked about this
+    /// library: the operator's switch or the library's own is off.
+    pub async fn request_enrichment_pass(
+        &self,
+        user_id: Uuid,
+        library_id: Uuid,
+    ) -> Result<(), ServiceError> {
+        let status = self.enrichment_status(user_id, library_id).await?;
+        if !status.available || !status.enabled {
+            return Err(ServiceError::Conflict);
+        }
+        self.enrichment_engine.ask();
+        Ok(())
+    }
+
+    /// One page of a library's decisions, the most recent first.
+    pub async fn enrichment_albums(
+        &self,
+        user_id: Uuid,
+        library_id: Uuid,
+        state: Option<AlbumDecisionState>,
+        page: BrowsePage,
+    ) -> Result<Vec<EnrichmentAlbum>, ServiceError> {
+        let mut tx = self.db.pool().begin().await?;
+        curated_library(&mut tx, user_id, library_id).await?;
+        let state = state.map(AlbumDecisionState::as_str);
+        let rows = sqlx::query(
+            "SELECT d.*, al.title, COALESCE(al.album_artist_name, ar.name) AS artist, al.year, \
+               al.artwork_hash, \
+               (SELECT COUNT(*) FROM track t WHERE t.album_id = al.id AND t.is_available = 1) \
+                 AS track_count, \
+               (SELECT COUNT(*) FROM musicbrainz_track_match tm JOIN track t ON t.id = tm.track_id \
+                 WHERE tm.album_id = al.id AND t.album_id = al.id AND t.is_available = 1) \
+                 AS paired_tracks \
+             FROM musicbrainz_album_decision d JOIN album al ON al.id = d.album_id \
+             LEFT JOIN artist ar ON ar.id = al.album_artist_id \
+             WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \
+               AND EXISTS (SELECT 1 FROM track t WHERE t.album_id = al.id AND t.is_available = 1) \
+             ORDER BY d.updated_at DESC, d.album_id LIMIT ? OFFSET ?",
+        )
+        .bind(library_id.to_string())
+        .bind(state)
+        .bind(state)
+        .bind(page.limit)
+        .bind(page.offset)
+        .fetch_all(&mut *tx)
+        .await?;
+        let ids = rows
+            .iter()
+            .map(|row| row.try_get("album_id"))
+            .collect::<Result<Vec<String>, _>>()?;
+        let now: HashMap<String, String> = load_albums(&mut tx, &ids)
+            .await?
+            .into_iter()
+            .map(|album| (album.id, album.signature))
+            .collect();
+        rows.iter()
+            .map(|row| enriched_album_from_row(row, &now))
+            .collect()
+    }
+}
+
+/// `signatures` is what each album reads as now.
+fn enriched_album_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+    signatures: &HashMap<String, String>,
+) -> Result<EnrichmentAlbum, ServiceError> {
+    let id: String = row.try_get("album_id")?;
+    let compared: String = row.try_get("signature")?;
+    let release = match row.try_get::<Option<String>, _>("release_id")? {
+        None => None,
+        Some(id) => Some(EnrichmentRelease {
+            id,
+            release_group_id: row.try_get("release_group_id")?,
+            title: row.try_get("release_title")?,
+            artist: row.try_get("release_credit")?,
+            track_count: row.try_get("release_track_count")?,
+            date: row.try_get("release_date")?,
+            country: row.try_get("release_country")?,
+            original_release_date: row.try_get("original_release_date")?,
+            genres: row
+                .try_get::<Option<String>, _>("release_genres_json")?
+                .map(|genres| serde_json::from_str(&genres))
+                .transpose()
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?
+                .unwrap_or_default(),
+        }),
+    };
+    Ok(EnrichmentAlbum {
+        outdated: signatures.get(&id) != Some(&compared),
+        album_id: parse_uuid(id)?,
+        title: row.try_get("title")?,
+        artist: row.try_get("artist")?,
+        year: row.try_get("year")?,
+        artwork_hash: row.try_get("artwork_hash")?,
+        track_count: row.try_get("track_count")?,
+        state: decision_state(row)?,
+        pending_reason: row.try_get("pending_reason")?,
+        score: row.try_get("score")?,
+        paired_tracks: row.try_get("paired_tracks")?,
+        named_by_files: row.try_get("named_by_files")?,
+        release,
+        compared_at: row.try_get("compared_at")?,
+    })
+}

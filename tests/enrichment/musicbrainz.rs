@@ -193,6 +193,7 @@ async fn every_request_waits_its_turn_on_the_one_pacer() {
     let interval = Duration::from_millis(250);
     let (service, base) = fake_service(&[]).await;
     let client = client(&on(), &base, interval);
+    let started = Instant::now();
     // Two callers at once, sharing the client as every pass and review will.
     let second = client.clone();
     let (first, other) = tokio::join!(client.release(RELEASE), second.release(RELEASE));
@@ -201,10 +202,12 @@ async fn every_request_waits_its_turn_on_the_one_pacer() {
     client.search_artists("Nirvana", 1).await.unwrap();
     let seen = service.seen();
     assert_eq!(seen.len(), 3);
-    for pair in seen.windows(2) {
-        let gap = pair[1].at.duration_since(pair[0].at);
-        // A little under the interval, for the listener's own scheduling.
-        assert!(gap >= interval - Duration::from_millis(30), "{gap:?}");
+    // Counted from the start, not from one arrival to the next: a request the
+    // machine was slow to deliver arrives late, which brings the following one
+    // closer to it, while none can arrive before its own turn.
+    for (turn, request) in (0u32..).zip(&seen) {
+        let waited = request.at.duration_since(started);
+        assert!(waited >= interval * turn, "request {turn} after {waited:?}");
     }
 }
 
