@@ -1108,11 +1108,13 @@ replay is recognised before availability is checked.
 A scrobble's `404` carries the code `track_not_found`, whether the track never
 was, is gone, or is in a library the account is not a member of. A client that
 queues its listens may drop the listen then. The code speaks of now, though: a
-track whose file comes back, or whose library the account joins again, keeps
-its identifier and takes listens again, so a client that would rather lose
-none keeps the listen a few days before dropping it. On a `404` with any other
-code, or with no JSON body, keep the listen: the path may not be served (a
-proxy that does not forward it, a server without the route), and a server
+track whose file comes back, or whose library the account joins again, takes
+listens again under the same identifier, as long as the catalogue still holds
+it. Once a purge has deleted it for good, a file that comes back is a new track
+with a new identifier. A client may therefore keep the listen a few days
+before dropping it, with no promise that it will be taken. On a `404` with any
+other code, or with no JSON body, keep the listen: the path may not be served
+(a proxy that does not forward it, a server without the route), and a server
 before 2.6.0 answers `not_found` whether the track or the path is missing.
 
 **The queue carries a revision**
