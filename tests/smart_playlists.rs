@@ -905,7 +905,8 @@ async fn raw(
 /// The three routes that take a body ask who is calling before they read it:
 /// a caller with no session is answered 401 whatever it sent, where the body
 /// used to be parsed first and a body that could not be read answered for it.
-/// A caller with a session is answered as before, body by body.
+/// So is one whose credential may not do what the route does, with 403. A
+/// caller with a session is answered as before, body by body.
 #[tokio::test]
 async fn a_body_is_read_only_once_the_caller_is_known() {
     let (_temp, config, state) = test_app().await;
@@ -952,8 +953,21 @@ async fn a_body_is_read_only_once_the_caller_is_known() {
         ),
     ];
     let stranger = Uuid::new_v4().to_string();
+    // A token of the same account that may read and no more: the two routes
+    // that write refuse it before the body too, and the preview reads it.
+    let (admin, _) = admin_with_api_token(&state, "smart-order-admin").await;
+    let operator = waveflow_server::services::MintingCredential::OPERATOR;
+    let scopes = ["read".to_owned()];
+    let (_, reader) = state
+        .services
+        .create_api_token(admin, operator, "smart-order", "reads", &scopes)
+        .await
+        .unwrap();
     for route in &routes {
         for body in &bodies {
+            let narrowed = raw(&router, route, Some(&reader), body).await;
+            let read = route.1.ends_with("/preview").then_some(body.2);
+            assert_eq!(narrowed, read.unwrap_or(StatusCode::FORBIDDEN), "{route:?}");
             for credential in [None, Some(stranger.as_str())] {
                 let status = raw(&router, route, credential, body).await;
                 assert_eq!(status, StatusCode::UNAUTHORIZED, "{route:?} {credential:?}");
