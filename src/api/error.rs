@@ -109,7 +109,7 @@ pub enum ApiError {
     /// its file is gone, or it is in a library the account is not a member of,
     /// and the answer does not say which. Its own code, because the router
     /// answers `not_found` for a path no route handles: a client holding a
-    /// listen to deliver drops it on this one and keeps it on that one.
+    /// listen to deliver may drop it on this one, and keeps it on that one.
     TrackNotFound,
 }
 

@@ -35,7 +35,9 @@ moved past it; a write that names none is what it was.
 **One code is new on three routes.** `POST /api/v2/scrobbles`,
 `GET /api/v2/tracks/{track_id}` and `GET /api/v2/tracks/{track_id}/lyrics`
 answer `track_not_found` where they answered `not_found`. The status is still
-404. A client that compares the code rather than the status must accept both.
+404. A client that compares the code of the two reads must accept both. For a
+queued listen the two are not the same: `track_not_found` is about the track,
+and `not_found` may be a path that is not served.
 
 **Seven routes are new.** `POST /api/v2/catalog/lookup` reads tracks, albums and
 artists by id, up to 500 of each, in the shapes of the browse routes.
@@ -194,7 +196,7 @@ guide the routes.
   word for word what a path no route handles answers. A client with listens
   to deliver had to choose between emptying its queue in front of a server
   that lacks the route and keeping a deleted track's listen for ever. The
-  first case says `track_not_found` now, and so do a track and its lyrics
+  scrobble says `track_not_found` now, and so do a track and its lyrics
   read by id.
 - **A queue write can name the queue it replaces** (#515, RFC-033 decision 8).
   A client that sent its empty queue late, after coming back online, erased
