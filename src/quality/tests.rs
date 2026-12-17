@@ -67,13 +67,13 @@ async fn the_analysis_opens_files_and_nothing_else() {
     crate::media::tests::silent_wav(&real, 1);
     let ffmpeg = Path::new("ffmpeg");
     let ffprobe = Path::new("ffprobe");
-    let deadline = Duration::from_secs(60);
+    // What is opened is the question, not how fast: a Windows runner has taken
+    // over a minute to start FFmpeg for the first time.
+    let deadline = Duration::from_secs(300);
+    let measured = measure(ffprobe, ffmpeg, &real, deadline).await;
     assert!(
-        matches!(
-            measure(ffprobe, ffmpeg, &real, deadline).await,
-            Measurement::Silent { .. }
-        ),
-        "a real file must still be measured"
+        matches!(measured, Measurement::Silent { .. }),
+        "a real file must still be measured, not {measured:?}"
     );
 
     let (address, connections, listener) = crate::media::tests::counting_listener().await;

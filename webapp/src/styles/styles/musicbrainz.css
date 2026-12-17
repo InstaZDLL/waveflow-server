@@ -1,0 +1,83 @@
+/* Maintenance › MusicBrainz (RFC-032): an album, the release it was matched
+   with, and what can be decided of the pair. The counts and the status line
+   are the quality page's. */
+
+.match-switch {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+}
+
+.match-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  justify-self: start;
+}
+
+.match-switch p {
+  max-width: 62ch;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.match-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.match-status .quality-status {
+  margin: 0;
+}
+
+.resource-list li.match-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  align-items: start;
+}
+
+.resource-list li.match-row > .match-side {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Titles and names are other people's text, of any length and sometimes with
+   no space in it. */
+.match-side > div,
+.resource-list li.match-row > .match-release {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.match-release a {
+  justify-self: start;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.match-reason {
+  color: var(--warn);
+}
+
+.resource-list li.match-row > .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 15rem;
+}
+
+@media (max-width: 60rem) {
+  .resource-list li.match-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .resource-list li.match-row > .actions {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}

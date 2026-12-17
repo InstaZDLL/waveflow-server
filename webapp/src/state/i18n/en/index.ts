@@ -8,6 +8,7 @@ import { identity } from "./identity";
 import { jobs } from "./jobs";
 import { library } from "./library";
 import { login } from "./login";
+import { musicbrainz } from "./musicbrainz";
 import { nav } from "./nav";
 import { player } from "./player";
 import { playlists } from "./playlists";
@@ -43,4 +44,5 @@ export const en = {
   ...workers,
   ...jobs,
   ...requests,
+  ...musicbrainz,
 };

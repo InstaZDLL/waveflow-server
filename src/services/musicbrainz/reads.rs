@@ -1,5 +1,5 @@
-//! What a library's owner and managers are shown of the enrichment, and the
-//! two things they ask of it: enrolling the library, and a pass (RFC-032
+//! What a library's owner and managers are shown of the enrichment, and what
+//! they ask of it as a whole: enrolling the library, and a pass (RFC-032
 //! decisions 2, 9 and 10). Anyone else gets the `404` of a foreign library.
 
 use super::album::load_albums;
@@ -21,23 +21,25 @@ impl DomainServices {
         user_id: Uuid,
         library_id: Uuid,
     ) -> Result<EnrichmentStatus, ServiceError> {
+        let now = self.enrichment_engine.now();
         let mut tx = self.db.pool().begin().await?;
         curated_library(&mut tx, user_id, library_id).await?;
-        self.enrichment_status_in(&mut tx, library_id).await
+        self.enrichment_status_in(&mut tx, library_id, now).await
     }
 
-    async fn enrichment_status_in(
+    pub(super) async fn enrichment_status_in(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         library_id: Uuid,
+        EngineNow { queued, pass }: EngineNow,
     ) -> Result<EnrichmentStatus, ServiceError> {
         let enabled: bool = sqlx::query_scalar("SELECT enrich FROM library WHERE id = ?")
             .bind(library_id.to_string())
             .fetch_optional(&mut **tx)
             .await?
             .ok_or(ServiceError::NotFound)?;
-        let rows: Vec<(Option<String>, i64)> = sqlx::query_as(
-            "SELECT d.state, COUNT(*) FROM album al \
+        let rows: Vec<(Option<String>, i64, i64, Option<i64>)> = sqlx::query_as(
+            "SELECT d.state, COUNT(*), COUNT(d.accept_asked_by), MAX(d.updated_at) FROM album al \
              LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
              WHERE al.library_id = ? AND EXISTS (SELECT 1 FROM track t \
                WHERE t.album_id = al.id AND t.is_available = 1) \
@@ -47,9 +49,14 @@ impl DomainServices {
         .fetch_all(&mut **tx)
         .await?;
         let mut albums = EnrichmentAlbumCounts::default();
-        for (state, count) in rows {
+        for (state, count, accepting, changed_at) in rows {
             albums.total += count;
-            *match state.as_deref().and_then(AlbumDecisionState::parse) {
+            albums.accepting += accepting;
+            let state = state.as_deref().and_then(AlbumDecisionState::parse);
+            if state == Some(AlbumDecisionState::Confident) {
+                albums.confident_as_of = changed_at;
+            }
+            *match state {
                 None => &mut albums.undecided,
                 Some(AlbumDecisionState::Applied) => &mut albums.applied,
                 Some(AlbumDecisionState::Confident) => &mut albums.confident,
@@ -59,7 +66,6 @@ impl DomainServices {
             } = count;
         }
         let engine = &self.enrichment_engine;
-        let pass = *engine.pass();
         let fields = engine.0.fields;
         Ok(EnrichmentStatus {
             available: engine.0.available,
@@ -73,7 +79,9 @@ impl DomainServices {
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))
             .collect(),
+            auto_apply: engine.0.auto_apply,
             running: pass.started_at.is_some(),
+            queued,
             pass_started_at: pass.started_at,
             unreachable: pass.unreachable,
             albums,
@@ -110,7 +118,7 @@ impl DomainServices {
         library_id: Uuid,
         enabled: bool,
     ) -> Result<EnrichmentStatus, ServiceError> {
-        let (status, enrolled) = {
+        let (mut status, enrolled) = {
             let writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&writer).await?;
             curated_library(&mut tx, user_id, library_id).await?;
@@ -128,6 +136,17 @@ impl DomainServices {
             .await?
             .rows_affected()
                 > 0;
+            if changed && !enabled {
+                // Applying them would ask: what was accepted goes with the
+                // consent, and does not come back with it.
+                sqlx::query(
+                    "UPDATE musicbrainz_album_decision SET accept_asked_by = NULL, \
+                       accept_asked_at = NULL WHERE library_id = ? AND accept_asked_by IS NOT NULL",
+                )
+                .bind(library_id.to_string())
+                .execute(&mut *tx)
+                .await?;
+            }
             if changed {
                 library_lifecycle::audit(
                     &mut tx,
@@ -138,7 +157,9 @@ impl DomainServices {
                 )
                 .await?;
             }
-            let status = self.enrichment_status_in(&mut tx, library_id).await?;
+            // Under the gate, no pass writes between the two.
+            let now = self.enrichment_engine.now();
+            let status = self.enrichment_status_in(&mut tx, library_id, now).await?;
             tx.commit().await?;
             if changed && !enabled {
                 self.enrichment_engine.library_left(&library_id.to_string());
@@ -146,9 +167,15 @@ impl DomainServices {
             (status, changed && enabled)
         };
         if enrolled {
-            self.enrichment_engine.ask();
+            self.ask_for_pass(&mut status);
         }
         Ok(status)
+    }
+
+    /// Wakes the pass, and says so in a status read before it was.
+    pub(super) fn ask_for_pass(&self, status: &mut EnrichmentStatus) {
+        self.enrichment_engine.ask();
+        status.queued = true;
     }
 
     /// Asks for a pass. Refused while nothing would be asked about this
@@ -176,41 +203,63 @@ impl DomainServices {
     ) -> Result<Vec<EnrichmentAlbum>, ServiceError> {
         let mut tx = self.db.pool().begin().await?;
         curated_library(&mut tx, user_id, library_id).await?;
-        let state = state.map(AlbumDecisionState::as_str);
-        let rows = sqlx::query(
-            "SELECT d.*, al.title, COALESCE(al.album_artist_name, ar.name) AS artist, al.year, \
+        enrichment_albums_in(&mut tx, library_id, None, state, page).await
+    }
+}
+
+/// One page of a library's decisions, or the one on `album_id`, for a caller
+/// already let in. A page leaves out the albums whose files are all away, as
+/// every list does; one asked for by name is answered all the same, since it can
+/// be undone.
+pub(super) async fn enrichment_albums_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    album_id: Option<&str>,
+    state: Option<AlbumDecisionState>,
+    page: BrowsePage,
+) -> Result<Vec<EnrichmentAlbum>, ServiceError> {
+    let state = state.map(AlbumDecisionState::as_str);
+    let rows = sqlx::query(
+        "SELECT d.*, al.title, COALESCE(al.album_artist_name, ar.name) AS artist, al.year, \
                al.artwork_hash, \
                (SELECT COUNT(*) FROM track t WHERE t.album_id = al.id AND t.is_available = 1) \
                  AS track_count, \
                (SELECT COUNT(*) FROM musicbrainz_track_match tm JOIN track t ON t.id = tm.track_id \
                  WHERE tm.album_id = al.id AND t.album_id = al.id AND t.is_available = 1) \
-                 AS paired_tracks \
+                 AS paired_tracks, \
+               (EXISTS (SELECT 1 FROM musicbrainz_album_fill f WHERE f.album_id = al.id) \
+                 OR EXISTS (SELECT 1 FROM musicbrainz_track_fill f JOIN track t \
+                   ON t.id = f.track_id WHERE t.album_id = al.id)) AS filled \
              FROM musicbrainz_album_decision d JOIN album al ON al.id = d.album_id \
              LEFT JOIN artist ar ON ar.id = al.album_artist_id \
              WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \
-               AND EXISTS (SELECT 1 FROM track t WHERE t.album_id = al.id AND t.is_available = 1) \
+               AND (? IS NULL OR d.album_id = ?) \
+               AND (? IS NOT NULL OR EXISTS (SELECT 1 FROM track t \
+               WHERE t.album_id = al.id AND t.is_available = 1)) \
              ORDER BY d.updated_at DESC, d.album_id LIMIT ? OFFSET ?",
-        )
-        .bind(library_id.to_string())
-        .bind(state)
-        .bind(state)
-        .bind(page.limit)
-        .bind(page.offset)
-        .fetch_all(&mut *tx)
-        .await?;
-        let ids = rows
-            .iter()
-            .map(|row| row.try_get("album_id"))
-            .collect::<Result<Vec<String>, _>>()?;
-        let now: HashMap<String, String> = load_albums(&mut tx, &ids)
-            .await?
-            .into_iter()
-            .map(|album| (album.id, album.signature))
-            .collect();
-        rows.iter()
-            .map(|row| enriched_album_from_row(row, &now))
-            .collect()
-    }
+    )
+    .bind(library_id.to_string())
+    .bind(state)
+    .bind(state)
+    .bind(album_id)
+    .bind(album_id)
+    .bind(album_id)
+    .bind(page.limit)
+    .bind(page.offset)
+    .fetch_all(&mut **tx)
+    .await?;
+    let ids = rows
+        .iter()
+        .map(|row| row.try_get("album_id"))
+        .collect::<Result<Vec<String>, _>>()?;
+    let now: HashMap<String, String> = load_albums(tx, &ids)
+        .await?
+        .into_iter()
+        .map(|album| (album.id, album.signature))
+        .collect();
+    rows.iter()
+        .map(|row| enriched_album_from_row(row, &now))
+        .collect()
 }
 
 /// `signatures` is what each album reads as now.
@@ -253,6 +302,11 @@ fn enriched_album_from_row(
         paired_tracks: row.try_get("paired_tracks")?,
         named_by_files: row.try_get("named_by_files")?,
         release,
+        filled: row.try_get("filled")?,
+        accepting: row
+            .try_get::<Option<String>, _>("accept_asked_by")?
+            .is_some(),
+        decided_at: row.try_get("decided_at")?,
         compared_at: row.try_get("compared_at")?,
     })
 }

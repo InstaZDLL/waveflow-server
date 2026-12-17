@@ -11,6 +11,10 @@ import {
 } from "../../pages/maintenance/maintenance-hub";
 import { MissingPage } from "../../pages/maintenance/missing-page";
 import {
+  isEnrichmentState,
+  MusicBrainzPage,
+} from "../../pages/maintenance/musicbrainz-page";
+import {
   isQualityVerdict,
   QualityPage,
 } from "../../pages/maintenance/quality-page";
@@ -79,6 +83,20 @@ export const requestsRoute = createRoute({
   getParentRoute: () => maintenanceRoute,
   path: "/requests",
   component: RequestsPage,
+});
+
+// The open list is a search parameter here too. The one it opens on is left
+// out of the address.
+export const musicbrainzRoute = createRoute({
+  getParentRoute: () => maintenanceRoute,
+  path: "/musicbrainz",
+  validateSearch: (search: Record<string, unknown>) => ({
+    state: isEnrichmentState(search.state) ? search.state : undefined,
+  }),
+  component: function MusicBrainzRoute() {
+    const { state } = musicbrainzRoute.useSearch();
+    return <MusicBrainzPage state={state ?? "confident"} />;
+  },
 });
 
 // Their addresses before they moved under Maintenance, redirected as the

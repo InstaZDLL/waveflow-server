@@ -31,6 +31,7 @@ import {
   summaryOf,
   track,
 } from "./catalogue";
+import { enrichmentRoutes, resetEnrichment } from "./enrichment";
 import { jobRoutes, resetJobs } from "./jobs";
 import { freshTranscodeStatus, freshTranscodingProfiles, mock } from "./state";
 import { resetWorkers, workerRoutes } from "./workers";
@@ -450,6 +451,7 @@ async function mockAuthenticatedApi(page: Page) {
     }
     if (await workerRoutes(route, url)) return;
     if (await jobRoutes(route, url)) return;
+    if (await enrichmentRoutes(route, url)) return;
     if (url.pathname === "/api/v2/server/update") {
       if (!mock.updateStatus) {
         await route.fulfill({ status: 404, json: { error: "not found" } });
@@ -921,6 +923,7 @@ export const resetAndMockApi = async ({ page }: { page: Page }) => {
   mock.updateWrites = [];
   resetWorkers();
   resetJobs();
+  resetEnrichment();
   mock.ownClients = freshClients();
   mock.bookmarks = [];
   mock.importAsks = [];

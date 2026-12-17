@@ -26,7 +26,8 @@ type Section = {
     | "/maintenance/attention"
     | "/maintenance/missing"
     | "/maintenance/quality"
-    | "/maintenance/requests";
+    | "/maintenance/requests"
+    | "/maintenance/musicbrainz";
   labelKey: TranslationKey;
   /** Whether this account may use the section in the active library. */
   visible: (library: Library | undefined, role: string | undefined) => boolean;
@@ -54,6 +55,13 @@ const SECTIONS: Section[] = [
   {
     to: "/maintenance/requests",
     labelKey: "nav.requests",
+    visible: (library) => mayCorrectTracks(library),
+  },
+  // What a match fills shows to every member; deciding it is its owners'
+  // and managers' (RFC-032).
+  {
+    to: "/maintenance/musicbrainz",
+    labelKey: "nav.musicbrainz",
     visible: (library) => mayCorrectTracks(library),
   },
 ];

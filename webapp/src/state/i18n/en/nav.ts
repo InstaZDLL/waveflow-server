@@ -35,6 +35,7 @@ export const nav = {
   "nav.missing": "Missing files",
   "nav.maintenance": "Maintenance",
   "nav.requests": "Requests",
+  "nav.musicbrainz": "MusicBrainz",
   "nav.stats": "Statistics",
   "nav.podcasts": "Podcasts",
   "notFound.title": "This room is silent",

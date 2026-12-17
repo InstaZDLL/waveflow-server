@@ -149,6 +149,8 @@ pub(super) struct Shelf {
     pub(super) token: String,
     pub(super) catalogue: Catalogue,
     pub(super) config: waveflow_server::Config,
+    /// Where the fake MusicBrainz listens.
+    base: String,
     rows: std::cell::Cell<usize>,
     moments: std::cell::Cell<i64>,
     _temp: tempfile::TempDir,
@@ -166,10 +168,18 @@ pub(super) struct Record<'a> {
 /// An instance whose operator set `WAVEFLOW_MUSICBRAINZ` to `enrichment` and
 /// `WAVEFLOW_WORKERS` to `workers`, on the fake MusicBrainz.
 pub(super) async fn instance(enrichment: bool, workers: bool) -> Shelf {
+    instance_set(|config| {
+        config.musicbrainz.enabled = enrichment;
+        config.workers.enabled = workers;
+    })
+    .await
+}
+
+/// The same with the settings `set` writes.
+pub(super) async fn instance_set(set: impl FnOnce(&mut waveflow_server::Config)) -> Shelf {
     let temp = tempfile::tempdir().unwrap();
     let mut config = waveflow_server::Config::for_data_dir(temp.path().join("data"));
-    config.musicbrainz.enabled = enrichment;
-    config.workers.enabled = workers;
+    set(&mut config);
     let state = waveflow_server::initialize(&config).await.unwrap();
     let catalogue = Catalogue {
         releases: Arc::default(),
@@ -183,18 +193,7 @@ pub(super) async fn instance(enrichment: bool, workers: bool) -> Shelf {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    state.services.use_musicbrainz(
-        MusicBrainz::with_base(
-            &MusicBrainzSettings {
-                enabled: true,
-                ..MusicBrainzSettings::off()
-            },
-            &base,
-            Duration::ZERO,
-            Duration::from_millis(1),
-        )
-        .unwrap(),
-    );
+    ask_at(&state, &base);
     let (owner, token) = support::admin_with_api_token(&state, "mb-owner").await;
     Shelf {
         state,
@@ -202,13 +201,37 @@ pub(super) async fn instance(enrichment: bool, workers: bool) -> Shelf {
         token,
         catalogue,
         config,
+        base,
         rows: std::cell::Cell::new(0),
         moments: std::cell::Cell::new(now_ms()),
         _temp: temp,
     }
 }
 
+/// Points the server at the fake MusicBrainz listening at `base`.
+fn ask_at(state: &waveflow_server::AppState, base: &str) {
+    state.services.use_musicbrainz(
+        MusicBrainz::with_base(
+            &MusicBrainzSettings {
+                enabled: true,
+                ..MusicBrainzSettings::off()
+            },
+            base,
+            Duration::ZERO,
+            Duration::from_millis(1),
+        )
+        .unwrap(),
+    );
+}
+
 impl Shelf {
+    /// Starts the server again on the same data, with the settings `set` writes.
+    pub(super) async fn restart(&mut self, set: impl FnOnce(&mut waveflow_server::Config)) {
+        set(&mut self.config);
+        self.state = waveflow_server::initialize(&self.config).await.unwrap();
+        ask_at(&self.state, &self.base);
+    }
+
     pub(super) async fn library(&self, name: &str, records: &[Record<'_>]) -> Uuid {
         let root = self.config.data_dir.join(name);
         std::fs::create_dir_all(&root).unwrap();

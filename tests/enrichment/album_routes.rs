@@ -20,7 +20,7 @@ fn record(title: &str) -> Record<'_> {
 }
 
 impl Shelf {
-    async fn call(
+    pub(super) async fn call(
         &self,
         method: &str,
         path: &str,
@@ -35,7 +35,12 @@ impl Shelf {
     }
 
     /// An account with `role` in the library, or none.
-    async fn somebody(&self, name: &str, library: Uuid, role: Option<LibraryRole>) -> String {
+    pub(super) async fn somebody(
+        &self,
+        name: &str,
+        library: Uuid,
+        role: Option<LibraryRole>,
+    ) -> String {
         let (id, token) = support::admin_with_api_token(&self.state, name).await;
         if let Some(role) = role {
             self.state
@@ -149,19 +154,24 @@ async fn the_status_counts_and_the_albums_page_by_state() {
     let albums = format!("{root}/albums");
     let (_, before) = shelf.call("GET", &root, &shelf.token, None).await;
     assert_eq!(before["albums"]["undecided"], 3);
+    // Enrolling asked for a pass, and none has begun.
+    assert_eq!(before["queued"], true);
     shelf.pass().await;
-    let (_, status) = shelf.call("GET", &root, &shelf.token, None).await;
+    let (_, mut status) = shelf.call("GET", &root, &shelf.token, None).await;
+    assert!(status["albums"]["confident_as_of"].take().is_i64());
     assert_eq!(
         status,
         serde_json::json!({
             "available": true,
             "enabled": true,
             "fields": ["genres", "dates", "covers", "credits"],
+            "auto_apply": false,
             "running": false,
+            "queued": false,
             "pass_started_at": null,
             "unreachable": false,
             "albums": {
-                "total": 3, "undecided": 0, "applied": 0, "confident": 1, "pending": 0,
+                "total": 3, "undecided": 0, "applied": 0, "confident": 1, "confident_as_of": null, "accepting": 0, "pending": 0,
                 "rejected": 0, "no_match": 2,
             },
         })

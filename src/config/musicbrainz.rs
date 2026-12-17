@@ -26,6 +26,10 @@ pub struct MusicBrainzSettings {
     /// `WAVEFLOW_MUSICBRAINZ_FIELDS`: which fields are filled. All four by
     /// default.
     pub fields: MusicBrainzFields,
+    /// `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`: whether a match that leaves no doubt
+    /// is applied without asking. Off by default: it then waits for an owner or
+    /// a manager of the library, as a doubtful one does.
+    pub auto_apply: bool,
     /// `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS`: how long one request may
     /// take, fifteen seconds by default and at most
     /// [`Self::MAX_REQUEST_TIMEOUT`].
@@ -113,6 +117,7 @@ impl MusicBrainzSettings {
         Self {
             enabled: false,
             fields: MusicBrainzFields::ALL,
+            auto_apply: false,
             request_timeout: Duration::from_secs(15),
         }
     }
@@ -136,6 +141,7 @@ pub(super) fn parse_musicbrainz_settings() -> anyhow::Result<MusicBrainzSettings
     let settings = MusicBrainzSettings {
         enabled: parse_bool_env("WAVEFLOW_MUSICBRAINZ", defaults.enabled)?,
         fields: MusicBrainzFields::from_env(std::env::var("WAVEFLOW_MUSICBRAINZ_FIELDS"))?,
+        auto_apply: parse_bool_env("WAVEFLOW_MUSICBRAINZ_AUTO_APPLY", defaults.auto_apply)?,
         request_timeout: Duration::from_secs(parse_positive_env(
             "WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS",
             defaults.request_timeout.as_secs(),

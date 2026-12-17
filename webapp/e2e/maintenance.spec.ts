@@ -31,6 +31,12 @@ const MAINTENANCE_SECTIONS = [
   { link: "Quality", path: "/maintenance/quality", heading: "Quality" },
   // An owner's and a manager's (RFC-033); `requests.spec.ts` is about it.
   { link: "Requests", path: "/maintenance/requests", heading: "Requests" },
+  // Theirs too (RFC-032); `musicbrainz.spec.ts` is about it.
+  {
+    link: "MusicBrainz",
+    path: "/maintenance/musicbrainz",
+    heading: "MusicBrainz",
+  },
 ];
 
 /**

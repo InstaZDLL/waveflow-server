@@ -110,15 +110,37 @@ pub struct CatalogueEdition {
     pub tracks: Vec<ReleaseTrack>,
 }
 
-/// The searches under way, one lock per account that has searched.
+/// What an account puts a question to MusicBrainz for. One question of each
+/// kind at a time: an account has a place or two in the queue everybody
+/// shares, however many it asks, and a match it accepts, which may wait for
+/// minutes, does not hold up its searches, which give up in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::services) enum CatalogueQuestion {
+    /// A search, or one edition read.
+    Read,
+    /// The release of a match being accepted (RFC-032).
+    Accept,
+}
+
+impl CatalogueQuestion {
+    /// The longest the caller waits for the answer, its turn included.
+    fn budget(self) -> std::time::Duration {
+        match self {
+            Self::Read => CATALOGUE_SEARCH_BUDGET,
+            Self::Accept => super::APPROVAL_LOOKUP_BUDGET,
+        }
+    }
+}
+
+/// The questions under way, one lock per account and kind that has asked.
 #[derive(Default)]
 pub(in crate::services) struct CatalogueSearches {
-    accounts: dashmap::DashMap<Uuid, Arc<tokio::sync::Mutex<()>>>,
+    turns: dashmap::DashMap<(Uuid, CatalogueQuestion), Arc<tokio::sync::Mutex<()>>>,
 }
 
 impl CatalogueSearches {
-    fn of(&self, user_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
-        self.accounts.entry(user_id).or_default().clone()
+    fn of(&self, user_id: Uuid, kind: CatalogueQuestion) -> Arc<tokio::sync::Mutex<()>> {
+        self.turns.entry((user_id, kind)).or_default().clone()
     }
 }
 
@@ -150,11 +172,15 @@ impl DomainServices {
             None => limit,
         };
         let answer = self
-            .ask_catalogue(user_id, move |musicbrainz| async move {
-                musicbrainz
-                    .search_releases(&title, artist.as_deref(), asked)
-                    .await
-            })
+            .ask_catalogue(
+                user_id,
+                CatalogueQuestion::Read,
+                move |musicbrainz| async move {
+                    musicbrainz
+                        .search_releases(&title, artist.as_deref(), asked)
+                        .await
+                },
+            )
             .await?;
         let found = match answer {
             Ok(found) => found,
@@ -196,9 +222,11 @@ impl DomainServices {
         self.require_catalogue_reader(user_id).await?;
         let mbid = release_mbid.to_string();
         let answer = self
-            .ask_catalogue(user_id, move |musicbrainz| async move {
-                musicbrainz.release(&mbid).await
-            })
+            .ask_catalogue(
+                user_id,
+                CatalogueQuestion::Read,
+                move |musicbrainz| async move { musicbrainz.release(&mbid).await },
+            )
             .await?;
         let release = match answer {
             Ok(Some(release)) => release,
@@ -236,7 +264,7 @@ impl DomainServices {
 
     /// Puts one question to MusicBrainz for `user_id`, after the account's
     /// question before it, and answers what MusicBrainz said, or
-    /// [`JobError::CatalogueUnavailable`] past the budget.
+    /// [`JobError::CatalogueUnavailable`] past the kind's budget.
     ///
     /// The account's turn is waited for here, where giving up costs nothing.
     /// The question itself then runs in a task of its own, holding that turn
@@ -244,9 +272,10 @@ impl DomainServices {
     /// takes one back, so a question dropped with its request would leave a
     /// turn unused, and an account opening and closing requests would push
     /// every other caller as far away as it liked.
-    async fn ask_catalogue<T, Asked>(
+    pub(in crate::services) async fn ask_catalogue<T, Asked>(
         &self,
         user_id: Uuid,
+        kind: CatalogueQuestion,
         question: impl FnOnce(crate::remote::musicbrainz::MusicBrainz) -> Asked + Send + 'static,
     ) -> Result<Result<T, MusicBrainzError>, JobError>
     where
@@ -254,7 +283,7 @@ impl DomainServices {
         Asked: std::future::Future<Output = Result<T, MusicBrainzError>> + Send + 'static,
     {
         let musicbrainz = self.musicbrainz();
-        let searches = self.catalogue_searches.of(user_id);
+        let searches = self.catalogue_searches.of(user_id, kind);
         let asked = async move {
             let turn = searches.lock_owned().await;
             tokio::spawn(async move {
@@ -263,7 +292,7 @@ impl DomainServices {
             })
             .await
         };
-        match tokio::time::timeout(CATALOGUE_SEARCH_BUDGET, asked).await {
+        match tokio::time::timeout(kind.budget(), asked).await {
             Ok(Ok(answer)) => Ok(answer),
             // Past the budget, or a task that did not end as one should.
             Ok(Err(_)) | Err(_) => Err(JobError::CatalogueUnavailable),

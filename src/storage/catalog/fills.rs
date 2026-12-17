@@ -1,0 +1,421 @@
+//! What a MusicBrainz match filled in where the files have nothing (RFC-032
+//! decision 6), and the one rule for what shows: the correction, else the
+//! file's tag, else the fill.
+//!
+//! The fill is kept whatever shows, beside a mark saying whether it is the
+//! value in the catalogue column. The mark is what tells the two apart
+//! afterwards: a scan and a correction read it, and taking a fill back empties
+//! a column only where it is set.
+//!
+//! **A fill goes with the track's album.** A file retagged into another album
+//! leaves behind what was said of the one it was in, and that one is then to be
+//! compared again, so that a file that comes back is filled again.
+
+use sqlx::{Row, Sqlite, Transaction};
+use uuid::Uuid;
+
+use super::{record_library_event, LibraryChange};
+
+/// What a match says of an album, for the columns its files leave empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AlbumFallback {
+    pub year: Option<i64>,
+    pub original_release_date: Option<String>,
+}
+
+/// What a match says of a track. `None` for a field it fills nothing of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TrackFallback {
+    pub year: Option<i64>,
+    pub genres: Option<Vec<String>>,
+}
+
+fn encode(names: &[String]) -> String {
+    serde_json::json!(names).to_string()
+}
+
+fn decode(raw: Option<String>) -> Result<Option<Vec<String>>, sqlx::Error> {
+    raw.map(|raw| serde_json::from_str(&raw))
+        .transpose()
+        .map_err(|error| sqlx::Error::Decode(Box::new(error)))
+}
+
+/// The fallback of a track a scan is about to write into `album`, or `None`.
+/// One filled for another album is dropped: it was said of that album.
+pub(super) async fn scanned_track_fallback(
+    tx: &mut Transaction<'_, Sqlite>,
+    track_id: Uuid,
+    album: Option<Uuid>,
+) -> Result<Option<TrackFallback>, sqlx::Error> {
+    let Some(row) = sqlx::query(
+        "SELECT t.album_id, f.year, f.genres_json FROM musicbrainz_track_fill f \
+         JOIN track t ON t.id = f.track_id WHERE f.track_id = ?",
+    )
+    .bind(track_id.to_string())
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let filled_for: Option<String> = row.try_get("album_id")?;
+    if filled_for != album.map(|id| id.to_string()) {
+        sqlx::query("DELETE FROM musicbrainz_track_fill WHERE track_id = ?")
+            .bind(track_id.to_string())
+            .execute(&mut **tx)
+            .await?;
+        // A signature no album has. Retagged back before a pass looked, the
+        // album would read as it did when it was filled, and never be due.
+        sqlx::query(
+            "UPDATE musicbrainz_album_decision SET signature = printf('%064d', 0) \
+             WHERE album_id = ?",
+        )
+        .bind(&filled_for)
+        .execute(&mut **tx)
+        .await?;
+        return Ok(None);
+    }
+    Ok(Some(TrackFallback {
+        year: row.try_get("year")?,
+        genres: decode(row.try_get("genres_json")?)?,
+    }))
+}
+
+/// What a match gave an album before, `None` when nothing.
+pub(crate) async fn stored_album_fallback(
+    tx: &mut Transaction<'_, Sqlite>,
+    album_id: &str,
+) -> Result<Option<AlbumFallback>, sqlx::Error> {
+    sqlx::query("SELECT year, original_release_date FROM musicbrainz_album_fill WHERE album_id = ?")
+        .bind(album_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|row| {
+            Ok(AlbumFallback {
+                year: row.try_get("year")?,
+                original_release_date: row.try_get("original_release_date")?,
+            })
+        })
+        .transpose()
+}
+
+/// What a match gave a track before, `None` when nothing.
+pub(crate) async fn stored_track_fallback(
+    tx: &mut Transaction<'_, Sqlite>,
+    track_id: &str,
+) -> Result<Option<TrackFallback>, sqlx::Error> {
+    sqlx::query("SELECT year, genres_json FROM musicbrainz_track_fill WHERE track_id = ?")
+        .bind(track_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|row| {
+            Ok(TrackFallback {
+                year: row.try_get("year")?,
+                genres: decode(row.try_get("genres_json")?)?,
+            })
+        })
+        .transpose()
+}
+
+/// Says which of a track's fallbacks are in the catalogue, once it is written.
+pub(super) async fn mark_track_fill(
+    tx: &mut Transaction<'_, Sqlite>,
+    track_id: Uuid,
+    year: bool,
+    genres: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE musicbrainz_track_fill SET year_in_catalog = ?, genres_in_catalog = ? \
+         WHERE track_id = ?",
+    )
+    .bind(year)
+    .bind(genres)
+    .bind(track_id.to_string())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The genre list in the catalogue is a correction from here on, or the file's:
+/// taking the fill back must leave it.
+pub(super) async fn unmark_track_genres(
+    tx: &mut Transaction<'_, Sqlite>,
+    track_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE musicbrainz_track_fill SET genres_in_catalog = 0 \
+         WHERE track_id = ? AND genres_in_catalog = 1",
+    )
+    .bind(track_id.to_string())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// A file that names an album's year, original date or cover takes the column,
+/// and the fill is no longer what shows, even when the two are equal.
+pub(super) async fn unmark_album_fill(
+    tx: &mut Transaction<'_, Sqlite>,
+    album_id: Uuid,
+    year: bool,
+    original_release_date: bool,
+    artwork: bool,
+) -> Result<(), sqlx::Error> {
+    if !(year || original_release_date || artwork) {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE musicbrainz_album_fill SET \
+           year_in_catalog = year_in_catalog AND NOT ?2, \
+           original_release_date_in_catalog = original_release_date_in_catalog AND NOT ?3, \
+           artwork_in_catalog = artwork_in_catalog AND NOT ?4 \
+         WHERE album_id = ?1",
+    )
+    .bind(album_id.to_string())
+    .bind(year)
+    .bind(original_release_date)
+    .bind(artwork)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// A genre by name, as the library already writes it. A fill names a genre the
+/// files may have too, and does not rename theirs: "hip hop" in a file stays
+/// "hip hop" when MusicBrainz says "Hip Hop".
+pub(super) async fn genre_as_written(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    name: &str,
+    now: i64,
+) -> Result<(String, String), sqlx::Error> {
+    sqlx::query_as(
+        "INSERT INTO genre (id, library_id, name, canonical_name, created_at) \
+         VALUES (?, ?, ?, ?, ?) \
+         ON CONFLICT (library_id, canonical_name) DO UPDATE SET name = genre.name \
+         RETURNING id, name",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(library_id.to_string())
+    .bind(name.trim())
+    .bind(waveflow_core::scanner::canonical_name(name))
+    .bind(now)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Gives an album its fallback, or takes it away with `None`, and brings the
+/// columns to what the rule says. Says whether a column moved.
+pub(crate) async fn settle_album_fill(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    album_id: &str,
+    fallback: Option<&AlbumFallback>,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT al.year, al.original_release_date, \
+           COALESCE(f.year_in_catalog, 0) AS filled_year, \
+           COALESCE(f.original_release_date_in_catalog, 0) AS filled_date \
+         FROM album al LEFT JOIN musicbrainz_album_fill f ON f.album_id = al.id WHERE al.id = ?",
+    )
+    .bind(album_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let shown: (Option<i64>, Option<String>) =
+        (row.try_get("year")?, row.try_get("original_release_date")?);
+    let filled_year: bool = row.try_get("filled_year")?;
+    let filled_date: bool = row.try_get("filled_date")?;
+    let tagged = (
+        shown.0.filter(|_| !filled_year),
+        shown.1.clone().filter(|_| !filled_date),
+    );
+    let none = AlbumFallback::default();
+    let fallback = fallback.unwrap_or(&none);
+    let becomes = (
+        tagged.0.or(fallback.year),
+        tagged
+            .1
+            .clone()
+            .or_else(|| fallback.original_release_date.clone()),
+    );
+    let moved = becomes != shown;
+    if moved {
+        sqlx::query(
+            "UPDATE album SET year = ?, original_release_date = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(becomes.0)
+        .bind(&becomes.1)
+        .bind(now)
+        .bind(album_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    if *fallback == none {
+        sqlx::query("DELETE FROM musicbrainz_album_fill WHERE album_id = ?")
+            .bind(album_id)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO musicbrainz_album_fill (album_id, library_id, year, year_in_catalog, \
+               original_release_date, original_release_date_in_catalog, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT (album_id) DO UPDATE SET year = excluded.year, \
+               year_in_catalog = excluded.year_in_catalog, \
+               original_release_date = excluded.original_release_date, \
+               original_release_date_in_catalog = excluded.original_release_date_in_catalog, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(album_id)
+        .bind(library_id.to_string())
+        .bind(fallback.year)
+        .bind(tagged.0.is_none() && fallback.year.is_some())
+        .bind(&fallback.original_release_date)
+        .bind(tagged.1.is_none() && fallback.original_release_date.is_some())
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(moved)
+}
+
+/// The same for a track: its year, and its genres in the rows, the display
+/// string and the full-text index. Announced on the library's feed when
+/// something moved on a track that can be read. Says whether something did.
+pub(crate) async fn settle_track_fill(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    track_id: Uuid,
+    fallback: Option<&TrackFallback>,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let id = track_id.to_string();
+    let row = sqlx::query(
+        "SELECT t.year, t.genre_display, t.full_hash, t.is_available, \
+           ovr.genres IS NOT NULL AS corrected, \
+           EXISTS (SELECT 1 FROM track_genre tg WHERE tg.track_id = t.id) AS has_genres, \
+           COALESCE(f.year_in_catalog, 0) AS filled_year, \
+           COALESCE(f.genres_in_catalog, 0) AS filled_genres \
+         FROM track t LEFT JOIN track_override ovr ON ovr.track_id = t.id \
+         LEFT JOIN musicbrainz_track_fill f ON f.track_id = t.id WHERE t.id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let none = TrackFallback::default();
+    let fallback = fallback.unwrap_or(&none);
+    let genres = fallback.genres.as_deref().filter(|names| !names.is_empty());
+
+    let shown_year: Option<i64> = row.try_get("year")?;
+    let filled_year: bool = row.try_get("filled_year")?;
+    let tagged_year = shown_year.filter(|_| !filled_year);
+    let year = tagged_year.or(fallback.year);
+
+    let filled_genres: bool = row.try_get("filled_genres")?;
+    // A correction is in the column, or what the file says is. Neither moves.
+    let genres_kept = row.try_get::<bool, _>("corrected")?
+        || (row.try_get::<bool, _>("has_genres")? && !filled_genres);
+    let shown_genres: Option<String> = row.try_get("genre_display")?;
+    let mut display = shown_genres.clone();
+    let mut genres_moved = false;
+    if !genres_kept && (genres.is_some() || filled_genres) {
+        let mut rows = Vec::new();
+        for name in genres.into_iter().flatten() {
+            rows.push(genre_as_written(tx, library_id, name, now).await?);
+        }
+        display = joined(&rows);
+        genres_moved = display != shown_genres;
+        if genres_moved {
+            write_genres(tx, library_id, track_id, &rows).await?;
+            sqlx::query("UPDATE track_fts SET genres = ? WHERE track_id = ?")
+                .bind(&display)
+                .bind(&id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+
+    let moved = year != shown_year || genres_moved;
+    if moved {
+        sqlx::query("UPDATE track SET year = ?, genre_display = ?, updated_at = ? WHERE id = ?")
+            .bind(year)
+            .bind(&display)
+            .bind(now)
+            .bind(&id)
+            .execute(&mut **tx)
+            .await?;
+        if row.try_get::<bool, _>("is_available")? {
+            record_library_event(
+                tx,
+                LibraryChange {
+                    library_id,
+                    entity_type: "track",
+                    entity_id: track_id,
+                    action: "upsert",
+                    payload: serde_json::json!({
+                        "full_hash": row.try_get::<String, _>("full_hash")?,
+                    }),
+                    changed_at: now,
+                    // What the server derived is nobody's own echo.
+                    origin_device_id: None,
+                },
+            )
+            .await?;
+        }
+    }
+
+    if fallback.year.is_none() && genres.is_none() {
+        sqlx::query("DELETE FROM musicbrainz_track_fill WHERE track_id = ?")
+            .bind(&id)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO musicbrainz_track_fill (track_id, library_id, year, year_in_catalog, \
+               genres_json, genres_in_catalog, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT (track_id) DO UPDATE SET year = excluded.year, \
+               year_in_catalog = excluded.year_in_catalog, genres_json = excluded.genres_json, \
+               genres_in_catalog = excluded.genres_in_catalog, updated_at = excluded.updated_at",
+        )
+        .bind(&id)
+        .bind(library_id.to_string())
+        .bind(fallback.year)
+        .bind(tagged_year.is_none() && fallback.year.is_some())
+        .bind(genres.map(encode))
+        .bind(!genres_kept && genres.is_some())
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(moved)
+}
+
+/// The display string of a list of genre rows, `None` for an empty one.
+pub(super) fn joined(rows: &[(String, String)]) -> Option<String> {
+    let names: Vec<&str> = rows.iter().map(|(_, name)| name.as_str()).collect();
+    (!names.is_empty()).then(|| names.join("; "))
+}
+
+async fn write_genres(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    track_id: Uuid,
+    rows: &[(String, String)],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM track_genre WHERE track_id = ?")
+        .bind(track_id.to_string())
+        .execute(&mut **tx)
+        .await?;
+    for (genre_id, _) in rows {
+        sqlx::query(
+            "INSERT INTO track_genre (track_id, genre_id, library_id) VALUES (?, ?, ?) \
+             ON CONFLICT (track_id, genre_id) DO NOTHING",
+        )
+        .bind(track_id.to_string())
+        .bind(genre_id)
+        .bind(library_id.to_string())
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}

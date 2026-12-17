@@ -1,0 +1,77 @@
+// Completing a library's albums from MusicBrainz (RFC-032).
+import type { TranslationValue } from "..";
+import type { musicbrainz as en } from "../en/musicbrainz";
+
+export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
+  "mb.detail":
+    "I generi e le date originali che mancano nei tuoi file, presi dalla pubblicazione che corrisponde a ogni album. I tuoi file non vengono mai modificati e un tag prevale sempre.",
+  "mb.notYours":
+    "Solo un proprietario o un gestore di questa libreria decide che cosa viene completato.",
+  "mb.enrol": "Confronta questa libreria con MusicBrainz",
+  "mb.enrolDetail":
+    "Il titolo e l’artista di ogni album vengono inviati a musicbrainz.org, una richiesta al secondo. Non viene inviato nulla su di te né su ciò che ascolti.",
+  "mb.unavailable":
+    "Disattivato su questo server. Un amministratore lo consente con WAVEFLOW_MUSICBRAINZ.",
+  "mb.fillsNothing":
+    "Questo server non completa né generi né date: per ora accettare un album non cambia nulla.",
+  "mb.autoApply": "Questo server applica da solo le corrispondenze sicure.",
+  "mb.filters": "Corrispondenze",
+  "mb.state.confident": "Sicuri",
+  "mb.state.pending": "Da verificare",
+  "mb.state.applied": "Applicati",
+  "mb.state.rejected": "Rifiutati",
+  "mb.state.no_match": "Nessun risultato",
+  "mb.reason.noLongerConfident":
+    "È cambiato e non corrisponde più con la stessa sicurezza a questa pubblicazione.",
+  "mb.reason.datedEarlier":
+    "I tuoi file lo datano prima dell’uscita di questo disco: potrebbe essere un altro disco con lo stesso titolo.",
+  "mb.status.accepting": {
+    one: "{count} album accettato ancora da applicare.",
+    other: "{count} album accettati ancora da applicare.",
+  },
+  "mb.status.running": "Confronto in corso: {done} album su {total}.",
+  "mb.status.unreachable":
+    "MusicBrainz non ha risposto. Il resto verrà chiesto più tardi.",
+  "mb.status.asked":
+    "Richiesto. Inizia appena non c’è nessuna scansione in corso.",
+  "mb.status.left": {
+    one: "{count} album non ancora confrontato.",
+    other: "{count} album non ancora confrontati.",
+  },
+  "mb.status.done": {
+    one: "{count} album confrontato.",
+    other: "{count} album confrontati.",
+  },
+  "mb.run": "Confronta ora",
+  "mb.acceptAll": "Accetta tutto",
+  "mb.confirmAcceptAll": {
+    one: "Conferma: accetta {count} album",
+    other: "Conferma: accetta {count} album",
+  },
+  "mb.empty": "Nessun album qui.",
+  "mb.more": "Altri album",
+  "mb.tracks": { one: "{count} brano", other: "{count} brani" },
+  "mb.paired": {
+    one: "{paired} di {count} brano associato",
+    other: "{paired} di {count} brani associati",
+  },
+  "mb.openRelease": "Vedi «{title}» su MusicBrainz",
+  "mb.gave": "Completa ciò che manca con: {facts}",
+  "mb.wouldGive": "Verrebbe aggiunto dove manca: {facts}",
+  "mb.givesNothing": "Niente da completare da questa pubblicazione",
+  "mb.score": "corrispondenza {score}",
+  "mb.namedByFiles": "indicata dai tuoi file",
+  "mb.nothingFound": "Nessun risultato su MusicBrainz",
+  "mb.outdated": "L’album è cambiato dopo il confronto.",
+  "mb.accepting": "Accettato, in attesa del suo turno",
+  "mb.accept": "Accetta",
+  "mb.reject": "Rifiuta",
+  "mb.undo": "Annulla",
+  "mb.retry": "Cerca di nuovo",
+  "mb.failed": "Non ha funzionato. Riprova.",
+  "mb.off": "MusicBrainz è disattivato per questo server o questa libreria.",
+  "mb.unfit":
+    "MusicBrainz non ha più questa pubblicazione, o nessuno dei suoi brani è in questo album. Cerca di nuovo per trovarne un’altra.",
+  "mb.unreachable": "MusicBrainz non ha risposto. Riprova tra un momento.",
+  "mb.moved": "Questo album era cambiato nel frattempo. Eccolo com’è ora.",
+};

@@ -2,21 +2,19 @@
 //! about with nothing held, then recorded in one short transaction if it is
 //! still the album that was asked about.
 //!
-//! **It records, and applies nothing.** What it writes is the decision and
-//! the recordings paired with the album's tracks, in tables no member's read
-//! touches.
+//! **It applies only what it was told to**: every sure match when the operator
+//! set `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`, and those a manager accepted
+//! together. The rest is recorded and waits. `record` does the writing.
 
 use std::collections::{HashMap, VecDeque};
 
 use sqlx::SqliteConnection;
-use waveflow_core::enrichment::{
-    matching::Verdict,
-    resolve::{self, Resolution},
-};
-use waveflow_core::metadata::musicbrainz::{is_mbid, MusicBrainzClient, Release};
+use waveflow_core::enrichment::{extract::year_of, matching::Verdict, resolve};
+use waveflow_core::metadata::musicbrainz::{is_mbid, MusicBrainzClient};
 use waveflow_core::metadata::LookupError;
 
 use super::album::{load_albums, Album};
+use super::record::{self, Decided, Finding};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
 use crate::services::quality::scan_finished;
@@ -35,12 +33,11 @@ const PAGE: usize = 200;
 /// refused to say.
 const PLAN_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Why an album once confident waits for someone again.
-const NO_LONGER_CONFIDENT: &str = "no_longer_confident";
-
 /// What one pass did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct EnrichmentPass {
+    /// Filled in, or extended to the tracks an applied album has gained.
+    pub applied: usize,
     pub confident: usize,
     pub pending: usize,
     pub no_match: usize,
@@ -54,13 +51,55 @@ pub struct EnrichmentPass {
 
 /// A stored decision, as far as a pass needs it. Read before asking and again
 /// before writing: any difference drops the answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(super) struct Recorded {
     pub state: AlbumDecisionState,
     pub signature: String,
     pub release_id: Option<String>,
     pub compared_at: i64,
     pub updated_at: i64,
+    /// The release was compared as the one the files name.
+    pub named_by_files: bool,
+    /// The year the release's record first came out.
+    pub first_year: Option<i64>,
+    /// It waits because its files date it from before that.
+    pub dated_earlier: bool,
+    pub decided: Decided,
+    /// Who accepted it with every other confident album of the library, while
+    /// it waits for its turn.
+    pub accept_asked_by: Option<String>,
+}
+
+impl Recorded {
+    /// Whether files of that year are older than the record. A release they
+    /// name is not doubted over it: a tagger knew which one it was.
+    fn newer_than(&self, file_year: Option<i64>) -> bool {
+        !self.named_by_files
+            && file_year
+                .zip(self.first_year)
+                .is_some_and(|(file, first)| file < first)
+    }
+
+    /// Whether `album` still names the release this decision is about. One
+    /// MusicBrainz has merged into another answers to both, and only the
+    /// decision says the files' is the same.
+    pub(super) fn is_named_by(&self, album: &Album) -> bool {
+        album.tagged_release.is_some()
+            && (album.tagged_release == self.release_id
+                || (self.named_by_files && self.signature == album.signature))
+    }
+}
+
+impl PartialEq for Recorded {
+    /// The rest is not compared: it moves with `updated_at`.
+    fn eq(&self, other: &Self) -> bool {
+        self.state == other.state
+            && self.signature == other.signature
+            && self.release_id == other.release_id
+            && self.compared_at == other.compared_at
+            && self.updated_at == other.updated_at
+            && self.accept_asked_by == other.accept_asked_by
+    }
 }
 
 /// What a due album is asked.
@@ -68,28 +107,34 @@ pub(super) struct Recorded {
 pub(super) enum Ask {
     /// The release its files name, else a search.
     Anew,
-    /// Whether it still fits the release it was confident about.
+    /// Whether it still fits the release it was matched with.
     StillFits(String),
 }
 
-/// Whether an album is due, and for what (decision 4).
+/// Whether an album is due, and for what (decision 4). `auto_apply` is the
+/// operator's: a confident album is then due to be applied, as one a manager
+/// accepted is. So is one its files' year has come to contradict, or no longer
+/// does: whatever was decided of the others stands whatever their year.
 pub(super) fn due(
     signature: &str,
     tagged_release: Option<&str>,
+    file_year: Option<i64>,
     recorded: Option<&Recorded>,
+    auto_apply: bool,
     now: i64,
 ) -> Option<Ask> {
     let Some(recorded) = recorded else {
         return Some(Ask::Anew);
     };
+    // Someone said no to this album. A pass that went on asking would propose,
+    // or apply, what they refused as soon as a track moved.
+    if recorded.state == AlbumDecisionState::Rejected {
+        return None;
+    }
     if recorded.signature != signature {
         return match (recorded.state, &recorded.release_id) {
-            // Nothing is applied before the RFC's third step, which extends
-            // what was filled to the tracks now there. Asked here, an applied
-            // album would be recorded as compared with none of that done.
-            (AlbumDecisionState::Applied, _) => None,
             // Files that now name another release have answered the question.
-            (AlbumDecisionState::Confident, Some(own))
+            (AlbumDecisionState::Applied | AlbumDecisionState::Confident, Some(own))
                 if tagged_release.is_none_or(|tagged| tagged == own) =>
             {
                 Some(Ask::StillFits(own.clone()))
@@ -97,24 +142,20 @@ pub(super) fn due(
             _ => Some(Ask::Anew),
         };
     }
+    let earlier = recorded.newer_than(file_year);
+    let again = match recorded.state {
+        AlbumDecisionState::Confident => {
+            auto_apply || recorded.accept_asked_by.is_some() || earlier
+        }
+        AlbumDecisionState::Pending => recorded.dated_earlier && !earlier,
+        _ => false,
+    };
+    if again {
+        return recorded.release_id.clone().map(Ask::StillFits);
+    }
     (recorded.state == AlbumDecisionState::NoMatch
         && recorded.compared_at <= now - NO_MATCH_RETRY_MS)
         .then_some(Ask::Anew)
-}
-
-/// What is to be recorded of an album.
-struct Finding {
-    state: AlbumDecisionState,
-    found: Option<(Resolution, Release)>,
-}
-
-impl Finding {
-    fn no_match() -> Self {
-        Self {
-            state: AlbumDecisionState::NoMatch,
-            found: None,
-        }
-    }
 }
 
 /// What became of one album's turn.
@@ -237,6 +278,7 @@ impl DomainServices {
             match self.album_pass(&mut asked, &mut scans).await {
                 Ok(pass) if pass == EnrichmentPass::default() => {}
                 Ok(pass) => tracing::info!(
+                    applied = pass.applied,
                     confident = pass.confident,
                     pending = pass.pending,
                     no_match = pass.no_match,
@@ -286,12 +328,17 @@ impl DomainServices {
         let mut asked_any = false;
         'plan: loop {
             while *scans.borrow_and_update() > 0 {
-                passing = None;
+                // Cut short with albums left: to whoever reads the status it is
+                // waiting for the scan, as one just asked for is.
+                if passing.is_some() {
+                    self.enrichment_engine.pass().held = true;
+                    passing = None;
+                }
                 if scans.changed().await.is_err() {
                     break 'plan;
                 }
             }
-            asked.borrow_and_update();
+            let taken = *asked.borrow_and_update();
             let (mut queues, failing) = match self.due_albums().await {
                 Ok(due) => due,
                 // As an album's own failure: one busy moment must not end a
@@ -299,6 +346,7 @@ impl DomainServices {
                 Err(error) => {
                     in_a_row += 1;
                     if in_a_row >= MAX_CONSECUTIVE_FAILURES {
+                        self.enrichment_engine.planned(taken);
                         return Err(error.into());
                     }
                     tracing::warn!(%error, "the albums due were not read");
@@ -309,6 +357,9 @@ impl DomainServices {
             if !queues.is_empty() || !failing.is_empty() {
                 passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
             }
+            // After the line above, so that whoever asked sees it go from queued
+            // to running with nothing in between.
+            self.enrichment_engine.planned(taken);
             // A plan goes on after the library served last, in this pass or the
             // one before, or scans arriving one after another would leave
             // every turn to the first. That one may have nothing left due.
@@ -352,11 +403,14 @@ impl DomainServices {
                             asked_any = true;
                             outage.answered();
                             match turn {
-                                Turn::Recorded(AlbumDecisionState::Confident) => {
-                                    pass.confident += 1
-                                }
-                                Turn::Recorded(AlbumDecisionState::NoMatch) => pass.no_match += 1,
-                                Turn::Recorded(_) => pass.pending += 1,
+                                Turn::Recorded(state) => match state {
+                                    AlbumDecisionState::Applied => pass.applied += 1,
+                                    AlbumDecisionState::Confident => pass.confident += 1,
+                                    AlbumDecisionState::Pending => pass.pending += 1,
+                                    AlbumDecisionState::NoMatch => pass.no_match += 1,
+                                    // Found again, and refused already.
+                                    AlbumDecisionState::Rejected => {}
+                                },
                                 // Behind the others; its turn reads it afresh, and
                                 // asks nothing if it is no longer due.
                                 Turn::Dropped => {
@@ -398,8 +452,9 @@ impl DomainServices {
         Ok(pass)
     }
 
-    /// The albums due in every enrolled library: those never compared, then
-    /// those whose signature moved, then the old `no_match` ones.
+    /// The albums due in every enrolled library: those a manager accepted, who
+    /// is waiting, then those never compared, then those whose signature moved
+    /// or that are now applied on their own, then the old `no_match` ones.
     ///
     /// Apart, and for after all of them, come those whose last turn failed,
     /// the longest ago first. Five that always fail end a pass: anywhere else
@@ -412,12 +467,14 @@ impl DomainServices {
         .fetch_all(self.db.pool())
         .await?;
         let now = now_ms();
+        let auto_apply = self.enrichment_engine.0.auto_apply;
         let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
         let mut failing: Vec<(Failure, Queue)> = Vec::new();
         for library in libraries {
-            let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
-                "SELECT al.id, d.state, d.compared_at FROM album al \
+            let rows: Vec<(String, Option<String>, Option<i64>, bool)> = sqlx::query_as(
+                "SELECT al.id, d.state, d.compared_at, d.accept_asked_by IS NOT NULL \
+                 FROM album al \
                  LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
                  WHERE al.library_id = ? AND EXISTS (SELECT 1 FROM track t \
                    WHERE t.album_id = al.id AND t.is_available = 1) \
@@ -426,10 +483,12 @@ impl DomainServices {
             .bind(&library.1)
             .fetch_all(self.db.pool())
             .await?;
-            let (mut never, mut moved, mut old) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut accepted, mut never) = (Vec::new(), Vec::new());
+            let (mut moved, mut old) = (Vec::new(), Vec::new());
             let mut compared = Vec::new();
-            for (id, state, compared_at) in rows {
+            for (id, state, compared_at, asked) in rows {
                 match (state.as_deref(), compared_at) {
+                    _ if asked => accepted.push(id),
                     (None, _) => never.push(id),
                     (Some("no_match"), Some(at)) if at <= now - NO_MATCH_RETRY_MS => old.push(id),
                     _ => compared.push(id),
@@ -440,13 +499,15 @@ impl DomainServices {
                 let recorded = recorded_decisions(&mut connection, page).await?;
                 for album in load_albums(&mut connection, page).await? {
                     let tagged = album.tagged_release.as_deref();
-                    if due(&album.signature, tagged, recorded.get(&album.id), now).is_some() {
+                    let recorded = recorded.get(&album.id);
+                    let year = album.file_year;
+                    if due(&album.signature, tagged, year, recorded, auto_apply, now).is_some() {
                         moved.push(album.id);
                     }
                 }
             }
             let mut albums = VecDeque::new();
-            for id in never.into_iter().chain(moved).chain(old) {
+            for id in accepted.into_iter().chain(never).chain(moved).chain(old) {
                 match failed.get(&id) {
                     None => albums.push_back(id),
                     Some(failure) => failing.push((
@@ -492,14 +553,26 @@ impl DomainServices {
             return Ok(Turn::Settled);
         };
         let tagged = album.tagged_release.as_deref();
-        let Some(ask) = due(&album.signature, tagged, recorded.as_ref(), now_ms()) else {
+        let auto_apply = self.enrichment_engine.0.auto_apply;
+        let then = recorded.as_ref();
+        let Some(ask) = due(
+            &album.signature,
+            tagged,
+            album.file_year,
+            then,
+            auto_apply,
+            now_ms(),
+        ) else {
             return Ok(Turn::Settled);
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {
             return Ok(Turn::Held);
         }
-        let finding = ask_about(client, &album, ask).await?;
+        let named = recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.is_named_by(&album));
+        let finding = ask_about(client, &album, ask, named).await?;
         self.record_if_unmoved(&album, recorded, &finding, left)
             .await
             .map_err(TurnError::Unwritten)
@@ -519,17 +592,26 @@ impl DomainServices {
         let unmoved = !self.enrichment_engine.left_since(&album.library_id, left)
             && read_enrolled(&mut tx, &album.id)
                 .await?
-                .is_some_and(|(now, then)| now.signature == album.signature && then == recorded);
+                .is_some_and(|(now, then)| {
+                    now.signature == album.signature
+                        && now.file_year == album.file_year
+                        && then == recorded
+                });
         if !unmoved {
             return Ok(Turn::Dropped);
         }
-        // An album someone could have accepted at a glance waits for them now.
-        let reason = (finding.state == AlbumDecisionState::Pending
-            && recorded.is_some_and(|then| then.state == AlbumDecisionState::Confident))
-        .then_some(NO_LONGER_CONFIDENT);
-        record(&mut tx, album, finding, reason).await?;
+        let engine = &self.enrichment_engine.0;
+        let state = record::settle(
+            &mut tx,
+            album,
+            recorded.as_ref(),
+            finding,
+            engine.fields,
+            engine.auto_apply,
+        )
+        .await?;
         tx.commit().await?;
-        Ok(Turn::Recorded(finding.state))
+        Ok(Turn::Recorded(state))
     }
 }
 
@@ -540,36 +622,46 @@ async fn ask_about(
     client: &MusicBrainzClient,
     album: &Album,
     ask: Ask,
+    named: bool,
 ) -> Result<Finding, MusicBrainzError> {
-    match find(client, album, ask).await.map_err(Into::into) {
-        // An identifier that is not one is an answer out of shape, which is
-        // the service's fault and never the album's. A recording's too, or a
-        // recording left out, which the core drops from the pairs but not from
-        // the score: a verdict that counts on a pair is not kept without it.
-        Ok(Finding {
-            found: Some((resolution, _)),
-            ..
-        }) if !is_mbid(&resolution.facts.release_mbid)
-            || resolution.tracks.len() != resolution.score.paired
-            || resolution
-                .tracks
-                .iter()
-                .any(|pair| !is_mbid(&pair.recording_mbid)) =>
-        {
-            Err(MusicBrainzError::Unreached)
-        }
-        Ok(finding) => Ok(finding),
+    match find(client, album, ask, named).await.map_err(Into::into) {
+        Ok(finding) => checked(finding),
         Err(MusicBrainzError::Refused) => Ok(Finding::no_match()),
         Err(error) => Err(error),
     }
 }
 
-async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Finding, LookupError> {
+/// A finding whose every identifier is one. One that is not is an answer out
+/// of shape, which is the service's fault and never the album's. A recording's
+/// too, or a recording left out, which the core drops from the pairs but not
+/// from the score: a verdict that counts on a pair is not kept without it.
+pub(super) fn checked(finding: Finding) -> Result<Finding, MusicBrainzError> {
+    match &finding.found {
+        Some((resolution, _))
+            if !is_mbid(&resolution.facts.release_mbid)
+                || resolution.tracks.len() != resolution.score.paired
+                || resolution
+                    .tracks
+                    .iter()
+                    .any(|pair| !is_mbid(&pair.recording_mbid)) =>
+        {
+            Err(MusicBrainzError::Unreached)
+        }
+        _ => Ok(finding),
+    }
+}
+
+/// `named` says the files name the release the album was matched with.
+async fn find(
+    client: &MusicBrainzClient,
+    album: &Album,
+    ask: Ask,
+    named: bool,
+) -> Result<Finding, LookupError> {
     let mut tagged = album.tagged_release.as_deref();
     if let Ask::StillFits(own) = &ask {
         if let Some(release) = client.get_release(own).await? {
-            let from_tags = tagged == Some(own.as_str());
-            let resolution = resolve::resolution(&album.local, &release, from_tags);
+            let resolution = resolve::resolution(&album.local, &release, named);
             return Ok(Finding {
                 state: if resolution.verdict == Verdict::Confident {
                     AlbumDecisionState::Confident
@@ -577,6 +669,7 @@ async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Fin
                     AlbumDecisionState::Pending
                 },
                 found: Some((resolution, release)),
+                own: true,
             });
         }
         // Gone from the catalogue, it is no release to compare with: the album
@@ -597,11 +690,12 @@ async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Fin
     Ok(Finding {
         state,
         found: Some((resolution, release)),
+        own: false,
     })
 }
 
 /// The album and its decision, while its library is enrolled.
-async fn read_enrolled(
+pub(super) async fn read_enrolled(
     connection: &mut SqliteConnection,
     album_id: &str,
 ) -> Result<Option<(Album, Option<Recorded>)>, sqlx::Error> {
@@ -623,12 +717,13 @@ async fn read_enrolled(
     Ok(Some((album, recorded)))
 }
 
-async fn recorded_decisions(
+pub(super) async fn recorded_decisions(
     connection: &mut SqliteConnection,
     ids: &[String],
 ) -> Result<HashMap<String, Recorded>, sqlx::Error> {
     sqlx::query(
-        "SELECT album_id, state, signature, release_id, compared_at, updated_at \
+        "SELECT album_id, state, signature, release_id, compared_at, updated_at, decided_by, \
+           decided_at, accept_asked_by, named_by_files, original_release_date, pending_reason \
          FROM musicbrainz_album_decision WHERE album_id IN (SELECT value FROM json_each(?))",
     )
     .bind(serde_json::json!(ids).to_string())
@@ -644,97 +739,21 @@ async fn recorded_decisions(
                 release_id: row.try_get("release_id")?,
                 compared_at: row.try_get("compared_at")?,
                 updated_at: row.try_get("updated_at")?,
+                named_by_files: row.try_get("named_by_files")?,
+                first_year: row
+                    .try_get::<Option<String>, _>("original_release_date")?
+                    .as_deref()
+                    .and_then(year_of),
+                dated_earlier: row
+                    .try_get::<Option<String>, _>("pending_reason")?
+                    .is_some_and(|reason| reason == record::DATED_EARLIER),
+                decided: Decided {
+                    by: row.try_get("decided_by")?,
+                    at: row.try_get("decided_at")?,
+                },
+                accept_asked_by: row.try_get("accept_asked_by")?,
             },
         ))
     })
     .collect()
-}
-
-/// An empty answer is an absent one.
-fn text(value: &str) -> Option<&str> {
-    Some(value).filter(|value| !value.is_empty())
-}
-
-/// The decision and the pairs, together: the album's earlier pairs go, and a
-/// track another album's decision had paired, which has moved here since, is
-/// this one's now.
-async fn record(
-    tx: &mut Transaction<'_, Sqlite>,
-    album: &Album,
-    finding: &Finding,
-    pending_reason: Option<&str>,
-) -> Result<(), sqlx::Error> {
-    let now = now_ms();
-    let found = finding.found.as_ref();
-    let facts = found.map(|(resolution, _)| &resolution.facts);
-    sqlx::query(
-        "INSERT INTO musicbrainz_album_decision \
-           (album_id, library_id, state, signature, release_id, release_group_id, score, \
-            release_title, release_credit, release_track_count, release_date, release_country, \
-            original_release_date, release_genres_json, named_by_files, pending_reason, \
-            compared_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
-         ON CONFLICT (album_id) DO UPDATE SET state = excluded.state, \
-           signature = excluded.signature, release_id = excluded.release_id, \
-           release_group_id = excluded.release_group_id, score = excluded.score, \
-           release_title = excluded.release_title, release_credit = excluded.release_credit, \
-           release_track_count = excluded.release_track_count, \
-           release_date = excluded.release_date, release_country = excluded.release_country, \
-           original_release_date = excluded.original_release_date, \
-           release_genres_json = excluded.release_genres_json, \
-           named_by_files = excluded.named_by_files, \
-           pending_reason = excluded.pending_reason, cover_state = NULL, \
-           compared_at = excluded.compared_at, decided_by = NULL, decided_at = NULL, \
-           updated_at = excluded.updated_at",
-    )
-    .bind(&album.id)
-    .bind(&album.library_id)
-    .bind(finding.state.as_str())
-    .bind(&album.signature)
-    .bind(facts.map(|facts| &facts.release_mbid))
-    .bind(
-        facts
-            .and_then(|facts| facts.release_group_mbid.as_deref())
-            .filter(|id| is_mbid(id)),
-    )
-    .bind(found.map(|(resolution, _)| resolution.score.total.clamp(0.0, 1.0)))
-    .bind(facts.and_then(|facts| text(&facts.release_title)))
-    .bind(facts.and_then(|facts| text(&facts.release_artist)))
-    .bind(facts.map(|facts| facts.release_track_count))
-    .bind(found.and_then(|(_, release)| release.date.as_deref().and_then(text)))
-    .bind(facts.and_then(|facts| facts.release_country.as_deref().and_then(text)))
-    .bind(facts.and_then(|facts| facts.original_date.as_deref().and_then(text)))
-    .bind(facts.map(|facts| serde_json::json!(facts.genres).to_string()))
-    .bind(found.is_some_and(|(resolution, _)| resolution.from_tags))
-    .bind(pending_reason)
-    .bind(now)
-    .bind(now)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")
-        .bind(&album.id)
-        .execute(&mut **tx)
-        .await?;
-    for pair in found.iter().flat_map(|(resolution, _)| &resolution.tracks) {
-        let Some(track_id) = usize::try_from(pair.track_id)
-            .ok()
-            .and_then(|index| album.track_ids.get(index))
-        else {
-            continue;
-        };
-        sqlx::query(
-            "INSERT INTO musicbrainz_track_match \
-               (track_id, library_id, album_id, recording_id, score) VALUES (?, ?, ?, ?, ?) \
-             ON CONFLICT (track_id) DO UPDATE SET album_id = excluded.album_id, \
-               recording_id = excluded.recording_id, score = excluded.score",
-        )
-        .bind(track_id)
-        .bind(&album.library_id)
-        .bind(&album.id)
-        .bind(&pair.recording_mbid)
-        .bind(pair.score.clamp(0.0, 1.0))
-        .execute(&mut **tx)
-        .await?;
-    }
-    Ok(())
 }

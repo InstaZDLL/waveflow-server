@@ -120,6 +120,11 @@ pub fn app(config: &Config, state: AppState) -> Router {
             state.clone(),
             config.request_timeout,
         ))
+        // And accepting an album's match, for the same reason (RFC-032).
+        .merge(api::enrichment_accept_router(
+            state.clone(),
+            config.request_timeout,
+        ))
         // And the catalogue search, which asks it too (RFC-033).
         .merge(api::catalogue_search_router(
             state.clone(),

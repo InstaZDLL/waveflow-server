@@ -1,10 +1,11 @@
 //! Completing the library from MusicBrainz (RFC-032): the client every caller
-//! shares, and the pass that compares each album with a release.
+//! shares, the pass that compares each album with a release, and what a
+//! library's owner and managers decide of it.
 //!
-//! **A preview.** The second step of the RFC records what the engine would
-//! say of every album, and writes nothing a member sees: no genre, no date,
-//! no cover. Its decisions are read by a library's owner and managers, and
-//! are what a hand-checked sample is taken from before anything is applied.
+//! **Nothing is filled in without being accepted**, unless the operator set
+//! `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`. A match then gives an album the genres
+//! and the dates its files leave empty, and can be taken back whole: the rule
+//! of what shows, and of what is left alone, is in `storage::catalog::fills`.
 //!
 //! **Two switches, read where they matter.** The operator's
 //! `WAVEFLOW_MUSICBRAINZ` allows the engine on the instance, and an owner or a
@@ -15,8 +16,8 @@
 //!
 //! **The parts that decide are the core's** (decision 1). `album` reads a
 //! local album as the matcher takes it, `pass` asks
-//! `waveflow_core::enrichment::resolve` and records what it answers, and no
-//! threshold is written here.
+//! `waveflow_core::enrichment::resolve`, `record` writes what comes of it,
+//! `review` is what people decide, and no threshold is written here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,8 +34,11 @@ use crate::remote::musicbrainz::MusicBrainz;
 mod album;
 mod pass;
 mod reads;
+mod record;
+mod review;
 
 pub use pass::EnrichmentPass;
+pub use review::ReviewError;
 
 /// Where an album stands with MusicBrainz (decision 8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -89,9 +93,15 @@ pub struct EnrichmentStatus {
     /// The fields the operator lets a match fill, of `genres`, `dates`,
     /// `covers` and `credits`.
     pub fields: Vec<&'static str>,
+    /// Whether a match that leaves no doubt is applied without asking
+    /// (`WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`).
+    pub auto_apply: bool,
     /// Whether a pass is comparing albums. There is one for the whole server,
     /// so they may be another library's.
     pub running: bool,
+    /// Whether a pass was asked for and has not begun, or was stopped by a scan
+    /// with albums left: the server takes it up once no scan is running.
+    pub queued: bool,
     /// When the running pass began; `null` unless one is running.
     pub pass_started_at: Option<i64>,
     /// Whether the last pass found MusicBrainz down: it failed five albums in a
@@ -111,6 +121,13 @@ pub struct EnrichmentAlbumCounts {
     pub undecided: i64,
     pub applied: i64,
     pub confident: i64,
+    /// The latest change among the `confident` ones, to be sent back when they
+    /// are accepted together: one that changed since is not accepted unseen.
+    /// `null` when there is none.
+    pub confident_as_of: Option<i64>,
+    /// Of the `confident` ones, those accepted together whose turn has not
+    /// come yet.
+    pub accepting: i64,
     pub pending: i64,
     pub rejected: i64,
     pub no_match: i64,
@@ -127,8 +144,10 @@ pub struct EnrichmentAlbum {
     /// The album's available tracks.
     pub track_count: i64,
     pub state: AlbumDecisionState,
-    /// `no_longer_confident` when the album was confident, changed, and now
-    /// waits for someone; `null` otherwise.
+    /// Why an album that could have been sure waits for someone:
+    /// `no_longer_confident` when it was confident or applied and no longer
+    /// is, `dated_earlier` when its files date it from before the record came
+    /// out, which is often another record of the same title. `null` otherwise.
     pub pending_reason: Option<String>,
     /// How well the album and the release agree, from 0 to 1; `null` without a
     /// match.
@@ -140,11 +159,22 @@ pub struct EnrichmentAlbum {
     pub named_by_files: bool,
     /// `null` when nothing was found.
     pub release: Option<EnrichmentRelease>,
+    /// Whether a match has filled something of the album, so that it can be
+    /// taken back. It can be so in any state, of an earlier match than
+    /// `release`.
+    pub filled: bool,
+    /// Whether it was accepted with the library's other confident albums, and
+    /// waits for its turn.
+    pub accepting: bool,
+    /// When someone accepted or refused it, or the server applied it; `null`
+    /// while nobody has.
+    pub decided_at: Option<i64>,
     /// When the album was last compared.
     pub compared_at: i64,
     /// Whether the album has changed since, in something the comparison reads.
     /// `state`, `pending_reason`, `score`, `named_by_files` and `release` are
-    /// then about the album as it was, until a pass compares it again.
+    /// then about the album as it was, until a pass compares it again, which a
+    /// `rejected` one waits for someone to ask.
     pub outdated: bool,
 }
 
@@ -175,10 +205,14 @@ struct EnrichmentInner {
     /// external workers, and its being there allows no pass.
     available: bool,
     fields: MusicBrainzFields,
+    /// `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`.
+    auto_apply: bool,
     /// Moves when a pass is asked for. A count rather than a notification, so
     /// a pass already running can see that it was asked again, and a request
     /// it has honoured does not start another.
     asked: watch::Sender<u64>,
+    /// How many of those requests a pass has read what is due since.
+    planned: AtomicU64,
     pass: Mutex<PassState>,
     /// The albums whose last turn failed, and how: the
     /// next plan puts them last.
@@ -209,6 +243,15 @@ struct Failure {
 struct PassState {
     started_at: Option<i64>,
     unreachable: bool,
+    /// Stopped by a scan before it was done, to go on after it.
+    held: bool,
+}
+
+/// The engine as a status says it, read at one moment.
+#[derive(Clone, Copy)]
+struct EngineNow {
+    queued: bool,
+    pass: PassState,
 }
 
 impl EnrichmentRuntime {
@@ -216,7 +259,9 @@ impl EnrichmentRuntime {
         Self(Arc::new(EnrichmentInner {
             available: settings.enabled,
             fields: settings.fields,
+            auto_apply: settings.auto_apply,
             asked: watch::Sender::new(0),
+            planned: AtomicU64::new(0),
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),
             failures: AtomicU64::new(0),
@@ -228,6 +273,33 @@ impl EnrichmentRuntime {
 
     fn ask(&self) {
         self.0.asked.send_modify(|count| *count += 1);
+    }
+
+    /// A pass has read what is due, having been asked `count` times by then, or
+    /// has given up on reading it: nothing waits for it either way.
+    fn planned(&self, count: u64) {
+        self.0.planned.store(count, Ordering::SeqCst);
+        self.pass().held = false;
+    }
+
+    /// What the pass is doing. To be read before the counts it moves, and
+    /// before the transaction that reads them has its snapshot: a pass that
+    /// ends in between is then still said to be running, beside counts that may
+    /// be its last, and whoever asked asks again. The other way round it would
+    /// be over, beside counts from before it was.
+    fn now(&self) -> EngineNow {
+        // In this order: one that begins in between is queued, running or
+        // both, and never neither.
+        let queued = self.queued();
+        EngineNow {
+            queued,
+            pass: *self.pass(),
+        }
+    }
+
+    /// Whether a pass is to begin, or to go on, once no scan runs.
+    fn queued(&self) -> bool {
+        self.pass().held || *self.0.asked.borrow() > self.0.planned.load(Ordering::SeqCst)
     }
 
     fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failure>> {

@@ -121,6 +121,23 @@ export {
   listSimilarSongs,
   utcOffsetMinutes,
 } from "./discovery";
+export type {
+  EnrichmentAct,
+  EnrichmentAlbum,
+  EnrichmentRelease,
+  EnrichmentState,
+  EnrichmentStatus,
+} from "./enrichment";
+export {
+  acceptConfidentAlbums,
+  decideEnrichmentAlbum,
+  ENRICHMENT_PAGE,
+  ENRICHMENT_STATES,
+  getEnrichmentStatus,
+  listEnrichmentAlbums,
+  runEnrichment,
+  setEnrichment,
+} from "./enrichment";
 export type { EntityKind, Favorite, Rating } from "./favorites";
 export {
   listFavorites,

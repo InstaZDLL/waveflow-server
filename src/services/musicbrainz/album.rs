@@ -22,7 +22,13 @@ pub(super) struct Album {
     /// The one release the files name. Files naming two name none (decision
     /// 5), and so does a tag that is not an identifier.
     pub tagged_release: Option<String>,
-    /// A hash of everything above that the matcher weighs.
+    /// The latest year its tracks are dated, corrections included and what a
+    /// match filled left out. Not part of the signature, since the matcher does
+    /// not read it: `due` weighs it apart. Read from the tracks and not from the
+    /// album's own column, which is the last file's to be written: the latest,
+    /// so that an old song on a later record casts no doubt on it.
+    pub file_year: Option<i64>,
+    /// A hash of everything else above, which is what the matcher weighs.
     pub signature: String,
 }
 
@@ -45,6 +51,7 @@ impl Album {
         library_id: String,
         title: String,
         artist: Option<String>,
+        file_year: Option<i64>,
         mut tracks: Vec<TrackRow>,
     ) -> Self {
         // By what the matcher reads, and the id last: two reads of one album
@@ -90,8 +97,15 @@ impl Album {
             local,
             track_ids,
             tagged_release,
+            file_year,
             signature,
         }
+    }
+
+    /// The track a pair of the core's is about, by the position it was given.
+    pub(super) fn track_id(&self, position: i64) -> Option<&str> {
+        let index = usize::try_from(position).ok()?;
+        self.track_ids.get(index).map(String::as_str)
     }
 }
 
@@ -99,8 +113,7 @@ impl Album {
 /// for each track its id, title, length, numbers and tagged release. Written
 /// as JSON first, so that no value can run into the next.
 ///
-/// A rating, a play, a lyric or a year moves none of it, and an album whose
-/// signature did not move is not asked about again.
+/// A rating, a play, a lyric or a year moves none of it.
 fn signature(title: &str, artist: Option<&str>, tracks: &[TrackRow]) -> String {
     let tracks: Vec<_> = tracks
         .iter()
@@ -127,12 +140,14 @@ pub(super) async fn load_albums(
     ids: &[String],
 ) -> Result<Vec<Album>, sqlx::Error> {
     let ids = serde_json::json!(ids).to_string();
-    let mut tracks: HashMap<String, Vec<TrackRow>> = HashMap::new();
+    let mut tracks: HashMap<String, (Option<i64>, Vec<TrackRow>)> = HashMap::new();
     for row in sqlx::query(
         "SELECT t.album_id, t.id, COALESCE(ovr.title, t.title) AS title, t.duration_ms, \
            COALESCE(ovr.track_number, t.track_number) AS track_number, \
-           COALESCE(ovr.disc_number, t.disc_number) AS disc_number, t.musicbrainz_release_id \
+           COALESCE(ovr.disc_number, t.disc_number) AS disc_number, t.musicbrainz_release_id, \
+           COALESCE(ovr.year, CASE WHEN f.year_in_catalog = 1 THEN NULL ELSE t.year END) AS year \
          FROM track t LEFT JOIN track_override ovr ON ovr.track_id = t.id \
+         LEFT JOIN musicbrainz_track_fill f ON f.track_id = t.id \
          WHERE t.album_id IN (SELECT value FROM json_each(?)) AND t.is_available = 1",
     )
     .bind(&ids)
@@ -141,19 +156,18 @@ pub(super) async fn load_albums(
     {
         let track_number: Option<i64> = row.try_get("track_number")?;
         let disc_number: Option<i64> = row.try_get("disc_number")?;
-        tracks
-            .entry(row.try_get("album_id")?)
-            .or_default()
-            .push(TrackRow {
-                disc: disc_number.unwrap_or(1),
-                number: track_number.unwrap_or(i64::MAX),
-                title: row.try_get("title")?,
-                id: row.try_get("id")?,
-                duration_ms: row.try_get("duration_ms")?,
-                track_number,
-                disc_number,
-                release: row.try_get("musicbrainz_release_id")?,
-            });
+        let (year, rows) = tracks.entry(row.try_get("album_id")?).or_default();
+        *year = (*year).max(row.try_get("year")?);
+        rows.push(TrackRow {
+            disc: disc_number.unwrap_or(1),
+            number: track_number.unwrap_or(i64::MAX),
+            title: row.try_get("title")?,
+            id: row.try_get("id")?,
+            duration_ms: row.try_get("duration_ms")?,
+            track_number,
+            disc_number,
+            release: row.try_get("musicbrainz_release_id")?,
+        });
     }
     let albums: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT al.id, al.library_id, al.title, COALESCE(al.album_artist_name, ar.name) \
@@ -166,8 +180,8 @@ pub(super) async fn load_albums(
     Ok(albums
         .into_iter()
         .filter_map(|(id, library_id, title, artist)| {
-            let tracks = tracks.remove(&id)?;
-            Some(Album::new(id, library_id, title, artist, tracks))
+            let (file_year, tracks) = tracks.remove(&id)?;
+            Some(Album::new(id, library_id, title, artist, file_year, tracks))
         })
         .collect())
 }

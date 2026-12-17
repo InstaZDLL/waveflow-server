@@ -2,6 +2,7 @@
 
 use super::album::{Album, TrackRow};
 use super::pass::{due, Ask, Outage, Recorded, Turn, TurnError, NO_MATCH_RETRY_MS};
+use super::record::{outcome, whole_date, Decided, Known, Outcome};
 use super::{AlbumDecisionState, EnrichmentRuntime};
 use crate::config::MusicBrainzSettings;
 
@@ -27,6 +28,7 @@ fn album(tracks: Vec<TrackRow>) -> Album {
         "library".into(),
         "Nevermind".into(),
         Some("Nirvana".into()),
+        Some(1991),
         tracks,
     )
 }
@@ -84,19 +86,24 @@ fn the_signature_moves_with_everything_the_matcher_reads_and_not_with_the_order(
         assert_ne!(base.signature, moved.signature, "{row:?}");
     }
     assert_ne!(base.signature, album(vec![one.clone()]).signature);
-    let named = |title: &str, artist: Option<&str>| {
+    let named = |title: &str, artist: Option<&str>, year: Option<i64>| {
         Album::new(
             "album".into(),
             "library".into(),
             title.into(),
             artist.map(str::to_owned),
+            year,
             vec![one.clone(), two.clone()],
         )
         .signature
     };
-    assert_eq!(base.signature, named("Nevermind", Some("Nirvana")));
-    assert_ne!(base.signature, named("Nevermind 2", Some("Nirvana")));
-    assert_ne!(base.signature, named("Nevermind", None));
+    let nirvana = Some("Nirvana");
+    // The year is weighed apart.
+    for year in [None, Some(1991), Some(1990)] {
+        assert_eq!(base.signature, named("Nevermind", nirvana, year));
+    }
+    assert_ne!(base.signature, named("Nevermind 2", nirvana, None));
+    assert_ne!(base.signature, named("Nevermind", None, None));
 }
 
 #[test]
@@ -139,8 +146,13 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
         release_id: release.map(str::to_owned),
         compared_at,
         updated_at: compared_at,
+        named_by_files: false,
+        first_year: Some(2000),
+        dated_earlier: false,
+        decided: Decided::default(),
+        accept_asked_by: None,
     };
-    assert_eq!(due("same", None, None, now), Some(Ask::Anew));
+    assert_eq!(due("same", None, None, None, false, now), Some(Ask::Anew));
 
     // Settled while it reads the same, however old.
     for state in [
@@ -150,30 +162,194 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
         AlbumDecisionState::Rejected,
     ] {
         let old = recorded(state, Some(RELEASE), 0);
-        assert_eq!(due("same", None, Some(&old), now), None, "{state:?}");
+        assert_eq!(
+            due("same", None, None, Some(&old), false, now),
+            None,
+            "{state:?}"
+        );
     }
     let no_match = |at| recorded(AlbumDecisionState::NoMatch, None, at);
     let fresh = no_match(now - NO_MATCH_RETRY_MS + 1);
-    assert_eq!(due("same", None, Some(&fresh), now), None);
+    assert_eq!(due("same", None, None, Some(&fresh), false, now), None);
     let stale = no_match(now - NO_MATCH_RETRY_MS);
-    assert_eq!(due("same", None, Some(&stale), now), Some(Ask::Anew));
-    assert_eq!(due("moved", None, Some(&fresh), now), Some(Ask::Anew));
+    assert_eq!(
+        due("same", None, None, Some(&stale), false, now),
+        Some(Ask::Anew)
+    );
+    assert_eq!(
+        due("moved", None, None, Some(&fresh), false, now),
+        Some(Ask::Anew)
+    );
 
     // A confident album that moved is held to its own release, unless its
     // files now name another.
     let confident = recorded(AlbumDecisionState::Confident, Some(RELEASE), now);
     let own = Some(Ask::StillFits(RELEASE.into()));
-    assert_eq!(due("moved", None, Some(&confident), now), own);
-    assert_eq!(due("moved", Some(RELEASE), Some(&confident), now), own);
+    assert_eq!(due("moved", None, None, Some(&confident), false, now), own);
     assert_eq!(
-        due("moved", Some(OTHER), Some(&confident), now),
+        due("moved", Some(RELEASE), None, Some(&confident), false, now),
+        own
+    );
+    assert_eq!(
+        due("moved", Some(OTHER), None, Some(&confident), false, now),
         Some(Ask::Anew)
     );
     let pending = recorded(AlbumDecisionState::Pending, Some(RELEASE), now);
-    assert_eq!(due("moved", None, Some(&pending), now), Some(Ask::Anew));
-    // Left to the step that applies.
+    assert_eq!(
+        due("moved", None, None, Some(&pending), false, now),
+        Some(Ask::Anew)
+    );
+    // An applied one too, so that what it filled reaches its new tracks.
     let applied = recorded(AlbumDecisionState::Applied, Some(RELEASE), now);
-    assert_eq!(due("moved", None, Some(&applied), now), None);
+    assert_eq!(due("moved", None, None, Some(&applied), false, now), own);
+
+    // A refused one is left alone, whatever happens to it and to the setting.
+    let refused = recorded(AlbumDecisionState::Rejected, Some(RELEASE), now);
+    for (signature, tagged) in [("same", None), ("moved", None), ("moved", Some(OTHER))] {
+        assert_eq!(
+            due(signature, tagged, None, Some(&refused), true, now),
+            None
+        );
+    }
+
+    // A confident one is due as it stands when it is to be applied: by the
+    // operator's setting, or because a manager accepted it. Nothing else is.
+    assert_eq!(due("same", None, None, Some(&confident), true, now), own);
+    let accepted = Recorded {
+        accept_asked_by: Some("manager".into()),
+        ..confident.clone()
+    };
+    assert_eq!(due("same", None, None, Some(&accepted), false, now), own);
+    for settled in [&pending, &applied, &fresh] {
+        assert_eq!(due("same", None, None, Some(settled), true, now), None);
+    }
+}
+
+/// The files' year is held against a release nobody has decided on, when it
+/// comes to contradict it and when it no longer does. What someone accepted or
+/// refused does not move with it.
+#[test]
+fn a_year_that_changes_reopens_only_what_it_was_weighed_in() {
+    let now = 0;
+    let recorded = |state, dated_earlier, named_by_files| Recorded {
+        state,
+        signature: "same".into(),
+        release_id: Some(RELEASE.into()),
+        compared_at: 0,
+        updated_at: 0,
+        named_by_files,
+        first_year: Some(2000),
+        dated_earlier,
+        decided: Decided::default(),
+        accept_asked_by: None,
+    };
+    let asked = |album: &Recorded, year| due("same", None, year, Some(album), false, now).is_some();
+    let confident = recorded(AlbumDecisionState::Confident, false, false);
+    assert!(asked(&confident, Some(1999)));
+    for fits in [None, Some(2000), Some(2011)] {
+        assert!(!asked(&confident, fits));
+    }
+    let doubted = recorded(AlbumDecisionState::Pending, true, false);
+    assert!(!asked(&doubted, Some(1999)));
+    assert!(asked(&doubted, Some(2000)) && asked(&doubted, None));
+    let named = recorded(AlbumDecisionState::Confident, false, true);
+    assert!(!asked(&named, Some(1999)));
+    for settled in [
+        AlbumDecisionState::Applied,
+        AlbumDecisionState::Pending,
+        AlbumDecisionState::Rejected,
+    ] {
+        let album = recorded(settled, false, false);
+        assert!(!asked(&album, Some(1999)) && !asked(&album, Some(2011)));
+    }
+}
+
+#[test]
+fn what_is_recorded_depends_on_what_was_decided_before() {
+    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending};
+    let lost = Some("no_longer_confident");
+    let dated = Some("dated_earlier");
+    let known = |before| Known {
+        before,
+        ..Known::default()
+    };
+    let own = |before| Known {
+        own: true,
+        ..known(Some(before))
+    };
+    // Nothing decided before: the core's word, unless the files are older than
+    // the record, and applied only where that was asked for.
+    for state in [Confident, Pending, NoMatch] {
+        assert_eq!(outcome(state, known(None)), Outcome::Record(state, None));
+    }
+    let apply = Known {
+        apply: true,
+        ..known(None)
+    };
+    assert_eq!(outcome(Confident, apply), Outcome::Record(Applied, None));
+    assert_eq!(outcome(Pending, apply), Outcome::Record(Pending, None));
+    let earlier = Known {
+        earlier: true,
+        ..apply
+    };
+    assert_eq!(outcome(Confident, earlier), Outcome::Record(Pending, dated));
+
+    // An applied album stays so with its own release, over an old doubt too,
+    // and waits for someone with another.
+    let extended = Known {
+        earlier: true,
+        ..own(Applied)
+    };
+    assert_eq!(outcome(Confident, extended), Outcome::Record(Applied, None));
+    assert_eq!(
+        outcome(Confident, known(Some(Applied))),
+        Outcome::Record(Confident, None)
+    );
+    for before in [Applied, Confident] {
+        assert_eq!(
+            outcome(Pending, own(before)),
+            Outcome::Record(Pending, lost)
+        );
+    }
+    assert_eq!(
+        outcome(Pending, own(Pending)),
+        Outcome::Record(Pending, None)
+    );
+
+    // Nothing found does not orphan what was filled.
+    let filled = Known {
+        filled: true,
+        ..known(Some(Pending))
+    };
+    assert_eq!(outcome(NoMatch, filled), Outcome::Keep(Pending, lost));
+    assert_eq!(
+        outcome(NoMatch, known(Some(Applied))),
+        Outcome::Keep(Pending, lost)
+    );
+    assert_eq!(
+        outcome(NoMatch, known(Some(Confident))),
+        Outcome::Record(NoMatch, None)
+    );
+}
+
+#[test]
+fn only_a_whole_date_is_filled() {
+    for date in ["1991", "1991-09", "1991-09-24"] {
+        assert_eq!(whole_date(date), Some(date));
+    }
+    for date in [
+        "",
+        "91",
+        "????-09-24",
+        "1991-",
+        "1991-9",
+        "1991-09-24-01",
+        "1991/09",
+        "0001",
+        "\u{661}\u{669}\u{669}\u{661}",
+    ] {
+        assert_eq!(whole_date(date), None, "{date:?}");
+    }
 }
 
 #[test]
@@ -229,6 +405,27 @@ fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     runtime.keep_failures(&["first"].into());
     assert!(order("first").is_some());
     assert_eq!((order("second"), order("gone")), (None, None));
+}
+
+#[test]
+fn a_request_is_queued_until_a_pass_takes_it_up() {
+    let runtime = EnrichmentRuntime::new(&MusicBrainzSettings::off());
+    assert!(!runtime.queued());
+    runtime.ask();
+    assert!(runtime.queued());
+    // One that arrives while the pass reads what is due is still to take up.
+    let taken = *runtime.0.asked.borrow();
+    runtime.ask();
+    runtime.planned(taken);
+    assert!(runtime.queued());
+    runtime.planned(taken + 1);
+    assert!(!runtime.queued());
+    // Stopped by a scan, it is to go on, until it has read what is left or
+    // given up on it.
+    runtime.pass().held = true;
+    assert!(runtime.queued());
+    runtime.planned(taken + 1);
+    assert!(!runtime.queued());
 }
 
 /// What MusicBrainz failing an album says depends on what it did the last time
