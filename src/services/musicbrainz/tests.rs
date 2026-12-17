@@ -420,6 +420,12 @@ fn a_request_is_queued_until_a_pass_takes_it_up() {
     assert!(runtime.queued());
     runtime.planned(taken + 1);
     assert!(!runtime.queued());
+    // Stopped by a scan, it is to go on, until it has read what is left or
+    // given up on it.
+    runtime.pass().held = true;
+    assert!(runtime.queued());
+    runtime.planned(taken + 1);
+    assert!(!runtime.queued());
 }
 
 /// What MusicBrainz failing an album says depends on what it did the last time

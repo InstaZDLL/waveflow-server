@@ -360,7 +360,6 @@ impl DomainServices {
             // After the line above, so that whoever asked sees it go from queued
             // to running with nothing in between.
             self.enrichment_engine.planned(taken);
-            self.enrichment_engine.pass().held = false;
             // A plan goes on after the library served last, in this pass or the
             // one before, or scans arriving one after another would leave
             // every turn to the first. That one may have nothing left due.

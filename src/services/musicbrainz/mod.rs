@@ -264,9 +264,11 @@ impl EnrichmentRuntime {
         self.0.asked.send_modify(|count| *count += 1);
     }
 
-    /// A pass has read what is due, having been asked `count` times by then.
+    /// A pass has read what is due, having been asked `count` times by then, or
+    /// has given up on reading it: nothing waits for it either way.
     fn planned(&self, count: u64) {
         self.0.planned.store(count, Ordering::SeqCst);
+        self.pass().held = false;
     }
 
     /// Whether a pass is to begin, or to go on, once no scan runs.
