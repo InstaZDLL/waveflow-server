@@ -61,10 +61,10 @@ pub struct TranscodeStatusResponse {
 #[utoipa::path(post, path = "/api/v2/scrobbles", tag = "user-data", request_body = ScrobbleRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track now, and nothing was recorded. Any other 404 does not say that of the track: keep the listen", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_scrobble(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     headers: HeaderMap,
     Json(request): Json<ScrobbleRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services
@@ -140,10 +140,10 @@ pub async fn get_queue(
 #[utoipa::path(put, path = "/api/v2/queue", tag = "user-data", request_body = SaveQueueRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "The operation id was used for another request", body = ErrorResponse), (status = 412, description = "The queue changed since the revision the body names", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn save_queue(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     headers: HeaderMap,
     Json(request): Json<SaveQueueRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services

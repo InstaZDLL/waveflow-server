@@ -112,10 +112,9 @@ pub async fn list_workers(
 #[utoipa::path(post, path = "/api/v2/admin/workers", tag = "workers", request_body = RegisterWorkerRequest, responses((status = 201, body = WorkerWithSecret), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; `interactive_session_required` on an API token, or on a session an API token authorized; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 409, body = ErrorResponse, description = "Another worker already has that name"), (status = 422, body = ErrorResponse)))]
 pub async fn register_worker(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user: actor, .. }: Caller<Administers>,
     Json(request): Json<RegisterWorkerRequest>,
 ) -> Result<(StatusCode, Json<WorkerWithSecret>), ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     require_provider_session(&state, &actor)?;
     require_person(&actor)?;
     let (worker, secret) = state
@@ -137,11 +136,10 @@ pub async fn register_worker(
 #[utoipa::path(patch, path = "/api/v2/admin/workers/{worker_id}", tag = "workers", params(("worker_id" = Uuid, Path)), request_body = UpdateWorkerRequest, responses((status = 200, body = WorkerRecord), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or, to put a disabled worker back in service with `disabled: false`, what registering asks: `interactive_session_required` on an API token or a session one authorized, `provider_sign_in_required` in the provider-only mode"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "Another worker already has that name"), (status = 422, body = ErrorResponse)))]
 pub async fn update_worker(
     State(state): State<AppState>,
+    Caller { user: actor, .. }: Caller<Administers>,
     Path(worker_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<UpdateWorkerRequest>,
 ) -> Result<Json<WorkerRecord>, ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     // Enabling a worker puts its token back in service: the same act as
     // handing one out, so it asks what registering asks. Disabling, renaming
     // and deleting hand nothing out.
@@ -206,10 +204,9 @@ pub async fn delete_worker(
 #[utoipa::path(post, path = "/api/v2/worker/hello", tag = "workers", request_body = WorkerHelloRequest, responses((status = 200, body = crate::services::WorkerHelloAnswer), (status = 401, body = ErrorResponse, description = "Not a worker token, or one whose worker is disabled, deleted or given a new token since"), (status = 404, body = ErrorResponse, description = "`WAVEFLOW_WORKERS` is off"), (status = 422, body = ErrorResponse)))]
 pub async fn worker_hello(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    WorkerCaller(worker): WorkerCaller,
     Json(request): Json<WorkerHelloRequest>,
 ) -> Result<Json<crate::services::WorkerHelloAnswer>, ApiError> {
-    let worker = authenticated_worker(&state, &headers).await?;
     state
         .services
         .worker_hello(
@@ -246,6 +243,26 @@ pub(super) async fn authenticated_worker(
         .await
         .map_err(service_error)?
         .ok_or(ApiError::Unauthorized)
+}
+
+/// The worker calling a route that takes a body, resolved before the body is
+/// read: [`authenticated_worker`] as an extractor of the request's head, for
+/// the reason [`Caller`] gives. A worker's identity is its own (RFC-033), a
+/// `wfw_` token that opens nothing an account's does, so it has its own
+/// extractor rather than a level of [`Caller`]. What the worker may do in a
+/// library, grant by grant, is still checked by the services on every call.
+#[derive(Debug)]
+pub struct WorkerCaller(pub WorkerIdentity);
+
+impl axum::extract::FromRequestParts<AppState> for WorkerCaller {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        authenticated_worker(state, &parts.headers).await.map(Self)
+    }
 }
 
 /// Refuses to mint a worker token on a credential no person opened.

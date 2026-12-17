@@ -124,10 +124,9 @@ pub async fn sync_snapshot(
 )]
 pub async fn sync_ack(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Writes>,
     Json(request): Json<SyncAckRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let acknowledged = state
         .sync
         .acknowledge(user.id, request.device_id, request.cursor)

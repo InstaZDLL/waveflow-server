@@ -134,6 +134,7 @@ variables:
         - Cargo.lock
         - build.rs
         - scripts/check-rust-layout.sh
+        - scripts/check-auth-before-body.sh
         - scripts/check-toolchain-pin.sh
         - rust-toolchain.toml
         - README.md
@@ -159,6 +160,7 @@ rust-linux:
   script:
     - rustup component add clippy rustfmt
     - sh scripts/check-rust-layout.sh
+    - sh scripts/check-auth-before-body.sh
     - sh scripts/check-toolchain-pin.sh
     - cargo fmt --all --check
     - cargo clippy --all-targets --all-features -- -D warnings

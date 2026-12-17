@@ -12,7 +12,7 @@ use super::*;
 /// second helper a handler may forget to call — which is exactly what happened
 /// to the scope list, stored since the foundations and read by nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Access {
+pub enum Access {
     /// Reads the caller's own catalogue and user data.
     Read,
     /// Writes on the caller's behalf: playlists, favorites, ratings, the
@@ -34,6 +34,22 @@ impl Access {
     /// what a credential may hand on means comparing authority, and authority
     /// is these three.
     pub(crate) const ALL: [Self; 3] = [Self::Read, Self::Write, Self::Admin];
+
+    /// Refuses a caller already resolved whose account or credential may not
+    /// do this: the second half of [`authenticated`], for the route that
+    /// learns only from its body how much it is asked for.
+    pub(crate) fn require(
+        self,
+        user: &crate::auth::authentication::AuthUser,
+    ) -> Result<(), ApiError> {
+        let role_ok =
+            self != Self::Admin || user.role == crate::storage::database::AccountRole::Admin;
+        if role_ok && self.granted_by(&user.scopes) {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
 
     /// Whether a credential carrying `scopes` may do this.
     ///
@@ -83,12 +99,75 @@ pub(crate) async fn authenticated(
         .authenticate(token)
         .await
         .map_err(ApiError::from)?;
-    let role_ok =
-        access != Access::Admin || user.role == crate::storage::database::AccountRole::Admin;
-    if role_ok && access.granted_by(&user.scopes) {
-        Ok(user)
-    } else {
-        Err(ApiError::Forbidden)
+    access.require(&user)?;
+    Ok(user)
+}
+
+/// What a route needs of its caller, as a type: the parameter of [`Caller`].
+pub trait Level: Send + Sync + 'static {
+    const ACCESS: Access;
+}
+
+/// [`Access::Read`], named in a signature.
+#[derive(Debug)]
+pub struct Reads;
+
+/// [`Access::Write`], named in a signature.
+#[derive(Debug)]
+pub struct Writes;
+
+/// [`Access::Admin`], named in a signature.
+#[derive(Debug)]
+pub struct Administers;
+
+impl Level for Reads {
+    const ACCESS: Access = Access::Read;
+}
+
+impl Level for Writes {
+    const ACCESS: Access = Access::Write;
+}
+
+impl Level for Administers {
+    const ACCESS: Access = Access::Admin;
+}
+
+/// The caller of a route that takes a body, resolved before the body is read.
+///
+/// axum runs a handler's extractors in the order its signature names them,
+/// and the one that reads the body comes last. A handler that took
+/// `Json<T>` and called [`authenticated`] in its first line had the body
+/// read, and parsed, for a caller it had not looked at yet: anyone reached
+/// the JSON parser, and the routes with a raised limit held megabytes for a
+/// stranger, on the way to a 401. This is [`authenticated`] as an extractor of
+/// the request's head, so naming it ahead of the body puts the check ahead of
+/// the read, and the level is still chosen route by route, in the signature
+/// where it cannot be left out: `Caller { user, .. }: Caller<Writes>`.
+///
+/// It decides who is calling and what the credential may do, and nothing
+/// about the resource: whether this account may touch this playlist or this
+/// library is still the services' question, asked in their queries.
+///
+/// A route with no body may go on calling [`authenticated`]; one that takes
+/// a body must not, and `scripts/check-auth-before-body.sh` holds that in CI.
+#[derive(Debug)]
+pub struct Caller<L> {
+    pub user: crate::auth::authentication::AuthUser,
+    level: std::marker::PhantomData<L>,
+}
+
+impl<L: Level> axum::extract::FromRequestParts<AppState> for Caller<L> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let user = authenticated(state, &parts.headers, L::ACCESS).await?;
+        Ok(Self {
+            user,
+            level: std::marker::PhantomData,
+        })
     }
 }
 

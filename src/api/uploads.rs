@@ -35,13 +35,12 @@ pub struct NegotiateUploadsResponse {
 )]
 pub async fn negotiate_uploads(
     State(state): State<AppState>,
+    // `Writes` rather than `Reads`: this opens sessions and reserves quota,
+    // which is a mutation whatever the question sounds like.
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<NegotiateUploadsRequest>,
 ) -> Result<Json<NegotiateUploadsResponse>, ApiError> {
-    // `Write` rather than `Read`: this opens sessions and reserves quota, which
-    // is a mutation whatever the question sounds like.
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .negotiate_uploads(user.id, library_id, request.offers)
@@ -95,11 +94,10 @@ pub async fn upload_session(
 )]
 pub async fn upload_chunk(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((session_id, index)): Path<(Uuid, i64)>,
-    headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<crate::services::UploadSessionState>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .receive_chunk(user.id, session_id, index, &body)

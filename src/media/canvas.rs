@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::artwork::if_none_match_hits;
 use super::stream::{serve_file, StreamTicketResponse};
-use super::{bearer_principal, MediaError};
+use super::{bearer_principal, MediaCaller, MediaError};
 use crate::AppState;
 
 /// A canvas addressed by its hash. The bytes behind a hash never change, so
@@ -161,11 +161,11 @@ pub async fn canvas_for_track(
 )]
 pub async fn put_canvas(
     State(state): State<AppState>,
+    MediaCaller(user): MediaCaller,
     AxumPath(track_id): AxumPath<Uuid>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<axum::Json<CanvasResponse>, MediaError> {
-    let user = bearer_principal(&state, &headers).await?;
     let device = crate::api::origin_device(&state, &headers, user.id)
         .await
         .map_err(|_| MediaError::InvalidRequest)?;

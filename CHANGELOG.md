@@ -172,13 +172,21 @@ guide the routes.
   an expiry whatever asked for it, so an administrator signed in with an
   expiring token could name their own account there and get one that never
   expired. It is bounded by the caller now, as `POST /api/v2/api-tokens` was.
-- **The smart playlist routes ask who is calling before they read the body.**
-  `POST /api/v2/smart-playlists`, `POST /api/v2/smart-playlists/preview` and
-  `PATCH /api/v2/smart-playlists/{playlist_id}` parsed the JSON they were
-  sent, `rules` included, before they looked at the session, so a caller with
-  none reached the parser on the way to its 401, and was answered 400, 413,
-  415 or 422 when the body could not be read. They answer it 401 now, whatever
-  it sent. A caller with a session is answered as before.
+- **Every route that takes a body asks who is calling before it reads it.**
+  Sixty-seven routes of `/api/v2` read the body they were sent, and parsed it
+  when it was JSON, before they looked at the credential: a caller with no
+  session reached the JSON parser on the way to its 401, was answered 400,
+  413, 415 or 422 when the body could not be read, and on the routes with a
+  raised ceiling — an upload's fragment, a worker's, a canvas, an artist's
+  image, lyrics, a playlist file — had the server hold up to that ceiling for
+  it. They answer 401 now, and 403 to a credential that may not do what the
+  route does, without asking for a byte of the body. A caller the route
+  admits is answered as before. Two answers move for a caller it does not:
+  `DELETE /api/v2/account/oidc` without a session answers 401 where it
+  answered 404 while no provider is configured, and a path that cannot be
+  read answers 401 or 403 before its 400. The routes whose body is the
+  credential — sign-in, refresh, setup, `POST /api/v2/oauth/token`, the two
+  of the provider's flow — and the Subsonic API are unchanged.
 
 ### Added
 

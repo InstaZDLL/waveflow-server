@@ -31,11 +31,11 @@ pub struct RemovePlaylistEntryRequest {
 #[utoipa::path(post, path = "/api/v2/playlists/{playlist_id}/remove", tag = "user-data", params(("playlist_id" = Uuid, Path)), request_body = RemovePlaylistEntryRequest, responses((status = 200, body = crate::services::PlaylistItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "`track_id` is not the track shown at `position`", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn remove_playlist_entry(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(playlist_id): Path<Uuid>,
     headers: HeaderMap,
     Json(request): Json<RemovePlaylistEntryRequest>,
 ) -> Result<Json<crate::services::PlaylistItem>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services
@@ -54,11 +54,11 @@ pub async fn remove_playlist_entry(
 #[utoipa::path(post, path = "/api/v2/playlists/{playlist_id}/move", tag = "user-data", params(("playlist_id" = Uuid, Path)), request_body = MovePlaylistEntryRequest, responses((status = 200, body = crate::services::PlaylistItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "`track_id` is not the track shown at `from`", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn move_playlist_entry(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(playlist_id): Path<Uuid>,
     headers: HeaderMap,
     Json(request): Json<MovePlaylistEntryRequest>,
 ) -> Result<Json<crate::services::PlaylistItem>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services

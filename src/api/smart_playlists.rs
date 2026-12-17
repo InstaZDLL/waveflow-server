@@ -7,8 +7,6 @@
 
 use super::*;
 
-use axum::extract::{rejection::JsonRejection, FromRequest, Request};
-
 use crate::services::{RuleError, SmartRules};
 
 /// A refused rule set, and where in it.
@@ -71,9 +69,6 @@ pub struct SmartPlaylistListQuery {
 #[derive(Debug)]
 pub enum SmartPlaylistRejection {
     Api(ApiError),
-    /// The body is not the JSON the route takes: axum's own refusal, answered
-    /// as axum answers it.
-    Body(JsonRejection),
     Rules(RuleError),
     /// The evaluation passed its budget and was stopped (RFC-025 decision 4).
     Budget,
@@ -89,7 +84,6 @@ impl IntoResponse for SmartPlaylistRejection {
     fn into_response(self) -> Response {
         match self {
             Self::Api(error) => error.into_response(),
-            Self::Body(rejection) => rejection.into_response(),
             Self::Rules(RuleError { at, reason }) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(RuleErrorResponse {
@@ -109,25 +103,6 @@ impl IntoResponse for SmartPlaylistRejection {
                 .into_response(),
         }
     }
-}
-
-/// The request's JSON body, read once the caller is known.
-///
-/// A `Json<T>` in a handler's signature is extracted before the handler runs,
-/// so before [`authenticated`]: a caller with no session would have its body
-/// read and parsed, `rules` and all, on the way to its 401. The routes that
-/// take a body here take the request instead and call this after the session
-/// check. It is the same extractor run later, so the content type it asks for,
-/// the size it stops at and what it answers a body it cannot read are
-/// unchanged.
-async fn json_body<T: serde::de::DeserializeOwned>(
-    state: &AppState,
-    request: Request,
-) -> Result<T, SmartPlaylistRejection> {
-    Json::<T>::from_request(request, state)
-        .await
-        .map(|Json(body)| body)
-        .map_err(SmartPlaylistRejection::Body)
 }
 
 fn parsed_rules(value: &serde_json::Value) -> Result<SmartRules, SmartPlaylistRejection> {
@@ -160,11 +135,9 @@ pub async fn list_smart_playlists(
 #[utoipa::path(post, path = "/api/v2/smart-playlists", tag = "smart-playlists", request_body = SmartPlaylistRequest, responses((status = 201, body = crate::services::SmartPlaylistItem), (status = 401, body = ErrorResponse), (status = 409, description = "The account already holds as many smart playlists as it may", body = ErrorResponse), (status = 422, description = "The rules are outside the allowlist, or the name is empty", body = RuleErrorResponse)))]
 pub async fn create_smart_playlist(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    request: Request,
+    Caller { user, .. }: Caller<Writes>,
+    Json(request): Json<SmartPlaylistRequest>,
 ) -> Result<(StatusCode, Json<crate::services::SmartPlaylistItem>), SmartPlaylistRejection> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
-    let request: SmartPlaylistRequest = json_body(&state, request).await?;
     let rules = parsed_rules(&request.rules)?;
     let playlist = state
         .services
@@ -185,12 +158,10 @@ pub async fn create_smart_playlist(
 #[utoipa::path(post, path = "/api/v2/smart-playlists/preview", tag = "smart-playlists", request_body = SmartPreviewRequest, responses((status = 200, body = crate::services::SmartPlaylistPreview), (status = 401, body = ErrorResponse), (status = 422, body = RuleErrorResponse), (status = 503, description = "The evaluation passed its budget", body = ErrorResponse)))]
 pub async fn preview_smart_playlist(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    request: Request,
-) -> Result<Json<crate::services::SmartPlaylistPreview>, SmartPlaylistRejection> {
     // A read: nothing is stored, so a read-only credential may preview.
-    let user = authenticated(&state, &headers, Access::Read).await?;
-    let request: SmartPreviewRequest = json_body(&state, request).await?;
+    Caller { user, .. }: Caller<Reads>,
+    Json(request): Json<SmartPreviewRequest>,
+) -> Result<Json<crate::services::SmartPlaylistPreview>, SmartPlaylistRejection> {
     let rules = parsed_rules(&request.rules)?;
     state
         .services
@@ -218,12 +189,10 @@ pub async fn get_smart_playlist(
 #[utoipa::path(patch, path = "/api/v2/smart-playlists/{playlist_id}", tag = "smart-playlists", params(("playlist_id" = Uuid, Path)), request_body = SmartPlaylistPatch, responses((status = 200, body = crate::services::SmartPlaylistItem), (status = 401, body = ErrorResponse), (status = 404, description = "Missing, or another account's", body = ErrorResponse), (status = 422, body = RuleErrorResponse)))]
 pub async fn update_smart_playlist(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(playlist_id): Path<Uuid>,
-    headers: HeaderMap,
-    request: Request,
+    Json(request): Json<SmartPlaylistPatch>,
 ) -> Result<Json<crate::services::SmartPlaylistItem>, SmartPlaylistRejection> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
-    let request: SmartPlaylistPatch = json_body(&state, request).await?;
     let rules = request.rules.as_ref().map(parsed_rules).transpose()?;
     let clear_comment = request
         .comment

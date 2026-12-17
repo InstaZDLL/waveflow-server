@@ -123,11 +123,10 @@ fn lyrics_format(value: &str) -> Result<crate::library::lyrics::UploadFormat, Ap
 #[utoipa::path(put, path = "/api/v2/tracks/{track_id}/lyrics/{format}", tag = "catalog", params(("track_id" = Uuid, Path), ("format" = String, Path, description = "lrc, txt or ttml")), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 200, body = crate::library::lyrics::LyricsList), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 413), (status = 422, body = ErrorResponse)))]
 pub async fn put_track_lyrics(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((track_id, format)): Path<(Uuid, String)>,
-    headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<crate::library::lyrics::LyricsList>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let format = lyrics_format(&format)?;
     state
         .services
@@ -230,11 +229,11 @@ pub async fn get_track_lyrics_file(
 )]
 pub async fn update_track(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(track_id): Path<Uuid>,
     headers: HeaderMap,
     Json(patch): Json<crate::services::TrackMetadataPatch>,
 ) -> Result<Json<crate::services::SongItem>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     // Named on the library feed, so the client that made the correction can
     // tell its own change from somebody else's.
     let device = origin_device(&state, &headers, user.id).await?;

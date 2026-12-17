@@ -88,10 +88,10 @@ pub async fn list_playlists(
 #[utoipa::path(post, path = "/api/v2/playlists", tag = "user-data", request_body = CreatePlaylistRequest, responses((status = 201, body = crate::services::PlaylistItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_playlist(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     headers: HeaderMap,
     Json(request): Json<CreatePlaylistRequest>,
 ) -> Result<(StatusCode, Json<crate::services::PlaylistItem>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     let playlist = state
         .services
@@ -140,11 +140,11 @@ pub struct PlaylistImportQuery {
 #[utoipa::path(post, path = "/api/v2/playlists/import", tag = "user-data", params(("name" = Option<String>, Query), ("library_id" = Option<Uuid>, Query), ("dry_run" = Option<bool>, Query)), request_body(content = String, description = "The playlist file", content_type = "audio/x-mpegurl"), responses((status = 201, body = crate::services::PlaylistImport), (status = 200, description = "A dry run, which created nothing", body = crate::services::PlaylistImport), (status = 401, body = ErrorResponse), (status = 413, description = "Larger than a playlist may be"), (status = 422, body = ErrorResponse)))]
 pub async fn import_playlist(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Query(query): Query<PlaylistImportQuery>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<crate::services::PlaylistImport>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     let libraries = query.library_id.into_iter().collect::<Vec<_>>();
     let report = state
@@ -240,11 +240,11 @@ pub(super) fn playlist_clear(names: &[String]) -> Result<crate::services::Playli
 #[utoipa::path(patch, path = "/api/v2/playlists/{playlist_id}", tag = "user-data", params(("playlist_id" = Uuid, Path)), request_body = UpdatePlaylistRequest, responses((status = 200, body = crate::services::PlaylistItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn update_playlist(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(playlist_id): Path<Uuid>,
     headers: HeaderMap,
     Json(request): Json<UpdatePlaylistRequest>,
 ) -> Result<Json<crate::services::PlaylistItem>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services

@@ -13,6 +13,7 @@ on:
       - "Cargo.lock"
       - "build.rs"
       - "scripts/check-rust-layout.sh"
+      - "scripts/check-auth-before-body.sh"
       - "scripts/check-toolchain-pin.sh"
       - "rust-toolchain.toml"
       # The pin check reads the README's badge and build requirement.
@@ -32,6 +33,7 @@ on:
       - "Cargo.lock"
       - "build.rs"
       - "scripts/check-rust-layout.sh"
+      - "scripts/check-auth-before-body.sh"
       - "scripts/check-toolchain-pin.sh"
       - "rust-toolchain.toml"
       # The pin check reads the README's badge and build requirement.
@@ -101,6 +103,12 @@ jobs:
       # limits and the one allowed exception live in the script, with why.
       - name: Rust layout
         run: sh scripts/check-rust-layout.sh
+
+      # A handler that takes a body names the extractor that resolves its
+      # caller first, so the body is never read for a stranger. The routes
+      # whose body is the credential are listed in the script, with why.
+      - name: Caller before body
+        run: sh scripts/check-auth-before-body.sh
 
       # One compiler everywhere: every workflow, image and declaration names
       # the channel of rust-toolchain.toml, which this job also builds with.

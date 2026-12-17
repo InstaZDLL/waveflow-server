@@ -76,11 +76,11 @@ pub(super) async fn set_favorite(
 #[utoipa::path(put, path = "/api/v2/ratings/{entity_type}/{entity_id}", tag = "user-data", params(("entity_type" = String, Path, description = "track, album or artist"), ("entity_id" = Uuid, Path)), request_body = RatingRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn set_rating(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((entity_type, entity_id)): Path<(String, Uuid)>,
     headers: HeaderMap,
     Json(request): Json<RatingRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services

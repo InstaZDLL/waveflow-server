@@ -82,11 +82,11 @@ pub async fn list_shares(
 #[utoipa::path(post, path = "/api/v2/shares", tag = "user-data", request_body = CreateShareRequest, responses((status = 201, body = ShareResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "Inside Home Assistant, with no `WAVEFLOW_PUBLIC_URL`: the link would have no address (`share_address_missing`, RFC-030)"), (status = 422, body = ErrorResponse)))]
 pub async fn create_share(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     ingress: crate::http::ingress::Ingress,
     headers: HeaderMap,
     Json(request): Json<CreateShareRequest>,
 ) -> Result<(StatusCode, Json<ShareResponse>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     // Before anything is created: a share whose link nobody outside the panel
     // could open is not one to make (RFC-030 decision 8).
     if ingress.0.is_some() && state.public_url.is_none() {
@@ -114,12 +114,12 @@ pub async fn create_share(
 #[utoipa::path(patch, path = "/api/v2/shares/{share_id}", tag = "user-data", params(("share_id" = Uuid, Path)), request_body = UpdateShareRequest, responses((status = 200, body = ShareResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
 pub async fn update_share(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     ingress: crate::http::ingress::Ingress,
     Path(share_id): Path<Uuid>,
     headers: HeaderMap,
     Json(request): Json<UpdateShareRequest>,
 ) -> Result<Json<ShareResponse>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     let share = state
         .services
