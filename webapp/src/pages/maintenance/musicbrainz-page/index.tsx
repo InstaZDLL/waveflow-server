@@ -110,9 +110,12 @@ function Review({
     const previous = lastRead.current;
     lastRead.current = readAt;
     if (previous !== 0 && readAt !== previous) {
-      void client.invalidateQueries({
-        queryKey: ["enrichment", libraryId, "albums"],
-      });
+      // One under way goes on: many pages take longer to read than the next
+      // status to come, and starting over each time would never end.
+      void client.invalidateQueries(
+        { queryKey: ["enrichment", libraryId, "albums"] },
+        { cancelRefetch: false },
+      );
     }
   }, [readAt, libraryId, client]);
 
@@ -193,7 +196,11 @@ function Review({
         <AcceptAll
           count={now.albums.confident - now.albums.accepting}
           busy={busy}
-          onConfirm={() => void act(() => acceptConfidentAlbums(libraryId))}
+          onConfirm={() =>
+            void act(() =>
+              acceptConfidentAlbums(libraryId, now.albums.confident_as_of ?? 0),
+            )
+          }
         />
       ) : null}
       <AlbumList

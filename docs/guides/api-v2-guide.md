@@ -1878,17 +1878,17 @@ These routes are for a library's owner and managers; anyone else is answered
 | `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
 | `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |
 | `POST …/enrichment/albums/{album_id}/accept` | `{"release_id": "…"}`, the `release.id` that was read: looks it up again and fills the album from it, whatever its score. Answers the album |
-| `POST …/enrichment/albums/{album_id}/reject` | refuses the release. No pass looks at the album again unless it is retried. Answers the album |
-| `POST …/enrichment/albums/{album_id}/undo` | empties what a match filled, and refuses the album as `reject` does. Answers the album |
+| `POST …/enrichment/albums/{album_id}/reject` | `{"release_id": "…"}`, the one that was read: refuses it. No pass looks at the album again unless it is retried. Answers the album |
+| `POST …/enrichment/albums/{album_id}/undo` | `{"release_id": "…"}`, the one that was read: empties what a match filled, and refuses the album as `reject` does. Answers the album, one whose files are all away included |
 | `POST …/enrichment/albums/{album_id}/retry` | forgets the decision, undoing it first, and asks for a pass to look again, **202** |
-| `POST …/enrichment/albums/accept-confident` | accepts every `confident` album, **202** with the status. The pass applies them one after another, looking each up again: `albums.accepting` says how many are left |
+| `POST …/enrichment/albums/accept-confident` | `{"as_of": …}`, the status's `albums.confident_as_of`: accepts every `confident` album that has not changed since, **202** with the status. The pass applies them one after another, looking each up again: `albums.accepting` says how many are left |
 
 Enrolling while the operator's switch is off, and asking for a pass, accepting or
 retrying while either is, answer **409** `enrichment_off`; refusing and undoing
 work with both off, since they ask nothing of MusicBrainz. The other refusals,
 each a **409** that wrote nothing, are `enrichment_not_waiting` when the album
 has no match the act applies to, `enrichment_moved` when it changed while
-MusicBrainz was being asked or waits with another release than the one accepted,
+MusicBrainz was being asked or is about another release than the one named,
 and `enrichment_unfit` when the release is gone from
 MusicBrainz or has none of the album's tracks any more. Accepting answers **503**
 when MusicBrainz does not. Turning the library's switch off forgets the albums

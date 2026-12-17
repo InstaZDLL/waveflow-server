@@ -38,8 +38,8 @@ impl DomainServices {
             .fetch_optional(&mut **tx)
             .await?
             .ok_or(ServiceError::NotFound)?;
-        let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
-            "SELECT d.state, COUNT(*), COUNT(d.accept_asked_by) FROM album al \
+        let rows: Vec<(Option<String>, i64, i64, Option<i64>)> = sqlx::query_as(
+            "SELECT d.state, COUNT(*), COUNT(d.accept_asked_by), MAX(d.updated_at) FROM album al \
              LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
              WHERE al.library_id = ? AND EXISTS (SELECT 1 FROM track t \
                WHERE t.album_id = al.id AND t.is_available = 1) \
@@ -49,10 +49,14 @@ impl DomainServices {
         .fetch_all(&mut **tx)
         .await?;
         let mut albums = EnrichmentAlbumCounts::default();
-        for (state, count, accepting) in rows {
+        for (state, count, accepting, changed_at) in rows {
             albums.total += count;
             albums.accepting += accepting;
-            *match state.as_deref().and_then(AlbumDecisionState::parse) {
+            let state = state.as_deref().and_then(AlbumDecisionState::parse);
+            if state == Some(AlbumDecisionState::Confident) {
+                albums.confident_as_of = changed_at;
+            }
+            *match state {
                 None => &mut albums.undecided,
                 Some(AlbumDecisionState::Applied) => &mut albums.applied,
                 Some(AlbumDecisionState::Confident) => &mut albums.confident,
@@ -204,7 +208,9 @@ impl DomainServices {
 }
 
 /// One page of a library's decisions, or the one on `album_id`, for a caller
-/// already let in.
+/// already let in. A page leaves out the albums whose files are all away, as
+/// every list does; one asked for by name is answered all the same, since it can
+/// be undone.
 pub(super) async fn enrichment_albums_in(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
@@ -228,12 +234,14 @@ pub(super) async fn enrichment_albums_in(
              LEFT JOIN artist ar ON ar.id = al.album_artist_id \
              WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \
                AND (? IS NULL OR d.album_id = ?) \
-               AND EXISTS (SELECT 1 FROM track t WHERE t.album_id = al.id AND t.is_available = 1) \
+               AND (? IS NOT NULL OR EXISTS (SELECT 1 FROM track t \
+               WHERE t.album_id = al.id AND t.is_available = 1)) \
              ORDER BY d.updated_at DESC, d.album_id LIMIT ? OFFSET ?",
     )
     .bind(library_id.to_string())
     .bind(state)
     .bind(state)
+    .bind(album_id)
     .bind(album_id)
     .bind(album_id)
     .bind(page.limit)

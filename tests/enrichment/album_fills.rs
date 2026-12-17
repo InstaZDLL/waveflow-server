@@ -167,7 +167,7 @@ impl Crate {
         let album = shelf
             .state
             .services
-            .undo_enrichment_album(shelf.owner, self.library, self.album().await)
+            .undo_enrichment_album(shelf.owner, self.library, self.album().await, &mbid(1))
             .await
             .unwrap();
         assert_eq!(album.state, AlbumDecisionState::Rejected);
@@ -757,6 +757,30 @@ async fn a_field_left_out_is_never_filled() {
     }
 }
 
+/// And with every one of them away, when no list shows the album any more.
+#[tokio::test]
+async fn an_album_whose_files_are_all_away_is_undone_too() {
+    let held = Crate::new(false).await;
+    held.accept().await;
+    let root = held.shelf.config.data_dir.join("crate");
+    for place in 0..TITLES.len() {
+        std::fs::rename(
+            root.join(format!("{place}.flac")),
+            root.join(format!("{place}.away")),
+        )
+        .unwrap();
+    }
+    sqlx::query("UPDATE track SET is_available = 0")
+        .execute(held.shelf.state.db.pool())
+        .await
+        .unwrap();
+    assert!(held.shelf.decisions(held.library).await.is_empty());
+    held.undo().await;
+    for title in TITLES {
+        assert_eq!(held.shown(title).await, blank(), "{title}");
+    }
+}
+
 /// Undone while its files are away, the album does not come back filled.
 #[tokio::test]
 async fn undoing_reaches_the_tracks_that_are_away() {
@@ -770,10 +794,12 @@ async fn undoing_reaches_the_tracks_that_are_away() {
     std::fs::write(&path, kept).unwrap();
     held.scan().await;
     assert_eq!(held.shown("Polly").await, blank());
+    let shown = mbid(1);
     let again = held.shelf.state.services.undo_enrichment_album(
         held.shelf.owner,
         held.library,
         held.album().await,
+        &shown,
     );
     assert!(matches!(again.await, Err(ReviewError::NotWaiting)));
 }

@@ -43,14 +43,26 @@ impl Shelf {
         .await
         .unwrap()
         .flatten();
-        let body = (act == "accept")
+        let body = (act != "retry")
             .then(|| serde_json::json!({ "release_id": release.unwrap_or_else(|| mbid(9)) }));
         self.call("POST", &path, token, body).await
     }
 
+    /// Accepts every confident album, as the status has them now.
     async fn accept_all(&self, library: Uuid) -> (StatusCode, serde_json::Value) {
+        let services = &self.state.services;
+        let status = services
+            .enrichment_status(self.owner, library)
+            .await
+            .unwrap();
+        let as_of = status.albums.confident_as_of.unwrap_or(0);
+        self.accept_as_of(library, as_of).await
+    }
+
+    async fn accept_as_of(&self, library: Uuid, as_of: i64) -> (StatusCode, serde_json::Value) {
         let path = format!("/api/v2/libraries/{library}/enrichment/albums/accept-confident");
-        self.call("POST", &path, &self.token, None).await
+        let body = serde_json::json!({ "as_of": as_of });
+        self.call("POST", &path, &self.token, Some(body)).await
     }
 
     async fn genres(&self, title: &str) -> Vec<Option<String>> {
@@ -94,13 +106,14 @@ async fn only_an_owner_or_a_manager_decides() {
         }
         // An album of another library is not found in this one, by its owner.
         let path = format!("/api/v2/libraries/{other}/enrichment/albums/{album}/{act}");
-        let body = (act == "accept").then(|| serde_json::json!({ "release_id": mbid(1) }));
+        let body = (act != "retry").then(|| serde_json::json!({ "release_id": mbid(1) }));
         let (status, _) = shelf.call("POST", &path, &shelf.token, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{act}");
     }
     let path = format!("/api/v2/libraries/{library}/enrichment/albums/accept-confident");
     for outsider in [&listener, &stranger] {
-        let (status, _) = shelf.call("POST", &path, outsider, None).await;
+        let body = Some(serde_json::json!({ "as_of": 0 }));
+        let (status, _) = shelf.call("POST", &path, outsider, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
     assert!(shelf.catalogue.asked().is_empty());
@@ -201,10 +214,10 @@ async fn an_act_that_does_not_apply_changes_nothing() {
     assert_eq!(shelf.genres("Nevermind").await, [None]);
 }
 
-/// The release someone accepted is the one they were shown. Another proposed
-/// since is not applied in its place, and nothing is asked.
+/// The release someone decides on is the one they were shown. Another come to
+/// since is not applied, refused or undone in its place, and nothing is asked.
 #[tokio::test]
-async fn only_the_release_that_was_shown_is_accepted() {
+async fn only_the_release_that_was_shown_is_decided_on() {
     let shelf = instance(true, false).await;
     shelf
         .catalogue
@@ -214,12 +227,68 @@ async fn only_the_release_that_was_shown_is_accepted() {
     shelf.pass().await;
     let album = shelf.decision(library, "Nevermind").await.album_id;
     shelf.catalogue.asked();
-    let path = format!("/api/v2/libraries/{library}/enrichment/albums/{album}/accept");
-    let body = serde_json::json!({ "release_id": mbid(2) });
-    let answer = shelf.call("POST", &path, &shelf.token, Some(body)).await;
-    assert_eq!(refused(&answer), (StatusCode::CONFLICT, "enrichment_moved"));
+    let on_another = |act: &str| {
+        let path = format!("/api/v2/libraries/{library}/enrichment/albums/{album}/{act}");
+        let body = serde_json::json!({ "release_id": mbid(2) });
+        let shelf = &shelf;
+        async move { shelf.call("POST", &path, &shelf.token, Some(body)).await }
+    };
+    let moved = (StatusCode::CONFLICT, "enrichment_moved");
+    for act in ["accept", "reject"] {
+        assert_eq!(refused(&on_another(act).await), moved, "{act}");
+    }
     assert!(shelf.catalogue.asked().is_empty());
-    assert_eq!(shelf.genres("Nevermind").await, [None]);
+    let state = shelf.decision(library, "Nevermind").await.state;
+    assert_eq!(state, AlbumDecisionState::Confident);
+    let token = shelf.token.clone();
+    shelf.act(&token, library, "Nevermind", "accept").await;
+    assert_eq!(refused(&on_another("undo").await), moved);
+    assert_ne!(shelf.genres("Nevermind").await, [None]);
+}
+
+/// Accepting them together covers the albums that were counted, as they were
+/// counted: not one decided since, nor one whose files are all away.
+#[tokio::test]
+async fn accepting_together_covers_what_was_shown() {
+    let shelf = instance(true, false).await;
+    for (n, title) in [(1, "Nevermind"), (2, "Bleach"), (3, "Incesticide")] {
+        shelf.catalogue.knows(release(n, title, "Nirvana", TITLES));
+    }
+    let library = shelf
+        .library("shelf", &[nevermind(), titled("Bleach")])
+        .await;
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    let services = &shelf.state.services;
+    let status = || services.enrichment_status(shelf.owner, library);
+    let shown = status().await.unwrap().albums.confident_as_of.unwrap();
+    let away = |title: &'static str, there: bool| {
+        sqlx::query("UPDATE track SET is_available = ? WHERE album_title = ?")
+            .bind(there)
+            .bind(title)
+            .execute(shelf.state.db.pool())
+    };
+    away("Bleach", false).await.unwrap();
+    // Found after the page was read, whatever the clock's grain.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    for (number, title) in (1..).zip(TITLES) {
+        shelf
+            .add(library, &titled("Incesticide"), title, number)
+            .await;
+    }
+    assert_eq!(shelf.pass().await.confident, 1);
+    let (status_code, answer) = shelf.accept_as_of(library, shown).await;
+    assert_eq!(status_code, StatusCode::ACCEPTED);
+    assert_eq!(answer["albums"]["accepting"], 1);
+    away("Bleach", true).await.unwrap();
+    assert_eq!(status().await.unwrap().albums.accepting, 1);
+    assert_eq!(shelf.pass().await.applied, 1);
+    assert_ne!(shelf.genres("Nevermind").await, [None]);
+    for title in ["Bleach", "Incesticide"] {
+        assert_eq!(shelf.genres(title).await, [None], "{title}");
+        let state = shelf.decision(library, title).await.state;
+        assert_eq!(state, AlbumDecisionState::Confident, "{title}");
+    }
 }
 
 /// Nothing is written of a release that cannot be read again, that no longer

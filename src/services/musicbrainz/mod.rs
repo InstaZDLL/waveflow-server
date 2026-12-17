@@ -121,6 +121,10 @@ pub struct EnrichmentAlbumCounts {
     pub undecided: i64,
     pub applied: i64,
     pub confident: i64,
+    /// The latest change among the `confident` ones, to be sent back when they
+    /// are accepted together: one that changed since is not accepted unseen.
+    /// `null` when there is none.
+    pub confident_as_of: Option<i64>,
     /// Of the `confident` ones, those accepted together whose turn has not
     /// come yet.
     pub accepting: i64,

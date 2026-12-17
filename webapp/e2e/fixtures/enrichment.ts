@@ -119,6 +119,7 @@ function status() {
     albums: {
       total: enrichment.albums.length + enrichment.undecided,
       undecided: enrichment.undecided,
+      confident_as_of: count("confident") ? 1_700_000_000_000 : null,
       accepting: enrichment.albums.filter((album) => album.accepting).length,
       applied: count("applied"),
       confident: count("confident"),

@@ -15,10 +15,17 @@ pub struct SetEnrichmentRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
-pub struct AcceptEnrichmentRequest {
-    /// The `release.id` being accepted, as the album was read: another one the
-    /// server has proposed since is not applied in its place.
+pub struct DecideEnrichmentRequest {
+    /// The `release.id` being decided on, as the album was read: another one the
+    /// server has come to since is not decided on in its place.
     pub release_id: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AcceptConfidentRequest {
+    /// `albums.confident_as_of` of the status the albums were counted in: one
+    /// that changed since is left for another time.
+    pub as_of: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,12 +145,12 @@ pub async fn enrichment_albums(
 /// when there is nothing to accept, `enrichment_moved` when the album changed
 /// meanwhile or waits with another release than `release_id`, and `enrichment_unfit` when the release no longer has any of its
 /// tracks; **503** when MusicBrainz does not answer. Owners and managers only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = AcceptEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = DecideEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
 pub async fn accept_enrichment_album(
     State(state): State<AppState>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
-    Json(request): Json<AcceptEnrichmentRequest>,
+    Json(request): Json<DecideEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
@@ -156,18 +163,20 @@ pub async fn accept_enrichment_album(
 
 /// Refuses the release the album waits with, and takes back what an earlier
 /// match filled. No pass looks at the album again unless it is retried. Works with the enrichment off.
-/// **409** `enrichment_not_waiting` when there is nothing to refuse. Owners and
+/// **409** `enrichment_not_waiting` when there is nothing to refuse,
+/// `enrichment_moved` when the album waits with another release. Owners and
 /// managers only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/reject", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/reject", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = DecideEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn reject_enrichment_album(
     State(state): State<AppState>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
+    Json(request): Json<DecideEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .reject_enrichment_album(user.id, library_id, album_id)
+        .reject_enrichment_album(user.id, library_id, album_id, &request.release_id)
         .await
         .map(Json)
         .map_err(review_error)
@@ -176,17 +185,19 @@ pub async fn reject_enrichment_album(
 /// Empties the fields a match filled, and only those: a value the files or a
 /// correction have given since stays. The album is then refused, so no pass
 /// fills it again. Works with the enrichment off. **409**
-/// `enrichment_not_waiting` when nothing was applied. Owners and managers only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/undo", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
+/// `enrichment_not_waiting` when nothing was applied, `enrichment_moved` when
+/// the decision is about another release. Owners and managers only.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/undo", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = DecideEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn undo_enrichment_album(
     State(state): State<AppState>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
+    Json(request): Json<DecideEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .undo_enrichment_album(user.id, library_id, album_id)
+        .undo_enrichment_album(user.id, library_id, album_id, &request.release_id)
         .await
         .map(Json)
         .map_err(review_error)
@@ -211,22 +222,24 @@ pub async fn retry_enrichment_album(
         .map_err(review_error)
 }
 
-/// Accepts every `confident` album of the library. Answers at once; the
+/// Accepts every `confident` album of the library that was so in the status
+/// `as_of` comes from. Answers at once; the
 /// background pass looks each up again, ahead of the albums not compared yet,
 /// and applies it if MusicBrainz still leaves no doubt. `albums.accepting` in
 /// the status says how many are left. **409** `enrichment_off` while a switch
 /// is off; turning the library's off forgets the ones left. Owners and managers
 /// only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/accept-confident", tag = "enrichment", params(("library_id" = Uuid, Path)), responses((status = 202, body = crate::services::EnrichmentStatus), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/accept-confident", tag = "enrichment", params(("library_id" = Uuid, Path)), request_body = AcceptConfidentRequest, responses((status = 202, body = crate::services::EnrichmentStatus), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn accept_confident_albums(
     State(state): State<AppState>,
     Path(library_id): Path<Uuid>,
     headers: HeaderMap,
+    Json(request): Json<AcceptConfidentRequest>,
 ) -> Result<(StatusCode, Json<crate::services::EnrichmentStatus>), ApiError> {
     let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .accept_confident_albums(user.id, library_id)
+        .accept_confident_albums(user.id, library_id, request.as_of)
         .await
         .map(|status| (StatusCode::ACCEPTED, Json(status)))
         .map_err(review_error)

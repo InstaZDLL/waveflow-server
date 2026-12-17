@@ -21,7 +21,8 @@ use crate::{api, services};
     ),
     components(schemas(
         api::SetEnrichmentRequest,
-        api::AcceptEnrichmentRequest,
+        api::DecideEnrichmentRequest,
+        api::AcceptConfidentRequest,
         services::EnrichmentStatus,
         services::EnrichmentAlbumCounts,
         services::AlbumDecisionState,

@@ -483,7 +483,7 @@ route in the OpenAPI document:
   for artists, plus `POST /artists/accept-credited`. **Accept looks the release
   or the artist up again** before applying it, so nothing stale is written; it
   takes the pacer's next slot ahead of the running pass, names the release that
-  was shown so that no other is applied in its place, and answers `503` when
+  was shown so that no other is applied in its place, as Reject and Undo do, and answers `503` when
   MusicBrainz cannot be reached. `POST /albums/accept-confident` accepts
   every `confident` album of the library. Undo works with the library off;
   Accept, Run now, Retry and the bulk accepts do not. Retry undoes an applied
@@ -493,7 +493,8 @@ route in the OpenAPI document:
   who asked, and the pass looks each up and applies it, ahead of everything else
   due and across a restart. It applies the release that was accepted and no
   other, only if it is still confident, and a library taken out forgets what was
-  left.
+  left. It covers the albums as they were counted: the status dates the latest
+  confident one, and the request sends that date back.
 
 A track's credits gain the MusicBrainz ones, labelled with their source, in the
 response Properties already reads. An artist's detail gains its accepted facts,

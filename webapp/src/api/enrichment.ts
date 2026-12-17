@@ -37,6 +37,8 @@ export type EnrichmentStatus = {
   albums: Record<EnrichmentState, number> & {
     total: number;
     undecided: number;
+    /** The latest change among the confident ones, sent back to accept them. */
+    confident_as_of: number | null;
     /** Of the confident ones, those accepted whose turn has not come. */
     accepting: number;
   };
@@ -116,21 +118,25 @@ export const decideEnrichmentAlbum = (
   libraryId: string,
   albumId: string,
   act: EnrichmentAct,
-  /** The release being accepted, as it was shown. */
+  /** The release being decided on, as it was shown. */
   releaseId?: string,
 ) =>
   call<unknown>(
     `${root(libraryId)}/albums/${encodeURIComponent(albumId)}/${act}`,
     {
       method: "POST",
-      ...(act === "accept"
-        ? { body: JSON.stringify({ release_id: releaseId }) }
-        : {}),
+      ...(act === "retry"
+        ? {}
+        : { body: JSON.stringify({ release_id: releaseId }) }),
     },
   );
 
-/** Accepts every confident album; the server applies them one by one. */
-export const acceptConfidentAlbums = (libraryId: string) =>
+/**
+ * Accepts every album that was confident as of `asOf`, the status's
+ * `confident_as_of`; the server applies them one by one.
+ */
+export const acceptConfidentAlbums = (libraryId: string, asOf: number) =>
   call<EnrichmentStatus>(`${root(libraryId)}/albums/accept-confident`, {
     method: "POST",
+    body: JSON.stringify({ as_of: asOf }),
   });

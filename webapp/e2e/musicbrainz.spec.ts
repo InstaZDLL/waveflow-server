@@ -13,6 +13,9 @@ test.beforeEach(resetAndMockApi);
 
 const ROOT = "/api/v2/libraries/library-1/enrichment";
 
+/** What names the release that was shown. */
+const SHOWN = '{"release_id":"1b022e01-4da6-387b-8658-8678046e4cef"}';
+
 const row = (page: Page, title: string) =>
   page.locator(".match-row").filter({ hasText: title });
 
@@ -68,8 +71,8 @@ test("accepts an album and takes it back", async ({ page }) => {
     .click();
   await expect(page.getByText("No album here.")).toBeVisible();
   expect(enrichment.writes).toEqual([
-    `POST ${ROOT}/albums/one/accept {"release_id":"1b022e01-4da6-387b-8658-8678046e4cef"}`,
-    `POST ${ROOT}/albums/one/undo`,
+    `POST ${ROOT}/albums/one/accept ${SHOWN}`,
+    `POST ${ROOT}/albums/one/undo ${SHOWN}`,
   ]);
 });
 
@@ -115,7 +118,7 @@ test("says why an album waits", async ({ page }) => {
   });
   await expect(changed.getByRole("button", { name: /^Refuse/ })).toBeVisible();
   expect(enrichment.writes).toEqual([
-    `POST ${ROOT}/albums/dated/reject`,
+    `POST ${ROOT}/albums/dated/reject ${SHOWN}`,
     `POST ${ROOT}/albums/moved/retry`,
   ]);
 });
@@ -154,7 +157,9 @@ test("accepts every sure album in two clicks", async ({ page }) => {
     row(page, "First Record").getByText("Accepted, waiting its turn"),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Accept all" })).toHaveCount(0);
-  expect(enrichment.writes).toEqual([`POST ${ROOT}/albums/accept-confident`]);
+  expect(enrichment.writes).toEqual([
+    `POST ${ROOT}/albums/accept-confident {"as_of":1700000000000}`,
+  ]);
   await expectNoWcagViolations(page);
 });
 

@@ -9,7 +9,7 @@
 
 use waveflow_core::enrichment::resolve;
 
-use super::pass::{checked, read_enrolled, recorded_decisions};
+use super::pass::{checked, read_enrolled, recorded_decisions, Recorded};
 use super::record::{self, Decided, Finding};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
@@ -164,7 +164,9 @@ impl DomainServices {
         }
     }
 
-    /// Accepts every confident album of the library. Each is looked up again by
+    /// Accepts every confident album of the library, of those that were so at
+    /// `as_of`, the status's `confident_as_of`: one decided since was not shown,
+    /// and one whose files are all away was not either. Each is looked up again by
     /// the background pass, ahead of the albums not compared yet, and applied
     /// if MusicBrainz still leaves no doubt. Answers at once, with how many now
     /// wait in the status. What was accepted stands, like any decision taken,
@@ -173,6 +175,7 @@ impl DomainServices {
         &self,
         user_id: Uuid,
         library_id: Uuid,
+        as_of: i64,
     ) -> Result<EnrichmentStatus, ReviewError> {
         let services = self.clone();
         detached(async move {
@@ -184,11 +187,15 @@ impl DomainServices {
                 sqlx::query(
                     "UPDATE musicbrainz_album_decision SET accept_asked_by = ?, \
                        accept_asked_at = ? \
-                     WHERE library_id = ? AND state = 'confident' AND accept_asked_by IS NULL",
+                     WHERE library_id = ? AND state = 'confident' AND accept_asked_by IS NULL \
+                       AND updated_at <= ? AND EXISTS (SELECT 1 FROM track t \
+                         WHERE t.album_id = musicbrainz_album_decision.album_id \
+                           AND t.is_available = 1)",
                 )
                 .bind(user_id.to_string())
                 .bind(now_ms())
                 .bind(library_id.to_string())
+                .bind(as_of)
                 .execute(&mut *tx)
                 .await?;
                 let now = services.enrichment_engine.now();
@@ -206,28 +213,37 @@ impl DomainServices {
 
     /// Refuses the release an album waits with, and takes back whatever an
     /// earlier one filled. No pass looks at the album again unless it is retried.
+    /// `release_id` is the one that was shown, and no other is refused.
     pub async fn reject_enrichment_album(
         &self,
         user_id: Uuid,
         library_id: Uuid,
         album_id: Uuid,
+        release_id: &str,
     ) -> Result<EnrichmentAlbum, ReviewError> {
-        self.refuse(user_id, library_id, album_id, |state, _| waits(state))
-            .await
+        self.refuse(user_id, library_id, album_id, release_id, |state, _| {
+            waits(state)
+        })
+        .await
     }
 
     /// Takes back what was filled of an album, and only that: a value its files
     /// or a correction have given since stays. The album is then refused, so no
-    /// pass fills it again.
+    /// pass fills it again. `release_id` is the one its decision was shown with.
     pub async fn undo_enrichment_album(
         &self,
         user_id: Uuid,
         library_id: Uuid,
         album_id: Uuid,
+        release_id: &str,
     ) -> Result<EnrichmentAlbum, ReviewError> {
-        self.refuse(user_id, library_id, album_id, |state, filled| {
-            filled || state == AlbumDecisionState::Applied
-        })
+        self.refuse(
+            user_id,
+            library_id,
+            album_id,
+            release_id,
+            |state, filled| filled || state == AlbumDecisionState::Applied,
+        )
         .await
     }
 
@@ -236,16 +252,21 @@ impl DomainServices {
         user_id: Uuid,
         library_id: Uuid,
         album_id: Uuid,
+        release_id: &str,
         applies: fn(AlbumDecisionState, bool) -> bool,
     ) -> Result<EnrichmentAlbum, ReviewError> {
         let id = album_id.to_string();
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
         curated_library(&mut tx, user_id, library_id).await?;
-        let state = album_state(&mut tx, library_id, &id).await?;
+        let recorded = album_decision(&mut tx, library_id, &id).await?;
         let filled = record::is_filled(&mut tx, &id).await?;
-        if !applies(state, filled) {
+        if !applies(recorded.state, filled) {
             return Err(ReviewError::NotWaiting);
+        }
+        // A pass, or someone else, has decided of another since.
+        if recorded.release_id.as_deref() != Some(release_id) {
+            return Err(ReviewError::Moved);
         }
         record::take_back(&mut tx, &library_id.to_string(), &id).await?;
         let now = now_ms();
@@ -281,7 +302,7 @@ impl DomainServices {
                 let mut tx = services.db.begin_write(&writer).await?;
                 curated_library(&mut tx, user_id, library_id).await?;
                 services.may_ask(&mut tx, library_id).await?;
-                album_state(&mut tx, library_id, &id).await?;
+                album_decision(&mut tx, library_id, &id).await?;
                 record::take_back(&mut tx, &library_id.to_string(), &id).await?;
                 sqlx::query("DELETE FROM musicbrainz_album_decision WHERE album_id = ?")
                     .bind(&id)
@@ -304,13 +325,13 @@ fn waits(state: AlbumDecisionState) -> bool {
     )
 }
 
-/// The state of an album of the library. One that is not the library's is not
+/// What was decided of an album of the library. One that is not the library's is not
 /// found, as a foreign library is; one not compared yet waits for nothing.
-async fn album_state(
+async fn album_decision(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
     album_id: &str,
-) -> Result<AlbumDecisionState, ReviewError> {
+) -> Result<Recorded, ReviewError> {
     let there: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM album WHERE id = ? AND library_id = ?)")
             .bind(album_id)
@@ -323,7 +344,6 @@ async fn album_state(
     recorded_decisions(tx, &[album_id.to_owned()])
         .await?
         .remove(album_id)
-        .map(|recorded| recorded.state)
         .ok_or(ReviewError::NotWaiting)
 }
 
