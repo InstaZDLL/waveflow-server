@@ -493,8 +493,8 @@ route in the OpenAPI document:
   who asked, and the pass looks each up and applies it, ahead of everything else
   due and across a restart. It applies the release that was accepted and no
   other, only if it is still confident, and a library taken out forgets what was
-  left. It covers the albums as they were counted: the status dates the latest
-  confident one, and the request sends that date back.
+  left. It leaves out an album decided since they were counted: the status
+  dates the latest confident one, and the request sends that date back.
 
 A track's credits gain the MusicBrainz ones, labelled with their source, in the
 response Properties already reads. An artist's detail gains its accepted facts,

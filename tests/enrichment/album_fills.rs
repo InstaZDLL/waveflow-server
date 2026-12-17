@@ -762,14 +762,6 @@ async fn a_field_left_out_is_never_filled() {
 async fn an_album_whose_files_are_all_away_is_undone_too() {
     let held = Crate::new(false).await;
     held.accept().await;
-    let root = held.shelf.config.data_dir.join("crate");
-    for place in 0..TITLES.len() {
-        std::fs::rename(
-            root.join(format!("{place}.flac")),
-            root.join(format!("{place}.away")),
-        )
-        .unwrap();
-    }
     sqlx::query("UPDATE track SET is_available = 0")
         .execute(held.shelf.state.db.pool())
         .await

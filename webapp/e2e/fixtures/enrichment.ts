@@ -45,6 +45,8 @@ export const enrichment = {
   queued: false,
   unreachable: false,
   undecided: 0,
+  /** When the latest confident album was decided, as the status says it. */
+  confidentAsOf: 1_700_000_000_000,
   albums: [] as MockMatch[],
   /** The code and status the next decision is refused with, once. */
   refuseNext: null as { status: number; code: string } | null,
@@ -61,6 +63,7 @@ export function resetEnrichment() {
   enrichment.queued = false;
   enrichment.unreachable = false;
   enrichment.undecided = 0;
+  enrichment.confidentAsOf = 1_700_000_000_000;
   enrichment.albums = [];
   enrichment.refuseNext = null;
   enrichment.writes = [];
@@ -119,7 +122,7 @@ function status() {
     albums: {
       total: enrichment.albums.length + enrichment.undecided,
       undecided: enrichment.undecided,
-      confident_as_of: count("confident") ? 1_700_000_000_000 : null,
+      confident_as_of: count("confident") ? enrichment.confidentAsOf : null,
       accepting: enrichment.albums.filter((album) => album.accepting).length,
       applied: count("applied"),
       confident: count("confident"),

@@ -105,19 +105,21 @@ function Review({
   // move: a pass can change an album and leave them as they were. Not on the
   // first answer, which the list was asked beside.
   const readAt = status.dataUpdatedAt;
+  const working = Boolean(status.data?.running || status.data?.queued);
   const lastRead = useRef(0);
   useEffect(() => {
     const previous = lastRead.current;
     lastRead.current = readAt;
     if (previous !== 0 && readAt !== previous) {
-      // One under way goes on: many pages take longer to read than the next
-      // status to come, and starting over each time would never end.
+      // While a pass runs, one under way goes on: many pages take longer to
+      // read than the next status to come, and starting over each time would
+      // never end. Once it is over the list is read whole.
       void client.invalidateQueries(
         { queryKey: ["enrichment", libraryId, "albums"] },
-        { cancelRefetch: false },
+        { cancelRefetch: !working },
       );
     }
-  }, [readAt, libraryId, client]);
+  }, [readAt, working, libraryId, client]);
 
   /** Does one thing at a time, says what came of it, and reads again. */
   async function act(work: () => Promise<unknown>) {
@@ -196,10 +198,9 @@ function Review({
         <AcceptAll
           count={now.albums.confident - now.albums.accepting}
           busy={busy}
-          onConfirm={() =>
-            void act(() =>
-              acceptConfidentAlbums(libraryId, now.albums.confident_as_of ?? 0),
-            )
+          asOf={now.albums.confident_as_of ?? 0}
+          onConfirm={(asOf) =>
+            void act(() => acceptConfidentAlbums(libraryId, asOf))
           }
         />
       ) : null}
@@ -267,22 +268,27 @@ function PassStatus({
 
 /**
  * Accepts every sure album of the library, not only the ones drawn: the first
- * click says how many, and the second, within four seconds, does it.
+ * click says how many, and the second, within four seconds, does it. What the
+ * first one said is what is accepted, whatever the pass finds in between.
  */
 function AcceptAll({
   count,
+  asOf,
   busy,
   onConfirm,
 }: {
   count: number;
+  asOf: number;
   busy: boolean;
-  onConfirm: () => void;
+  onConfirm: (asOf: number) => void;
 }) {
   const { t } = useI18n();
-  const [armed, setArmed] = useState(false);
+  const [armed, setArmed] = useState<{ count: number; asOf: number } | null>(
+    null,
+  );
   useEffect(() => {
     if (!armed) return;
-    const timer = window.setTimeout(() => setArmed(false), CONFIRM_MS);
+    const timer = window.setTimeout(() => setArmed(null), CONFIRM_MS);
     return () => window.clearTimeout(timer);
   }, [armed]);
   if (count <= 0) return null;
@@ -293,11 +299,13 @@ function AcceptAll({
         className={armed ? "action-primary" : undefined}
         disabled={busy}
         onClick={() => {
-          setArmed(!armed);
-          if (armed) onConfirm();
+          setArmed(armed ? null : { count, asOf });
+          if (armed) onConfirm(armed.asOf);
         }}
       >
-        {armed ? t("mb.confirmAcceptAll", { count }) : t("mb.acceptAll")}
+        {armed
+          ? t("mb.confirmAcceptAll", { count: armed.count })
+          : t("mb.acceptAll")}
       </button>
     </div>
   );

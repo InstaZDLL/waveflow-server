@@ -164,6 +164,37 @@ test("accepts every sure album in two clicks", async ({ page }) => {
 });
 
 /**
+ * What the first click said is what the second accepts: an album the pass has
+ * found since is left for another time.
+ */
+test("accepts the albums that were counted when it was asked", async ({
+  page,
+}) => {
+  await page.clock.install();
+  enrichment.queued = true;
+  enrichment.albums = [match("one", "First Record")];
+  await page.goto("/maintenance/musicbrainz");
+  const all = page.getByRole("button", { name: "Accept all" });
+  await expect(all).toBeVisible();
+  // The status is read every five seconds, and the button waits four.
+  await page.clock.runFor(3_000);
+  await all.click();
+  enrichment.albums = [
+    match("one", "First Record"),
+    match("two", "Second Record"),
+  ];
+  enrichment.confidentAsOf = 1_800_000_000_000;
+  await page.clock.runFor(2_500);
+  await expect(filters(page).first()).toHaveText(/Sure\s*2/);
+  await page
+    .getByRole("button", { name: "Confirm: accept 1 album", exact: true })
+    .click();
+  await expect
+    .poll(() => enrichment.writes)
+    .toEqual([`POST ${ROOT}/albums/accept-confident {"as_of":1700000000000}`]);
+});
+
+/**
  * A pass can change what is shown of an album and leave every count as it was:
  * the list is read again all the same.
  */

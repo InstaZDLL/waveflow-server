@@ -166,7 +166,7 @@ impl DomainServices {
 
     /// Accepts every confident album of the library, of those that were so at
     /// `as_of`, the status's `confident_as_of`: one decided since was not shown,
-    /// and one whose files are all away was not either. Each is looked up again by
+    /// and one whose files are all away now is not either. Each is looked up again by
     /// the background pass, ahead of the albums not compared yet, and applied
     /// if MusicBrainz still leaves no doubt. Answers at once, with how many now
     /// wait in the status. What was accepted stands, like any decision taken,
