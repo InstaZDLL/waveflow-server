@@ -1873,7 +1873,7 @@ These routes are for a library's owner and managers; anyone else is answered
 
 | Route | What it does |
 |---|---|
-| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; `auto_apply`, whether a sure match is applied without asking; whether a pass is `running`, and since when; whether one was asked for and is `queued`, as while a scan runs; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
+| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; `auto_apply`, whether a sure match is applied without asking; whether a pass is `running`, and since when; whether one is `queued`, waiting for a scan to finish; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
 | `PATCH /api/v2/libraries/{library_id}/enrichment` | `{"enabled": true}` enrols the library and starts a pass; `false` takes it out, which is always allowed. Answers the status |
 | `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
 | `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |

@@ -247,8 +247,8 @@ The engine is the server's second background writer, built like the first.
 - **A result is bound to the album it compared.** Between the read and the
   write, a scan may add a track, move one to another album or change the
   release identifier the files name. So the pass reads the album with its
-  **signature** — a hash of exactly what decides: the album's title, artist and
-  the year its files give it, and for each track its id, title, length, track and disc numbers
+  **signature** — a hash of exactly what the matcher reads: the album's title
+  and artist, and for each track its id, title, length, track and disc numbers
   and tagged release, with corrections applied. Under the gate, before writing,
   it checks again that the signature is the same, that the library is still
   enrolled and that the decision is in the state it read. If any has moved, the
@@ -308,7 +308,10 @@ outcomes.
   owner or a manager like a proposal.
 - **Confident, but dated earlier** — when the files date the album from before
   the release group's first release, it waits as `pending` with that reason,
-  whatever the setting. The matcher does not read the year, and a file older
+  whatever the setting. The files' year is the latest of the tracks', corrections
+  included. An album nobody has decided on is compared again when that year comes
+  to contradict its release, or no longer does; one that was accepted or refused
+  stays as it is. The matcher does not read the year, and a file older
   than the record is of another record: a lone track of a 1999 album also sits,
   under the same title, on a compilation of 2000. A release the files name is
   not doubted over it. On the library measured below, this set aside six of 692

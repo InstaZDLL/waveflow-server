@@ -405,6 +405,8 @@ async fn a_scan_that_starts_during_a_pass_holds_the_next_album_back() {
         held = status().await;
     }
     assert!(!held.running);
+    // It is not over: it goes on once the scan is.
+    assert!(held.queued);
     assert_eq!((held.albums.no_match, held.albums.undecided), (1, 1));
     let asked = shelf.catalogue.asked();
     assert!(
@@ -413,6 +415,7 @@ async fn a_scan_that_starts_during_a_pass_holds_the_next_album_back() {
     );
     drop(scan);
     assert_eq!(running.await.unwrap().no_match, 2);
+    assert!(!status().await.queued);
 }
 
 /// The background task: enrolling a library starts a pass, and a library

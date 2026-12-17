@@ -21,7 +21,7 @@ use crate::storage::catalog::{
 const NO_LONGER_CONFIDENT: &str = "no_longer_confident";
 /// Why an album that agrees with a release is not sure of it: the files date it
 /// from before the record came out, which is another record of the same title.
-const DATED_EARLIER: &str = "dated_earlier";
+pub(super) const DATED_EARLIER: &str = "dated_earlier";
 
 /// What MusicBrainz answered about an album, before anything is made of it.
 pub(super) struct Finding {

@@ -99,16 +99,18 @@ impl DomainServices {
         if own != release_id {
             return Err(ReviewError::Moved);
         }
+        // Bounded as a job's approval is: past it the caller is told so, and
+        // nothing is applied after they were. And in a task of its own, for the
+        // reason `edition_from_musicbrainz` gives: the pacer never takes a turn
+        // back, so a lookup given up on has to run to its end.
         let musicbrainz = self.musicbrainz();
-        let asked = match musicbrainz.client() {
-            // Bounded as a job's approval is: past it the caller is told so, and
-            // nothing is applied after they were.
-            Ok(client) => tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, client.get_release(&own))
-                .await
-                .map_err(|_| ServiceError::Unavailable)?
-                .map_err(Into::into),
-            Err(error) => Err(error),
-        };
+        let wanted = own.clone();
+        let asked = tokio::spawn(async move { musicbrainz.release(&wanted).await });
+        let asked = tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, asked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(Err(MusicBrainzError::Unreached));
         let release = match asked {
             Ok(release) => release.ok_or(ReviewError::Unfit)?,
             Err(MusicBrainzError::Refused) => return Err(ReviewError::Unfit),
@@ -117,7 +119,9 @@ impl DomainServices {
                 return Err(ServiceError::Unavailable.into());
             }
         };
-        let from_tags = album.tagged_release.as_deref() == Some(own.as_str());
+        let from_tags = recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.is_named_by(&album));
         let resolution = resolve::resolution(&album.local, &release, from_tags);
         if resolution.score.paired == 0 {
             return Err(ReviewError::Unfit);

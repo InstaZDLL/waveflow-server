@@ -22,15 +22,15 @@ pub(super) struct Album {
     /// The one release the files name. Files naming two name none (decision
     /// 5), and so does a tag that is not an identifier.
     pub tagged_release: Option<String>,
-    /// The year its files give the album, not one a match filled: the server
-    /// holds a release against it, though the matcher does not read it.
+    /// The latest year its tracks are dated, corrections included and what a
+    /// match filled left out. Not part of the signature, since the matcher does
+    /// not read it: `due` weighs it apart. Read from the tracks and not from the
+    /// album's own column, which is the last file's to be written: the latest,
+    /// so that an old song on a later record casts no doubt on it.
     pub file_year: Option<i64>,
-    /// A hash of everything above that decides what is made of a release.
+    /// A hash of everything else above, which is what the matcher weighs.
     pub signature: String,
 }
-
-/// An album's id, library, title, artist, and the year its files give it.
-type AlbumRow = (String, String, String, Option<String>, Option<i64>);
 
 /// One track's row, in the order the matcher is given them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,7 +67,7 @@ impl Album {
             1 => named.into_iter().next(),
             _ => None,
         };
-        let signature = signature(&title, artist.as_deref(), file_year, &tracks);
+        let signature = signature(&title, artist.as_deref(), &tracks);
         let track_ids = tracks.iter().map(|track| track.id.clone()).collect();
         let local = LocalAlbum {
             album_id: 0,
@@ -109,18 +109,12 @@ impl Album {
     }
 }
 
-/// Exactly what decides, hashed: the album's title, artist and year, and for
-/// each track its id, title, length, numbers and tagged release. Written as
-/// JSON first, so that no value can run into the next.
+/// Exactly what the matcher reads, hashed: the album's title and artist, and
+/// for each track its id, title, length, numbers and tagged release. Written
+/// as JSON first, so that no value can run into the next.
 ///
-/// A rating, a play or a lyric moves none of it, nor a year that a match
-/// filled, and an album whose signature did not move is not asked about again.
-fn signature(
-    title: &str,
-    artist: Option<&str>,
-    file_year: Option<i64>,
-    tracks: &[TrackRow],
-) -> String {
+/// A rating, a play, a lyric or a year moves none of it.
+fn signature(title: &str, artist: Option<&str>, tracks: &[TrackRow]) -> String {
     let tracks: Vec<_> = tracks
         .iter()
         .map(|track| {
@@ -135,7 +129,7 @@ fn signature(
         })
         .collect();
     hex::encode(Sha256::digest(
-        serde_json::json!([title, artist, file_year, tracks]).to_string(),
+        serde_json::json!([title, artist, tracks]).to_string(),
     ))
 }
 
@@ -146,12 +140,14 @@ pub(super) async fn load_albums(
     ids: &[String],
 ) -> Result<Vec<Album>, sqlx::Error> {
     let ids = serde_json::json!(ids).to_string();
-    let mut tracks: HashMap<String, Vec<TrackRow>> = HashMap::new();
+    let mut tracks: HashMap<String, (Option<i64>, Vec<TrackRow>)> = HashMap::new();
     for row in sqlx::query(
         "SELECT t.album_id, t.id, COALESCE(ovr.title, t.title) AS title, t.duration_ms, \
            COALESCE(ovr.track_number, t.track_number) AS track_number, \
-           COALESCE(ovr.disc_number, t.disc_number) AS disc_number, t.musicbrainz_release_id \
+           COALESCE(ovr.disc_number, t.disc_number) AS disc_number, t.musicbrainz_release_id, \
+           COALESCE(ovr.year, CASE WHEN f.year_in_catalog = 1 THEN NULL ELSE t.year END) AS year \
          FROM track t LEFT JOIN track_override ovr ON ovr.track_id = t.id \
+         LEFT JOIN musicbrainz_track_fill f ON f.track_id = t.id \
          WHERE t.album_id IN (SELECT value FROM json_each(?)) AND t.is_available = 1",
     )
     .bind(&ids)
@@ -160,25 +156,22 @@ pub(super) async fn load_albums(
     {
         let track_number: Option<i64> = row.try_get("track_number")?;
         let disc_number: Option<i64> = row.try_get("disc_number")?;
-        tracks
-            .entry(row.try_get("album_id")?)
-            .or_default()
-            .push(TrackRow {
-                disc: disc_number.unwrap_or(1),
-                number: track_number.unwrap_or(i64::MAX),
-                title: row.try_get("title")?,
-                id: row.try_get("id")?,
-                duration_ms: row.try_get("duration_ms")?,
-                track_number,
-                disc_number,
-                release: row.try_get("musicbrainz_release_id")?,
-            });
+        let (year, rows) = tracks.entry(row.try_get("album_id")?).or_default();
+        *year = (*year).max(row.try_get("year")?);
+        rows.push(TrackRow {
+            disc: disc_number.unwrap_or(1),
+            number: track_number.unwrap_or(i64::MAX),
+            title: row.try_get("title")?,
+            id: row.try_get("id")?,
+            duration_ms: row.try_get("duration_ms")?,
+            track_number,
+            disc_number,
+            release: row.try_get("musicbrainz_release_id")?,
+        });
     }
-    let albums: Vec<AlbumRow> = sqlx::query_as(
-        "SELECT al.id, al.library_id, al.title, COALESCE(al.album_artist_name, ar.name), \
-           CASE WHEN f.year_in_catalog = 1 THEN NULL ELSE al.year END \
+    let albums: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT al.id, al.library_id, al.title, COALESCE(al.album_artist_name, ar.name) \
          FROM album al LEFT JOIN artist ar ON ar.id = al.album_artist_id \
-         LEFT JOIN musicbrainz_album_fill f ON f.album_id = al.id \
          WHERE al.id IN (SELECT value FROM json_each(?)) ORDER BY al.created_at, al.id",
     )
     .bind(&ids)
@@ -186,8 +179,8 @@ pub(super) async fn load_albums(
     .await?;
     Ok(albums
         .into_iter()
-        .filter_map(|(id, library_id, title, artist, file_year)| {
-            let tracks = tracks.remove(&id)?;
+        .filter_map(|(id, library_id, title, artist)| {
+            let (file_year, tracks) = tracks.remove(&id)?;
             Some(Album::new(id, library_id, title, artist, file_year, tracks))
         })
         .collect())

@@ -347,6 +347,30 @@ async fn an_accept_outlasts_the_ordinary_timeout() {
     );
 }
 
+/// Files can name a release that MusicBrainz has merged into another. It is
+/// theirs all the same when it is accepted, whatever its title says.
+#[tokio::test]
+async fn a_merged_release_the_files_name_is_accepted_as_theirs() {
+    let shelf = instance(true, false).await;
+    let mut merged = release(2, "MTV Unplugged", "Various", TITLES);
+    merged["answers-to"] = serde_json::json!(mbid(1));
+    shelf.catalogue.knows(merged);
+    let named = Record {
+        tagged: Some(mbid(1)),
+        ..nevermind()
+    };
+    let library = shelf.library("shelf", &[named]).await;
+    shelf.enrol(library).await;
+    assert_eq!(shelf.pass().await.confident, 1);
+    shelf.accept_all(library).await;
+    assert_eq!(shelf.pass().await.applied, 1);
+    let token = shelf.token.clone();
+    shelf.act(&token, library, "Nevermind", "undo").await;
+    let (status, album) = shelf.act(&token, library, "Nevermind", "accept").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(album["named_by_files"], true);
+}
+
 /// Accepted together, the confident albums are applied by the pass, before the
 /// ones it has never seen; a doubtful one is not, nor one that is no longer
 /// sure by the time its turn comes.

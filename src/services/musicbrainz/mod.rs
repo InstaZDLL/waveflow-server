@@ -99,8 +99,8 @@ pub struct EnrichmentStatus {
     /// Whether a pass is comparing albums. There is one for the whole server,
     /// so they may be another library's.
     pub running: bool,
-    /// Whether a pass was asked for and has not begun: the server takes it up
-    /// once no scan is running.
+    /// Whether a pass was asked for and has not begun, or was stopped by a scan
+    /// with albums left: the server takes it up once no scan is running.
     pub queued: bool,
     /// When the running pass began; `null` unless one is running.
     pub pass_started_at: Option<i64>,
@@ -169,7 +169,8 @@ pub struct EnrichmentAlbum {
     pub compared_at: i64,
     /// Whether the album has changed since, in something the comparison reads.
     /// `state`, `pending_reason`, `score`, `named_by_files` and `release` are
-    /// then about the album as it was, until a pass compares it again.
+    /// then about the album as it was, until a pass compares it again, which a
+    /// `rejected` one waits for someone to ask.
     pub outdated: bool,
 }
 
@@ -238,6 +239,8 @@ struct Failure {
 struct PassState {
     started_at: Option<i64>,
     unreachable: bool,
+    /// Stopped by a scan before it was done, to go on after it.
+    held: bool,
 }
 
 impl EnrichmentRuntime {
@@ -266,9 +269,9 @@ impl EnrichmentRuntime {
         self.0.planned.store(count, Ordering::SeqCst);
     }
 
-    /// Whether a pass was asked for that none has taken up.
+    /// Whether a pass is to begin, or to go on, once no scan runs.
     fn queued(&self) -> bool {
-        *self.0.asked.borrow() > self.0.planned.load(Ordering::SeqCst)
+        self.pass().held || *self.0.asked.borrow() > self.0.planned.load(Ordering::SeqCst)
     }
 
     fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failure>> {

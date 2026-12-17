@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use sqlx::SqliteConnection;
-use waveflow_core::enrichment::{matching::Verdict, resolve};
+use waveflow_core::enrichment::{extract::year_of, matching::Verdict, resolve};
 use waveflow_core::metadata::musicbrainz::{is_mbid, MusicBrainzClient};
 use waveflow_core::metadata::LookupError;
 
@@ -58,14 +58,40 @@ pub(super) struct Recorded {
     pub release_id: Option<String>,
     pub compared_at: i64,
     pub updated_at: i64,
+    /// The release was compared as the one the files name.
+    pub named_by_files: bool,
+    /// The year the release's record first came out.
+    pub first_year: Option<i64>,
+    /// It waits because its files date it from before that.
+    pub dated_earlier: bool,
     pub decided: Decided,
     /// Who accepted it with every other confident album of the library, while
     /// it waits for its turn.
     pub accept_asked_by: Option<String>,
 }
 
+impl Recorded {
+    /// Whether files of that year are older than the record. A release they
+    /// name is not doubted over it: a tagger knew which one it was.
+    fn newer_than(&self, file_year: Option<i64>) -> bool {
+        !self.named_by_files
+            && file_year
+                .zip(self.first_year)
+                .is_some_and(|(file, first)| file < first)
+    }
+
+    /// Whether `album` still names the release this decision is about. One
+    /// MusicBrainz has merged into another answers to both, and only the
+    /// decision says the files' is the same.
+    pub(super) fn is_named_by(&self, album: &Album) -> bool {
+        album.tagged_release.is_some()
+            && (album.tagged_release == self.release_id
+                || (self.named_by_files && self.signature == album.signature))
+    }
+}
+
 impl PartialEq for Recorded {
-    /// Who decided is not compared: it moves with `updated_at`.
+    /// The rest is not compared: it moves with `updated_at`.
     fn eq(&self, other: &Self) -> bool {
         self.state == other.state
             && self.signature == other.signature
@@ -87,10 +113,12 @@ pub(super) enum Ask {
 
 /// Whether an album is due, and for what (decision 4). `auto_apply` is the
 /// operator's: a confident album is then due to be applied, as one a manager
-/// accepted is.
+/// accepted is. So is one its files' year has come to contradict, or no longer
+/// does: whatever was decided of the others stands whatever their year.
 pub(super) fn due(
     signature: &str,
     tagged_release: Option<&str>,
+    file_year: Option<i64>,
     recorded: Option<&Recorded>,
     auto_apply: bool,
     now: i64,
@@ -114,9 +142,15 @@ pub(super) fn due(
             _ => Some(Ask::Anew),
         };
     }
-    if recorded.state == AlbumDecisionState::Confident
-        && (auto_apply || recorded.accept_asked_by.is_some())
-    {
+    let earlier = recorded.newer_than(file_year);
+    let again = match recorded.state {
+        AlbumDecisionState::Confident => {
+            auto_apply || recorded.accept_asked_by.is_some() || earlier
+        }
+        AlbumDecisionState::Pending => recorded.dated_earlier && !earlier,
+        _ => false,
+    };
+    if again {
         return recorded.release_id.clone().map(Ask::StillFits);
     }
     (recorded.state == AlbumDecisionState::NoMatch
@@ -294,7 +328,12 @@ impl DomainServices {
         let mut asked_any = false;
         'plan: loop {
             while *scans.borrow_and_update() > 0 {
-                passing = None;
+                // Cut short with albums left: to whoever reads the status it is
+                // waiting for the scan, as one just asked for is.
+                if passing.is_some() {
+                    self.enrichment_engine.pass().held = true;
+                    passing = None;
+                }
                 if scans.changed().await.is_err() {
                     break 'plan;
                 }
@@ -321,6 +360,7 @@ impl DomainServices {
             // After the line above, so that whoever asked sees it go from queued
             // to running with nothing in between.
             self.enrichment_engine.planned(taken);
+            self.enrichment_engine.pass().held = false;
             // A plan goes on after the library served last, in this pass or the
             // one before, or scans arriving one after another would leave
             // every turn to the first. That one may have nothing left due.
@@ -461,7 +501,8 @@ impl DomainServices {
                 for album in load_albums(&mut connection, page).await? {
                     let tagged = album.tagged_release.as_deref();
                     let recorded = recorded.get(&album.id);
-                    if due(&album.signature, tagged, recorded, auto_apply, now).is_some() {
+                    let year = album.file_year;
+                    if due(&album.signature, tagged, year, recorded, auto_apply, now).is_some() {
                         moved.push(album.id);
                     }
                 }
@@ -515,14 +556,24 @@ impl DomainServices {
         let tagged = album.tagged_release.as_deref();
         let auto_apply = self.enrichment_engine.0.auto_apply;
         let then = recorded.as_ref();
-        let Some(ask) = due(&album.signature, tagged, then, auto_apply, now_ms()) else {
+        let Some(ask) = due(
+            &album.signature,
+            tagged,
+            album.file_year,
+            then,
+            auto_apply,
+            now_ms(),
+        ) else {
             return Ok(Turn::Settled);
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {
             return Ok(Turn::Held);
         }
-        let finding = ask_about(client, &album, ask).await?;
+        let named = recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.is_named_by(&album));
+        let finding = ask_about(client, &album, ask, named).await?;
         self.record_if_unmoved(&album, recorded, &finding, left)
             .await
             .map_err(TurnError::Unwritten)
@@ -542,7 +593,11 @@ impl DomainServices {
         let unmoved = !self.enrichment_engine.left_since(&album.library_id, left)
             && read_enrolled(&mut tx, &album.id)
                 .await?
-                .is_some_and(|(now, then)| now.signature == album.signature && then == recorded);
+                .is_some_and(|(now, then)| {
+                    now.signature == album.signature
+                        && now.file_year == album.file_year
+                        && then == recorded
+                });
         if !unmoved {
             return Ok(Turn::Dropped);
         }
@@ -568,8 +623,9 @@ async fn ask_about(
     client: &MusicBrainzClient,
     album: &Album,
     ask: Ask,
+    named: bool,
 ) -> Result<Finding, MusicBrainzError> {
-    match find(client, album, ask).await.map_err(Into::into) {
+    match find(client, album, ask, named).await.map_err(Into::into) {
         Ok(finding) => checked(finding),
         Err(MusicBrainzError::Refused) => Ok(Finding::no_match()),
         Err(error) => Err(error),
@@ -596,12 +652,17 @@ pub(super) fn checked(finding: Finding) -> Result<Finding, MusicBrainzError> {
     }
 }
 
-async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Finding, LookupError> {
+/// `named` says the files name the release the album was matched with.
+async fn find(
+    client: &MusicBrainzClient,
+    album: &Album,
+    ask: Ask,
+    named: bool,
+) -> Result<Finding, LookupError> {
     let mut tagged = album.tagged_release.as_deref();
     if let Ask::StillFits(own) = &ask {
         if let Some(release) = client.get_release(own).await? {
-            let from_tags = tagged == Some(own.as_str());
-            let resolution = resolve::resolution(&album.local, &release, from_tags);
+            let resolution = resolve::resolution(&album.local, &release, named);
             return Ok(Finding {
                 state: if resolution.verdict == Verdict::Confident {
                     AlbumDecisionState::Confident
@@ -663,7 +724,7 @@ pub(super) async fn recorded_decisions(
 ) -> Result<HashMap<String, Recorded>, sqlx::Error> {
     sqlx::query(
         "SELECT album_id, state, signature, release_id, compared_at, updated_at, decided_by, \
-           decided_at, accept_asked_by \
+           decided_at, accept_asked_by, named_by_files, original_release_date, pending_reason \
          FROM musicbrainz_album_decision WHERE album_id IN (SELECT value FROM json_each(?))",
     )
     .bind(serde_json::json!(ids).to_string())
@@ -679,6 +740,14 @@ pub(super) async fn recorded_decisions(
                 release_id: row.try_get("release_id")?,
                 compared_at: row.try_get("compared_at")?,
                 updated_at: row.try_get("updated_at")?,
+                named_by_files: row.try_get("named_by_files")?,
+                first_year: row
+                    .try_get::<Option<String>, _>("original_release_date")?
+                    .as_deref()
+                    .and_then(year_of),
+                dated_earlier: row
+                    .try_get::<Option<String>, _>("pending_reason")?
+                    .is_some_and(|reason| reason == record::DATED_EARLIER),
                 decided: Decided {
                     by: row.try_get("decided_by")?,
                     at: row.try_get("decided_at")?,

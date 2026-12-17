@@ -653,7 +653,7 @@ async fn a_year_learned_late_is_held_against_the_release_too() {
         let dated = |to: i64| {
             let pool = held.shelf.state.db.pool().clone();
             async move {
-                sqlx::query("UPDATE album SET year = ? WHERE title = 'Nevermind'")
+                sqlx::query("UPDATE track SET year = ? WHERE title = 'Lithium'")
                     .bind(to)
                     .execute(&pool)
                     .await
@@ -681,6 +681,25 @@ async fn a_year_learned_late_is_held_against_the_release_too() {
         let pass = held.shelf.pass().await;
         assert_eq!(pass.applied + pass.confident, 1);
     }
+}
+
+/// The album's year is its latest track's, whichever file was read last: an old
+/// song on a later record casts no doubt on it, and touching one file moves
+/// nothing.
+#[tokio::test]
+async fn the_years_of_the_tracks_are_weighed_together() {
+    let held = Crate::new(false).await;
+    held.knows("2000-10-23");
+    held.write("Lithium", &[("date", "1965")]);
+    held.write("Polly", &[("date", "2001")]);
+    held.scan().await;
+    assert_eq!(held.shelf.pass().await.confident, 1);
+    held.write("Lithium", &[("date", "1965"), ("comment", "ripped again")]);
+    held.scan().await;
+    // The last file read is the album's own year, and not what is weighed.
+    assert_eq!(held.shown("Polly").await.year, Some(1965));
+    assert_eq!(held.shelf.pass().await, Default::default());
+    assert_eq!(held.state().await, AlbumDecisionState::Confident);
 }
 
 /// An applied album its release no longer fits waits again, with what it was
