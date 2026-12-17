@@ -21,15 +21,17 @@ impl DomainServices {
         user_id: Uuid,
         library_id: Uuid,
     ) -> Result<EnrichmentStatus, ServiceError> {
+        let now = self.enrichment_engine.now();
         let mut tx = self.db.pool().begin().await?;
         curated_library(&mut tx, user_id, library_id).await?;
-        self.enrichment_status_in(&mut tx, library_id).await
+        self.enrichment_status_in(&mut tx, library_id, now).await
     }
 
     pub(super) async fn enrichment_status_in(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         library_id: Uuid,
+        EngineNow { queued, pass }: EngineNow,
     ) -> Result<EnrichmentStatus, ServiceError> {
         let enabled: bool = sqlx::query_scalar("SELECT enrich FROM library WHERE id = ?")
             .bind(library_id.to_string())
@@ -60,10 +62,6 @@ impl DomainServices {
             } = count;
         }
         let engine = &self.enrichment_engine;
-        // Before the pass is read: one that begins in between is then said to be
-        // queued, running or both, and never neither.
-        let queued = engine.queued();
-        let pass = *engine.pass();
         let fields = engine.0.fields;
         Ok(EnrichmentStatus {
             available: engine.0.available,
@@ -155,7 +153,9 @@ impl DomainServices {
                 )
                 .await?;
             }
-            let status = self.enrichment_status_in(&mut tx, library_id).await?;
+            // Under the gate, no pass writes between the two.
+            let now = self.enrichment_engine.now();
+            let status = self.enrichment_status_in(&mut tx, library_id, now).await?;
             tx.commit().await?;
             if changed && !enabled {
                 self.enrichment_engine.library_left(&library_id.to_string());

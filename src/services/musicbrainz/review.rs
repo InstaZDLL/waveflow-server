@@ -191,7 +191,10 @@ impl DomainServices {
                 .bind(library_id.to_string())
                 .execute(&mut *tx)
                 .await?;
-                let status = services.enrichment_status_in(&mut tx, library_id).await?;
+                let now = services.enrichment_engine.now();
+                let status = services
+                    .enrichment_status_in(&mut tx, library_id, now)
+                    .await?;
                 tx.commit().await?;
                 status
             };

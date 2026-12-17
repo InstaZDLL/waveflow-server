@@ -243,6 +243,13 @@ struct PassState {
     held: bool,
 }
 
+/// The engine as a status says it, read at one moment.
+#[derive(Clone, Copy)]
+struct EngineNow {
+    queued: bool,
+    pass: PassState,
+}
+
 impl EnrichmentRuntime {
     pub(super) fn new(settings: &MusicBrainzSettings) -> Self {
         Self(Arc::new(EnrichmentInner {
@@ -269,6 +276,21 @@ impl EnrichmentRuntime {
     fn planned(&self, count: u64) {
         self.0.planned.store(count, Ordering::SeqCst);
         self.pass().held = false;
+    }
+
+    /// What the pass is doing. To be read before the counts it moves, and
+    /// before the transaction that reads them has its snapshot: a pass that
+    /// ends in between is then still said to be running, beside counts that may
+    /// be its last, and whoever asked asks again. The other way round it would
+    /// be over, beside counts from before it was.
+    fn now(&self) -> EngineNow {
+        // In this order: one that begins in between is queued, running or
+        // both, and never neither.
+        let queued = self.queued();
+        EngineNow {
+            queued,
+            pass: *self.pass(),
+        }
     }
 
     /// Whether a pass is to begin, or to go on, once no scan runs.
