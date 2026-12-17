@@ -24,7 +24,7 @@ nix build github:InstaZDLL/waveflow-server
 `nix run github:InstaZDLL/waveflow-server` starts the server with the
 defaults of the [operations guide](operations.md): data under `./data`,
 listening on `127.0.0.1:4533`. A tag pins a release:
-`github:InstaZDLL/waveflow-server/v2.5.0`.
+`github:InstaZDLL/waveflow-server/v2.5.1`.
 
 The package's version is the one in `Cargo.toml`, read by the flake rather
 than written in it, so a release commit moves both at once.
