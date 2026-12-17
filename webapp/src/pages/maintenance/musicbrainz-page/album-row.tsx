@@ -5,23 +5,32 @@ import type { EnrichmentAct, EnrichmentAlbum } from "../../../api";
 import { Artwork } from "../../../components/artwork/artwork";
 import { Armed } from "../../../components/layout/armed-button";
 import { useI18n } from "../../../state/i18n";
-import { actsOn, REASON_LABEL, releasePage, wouldFill } from "./album-text";
+import {
+  actsOn,
+  REASON_LABEL,
+  releaseCountry,
+  releasePage,
+  wouldFill,
+} from "./album-text";
 
 export function AlbumRow({
   album,
   fields,
+  mayAsk,
   busy,
   onDecide,
 }: {
   album: EnrichmentAlbum;
   /** The fields the operator lets a match fill. */
   fields: string[];
+  /** Whether MusicBrainz may be asked about this library now. */
+  mayAsk: boolean;
   busy: boolean;
   onDecide: (act: EnrichmentAct) => void;
 }) {
   const { t, locale } = useI18n();
   const release = album.release;
-  const acts = actsOn(album);
+  const acts = actsOn(album, mayAsk);
   const reason = album.pending_reason
     ? REASON_LABEL[album.pending_reason]
     : undefined;
@@ -69,7 +78,7 @@ export function AlbumRow({
               {line(
                 release.artist,
                 release.date,
-                release.country,
+                releaseCountry(release),
                 release.track_count === null
                   ? null
                   : t("mb.tracks", { count: release.track_count }),

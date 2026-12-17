@@ -91,13 +91,12 @@ function Review({
     ...enrichmentStatusQuery(libraryId),
     staleTime: 0,
     refetchInterval: (query) =>
-      query.state.data?.running || query.state.data?.albums.accepting
+      query.state.data?.running || query.state.data?.queued
         ? REFRESH_MS
         : false,
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
-  const [asked, setAsked] = useState(false);
 
   // The list follows the counts: the pass moves albums from one to another
   // while it is being read. Not on the first answer, which the list was asked
@@ -118,15 +117,15 @@ function Review({
   async function act(work: () => Promise<unknown>) {
     setBusy(true);
     setProblem(null);
-    setAsked(false);
     try {
       await work();
     } catch (cause) {
       setProblem(refusal(cause));
     } finally {
       setBusy(false);
-      // Whatever was answered: a refusal means the page is out of date.
-      void client.invalidateQueries({ queryKey: ["enrichment", libraryId] });
+      // Whatever was answered: a refusal means the page is out of date. Every
+      // query, since an accepted match shows wherever genres and dates do.
+      void client.invalidateQueries();
     }
   }
 
@@ -164,14 +163,8 @@ function Review({
       {now.available && now.enabled ? (
         <PassStatus
           status={now}
-          asked={asked}
           busy={busy}
-          onRun={() =>
-            void act(async () => {
-              await runEnrichment(libraryId);
-              setAsked(true);
-            })
-          }
+          onRun={() => void act(() => runEnrichment(libraryId))}
         />
       ) : null}
       {willFill ? null : <p className="muted">{t("mb.fillsNothing")}</p>}
@@ -204,6 +197,7 @@ function Review({
         libraryId={libraryId}
         state={state}
         fields={now.fields}
+        mayAsk={now.available && now.enabled}
         busy={busy}
         act={act}
       />
@@ -214,12 +208,10 @@ function Review({
 /** Where the comparison stands, in one line, and the button that asks for it. */
 function PassStatus({
   status,
-  asked,
   busy,
   onRun,
 }: {
   status: EnrichmentStatus;
-  asked: boolean;
   busy: boolean;
   onRun: () => void;
 }) {
@@ -227,20 +219,21 @@ function PassStatus({
   const number = new Intl.NumberFormat(locale);
   const { total, undecided, accepting } = status.albums;
   const text = (() => {
-    if (accepting > 0) return t("mb.status.accepting", { count: accepting });
     if (status.running) {
+      if (accepting > 0) return t("mb.status.accepting", { count: accepting });
       return t("mb.status.running", {
         done: number.format(total - undecided),
         total: number.format(total),
       });
     }
+    if (status.queued) return t("mb.status.asked");
     if (status.unreachable) return t("mb.status.unreachable");
-    if (asked) return t("mb.status.asked");
+    if (accepting > 0) return t("mb.status.accepting", { count: accepting });
     return undecided > 0
       ? t("mb.status.left", { count: undecided })
       : t("mb.status.done", { count: total });
   })();
-  const working = status.running || accepting > 0;
+  const working = status.running || status.queued;
   return (
     <div className="match-status">
       <p
@@ -253,7 +246,7 @@ function PassStatus({
         ) : null}
         {text}
       </p>
-      {status.running ? null : (
+      {working ? null : (
         <button type="button" disabled={busy} onClick={onRun}>
           {t("mb.run")}
         </button>
@@ -304,12 +297,14 @@ function AlbumList({
   libraryId,
   state,
   fields,
+  mayAsk,
   busy,
   act,
 }: {
   libraryId: string;
   state: EnrichmentState;
   fields: string[];
+  mayAsk: boolean;
   busy: boolean;
   act: (work: () => Promise<unknown>) => Promise<void>;
 }) {
@@ -335,6 +330,7 @@ function AlbumList({
             key={album.album_id}
             album={album}
             fields={fields}
+            mayAsk={mayAsk}
             busy={busy}
             onDecide={(decision) =>
               void act(() =>

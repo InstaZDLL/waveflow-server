@@ -30,6 +30,8 @@ export type EnrichmentStatus = {
   /** Whether a match that leaves no doubt is applied without asking. */
   auto_apply: boolean;
   running: boolean;
+  /** Asked for, and waiting for a scan to finish. */
+  queued: boolean;
   pass_started_at: number | null;
   unreachable: boolean;
   albums: Record<EnrichmentState, number> & {

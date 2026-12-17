@@ -42,6 +42,7 @@ export const enrichment = {
   fields: ["genres", "dates", "covers", "credits"],
   autoApply: false,
   running: false,
+  queued: false,
   unreachable: false,
   undecided: 0,
   albums: [] as MockMatch[],
@@ -57,6 +58,7 @@ export function resetEnrichment() {
   enrichment.fields = ["genres", "dates", "covers", "credits"];
   enrichment.autoApply = false;
   enrichment.running = false;
+  enrichment.queued = false;
   enrichment.unreachable = false;
   enrichment.undecided = 0;
   enrichment.albums = [];
@@ -111,6 +113,7 @@ function status() {
     fields: enrichment.fields,
     auto_apply: enrichment.autoApply,
     running: enrichment.running,
+    queued: enrichment.queued,
     pass_started_at: enrichment.running ? 1_700_000_000_000 : null,
     unreachable: enrichment.unreachable,
     albums: {
@@ -151,11 +154,13 @@ export async function enrichmentRoutes(
   if (rest === "") {
     if (method === "PATCH") {
       enrichment.enabled = route.request().postDataJSON().enabled;
+      enrichment.queued = enrichment.enabled;
     }
     await route.fulfill({ json: status() });
     return true;
   }
   if (rest === "/run") {
+    enrichment.queued = true;
     await route.fulfill({ status: 202 });
     return true;
   }
@@ -163,6 +168,7 @@ export async function enrichmentRoutes(
     for (const album of enrichment.albums) {
       if (album.state === "confident") album.accepting = true;
     }
+    enrichment.queued = true;
     await route.fulfill({ status: 202, json: status() });
     return true;
   }
@@ -186,6 +192,7 @@ export async function enrichmentRoutes(
   if (act === "retry") {
     enrichment.albums = enrichment.albums.filter((one) => one !== album);
     enrichment.undecided += 1;
+    enrichment.queued = true;
     await route.fulfill({ status: 202 });
     return true;
   }

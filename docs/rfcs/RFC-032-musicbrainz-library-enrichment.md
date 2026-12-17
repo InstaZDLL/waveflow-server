@@ -283,9 +283,10 @@ decides what is asked:
   `confident` album no release of its own to be held to, and it is then
   searched for as if new: its files now name another release, or MusicBrainz no
   longer has the one it was matched with;
-- any other album is searched again, as if new, except that a release once
-  refused is not proposed again, and that an album with nothing found keeps the
-  release it was filled from until someone undoes it.
+- a `rejected` album is left alone until someone retries it: a pass that went on
+  searching would propose what they refused as soon as a track moved;
+- any other album is searched again, as if new, and one that still shows what an
+  earlier match filled keeps that match when nothing is found.
 
 What the matcher does not read does not move the signature: a rating, a play,
 a lyric, a comment, a correction of a field it ignores.
@@ -390,6 +391,9 @@ after the fill, even one equal to it.
 
 - **A track that leaves the album leaves its fill.** A file retagged into another
   album is another album's, and what was said of the first is not said of it.
+  The album it left is then due, so a file that comes back is filled again.
+- **Narrowing `WAVEFLOW_MUSICBRAINZ_FIELDS` takes nothing back**: a field left
+  out is written nowhere new, and what it gave stays until someone undoes it.
 - **A fill names a genre as the library already does**, and renames none: the
   core writes "Hip Hop", and a library whose files say "hip hop" keeps that.
 

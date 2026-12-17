@@ -99,6 +99,9 @@ pub struct EnrichmentStatus {
     /// Whether a pass is comparing albums. There is one for the whole server,
     /// so they may be another library's.
     pub running: bool,
+    /// Whether a pass was asked for and has not begun: the server takes it up
+    /// once no scan is running.
+    pub queued: bool,
     /// When the running pass began; `null` unless one is running.
     pub pass_started_at: Option<i64>,
     /// Whether the last pass found MusicBrainz down: it failed five albums in a
@@ -203,6 +206,8 @@ struct EnrichmentInner {
     /// a pass already running can see that it was asked again, and a request
     /// it has honoured does not start another.
     asked: watch::Sender<u64>,
+    /// How many of those requests a pass has read what is due since.
+    planned: AtomicU64,
     pass: Mutex<PassState>,
     /// The albums whose last turn failed, and how: the
     /// next plan puts them last.
@@ -242,6 +247,7 @@ impl EnrichmentRuntime {
             fields: settings.fields,
             auto_apply: settings.auto_apply,
             asked: watch::Sender::new(0),
+            planned: AtomicU64::new(0),
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),
             failures: AtomicU64::new(0),
@@ -253,6 +259,16 @@ impl EnrichmentRuntime {
 
     fn ask(&self) {
         self.0.asked.send_modify(|count| *count += 1);
+    }
+
+    /// A pass has read what is due, having been asked `count` times by then.
+    fn planned(&self, count: u64) {
+        self.0.planned.store(count, Ordering::SeqCst);
+    }
+
+    /// Whether a pass was asked for that none has taken up.
+    fn queued(&self) -> bool {
+        *self.0.asked.borrow() > self.0.planned.load(Ordering::SeqCst)
     }
 
     fn failed(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failure>> {

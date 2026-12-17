@@ -187,6 +187,12 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
     let applied = recorded(AlbumDecisionState::Applied, Some(RELEASE), now);
     assert_eq!(due("moved", None, Some(&applied), false, now), own);
 
+    // A refused one is left alone, whatever happens to it and to the setting.
+    let refused = recorded(AlbumDecisionState::Rejected, Some(RELEASE), now);
+    for (signature, tagged) in [("same", None), ("moved", None), ("moved", Some(OTHER))] {
+        assert_eq!(due(signature, tagged, Some(&refused), true, now), None);
+    }
+
     // A confident one is due as it stands when it is to be applied: by the
     // operator's setting, or because a manager accepted it. Nothing else is.
     assert_eq!(due("same", None, Some(&confident), true, now), own);
@@ -202,7 +208,7 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
 
 #[test]
 fn what_is_recorded_depends_on_what_was_decided_before() {
-    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending, Rejected};
+    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending};
     let lost = Some("no_longer_confident");
     let dated = Some("dated_earlier");
     let known = |before| Known {
@@ -265,21 +271,6 @@ fn what_is_recorded_depends_on_what_was_decided_before() {
     assert_eq!(
         outcome(NoMatch, known(Some(Confident))),
         Outcome::Record(NoMatch, None)
-    );
-
-    // Refused once, a release is not proposed again, let alone applied.
-    let refused = Known {
-        apply: true,
-        ..own(Rejected)
-    };
-    assert_eq!(outcome(Confident, refused), Outcome::Keep(Rejected, None));
-    assert_eq!(
-        outcome(NoMatch, known(Some(Rejected))),
-        Outcome::Keep(Rejected, None)
-    );
-    assert_eq!(
-        outcome(Pending, known(Some(Rejected))),
-        Outcome::Record(Pending, None)
     );
 }
 
@@ -356,6 +347,21 @@ fn a_failure_is_forgotten_with_its_turn_or_its_album() {
     runtime.keep_failures(&["first"].into());
     assert!(order("first").is_some());
     assert_eq!((order("second"), order("gone")), (None, None));
+}
+
+#[test]
+fn a_request_is_queued_until_a_pass_takes_it_up() {
+    let runtime = EnrichmentRuntime::new(&MusicBrainzSettings::off());
+    assert!(!runtime.queued());
+    runtime.ask();
+    assert!(runtime.queued());
+    // One that arrives while the pass reads what is due is still to take up.
+    let taken = *runtime.0.asked.borrow();
+    runtime.ask();
+    runtime.planned(taken);
+    assert!(runtime.queued());
+    runtime.planned(taken + 1);
+    assert!(!runtime.queued());
 }
 
 /// What MusicBrainz failing an album says depends on what it did the last time

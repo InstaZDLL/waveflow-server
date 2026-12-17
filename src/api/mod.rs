@@ -243,10 +243,6 @@ pub fn router(state: AppState) -> Router {
             post(accept_confident_albums),
         )
         .route(
-            "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept",
-            post(accept_enrichment_album),
-        )
-        .route(
             "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/reject",
             post(reject_enrichment_album),
         )

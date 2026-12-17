@@ -101,7 +101,17 @@ test("says why an album waits", async ({ page }) => {
   await page
     .getByRole("button", { name: "Look again: Changed Record" })
     .click();
-  await expect(page.getByText("1 album not compared yet.")).toBeVisible();
+  // Waiting for its pass, then done: the page follows on its own.
+  await expect(
+    page.getByText("Asked for. It starts once no scan is running."),
+  ).toBeVisible();
+  enrichment.queued = false;
+  enrichment.undecided = 0;
+  enrichment.albums = [match("moved", "Changed Record", { state: "pending" })];
+  await expect(page.getByText("1 album compared.")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(changed.getByRole("button", { name: /^Refuse/ })).toBeVisible();
   expect(enrichment.writes).toEqual([
     `POST ${ROOT}/albums/dated/reject`,
     `POST ${ROOT}/albums/moved/retry`,
@@ -121,9 +131,23 @@ test("accepts every sure album in two clicks", async ({ page }) => {
   await page.getByRole("button", { name: "Accept all" }).click();
   expect(enrichment.writes).toEqual([]);
   await page.getByRole("button", { name: "Confirm: accept 2 albums" }).click();
+  // Queued behind a scan, then at work, then cut short by an outage.
   await expect(
-    page.getByText("2 accepted albums still to apply."),
+    page.getByText("Asked for. It starts once no scan is running."),
   ).toBeVisible();
+  enrichment.queued = false;
+  enrichment.running = true;
+  await expect(page.getByText("2 accepted albums still to apply.")).toBeVisible(
+    { timeout: 10_000 },
+  );
+  enrichment.running = false;
+  enrichment.unreachable = true;
+  await expect(
+    page.getByText(
+      "MusicBrainz did not answer. What is left will be asked about later.",
+    ),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Compare now" })).toBeVisible();
   await expect(
     row(page, "First Record").getByText("Accepted, waiting its turn"),
   ).toBeVisible();
@@ -169,7 +193,10 @@ test("enrols the library, and says when the server does not allow it", async ({
   );
   await box.click();
   await expect(box).toBeChecked();
-  await page.getByRole("button", { name: "Compare now" }).click();
+  enrichment.queued = false;
+  await page.getByRole("button", { name: "Compare now" }).click({
+    timeout: 10_000,
+  });
   await expect(
     page.getByText("Asked for. It starts once no scan is running."),
   ).toBeVisible();

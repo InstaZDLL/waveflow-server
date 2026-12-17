@@ -8,7 +8,8 @@
 //! a column only where it is set.
 //!
 //! **A fill goes with the track's album.** A file retagged into another album
-//! leaves behind what was said of the one it was in.
+//! leaves behind what was said of the one it was in, and that one is then to be
+//! compared again, so that a file that comes back is filled again.
 
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
@@ -56,17 +57,63 @@ pub(super) async fn scanned_track_fallback(
     else {
         return Ok(None);
     };
-    if row.try_get::<Option<String>, _>("album_id")? != album.map(|id| id.to_string()) {
+    let filled_for: Option<String> = row.try_get("album_id")?;
+    if filled_for != album.map(|id| id.to_string()) {
         sqlx::query("DELETE FROM musicbrainz_track_fill WHERE track_id = ?")
             .bind(track_id.to_string())
             .execute(&mut **tx)
             .await?;
+        // A signature no album has. Retagged back before a pass looked, the
+        // album would read as it did when it was filled, and never be due.
+        sqlx::query(
+            "UPDATE musicbrainz_album_decision SET signature = printf('%064d', 0) \
+             WHERE album_id = ?",
+        )
+        .bind(&filled_for)
+        .execute(&mut **tx)
+        .await?;
         return Ok(None);
     }
     Ok(Some(TrackFallback {
         year: row.try_get("year")?,
         genres: decode(row.try_get("genres_json")?)?,
     }))
+}
+
+/// What a match gave an album before, `None` when nothing.
+pub(crate) async fn stored_album_fallback(
+    tx: &mut Transaction<'_, Sqlite>,
+    album_id: &str,
+) -> Result<Option<AlbumFallback>, sqlx::Error> {
+    sqlx::query("SELECT year, original_release_date FROM musicbrainz_album_fill WHERE album_id = ?")
+        .bind(album_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|row| {
+            Ok(AlbumFallback {
+                year: row.try_get("year")?,
+                original_release_date: row.try_get("original_release_date")?,
+            })
+        })
+        .transpose()
+}
+
+/// What a match gave a track before, `None` when nothing.
+pub(crate) async fn stored_track_fallback(
+    tx: &mut Transaction<'_, Sqlite>,
+    track_id: &str,
+) -> Result<Option<TrackFallback>, sqlx::Error> {
+    sqlx::query("SELECT year, genres_json FROM musicbrainz_track_fill WHERE track_id = ?")
+        .bind(track_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|row| {
+            Ok(TrackFallback {
+                year: row.try_get("year")?,
+                genres: decode(row.try_get("genres_json")?)?,
+            })
+        })
+        .transpose()
 }
 
 /// Says which of a track's fallbacks are in the catalogue, once it is written.

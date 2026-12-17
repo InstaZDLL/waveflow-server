@@ -98,6 +98,11 @@ pub(super) fn due(
     let Some(recorded) = recorded else {
         return Some(Ask::Anew);
     };
+    // Someone said no to this album. A pass that went on asking would propose,
+    // or apply, what they refused as soon as a track moved.
+    if recorded.state == AlbumDecisionState::Rejected {
+        return None;
+    }
     if recorded.signature != signature {
         return match (recorded.state, &recorded.release_id) {
             // Files that now name another release have answered the question.
@@ -294,7 +299,7 @@ impl DomainServices {
                     break 'plan;
                 }
             }
-            asked.borrow_and_update();
+            let taken = *asked.borrow_and_update();
             let (mut queues, failing) = match self.due_albums().await {
                 Ok(due) => due,
                 // As an album's own failure: one busy moment must not end a
@@ -302,6 +307,7 @@ impl DomainServices {
                 Err(error) => {
                     in_a_row += 1;
                     if in_a_row >= MAX_CONSECUTIVE_FAILURES {
+                        self.enrichment_engine.planned(taken);
                         return Err(error.into());
                     }
                     tracing::warn!(%error, "the albums due were not read");
@@ -312,6 +318,9 @@ impl DomainServices {
             if !queues.is_empty() || !failing.is_empty() {
                 passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
             }
+            // After the line above, so that whoever asked sees it go from queued
+            // to running with nothing in between.
+            self.enrichment_engine.planned(taken);
             // A plan goes on after the library served last, in this pass or the
             // one before, or scans arriving one after another would leave
             // every turn to the first. That one may have nothing left due.
@@ -600,6 +609,7 @@ async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Fin
                     AlbumDecisionState::Pending
                 },
                 found: Some((resolution, release)),
+                own: true,
             });
         }
         // Gone from the catalogue, it is no release to compare with: the album
@@ -620,6 +630,7 @@ async fn find(client: &MusicBrainzClient, album: &Album, ask: Ask) -> Result<Fin
     Ok(Finding {
         state,
         found: Some((resolution, release)),
+        own: false,
     })
 }
 

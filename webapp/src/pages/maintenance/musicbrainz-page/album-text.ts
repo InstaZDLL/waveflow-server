@@ -28,9 +28,19 @@ export const REASON_LABEL: Record<string, TranslationKey> = {
  * What can be decided of an album. An album that still shows what an earlier
  * match filled is undone rather than refused: the two do the same, and one
  * button says what becomes of the fields. One nothing was found for can only
- * be looked at again.
+ * be looked at again. What asks MusicBrainz is not offered where the server
+ * would refuse it: the library, or the server, has it switched off.
  */
-export function actsOn(album: EnrichmentAlbum): EnrichmentAct[] {
+export function actsOn(
+  album: EnrichmentAlbum,
+  mayAsk: boolean,
+): EnrichmentAct[] {
+  return actsIn(album).filter(
+    (act) => mayAsk || act === "reject" || act === "undo",
+  );
+}
+
+function actsIn(album: EnrichmentAlbum): EnrichmentAct[] {
   const takenBack: EnrichmentAct[] =
     album.filled || album.state === "applied" ? ["undo"] : [];
   switch (album.state) {
@@ -64,6 +74,16 @@ export function wouldFill(
   }
   if (fields.includes("genres")) facts.push(...release.genres);
   return facts;
+}
+
+/**
+ * The country a release came out in, as MusicBrainz codes it. Its own codes
+ * for a whole continent or the world, `XE` or `XW`, are not a country anyone
+ * would read as one: Kosovo's `XK` is the only such code that is.
+ */
+export function releaseCountry(release: EnrichmentRelease): string | null {
+  const code = release.country;
+  return code?.startsWith("X") && code !== "XK" ? null : code;
 }
 
 export function releasePage(id: string): string {

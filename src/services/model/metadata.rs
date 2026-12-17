@@ -108,6 +108,7 @@ pub struct TrackOverrides {
 pub struct TrackSourceTags {
     pub title: String,
     pub sort_title: Option<String>,
+    /// `null` when the file has none, whatever a MusicBrainz match filled.
     pub year: Option<i64>,
     pub track_number: Option<i64>,
     pub disc_number: Option<i64>,

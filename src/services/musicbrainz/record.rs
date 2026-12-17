@@ -13,8 +13,8 @@ use super::album::Album;
 use super::pass::Recorded;
 use super::*;
 use crate::storage::catalog::{
-    record_library_event, settle_album_fill, settle_track_fill, AlbumFallback, LibraryChange,
-    TrackFallback,
+    record_library_event, settle_album_fill, settle_track_fill, stored_album_fallback,
+    stored_track_fallback, AlbumFallback, LibraryChange, TrackFallback,
 };
 
 /// Why an album once sure waits for someone again.
@@ -28,6 +28,9 @@ pub(super) struct Finding {
     /// `Confident`, `Pending` or `NoMatch`, as the core has it.
     pub state: AlbumDecisionState,
     pub found: Option<(Resolution, Release)>,
+    /// Whether what was asked for is the release the decision names. It can
+    /// answer to another identifier, once MusicBrainz has merged the two.
+    pub own: bool,
 }
 
 impl Finding {
@@ -35,6 +38,7 @@ impl Finding {
         Self {
             state: AlbumDecisionState::NoMatch,
             found: None,
+            own: false,
         }
     }
 }
@@ -71,12 +75,8 @@ pub(super) struct Known {
 
 /// What a finding makes of an album.
 pub(super) fn outcome(found: AlbumDecisionState, known: Known) -> Outcome {
-    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending, Rejected};
+    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending};
     let before = known.before;
-    // No pass goes back on a refusal: only another release is news.
-    if before == Some(Rejected) && (known.own || found == NoMatch) {
-        return Outcome::Keep(Rejected, None);
-    }
     match found {
         // What was filled stays until someone takes it back, and so does the
         // release that says where it came from.
@@ -131,10 +131,11 @@ pub(super) async fn settle(
 ) -> Result<AlbumDecisionState, sqlx::Error> {
     let found = finding.found.as_ref();
     let asked_by = before.and_then(|before| before.accept_asked_by.clone());
-    let own = found.is_some_and(|(resolution, _)| {
-        before.and_then(|before| before.release_id.as_deref())
-            == Some(resolution.facts.release_mbid.as_str())
-    });
+    let own = finding.own
+        || found.is_some_and(|(resolution, _)| {
+            before.and_then(|before| before.release_id.as_deref())
+                == Some(resolution.facts.release_mbid.as_str())
+        });
     let known = Known {
         before: before.map(|before| before.state),
         own,
@@ -326,14 +327,31 @@ pub(super) async fn fill(
         .iter()
         .filter_map(|pair| album.track_id(pair.track_id))
         .collect();
-    let given: Vec<_> = album
-        .track_ids
-        .iter()
-        .map(|id| {
-            let pairs = paired.contains(id.as_str());
-            (id.as_str(), pairs.then_some(&on_tracks))
-        })
-        .collect();
+    // A field the operator no longer lets a match fill is not filled; nor is
+    // what it was given before taken away, which is for someone to undo.
+    let mut on_album = on_album;
+    if !fields.dates {
+        on_album = stored_album_fallback(tx, &album.id)
+            .await?
+            .unwrap_or_default();
+    }
+    let mut given = Vec::with_capacity(album.track_ids.len());
+    for id in &album.track_ids {
+        let mut fallback = paired.contains(id.as_str()).then(|| on_tracks.clone());
+        if let Some(fallback) = fallback
+            .as_mut()
+            .filter(|_| !(fields.dates && fields.genres))
+        {
+            let before = stored_track_fallback(tx, id).await?.unwrap_or_default();
+            if !fields.dates {
+                fallback.year = before.year;
+            }
+            if !fields.genres {
+                fallback.genres = before.genres;
+            }
+        }
+        given.push((id.as_str(), fallback));
+    }
     write_fills(tx, &album.library_id, &album.id, Some(&on_album), &given).await
 }
 
@@ -360,13 +378,14 @@ async fn write_fills(
     library_id: &str,
     album_id: &str,
     on_album: Option<&AlbumFallback>,
-    on_tracks: &[(&str, Option<&TrackFallback>)],
+    on_tracks: &[(&str, Option<TrackFallback>)],
 ) -> Result<(), sqlx::Error> {
     let now = now_ms();
     let library = row_uuid(library_id)?;
     let mut moved = settle_album_fill(tx, library, album_id, on_album, now).await?;
     for (track_id, fallback) in on_tracks {
-        moved |= settle_track_fill(tx, library, row_uuid(track_id)?, *fallback, now).await?;
+        moved |=
+            settle_track_fill(tx, library, row_uuid(track_id)?, fallback.as_ref(), now).await?;
     }
     // The album too when only its tracks moved: its genres are theirs, and a
     // client that mirrors albums reads one again only when it is named.

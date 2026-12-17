@@ -89,7 +89,12 @@ impl DomainServices {
             .ok_or(ReviewError::NotWaiting)?;
         let musicbrainz = self.musicbrainz();
         let asked = match musicbrainz.client() {
-            Ok(client) => client.get_release(&own).await.map_err(Into::into),
+            // Bounded as a job's approval is: past it the caller is told so, and
+            // nothing is applied after they were.
+            Ok(client) => tokio::time::timeout(APPROVAL_LOOKUP_BUDGET, client.get_release(&own))
+                .await
+                .map_err(|_| ServiceError::Unavailable)?
+                .map_err(Into::into),
             Err(error) => Err(error),
         };
         let release = match asked {
@@ -109,6 +114,7 @@ impl DomainServices {
         let finding = checked(Finding {
             state: applied,
             found: Some((resolution, release)),
+            own: true,
         })
         .map_err(|_| ServiceError::Unavailable)?;
 
@@ -192,7 +198,7 @@ impl DomainServices {
     }
 
     /// Refuses the release an album waits with, and takes back whatever an
-    /// earlier one filled. No pass proposes that release again.
+    /// earlier one filled. No pass looks at the album again unless it is retried.
     pub async fn reject_enrichment_album(
         &self,
         user_id: Uuid,
@@ -204,8 +210,8 @@ impl DomainServices {
     }
 
     /// Takes back what was filled of an album, and only that: a value its files
-    /// or a correction have given since stays. The release is then refused, so
-    /// no pass fills it again.
+    /// or a correction have given since stays. The album is then refused, so no
+    /// pass fills it again.
     pub async fn undo_enrichment_album(
         &self,
         user_id: Uuid,

@@ -2,7 +2,7 @@
 //! correction, else the file's tag, else the fill. Over real files and real
 //! scans, since the rule is the scan's as much as the engine's.
 
-use super::album_fixtures::{instance_set, release, Shelf};
+use super::album_fixtures::{instance_set, mbid, release, Shelf};
 use super::*;
 
 use uuid::Uuid;
@@ -361,9 +361,23 @@ async fn a_tag_that_goes_uncovers_the_fill() {
 async fn removing_a_correction_brings_the_fill_back() {
     let held = Crate::new(false).await;
     held.accept().await;
+    let in_catalog = || async {
+        let track = held.shelf.track("Lithium").await.to_string();
+        let marked: (bool, Option<String>) = sqlx::query_as(
+            "SELECT genres_in_catalog, genres_json FROM musicbrainz_track_fill WHERE track_id = ?",
+        )
+        .bind(track)
+        .fetch_one(held.shelf.state.db.pool())
+        .await
+        .unwrap();
+        assert!(marked.1.is_some());
+        marked.0
+    };
+    assert!(in_catalog().await);
     for correction in [vec!["Punk".to_owned()], vec![]] {
         held.correct("Lithium", Some(correction.clone())).await;
         assert_eq!(held.shown("Lithium").await.genres, correction);
+        assert!(!in_catalog().await);
         held.correct("Lithium", None).await;
         assert_eq!(held.shown("Lithium").await, filled());
     }
@@ -401,6 +415,96 @@ async fn a_track_that_leaves_the_album_leaves_its_fill() {
         .await
         .unwrap();
     assert_eq!(fills, 2);
+}
+
+/// And one that comes back before any pass has looked is filled again: the
+/// album then reads as it did, and must be due all the same.
+#[tokio::test]
+async fn a_track_that_comes_back_is_filled_again() {
+    let held = Crate::new(false).await;
+    held.accept().await;
+    let path = held.shelf.config.data_dir.join("crate/1.flac");
+    support::write_tagged_flac(&path, "Lithium", "Elsewhere", 700);
+    held.scan().await;
+    held.write("Lithium", &[]);
+    held.scan().await;
+    assert_eq!(held.shown("Lithium").await.genres, blank().genres);
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    assert_eq!(held.shown("Lithium").await, filled());
+}
+
+/// MusicBrainz merges releases, and answers for the one that went with the one
+/// that stayed. That is the album's own release still.
+#[tokio::test]
+async fn a_merged_release_is_still_the_albums_own() {
+    let held = Crate::new(false).await;
+    held.accept().await;
+    let mut merged = release(2, "Nevermind", "Nirvana", &TITLES);
+    for track in merged["media"][0]["tracks"].as_array_mut().unwrap() {
+        track["length"] = serde_json::json!(100);
+    }
+    merged["answers-to"] = serde_json::json!(mbid(1));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(merged);
+    held.write("Polly", &[("track", "4")]);
+    held.scan().await;
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.state, AlbumDecisionState::Applied);
+    assert_eq!(album.release.unwrap().id, mbid(2));
+    let by: Option<String> =
+        sqlx::query_scalar("SELECT decided_by FROM musicbrainz_album_decision")
+            .fetch_one(held.shelf.state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(by, Some(held.shelf.owner.to_string()));
+}
+
+/// The editor shows what the file says beside a correction. A year a match
+/// filled is not that.
+#[tokio::test]
+async fn a_filled_year_is_not_shown_as_the_files() {
+    let held = Crate::new(false).await;
+    held.accept().await;
+    let shelf = &held.shelf;
+    let lithium = shelf.track("Lithium").await;
+    let read = || shelf.state.services.track_overrides(shelf.owner, lithium);
+    assert_eq!(held.shown("Lithium").await.track_year, Some(1991));
+    assert_eq!(read().await.unwrap().source.year, None);
+    held.write("Lithium", &[("date", "1992")]);
+    held.scan().await;
+    assert_eq!(read().await.unwrap().source.year, Some(1992));
+}
+
+/// A field taken off the operator's list is filled nowhere new, and what it
+/// gave before is not taken away.
+#[tokio::test]
+async fn narrowing_the_fields_takes_nothing_back() {
+    let mut held = Crate::new(false).await;
+    std::fs::remove_file(held.shelf.config.data_dir.join("crate/2.flac")).unwrap();
+    held.scan().await;
+    held.accept().await;
+    held.shelf
+        .restart(|config| config.musicbrainz.fields.genres = false)
+        .await;
+    held.write("Polly", &[]);
+    held.scan().await;
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    assert_eq!(held.shown("Lithium").await, filled());
+    let polly = held.shown("Polly").await;
+    assert_eq!((polly.track_year, polly.display), (Some(1991), None));
+    held.shelf
+        .restart(|config| {
+            config.musicbrainz.fields = MusicBrainzFields {
+                dates: false,
+                ..MusicBrainzFields::ALL
+            };
+        })
+        .await;
+    held.write("Polly", &[("track", "4")]);
+    held.scan().await;
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    assert_eq!(held.shown("Polly").await, filled());
 }
 
 /// A genre the library already writes one way is not renamed by a match that

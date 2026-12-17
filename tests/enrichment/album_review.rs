@@ -2,7 +2,7 @@
 //! and 10): who may, what is refused and why, and what becomes of an album
 //! accepted with the others. Over the fixtures of `album_fixtures`.
 
-use super::album_fixtures::{instance, mbid, nevermind, release, Record, Shelf};
+use super::album_fixtures::{instance, instance_set, mbid, nevermind, release, Record, Shelf};
 use super::*;
 
 use uuid::Uuid;
@@ -251,6 +251,37 @@ async fn accepting_writes_only_what_musicbrainz_says_now() {
     let (status, _) = shelf.act(&token, library, "Nevermind", "accept").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(shelf.genres("Nevermind").await, [Some("Punk".into())]);
+}
+
+/// An accept waits on MusicBrainz longer than other requests may take, as a
+/// job's approval does: it is answered once it is done, not cut short.
+#[tokio::test]
+async fn an_accept_outlasts_the_ordinary_timeout() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.request_timeout = Duration::from_millis(200);
+    })
+    .await;
+    shelf
+        .catalogue
+        .knows(release(1, "Nevermind", "Nirvana", TITLES));
+    let library = shelf.library("shelf", &[nevermind()]).await;
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    shelf.catalogue.asked();
+    shelf.catalogue.close();
+    let token = shelf.token.clone();
+    let accepting = shelf.act(&token, library, "Nevermind", "accept");
+    let answering = async {
+        shelf.catalogue.wait_until_asked().await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        shelf.catalogue.open();
+    };
+    let ((status, album), ()) = tokio::join!(accepting, answering);
+    assert_eq!(
+        (status, &album["state"]),
+        (StatusCode::OK, &"applied".into())
+    );
 }
 
 /// Accepted together, the confident albums are applied by the pass, before the

@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError, type EnrichmentAlbum } from "../../../api";
-import { actsOn, refusal, releasePage, wouldFill } from "./album-text";
+import {
+  actsOn,
+  refusal,
+  releaseCountry,
+  releasePage,
+  wouldFill,
+} from "./album-text";
 
 const release = {
   id: "1b022e01-4da6-387b-8658-8678046e4cef",
@@ -40,22 +46,34 @@ function album(over: Partial<EnrichmentAlbum>): EnrichmentAlbum {
 
 describe("what can be decided of an album", () => {
   it("follows its state", () => {
-    expect(actsOn(album({}))).toEqual(["accept", "reject", "retry"]);
-    expect(actsOn(album({ state: "pending" }))).toEqual([
+    expect(actsOn(album({}), true)).toEqual(["accept", "reject", "retry"]);
+    expect(actsOn(album({ state: "pending" }), true)).toEqual([
       "accept",
       "reject",
       "retry",
     ]);
     // Applied with nothing to fill, it can still be undone.
-    expect(actsOn(album({ state: "applied" }))).toEqual(["undo", "retry"]);
-    expect(actsOn(album({ state: "rejected" }))).toEqual(["accept", "retry"]);
-    expect(actsOn(album({ state: "no_match", release: null }))).toEqual([
+    expect(actsOn(album({ state: "applied" }), true)).toEqual([
+      "undo",
+      "retry",
+    ]);
+    expect(actsOn(album({ state: "rejected" }), true)).toEqual([
+      "accept",
+      "retry",
+    ]);
+    expect(actsOn(album({ state: "no_match", release: null }), true)).toEqual([
       "retry",
     ]);
   });
 
+  it("offers nothing that asks MusicBrainz where that is off", () => {
+    expect(actsOn(album({}), false)).toEqual(["reject"]);
+    expect(actsOn(album({ state: "applied" }), false)).toEqual(["undo"]);
+    expect(actsOn(album({ state: "rejected" }), false)).toEqual([]);
+  });
+
   it("offers to take back what an earlier match filled, once", () => {
-    expect(actsOn(album({ state: "pending", filled: true }))).toEqual([
+    expect(actsOn(album({ state: "pending", filled: true }), true)).toEqual([
       "accept",
       "undo",
       "retry",
@@ -72,6 +90,18 @@ describe("what a release gives", () => {
     expect(
       wouldFill({ ...release, original_release_date: null, genres: [] }, all),
     ).toEqual([]);
+  });
+
+  it("names a country, and not the codes for more than one", () => {
+    const from = (country: string | null) =>
+      releaseCountry({ ...release, country });
+    expect(["DE", "XK", "XW", "XE", null].map(from)).toEqual([
+      "DE",
+      "XK",
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("has a page on MusicBrainz, whatever its identifier holds", () => {

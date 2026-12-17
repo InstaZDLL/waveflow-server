@@ -1873,13 +1873,13 @@ These routes are for a library's owner and managers; anyone else is answered
 
 | Route | What it does |
 |---|---|
-| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; `auto_apply`, whether a sure match is applied without asking; whether a pass is `running`, and since when; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
+| `GET /api/v2/libraries/{library_id}/enrichment` | `available`, whether the operator allows it; `enabled`, whether the library is enrolled; the `fields` a match may fill; `auto_apply`, whether a sure match is applied without asking; whether a pass is `running`, and since when; whether one was asked for and is `queued`, as while a scan runs; `unreachable`, whether the last one found MusicBrainz down; and `albums`, the count in each state |
 | `PATCH /api/v2/libraries/{library_id}/enrichment` | `{"enabled": true}` enrols the library and starts a pass; `false` takes it out, which is always allowed. Answers the status |
 | `POST /api/v2/libraries/{library_id}/enrichment/run` | asks for a pass, **202**. One already running takes the request in |
 | `GET /api/v2/libraries/{library_id}/enrichment/albums` | the albums compared, the most recent first: `state` narrows to one, with `offset` and `limit` |
 | `POST …/enrichment/albums/{album_id}/accept` | looks the release up again and fills the album from it, whatever its score. Answers the album |
-| `POST …/enrichment/albums/{album_id}/reject` | refuses the release, which no pass proposes again. Answers the album |
-| `POST …/enrichment/albums/{album_id}/undo` | empties what a match filled, and refuses the release. Answers the album |
+| `POST …/enrichment/albums/{album_id}/reject` | refuses the release. No pass looks at the album again unless it is retried. Answers the album |
+| `POST …/enrichment/albums/{album_id}/undo` | empties what a match filled, and refuses the album as `reject` does. Answers the album |
 | `POST …/enrichment/albums/{album_id}/retry` | forgets the decision, undoing it first, and asks for a pass to look again, **202** |
 | `POST …/enrichment/albums/accept-confident` | accepts every `confident` album, **202** with the status. The pass applies them one after another, looking each up again: `albums.accepting` says how many are left |
 

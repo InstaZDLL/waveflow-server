@@ -27,7 +27,10 @@ pub use scan_jobs::ScanJobRecord;
 pub use tracks::{StreamTrack, TrackRecord, MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_TERMS};
 
 pub(crate) use credits::{credit_decisions, recompute_track_participants, write_track_credits};
-pub(crate) use fills::{settle_album_fill, settle_track_fill, AlbumFallback, TrackFallback};
+pub(crate) use fills::{
+    settle_album_fill, settle_track_fill, stored_album_fallback, stored_track_fallback,
+    AlbumFallback, TrackFallback,
+};
 pub(crate) use overrides::{
     apply_track_override_lists, display_of, track_override_lists, TrackOverrideLists,
 };

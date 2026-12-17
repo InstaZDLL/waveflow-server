@@ -154,6 +154,8 @@ async fn the_status_counts_and_the_albums_page_by_state() {
     let albums = format!("{root}/albums");
     let (_, before) = shelf.call("GET", &root, &shelf.token, None).await;
     assert_eq!(before["albums"]["undecided"], 3);
+    // Enrolling asked for a pass, and none has begun.
+    assert_eq!(before["queued"], true);
     shelf.pass().await;
     let (_, status) = shelf.call("GET", &root, &shelf.token, None).await;
     assert_eq!(
@@ -164,6 +166,7 @@ async fn the_status_counts_and_the_albums_page_by_state() {
             "fields": ["genres", "dates", "covers", "credits"],
             "auto_apply": false,
             "running": false,
+            "queued": false,
             "pass_started_at": null,
             "unreachable": false,
             "albums": {

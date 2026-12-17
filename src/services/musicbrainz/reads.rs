@@ -76,6 +76,7 @@ impl DomainServices {
             .collect(),
             auto_apply: engine.0.auto_apply,
             running: pass.started_at.is_some(),
+            queued: engine.queued(),
             pass_started_at: pass.started_at,
             unreachable: pass.unreachable,
             albums,

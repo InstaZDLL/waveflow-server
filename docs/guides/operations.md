@@ -1014,7 +1014,7 @@ be undone, album by album, at any time, the enrichment switched off included.
 those that already waited included, in every enrolled library. It is off because
 a sure match can still be wrong, above all when a library holds one track of a
 record that came out in several forms. An album whose files date it from before
-the record came out is never sure.
+the record came out is not sure when it is compared, and waits to be checked.
 
 Taking a library out stops the requests about it from the next album on, drops
 the answer in flight and the albums accepted whose turn had not come, and keeps

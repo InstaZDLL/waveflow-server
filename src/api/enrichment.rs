@@ -146,8 +146,8 @@ pub async fn accept_enrichment_album(
         .map_err(review_error)
 }
 
-/// Refuses the release the album waits with, which no pass proposes again, and
-/// takes back what an earlier match filled. Works with the enrichment off.
+/// Refuses the release the album waits with, and takes back what an earlier
+/// match filled. No pass looks at the album again unless it is retried. Works with the enrichment off.
 /// **409** `enrichment_not_waiting` when there is nothing to refuse. Owners and
 /// managers only.
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/reject", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
@@ -166,7 +166,7 @@ pub async fn reject_enrichment_album(
 }
 
 /// Empties the fields a match filled, and only those: a value the files or a
-/// correction have given since stays. The release is then refused, so no pass
+/// correction have given since stays. The album is then refused, so no pass
 /// fills it again. Works with the enrichment off. **409**
 /// `enrichment_not_waiting` when nothing was applied. Owners and managers only.
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/undo", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
@@ -222,4 +222,20 @@ pub async fn accept_confident_albums(
         .await
         .map(|status| (StatusCode::ACCEPTED, Json(status)))
         .map_err(review_error)
+}
+
+/// The accept route, mounted apart as a job's approval is: it waits on
+/// MusicBrainz for up to the same budget, which the ordinary timeout would cut
+/// short.
+pub fn enrichment_accept_router(state: AppState, ordinary: std::time::Duration) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept",
+            axum::routing::post(accept_enrichment_album),
+        )
+        .layer(tower_http::timeout::TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            ordinary.saturating_add(crate::services::APPROVAL_LOOKUP_BUDGET),
+        ))
+        .with_state(state)
 }
