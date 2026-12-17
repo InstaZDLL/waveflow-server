@@ -158,6 +158,24 @@ test("accepts every sure album in two clicks", async ({ page }) => {
   await expectNoWcagViolations(page);
 });
 
+/**
+ * A pass can change what is shown of an album and leave every count as it was:
+ * the list is read again all the same.
+ */
+test("follows an album that changes while the counts do not", async ({
+  page,
+}) => {
+  enrichment.queued = true;
+  enrichment.albums = [match("one", "First Record")];
+  await page.goto("/maintenance/musicbrainz");
+  const first = row(page, "First Record");
+  await expect(first).toContainText("3 of 3 tracks matched");
+  enrichment.albums = [match("one", "First Record", { paired_tracks: 2 })];
+  await expect(first).toContainText("2 of 3 tracks matched", {
+    timeout: 10_000,
+  });
+});
+
 /** A refusal is said in words, and the page reads what is there now. */
 test("says what the server refused", async ({ page }) => {
   enrichment.albums = [match("one", "First Record")];

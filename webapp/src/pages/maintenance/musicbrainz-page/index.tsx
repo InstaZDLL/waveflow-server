@@ -101,23 +101,20 @@ function Review({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
 
-  // The list follows the counts: the pass moves albums from one to another
-  // while it is being read. It follows the pass's end too, which can leave the
-  // counts as they were and an album changed. Not on the first answer, which
-  // the list was asked beside.
-  const counts = status.data
-    ? JSON.stringify([status.data.albums, status.data.running])
-    : undefined;
-  const lastCounts = useRef<string | undefined>(undefined);
+  // The list follows the status, every time it is read and not when the counts
+  // move: a pass can change an album and leave them as they were. Not on the
+  // first answer, which the list was asked beside.
+  const readAt = status.dataUpdatedAt;
+  const lastRead = useRef(0);
   useEffect(() => {
-    const previous = lastCounts.current;
-    lastCounts.current = counts;
-    if (previous !== undefined && counts !== previous) {
+    const previous = lastRead.current;
+    lastRead.current = readAt;
+    if (previous !== 0 && readAt !== previous) {
       void client.invalidateQueries({
         queryKey: ["enrichment", libraryId, "albums"],
       });
     }
-  }, [counts, libraryId, client]);
+  }, [readAt, libraryId, client]);
 
   /** Does one thing at a time, says what came of it, and reads again. */
   async function act(work: () => Promise<unknown>) {
