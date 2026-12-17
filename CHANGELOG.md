@@ -19,7 +19,7 @@ do.
 ### Security
 
 - **`serde_json` moves from 1.0.154 to 1.0.157**, for three advisories
-  published on 2026-12-06. One concerns this server:
+  dated 2026-12-06. One concerns this server:
   [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html),
   in which a crafted JSON document read as a free-form value gets past the
   parser's nesting limit and overflows the stack, which ends the process.
@@ -27,7 +27,9 @@ do.
   `rules` of a smart playlist (`/api/v2/smart-playlists`, its `preview` and
   `/api/v2/smart-playlists/{playlist_id}`), and it reads the body before it
   looks at the session: a request with no account reaches the parser, within
-  the 16 KiB a body may weigh there. It reads one from other sources too:
+  the 16 KiB a body may weigh there. Whether a document that small can end
+  the process was not measured. The server reads a free-form value from
+  other sources too:
   what `ffprobe` says of an uploaded canvas, and the answers of the identity
   provider and of Last.fm. No crash was provoked: these places are named
   from reading the code. The other two,
@@ -35,11 +37,12 @@ do.
   and
   [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html),
   are about `RawValue` read from a map and about maps keyed by a boolean,
-  and the server's code does neither.
+  and the server's own code does neither; its dependencies were not read
+  for them.
 
 ### Changed
 
-- **Five crates leave versions their authors withdrew.** `serde`,
+- **Five crates leave yanked versions.** `serde`,
   `serde_core` and `serde_derive` move from 1.0.229 to 1.0.230, `ecdsa`
   from 0.17.0 to 0.17.1 and `pin-project-lite` from 0.2.18 to 0.2.19. No
   advisory names them.
