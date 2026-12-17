@@ -69,7 +69,7 @@ pub async fn get_track_overrides(
         .map_err(service_error)
 }
 
-#[utoipa::path(get, path = "/api/v2/tracks/{track_id}", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::services::TrackDetail), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(get, path = "/api/v2/tracks/{track_id}", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::services::TrackDetail), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track", body = ErrorResponse)))]
 pub async fn get_track(
     State(state): State<AppState>,
     Path(track_id): Path<Uuid>,
@@ -80,7 +80,7 @@ pub async fn get_track(
         .services
         .songs_by_ids(user.id, &[track_id])
         .await
-        .map_err(service_error)?
+        .map_err(track_error)?
         .into_iter()
         .next()
         .map(|song| {
@@ -89,10 +89,10 @@ pub async fn get_track(
                 song,
             })
         })
-        .ok_or(ApiError::NotFound)
+        .ok_or(ApiError::TrackNotFound)
 }
 
-#[utoipa::path(get, path = "/api/v2/tracks/{track_id}/lyrics", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::library::lyrics::LyricsList), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(get, path = "/api/v2/tracks/{track_id}/lyrics", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::library::lyrics::LyricsList), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track", body = ErrorResponse)))]
 pub async fn get_track_lyrics(
     State(state): State<AppState>,
     Path(track_id): Path<Uuid>,
@@ -106,7 +106,7 @@ pub async fn get_track_lyrics(
         .track_lyrics(user.id, track_id)
         .await
         .map(Json)
-        .map_err(service_error)
+        .map_err(track_error)
 }
 
 fn lyrics_format(value: &str) -> Result<crate::library::lyrics::UploadFormat, ApiError> {

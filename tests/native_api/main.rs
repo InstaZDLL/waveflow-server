@@ -47,6 +47,7 @@ mod radio_directory;
 mod scrobbling;
 mod server_update;
 mod tokens;
+mod track_not_found;
 mod transcoding_profiles;
 mod user_data;
 mod worker_abandon;

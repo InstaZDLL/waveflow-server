@@ -1105,6 +1105,18 @@ write: the same mutation sent again with the `X-WaveFlow-Operation-Id` of one
 that succeeded before the files went answers as that one did, since the
 replay is recognised before availability is checked.
 
+A scrobble's `404` carries the code `track_not_found`, whether the track never
+was, is gone, or is in a library the account is not a member of. A client that
+queues its listens may drop the listen then. The code speaks of now, though: a
+track whose file comes back, or whose library the account joins again, takes
+listens again under the same identifier, as long as the catalogue still holds
+it. Once a purge has deleted it for good, a file that comes back is a new track
+with a new identifier. A client may therefore keep the listen a few days
+before dropping it, with no promise that it will be taken. On a `404` with any
+other code, or with no JSON body, keep the listen: the path may not be served
+(a proxy that does not forward it, a server without the route), and a server
+before 2.6.0 answers `not_found` whether the track or the path is missing.
+
 **The queue carries a revision**
 ([RFC-033](../rfcs/RFC-033-external-workers.md) decision 8), so that a write
 can name the queue it replaces and a device's queue sent late cannot erase the
@@ -2358,7 +2370,8 @@ Native JSON errors use:
 | 401 | `unauthorized` | Authenticate again; never infer whether an account exists. |
 | 403 | `forbidden` | Stop or request the required role/origin. |
 | 403 | `origin_rejected` | The browser is not on the server's address: open it at `WAVEFLOW_PUBLIC_URL`, or correct that setting. |
-| 404 | `not_found` | Treat the resource as missing or inaccessible. |
+| 404 | `not_found` | Treat the resource as missing or inaccessible. A path under `/api/` that no route handles answers this code too. |
+| 404 | `track_not_found` | `POST /api/v2/scrobbles`, `GET /api/v2/tracks/{track_id}` and `GET /api/v2/tracks/{track_id}/lyrics`: the account can see no such track. A queued listen may be dropped on it; on any other `404`, keep the listen. |
 | 409 | `conflict` | The operation ID was reused for another intent; reconcile and use a new ID only for a genuinely new operation. |
 | 409 | `cursor_expired` | Discard the sync projection and take a fresh snapshot. |
 | 409 | `worker_attempt_ended` | A worker's attempt no longer holds its job: drop the job, and claim again. |
