@@ -185,12 +185,37 @@ async fn a_restore_moves_the_write_ahead_log_aside_with_its_database() {
         killed.len() > 32,
         "the write is not in the log, so this test has nothing to leave behind"
     );
+    let index = beside(&config.database_path, "-shm");
+    let index_as_killed = std::fs::read(&index).unwrap();
     let database_as_killed = std::fs::read(&config.database_path).unwrap();
     state.db.pool().close().await;
     drop(state);
     std::fs::write(&config.database_path, &database_as_killed).unwrap();
     std::fs::write(&log, &killed).unwrap();
-    let _ = std::fs::remove_file(beside(&config.database_path, "-shm"));
+    std::fs::write(&index, &index_as_killed).unwrap();
+
+    // A log longer than its header proves nothing by itself: a checkpoint
+    // folds it into the file and leaves it its length. The file alone must
+    // not have the write, or setting the log aside would not be what keeps it.
+    use sqlx::{ConnectOptions, Connection};
+    let alone = config.data_dir.with_file_name("the-file-alone.db");
+    std::fs::write(&alone, &database_as_killed).unwrap();
+    let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&alone)
+        .connect()
+        .await
+        .unwrap();
+    let names: Vec<String> = sqlx::query_scalar("SELECT username FROM account")
+        .fetch_all(&mut connection)
+        .await
+        // A file no checkpoint has reached has no such table yet, which is
+        // the same answer.
+        .unwrap_or_default();
+    connection.close().await.unwrap();
+    assert!(
+        !names.iter().any(|name| name == "after-the-backup"),
+        "the write reached the file, so this test has nothing to leave in the log"
+    );
 
     waveflow_server::cli::restore(
         &config,
@@ -225,6 +250,10 @@ async fn a_restore_moves_the_write_ahead_log_aside_with_its_database() {
         std::fs::read(recovery.join("waveflow.db-wal")).unwrap(),
         killed,
         "the previous database was set aside without its last writes"
+    );
+    assert!(
+        !index.exists() && recovery.join("waveflow.db-shm").exists(),
+        "the log's index stayed behind without its log"
     );
 
     let restored = waveflow_server::initialize(&config).await.unwrap();

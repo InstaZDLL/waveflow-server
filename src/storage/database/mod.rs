@@ -295,7 +295,8 @@ impl Database {
     /// writes in the `-wal` beside it, and the file alone is that database
     /// less those writes. `VACUUM INTO` reads through the log, as every
     /// reader does, and what it writes needs none. The source is opened read
-    /// only and is left as it was.
+    /// only: its database and its log are left as they were, and SQLite may
+    /// leave a `-shm` index beside them.
     pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
         let destination = destination
             .to_str()
