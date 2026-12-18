@@ -159,4 +159,5 @@ fn stored_files(config: &waveflow_server::Config) -> Vec<String> {
 
 mod ingest;
 mod routes;
+mod scopes;
 mod sweep;
