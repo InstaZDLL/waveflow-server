@@ -6,8 +6,12 @@
   album pass as a preview, and the routes that enrol a library and read it) in
   [#537](https://github.com/InstaZDLL/waveflow-server/pull/537); step 3
   (applying a match and taking it back, the review page, the events) in
-  [#539](https://github.com/InstaZDLL/waveflow-server/pull/539); covers and
-  everything after them are not built yet. The pull requests are listed
+  [#539](https://github.com/InstaZDLL/waveflow-server/pull/539); step 5 (the
+  credits of a track, kept beside the file's and shown in its properties),
+  built ahead of step 4, in
+  [#550](https://github.com/InstaZDLL/waveflow-server/pull/550). Covers, which
+  are step 4, artists and the Subsonic identifier are not built yet. The pull
+  requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.
