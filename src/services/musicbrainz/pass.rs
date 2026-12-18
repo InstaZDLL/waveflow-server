@@ -291,6 +291,7 @@ impl DomainServices {
                 Ok(pass) if pass == EnrichmentPass::default() => {}
                 Ok(pass) => tracing::info!(
                     applied = pass.applied,
+                    credited = pass.credited,
                     confident = pass.confident,
                     pending = pass.pending,
                     no_match = pass.no_match,

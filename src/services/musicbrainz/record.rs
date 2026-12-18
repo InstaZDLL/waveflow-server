@@ -413,8 +413,14 @@ pub(super) async fn fill(
 
 /// Gives the tracks of an applied album the credits `release` has for the
 /// recordings they were paired with, and says so on the decision, which is
-/// otherwise left as it is. A track that pairs with nothing has none, and
-/// neither has any when the release is gone.
+/// otherwise left as it is. A track that was paired with nothing has none.
+///
+/// A release that is gone says nothing, so what the tracks carry stays, as
+/// what a match filled does: it is for someone to take back.
+///
+/// MusicBrainz merges recordings, and the release then lists another
+/// identifier than the one the pair was recorded with. Such a track is
+/// credited with what it pairs with now, compared as the album was.
 pub(super) async fn credit(
     tx: &mut Transaction<'_, Sqlite>,
     album: &Album,
@@ -426,17 +432,27 @@ pub(super) async fn credit(
     .bind(&album.id)
     .fetch_all(&mut **tx)
     .await?;
-    let given = release.map(credits::by_recording).unwrap_or_default();
+    let Some(release) = release else {
+        return credits::settled(tx, &album.id).await;
+    };
+    let given = credits::by_recording(release);
+    let afresh = waveflow_core::enrichment::resolve::resolution(&album.local, release, false);
     let now = now_ms();
     let library = row_uuid(&album.library_id)?;
     for id in &album.track_ids {
-        let rows = pairs
-            .iter()
-            .find(|(track, _)| track == id)
-            .and_then(|(_, recording)| given.get(recording.as_str()))
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        if credits::write(tx, &album.library_id, id, rows).await? {
+        let rows = match pairs.iter().find(|(track, _)| track == id) {
+            None => Vec::new(),
+            Some((_, recording)) => match given.get(recording.as_str()) {
+                Some(rows) => rows.clone(),
+                None => afresh
+                    .tracks
+                    .iter()
+                    .find(|pair| album.track_id(pair.track_id) == Some(id.as_str()))
+                    .map(|pair| credits::rows(&pair.credits))
+                    .unwrap_or_default(),
+            },
+        };
+        if credits::write(tx, &album.library_id, id, &rows).await? {
             credits::announce(tx, library, row_uuid(id)?, now).await?;
         }
     }

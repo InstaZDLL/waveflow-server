@@ -69,7 +69,12 @@ function CreditList({
                   <li key={`${person.name}\u0000${person.detail ?? ""}`}>
                     {person.name}
                     {person.detail ? (
-                      <small className="property-detail">{person.detail}</small>
+                      <>
+                        {" "}
+                        <small className="property-detail">
+                          {person.detail}
+                        </small>
+                      </>
                     ) : null}
                   </li>
                 ))}

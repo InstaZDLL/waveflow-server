@@ -4,7 +4,7 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
-    "Les genres, les dates d’origine et les crédits absents de vos fichiers, pris dans la sortie qui correspond à chaque album. Vos fichiers ne sont jamais modifiés, et un tag l’emporte toujours.",
+    "Les genres et les dates d’origine absents de vos fichiers, pris dans la sortie qui correspond à chaque album. Vos fichiers ne sont jamais modifiés, et un tag l’emporte toujours. Chaque piste reçoit aussi les crédits que MusicBrainz lui connaît, affichés dans ses propriétés.",
   "mb.notYours":
     "Seul un propriétaire ou un gestionnaire de cette bibliothèque décide de ce qui est complété.",
   "mb.enrol": "Comparer cette bibliothèque à MusicBrainz",

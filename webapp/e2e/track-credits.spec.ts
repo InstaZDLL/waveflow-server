@@ -105,7 +105,7 @@ test("lists the file's credits and MusicBrainz's, each under its own heading", a
   ]);
   await expect(lists.nth(0).locator("dd")).toHaveText([
     "Skin",
-    "Cassbass guitar",
+    "Cass bass guitar",
   ]);
   await expect(lists.nth(1).locator("dt")).toHaveText([
     "Composer",
@@ -114,8 +114,8 @@ test("lists the file's credits and MusicBrainz's, each under its own heading", a
     "whistling",
   ]);
   await expect(lists.nth(1).locator("dd").nth(2).locator("li")).toHaveText([
-    "Mark Richardsondrums (drum set)",
-    "Aceguitar",
+    "Mark Richardson drums (drum set)",
+    "Ace guitar",
   ]);
   await expectNoWcagViolations(page);
 });

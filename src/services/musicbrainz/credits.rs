@@ -216,8 +216,8 @@ impl DomainServices {
     /// it was doubtful would read as doubtful still, and lose a standing it
     /// was given on purpose. The pairs recorded when it was applied say which
     /// recording each track is, and the release says who is credited on it.
-    /// A release MusicBrainz no longer has gives nothing, and is not asked for
-    /// again.
+    /// A release MusicBrainz no longer has gives nothing and takes nothing
+    /// away, and is not asked for again.
     pub(super) async fn credit_album(
         &self,
         client: &MusicBrainzClient,

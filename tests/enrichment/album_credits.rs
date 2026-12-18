@@ -357,3 +357,77 @@ async fn a_track_that_leaves_the_album_leaves_its_credits() {
     held.undo().await;
     assert!(held.credited("In Bloom").await.is_empty());
 }
+
+/// A release that is gone says nothing of the album, so it takes nothing
+/// from it either: the credits a track already carries stay, as what a match
+/// filled does, until someone takes the match back.
+#[tokio::test]
+async fn a_release_that_is_gone_takes_no_credit_away() {
+    let mut held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    // Applied again with the field left out: the credits stay, and the album
+    // is owed them the day the field comes back.
+    held.shelf
+        .restart(|config| config.musicbrainz.fields.credits = false)
+        .await;
+    held.write("Polly", &[("track", "4")]);
+    held.scan().await;
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+
+    held.shelf.catalogue.forget();
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(held.credited("Polly").await, without());
+    assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
+}
+
+/// MusicBrainz merges recordings. The release then lists another identifier
+/// than the one the track was paired with when the album was applied, and the
+/// track is credited all the same, with what it pairs with now.
+#[tokio::test]
+async fn a_recording_merged_since_is_credited_as_what_it_became() {
+    let mut held = Crate::crediting(MusicBrainzFields {
+        credits: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    held.accept().await;
+    let mut merged = credited_release(&[]);
+    merged["media"][0]["tracks"][1]["recording"]["id"] = serde_json::json!(mbid(9999));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(merged);
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(held.credited("In Bloom").await, with_a_drummer());
+}
+
+/// An album that was given credits and nothing else still carries something
+/// of its match once it no longer fits: it can be undone, which is what takes
+/// the credits back.
+#[tokio::test]
+async fn credits_alone_are_something_to_undo() {
+    let held = Crate::crediting(MusicBrainzFields {
+        dates: false,
+        genres: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    held.accept().await;
+    let polly = held.shelf.track("Polly").await;
+    held.shelf.retitle(polly, "Something else entirely").await;
+    assert_eq!(held.shelf.pass().await.pending, 1);
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.state, AlbumDecisionState::Pending);
+    assert!(album.filled);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+
+    held.undo().await;
+    assert!(held.credited("Lithium").await.is_empty());
+}

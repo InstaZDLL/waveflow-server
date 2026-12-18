@@ -272,8 +272,9 @@ artist, dates, country, number of tracks, genres — with a score, and the
 recording each track was paired with, and who accepted or refused it. Read by the
 library's owner and managers only, and deleted with the album. What an accepted
 match fills, genres and dates, shows to every member like a tag would, and so do
-the credits it gives a track: the names of who wrote, played and recorded it,
-with their MusicBrainz identifiers, in the track's properties.
+the credits it gives a track: the names of who wrote, played and recorded it, in
+the track's properties. The API answers each name with its MusicBrainz artist
+identifier.
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 

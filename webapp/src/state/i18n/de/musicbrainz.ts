@@ -4,7 +4,7 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
-    "Genres, ursprüngliche Daten und Mitwirkende, die Ihren Dateien fehlen, aus der Veröffentlichung, die zum jeweiligen Album passt. Ihre Dateien werden nie geändert, und ein Tag hat immer Vorrang.",
+    "Genres und ursprüngliche Daten, die Ihren Dateien fehlen, aus der Veröffentlichung, die zum jeweiligen Album passt. Ihre Dateien werden nie geändert, und ein Tag hat immer Vorrang. Jeder Titel erhält außerdem die Mitwirkenden, die MusicBrainz dazu kennt; sie stehen in seinen Eigenschaften.",
   "mb.notYours":
     "Nur Eigentümer oder Verwalter dieser Bibliothek entscheiden, was ergänzt wird.",
   "mb.enrol": "Diese Bibliothek mit MusicBrainz vergleichen",

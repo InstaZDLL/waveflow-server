@@ -1,7 +1,7 @@
 // Completing a library's albums from MusicBrainz (RFC-032).
 export const musicbrainz = {
   "mb.detail":
-    "The genres, original dates and credits your files leave out, from the release each album matches. Your files are never changed, and a tag always wins.",
+    "The genres and original dates your files leave out, from the release each album matches. Your files are never changed, and a tag always wins. Each track is also given the credits MusicBrainz has for it, shown in its properties.",
   "mb.notYours":
     "Only an owner or a manager of this library decides what is completed.",
   "mb.enrol": "Compare this library with MusicBrainz",

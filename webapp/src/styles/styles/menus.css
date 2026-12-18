@@ -225,7 +225,7 @@
 
 /* The instrument or the vocal part, beside the name it belongs to. */
 .property-detail {
-  margin-inline-start: var(--space-2);
+  margin-inline-start: var(--space-1);
   color: var(--muted);
   font-size: var(--text-xs);
 }

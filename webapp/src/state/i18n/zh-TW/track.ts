@@ -105,7 +105,7 @@ export const track: Record<keyof typeof en, TranslationValue> = {
   "credits.role.remixer": "重混",
   "credits.role.djmixer": "DJ 混音",
   "credits.role.director": "導演",
-  "credits.role.performer": "演奏",
+  "credits.role.performer": "表演者",
   "credits.role.vocal": "人聲",
   "credits.role.instrument": "樂器",
   "properties.corrected": "已修正",
