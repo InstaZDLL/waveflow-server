@@ -286,10 +286,12 @@ impl DomainServices {
         // A release MusicBrainz says it does not have is gone. Any failure,
         // a refusal included, says nothing of it: an answer too large to read
         // is not an absence, and the album stays owed.
-        let release = client
-            .get_release(release_id)
-            .await
-            .map_err(MusicBrainzError::from)?;
+        let release = match client.get_release(release_id).await.map_err(Into::into) {
+            Ok(release) => release,
+            // The release's own, and no sign that MusicBrainz is down.
+            Err(MusicBrainzError::Refused) => return Ok(Turn::Owed),
+            Err(error) => return Err(error.into()),
+        };
         let writer = self.db.writer_guard().await;
         let mut tx = self
             .db

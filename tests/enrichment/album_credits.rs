@@ -626,10 +626,43 @@ async fn a_release_that_is_refused_leaves_the_album_owed() {
     held.shelf.catalogue.fail(&mbid(1), 422);
     let refused = held.shelf.pass().await;
     assert_eq!((refused.credited, refused.failed), (0, 1));
+    // The release's own refusal, and no sign that MusicBrainz is down.
+    assert!(!refused.unreachable);
     assert!(held.credited("Lithium").await.is_empty());
     assert_eq!(held.standing().await, standing);
 
     held.shelf.catalogue.mend();
     assert_eq!(held.shelf.pass().await.credited, 1);
     assert_eq!(held.credited("Lithium").await, with_a_drummer());
+}
+
+/// The same when a person accepts: a match that waits, asked for under the
+/// name its release had, is answered under the one it has now.
+#[tokio::test]
+async fn accepting_a_merged_release_keeps_the_credits_of_a_track_that_is_away() {
+    let held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    std::fs::remove_file(held.shelf.config.data_dir.join("crate/2.flac")).unwrap();
+    held.scan().await;
+    // It stops fitting, and waits with what it was given.
+    let lithium = held.shelf.track("Lithium").await;
+    held.shelf.retitle(lithium, "Something else entirely").await;
+    assert_eq!(held.shelf.pass().await.pending, 1);
+
+    let mut merged = credited_release(&[]);
+    merged["id"] = serde_json::json!(mbid(2));
+    merged["answers-to"] = serde_json::json!(mbid(1));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(merged);
+    held.accept().await;
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().id, mbid(2));
+    let named: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT c.release_id FROM musicbrainz_track_credit c JOIN track t \
+         ON t.id = c.track_id WHERE t.title = 'Polly'",
+    )
+    .fetch_all(held.shelf.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(named, [mbid(2)]);
 }

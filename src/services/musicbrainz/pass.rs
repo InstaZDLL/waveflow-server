@@ -174,6 +174,8 @@ pub(super) enum Turn {
     Recorded(AlbumDecisionState),
     /// Asked for its credits alone, and given them.
     Credited,
+    /// Asked for them, and its release could not be read: it is still owed.
+    Owed,
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
     /// Asked, and not written: something moved meanwhile.
@@ -425,6 +427,7 @@ impl DomainServices {
                                     AlbumDecisionState::Rejected => {}
                                 },
                                 Turn::Credited => pass.credited += 1,
+                                Turn::Owed => pass.failed += 1,
                                 // Behind the others; its turn reads it afresh, and
                                 // asks nothing if it is no longer due.
                                 Turn::Dropped => {

@@ -166,16 +166,6 @@ pub(super) async fn settle(
         },
     };
     record(tx, album, finding, state, reason, &decided).await?;
-    // MusicBrainz merges releases, and answers for the one that went with the
-    // one that stayed. The credits read from the first are the second's: a
-    // track that is away, which is not compared, keeps them under its name.
-    if let (true, Some(old), Some((resolution, _))) = (
-        own,
-        before.and_then(|before| before.release_id.as_deref()),
-        found,
-    ) {
-        credits::rename_release(tx, &album.id, old, &resolution.facts.release_mbid).await?;
-    }
     if let (AlbumDecisionState::Applied, Some((resolution, _))) = (state, found) {
         fill(tx, album, resolution, fields).await?;
     }
@@ -225,6 +215,23 @@ pub(super) async fn record(
     let now = now_ms();
     let found = finding.found.as_ref();
     let facts = found.map(|(resolution, _)| &resolution.facts);
+    // MusicBrainz merges releases, and answers for the one that went with the
+    // one that stayed. Asked for the decision's own release, what answers is
+    // that release under another name, and the credits read from the first
+    // are the second's: a track that is away, which is not compared, keeps
+    // them. A pass and a person's acceptance both come through here.
+    if let (true, Some(facts)) = (finding.own, facts) {
+        let asked: Option<String> = sqlx::query_scalar(
+            "SELECT release_id FROM musicbrainz_album_decision WHERE album_id = ?",
+        )
+        .bind(&album.id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
+        if let Some(asked) = asked {
+            credits::rename_release(tx, &album.id, &asked, &facts.release_mbid).await?;
+        }
+    }
     sqlx::query(
         "INSERT INTO musicbrainz_album_decision \
            (album_id, library_id, state, signature, release_id, release_group_id, score, \
