@@ -3,7 +3,7 @@
 //! given late to an album that was applied before they were kept.
 
 use super::album_fills::{everything, Crate, TITLES};
-use super::album_fixtures::{mbid, release};
+use super::album_fixtures::{instance_set, mbid, nevermind, release, Record};
 use super::*;
 
 use waveflow_server::config::MusicBrainzFields;
@@ -665,4 +665,62 @@ async fn accepting_a_merged_release_keeps_the_credits_of_a_track_that_is_away() 
     .await
     .unwrap();
     assert_eq!(named, [mbid(2)]);
+}
+
+/// An album whose release is refused keeps being owed, and must not keep the
+/// first turn for it: it comes after the others, as one that failed does, so
+/// that a release that always refuses never stands in front of those that
+/// answer.
+#[tokio::test]
+async fn a_refused_album_takes_its_turn_after_the_others() {
+    let mut shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+        config.musicbrainz.fields.credits = false;
+    })
+    .await;
+    let bleach = ["Blew", "Floyd", "School"];
+    shelf
+        .catalogue
+        .knows(release(1, "Nevermind", "Nirvana", &TITLES));
+    shelf
+        .catalogue
+        .knows(release(2, "Bleach", "Nirvana", &bleach));
+    let records = [
+        nevermind(),
+        Record {
+            title: "Bleach",
+            artist: "Nirvana",
+            tagged: None,
+            titles: &bleach,
+        },
+    ];
+    let library = shelf.library("shelf", &records).await;
+    shelf.enrol(library).await;
+    assert_eq!(shelf.pass().await.applied, 2);
+
+    shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    shelf.catalogue.fail(&mbid(1), 422);
+    let pass = shelf.pass().await;
+    assert_eq!((pass.credited, pass.failed), (1, 1));
+
+    // The second album is owed again, as a scan cutting the pass short would
+    // have left it. The first was made before it, and would come first.
+    sqlx::query(
+        "UPDATE musicbrainz_album_decision SET credits_settled = 0 \
+         WHERE album_id = (SELECT id FROM album WHERE title = 'Bleach')",
+    )
+    .execute(shelf.state.db.pool())
+    .await
+    .unwrap();
+    shelf.catalogue.asked();
+    shelf.pass().await;
+    let asked = shelf.catalogue.asked();
+    let order: Vec<u32> = asked
+        .iter()
+        .filter_map(|path| [1, 2].into_iter().find(|n| path.ends_with(&mbid(*n))))
+        .collect();
+    assert_eq!(order, [2, 1], "{asked:?}");
 }

@@ -398,6 +398,7 @@ impl DomainServices {
                     // Read as the turn ends, not from the plan: an album asked
                     // about twice in it may have been answered in between.
                     let had_failed = match &turn {
+                        Ok(Turn::Owed) => self.enrichment_engine.owes(&album_id),
                         Ok(_) => {
                             self.enrichment_engine.forget_failure(&album_id);
                             false

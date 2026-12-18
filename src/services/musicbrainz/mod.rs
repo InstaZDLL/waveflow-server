@@ -334,6 +334,13 @@ impl EnrichmentRuntime {
         before
     }
 
+    /// Records that an album is still owed its credits because its release
+    /// was refused: it comes after the others next time, as one that failed
+    /// does, and is no sign that MusicBrainz is down.
+    fn owes(&self, album_id: &str) -> bool {
+        self.note_failure(album_id, Some(false))
+    }
+
     fn served(&self) -> std::sync::MutexGuard<'_, Option<(i64, String)>> {
         self.0
             .served
