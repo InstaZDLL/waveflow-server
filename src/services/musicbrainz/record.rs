@@ -502,6 +502,9 @@ pub(super) async fn credit(
     .bind(&album.id)
     .execute(&mut **tx)
     .await?;
+    // A track that is away was given nothing here. What it holds of another
+    // release, from before the album was matched with this one, goes.
+    credits::drop_those_of_other_releases(tx, &album.id, release_id).await?;
     credits::settled(tx, &album.id).await
 }
 

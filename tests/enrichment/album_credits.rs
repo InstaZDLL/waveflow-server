@@ -534,3 +534,33 @@ async fn a_track_that_is_away_keeps_no_credit_of_another_release() {
         .unwrap();
     assert!(back.is_empty());
 }
+
+/// The same when the other release was applied while `credits` was left out,
+/// which keeps what the away track had: the day the field is back, giving the
+/// album its credits takes those of the first release away too.
+#[tokio::test]
+async fn giving_credits_late_drops_those_of_another_release_on_an_away_track() {
+    let mut held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    let carried = "SELECT COUNT(*) FROM musicbrainz_track_credit c JOIN track t \
+                   ON t.id = c.track_id WHERE t.title = 'Polly'";
+    std::fs::remove_file(held.shelf.config.data_dir.join("crate/2.flac")).unwrap();
+    held.scan().await;
+    held.shelf
+        .restart(|config| config.musicbrainz.fields.credits = false)
+        .await;
+    let mut other = credited_release(&[]);
+    other["id"] = serde_json::json!(mbid(2));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(other);
+    held.accept().await;
+    // Left out, the field takes nothing back.
+    assert_eq!(held.count(carried).await, 2);
+
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(held.count(carried).await, 0);
+}
