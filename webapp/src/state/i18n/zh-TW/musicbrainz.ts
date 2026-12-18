@@ -54,6 +54,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.openRelease": "在 MusicBrainz 上查看「{title}」",
   "mb.gave": "以下列內容補充缺少的項目：{facts}",
   "mb.wouldGive": "將補充缺少的內容：{facts}",
+  "mb.credits": "曲目製作人員",
   "mb.givesNothing": "此發行版本沒有可補充的內容",
   "mb.score": "相符度 {score}",
   "mb.namedByFiles": "由您的檔案指明",

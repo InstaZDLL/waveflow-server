@@ -84,11 +84,9 @@ pub async fn get_track(
         .into_iter()
         .next()
         .ok_or(ApiError::TrackNotFound)?;
-    // Once the account is seen to read the track: the credits are asked for by
-    // its id alone.
     let musicbrainz_credits = state
         .services
-        .track_musicbrainz_credits(track_id)
+        .track_musicbrainz_credits(user.id, track_id)
         .await
         .map_err(service_error)?;
     Ok(Json(crate::services::TrackDetail {

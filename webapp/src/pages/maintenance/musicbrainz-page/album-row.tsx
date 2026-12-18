@@ -36,7 +36,8 @@ export function AlbumRow({
     : undefined;
   // Applied to an album whose files left nothing out, a match gave nothing.
   const gave = album.state !== "applied" || album.filled;
-  const fills = release && gave ? wouldFill(release, fields) : [];
+  const fills =
+    release && gave ? wouldFill(release, fields, t("mb.credits")) : [];
   const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     maximumFractionDigits: 0,

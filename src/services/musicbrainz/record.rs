@@ -420,7 +420,8 @@ pub(super) async fn fill(
 ///
 /// MusicBrainz merges recordings, and the release then lists another
 /// identifier than the one the pair was recorded with. Such a track is
-/// credited with what it pairs with now, compared as the album was.
+/// credited with what it pairs with now, compared as the album was, and its
+/// pair is moved to that recording so the two never say different things.
 pub(super) async fn credit(
     tx: &mut Transaction<'_, Sqlite>,
     album: &Album,
@@ -436,7 +437,8 @@ pub(super) async fn credit(
         return credits::settled(tx, &album.id).await;
     };
     let given = credits::by_recording(release);
-    let afresh = waveflow_core::enrichment::resolve::resolution(&album.local, release, false);
+    // Compared again only if a recording is missing, which is rare.
+    let mut afresh = None;
     let now = now_ms();
     let library = row_uuid(&album.library_id)?;
     for id in &album.track_ids {
@@ -444,12 +446,32 @@ pub(super) async fn credit(
             None => Vec::new(),
             Some((_, recording)) => match given.get(recording.as_str()) {
                 Some(rows) => rows.clone(),
-                None => afresh
-                    .tracks
-                    .iter()
-                    .find(|pair| album.track_id(pair.track_id) == Some(id.as_str()))
-                    .map(|pair| credits::rows(&pair.credits))
-                    .unwrap_or_default(),
+                None => {
+                    let afresh = afresh.get_or_insert_with(|| {
+                        waveflow_core::enrichment::resolve::resolution(&album.local, release, false)
+                    });
+                    let now_pairs = afresh
+                        .tracks
+                        .iter()
+                        .find(|pair| album.track_id(pair.track_id) == Some(id.as_str()))
+                        .filter(|pair| is_mbid(&pair.recording_mbid));
+                    // The pair follows: whoever reads it sees the recording
+                    // these credits are of, and not one the release has lost.
+                    if let Some(pair) = now_pairs {
+                        sqlx::query(
+                            "UPDATE musicbrainz_track_match SET recording_id = ?, score = ? \
+                             WHERE track_id = ?",
+                        )
+                        .bind(&pair.recording_mbid)
+                        .bind(pair.score.clamp(0.0, 1.0))
+                        .bind(id)
+                        .execute(&mut **tx)
+                        .await?;
+                    }
+                    now_pairs
+                        .map(|pair| credits::rows(&pair.credits))
+                        .unwrap_or_default()
+                }
             },
         };
         if credits::write(tx, &album.library_id, id, &rows).await? {

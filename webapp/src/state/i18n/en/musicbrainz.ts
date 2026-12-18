@@ -54,6 +54,7 @@ export const musicbrainz = {
   "mb.openRelease": "See “{title}” on MusicBrainz",
   "mb.gave": "Fills what is missing with: {facts}",
   "mb.wouldGive": "Would give where it is missing: {facts}",
+  "mb.credits": "track credits",
   "mb.givesNothing": "Nothing to complete from this release",
   "mb.score": "match {score}",
   "mb.namedByFiles": "named by your files",

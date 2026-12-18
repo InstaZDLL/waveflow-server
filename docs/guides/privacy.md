@@ -247,9 +247,10 @@ this.
 **When.** On its own, in the background: at boot, after a scan, when a library
 is enrolled, and when an owner or a manager asks. It goes through every album of
 the enrolled libraries, once each, then again when the album changes, when its
-match is accepted, or thirty days after nothing was found. An album that was
-applied before the server kept credits, or while `credits` was left out of
-`WAVEFLOW_MUSICBRAINZ_FIELDS`, has its release read once more for them.
+match is accepted, or thirty days after nothing was found. While `credits` is
+among `WAVEFLOW_MUSICBRAINZ_FIELDS`, an album that was applied before the server
+kept credits, or while the field was left out, has its release read again for
+them: once if MusicBrainz answers, and at a later pass if it did not.
 
 **What.** With no credential:
 
@@ -274,7 +275,7 @@ library's owner and managers only, and deleted with the album. What an accepted
 match fills, genres and dates, shows to every member like a tag would, and so do
 the credits it gives a track: the names of who wrote, played and recorded it, in
 the track's properties. The API answers each name with its MusicBrainz artist
-identifier.
+identifier, where MusicBrainz gave one.
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 

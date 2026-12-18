@@ -58,6 +58,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.openRelease": "Voir « {title} » sur MusicBrainz",
   "mb.gave": "Complète ce qui manque avec : {facts}",
   "mb.wouldGive": "Serait ajouté là où il manque : {facts}",
+  "mb.credits": "crédits des pistes",
   "mb.givesNothing": "Rien à compléter depuis cette sortie",
   "mb.score": "correspondance à {score}",
   "mb.namedByFiles": "nommée par vos fichiers",

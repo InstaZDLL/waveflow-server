@@ -98,7 +98,7 @@ impl Crate {
         self.shelf
             .state
             .services
-            .track_musicbrainz_credits(track)
+            .track_musicbrainz_credits(self.shelf.owner, track)
             .await
             .unwrap()
     }
@@ -194,6 +194,24 @@ async fn the_track_answers_its_credits_beside_the_files_own() {
     assert_eq!(after["contributors"], before["contributors"]);
     assert_eq!(after["artists"], before["artists"]);
 
+    // Somebody who is not of the library reads nothing of it: the track is
+    // not theirs to see, and its credits are asked for as theirs too.
+    let stranger = held.shelf.somebody("stranger", held.library, None).await;
+    let (status, _) = held.shelf.call("GET", &path, &stranger, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let outsider: String = sqlx::query_scalar("SELECT id FROM account WHERE username = 'stranger'")
+        .fetch_one(held.shelf.state.db.pool())
+        .await
+        .unwrap();
+    let theirs = held
+        .shelf
+        .state
+        .services
+        .track_musicbrainz_credits(outsider.parse().unwrap(), track)
+        .await
+        .unwrap();
+    assert!(theirs.is_empty());
+
     // The contract names the field, and the list of songs does not carry it.
     let (_, document) = held
         .shelf
@@ -274,7 +292,7 @@ async fn giving_credits_late_does_not_weigh_the_album_again() {
         .shelf
         .state
         .services
-        .track_musicbrainz_credits(polly)
+        .track_musicbrainz_credits(held.shelf.owner, polly)
         .await
         .unwrap();
     assert!(unpaired.is_empty());
@@ -406,6 +424,16 @@ async fn a_recording_merged_since_is_credited_as_what_it_became() {
     assert_eq!(held.shelf.pass().await.credited, 1);
     assert_eq!(held.credited("Lithium").await, with_a_drummer());
     assert_eq!(held.credited("In Bloom").await, with_a_drummer());
+    // The pair follows the recording: what a manager reads of the match and
+    // what the credits are of stay the same recording.
+    let paired: Vec<String> = sqlx::query_scalar(
+        "SELECT m.recording_id FROM musicbrainz_track_match m \
+         JOIN track t ON t.id = m.track_id ORDER BY t.track_number",
+    )
+    .fetch_all(held.shelf.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(paired, [mbid(1500), mbid(9999), mbid(1502)]);
 }
 
 /// An album that was given credits and nothing else still carries something

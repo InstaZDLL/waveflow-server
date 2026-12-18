@@ -15,19 +15,22 @@ pub(super) fn decision_state(
 }
 
 impl DomainServices {
-    /// The credits MusicBrainz gave a track, in its order. **The caller has
-    /// seen that the account reads the track**: this asks by its id alone.
+    /// The credits MusicBrainz gave a track, in its order, for an account
+    /// that is a member of the track's library; none for any other.
     ///
     /// They are read whatever the switch or the library's enrolment say now:
     /// what a match gave stays until someone takes it back (decision 6).
     pub async fn track_musicbrainz_credits(
         &self,
+        user_id: Uuid,
         track_id: Uuid,
     ) -> Result<Vec<MusicBrainzCredit>, ServiceError> {
         let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
-            "SELECT role, name, detail, artist_mbid FROM musicbrainz_track_credit \
-             WHERE track_id = ? ORDER BY position",
+            "SELECT c.role, c.name, c.detail, c.artist_mbid FROM musicbrainz_track_credit c \
+             JOIN library_member m ON m.library_id = c.library_id \
+             WHERE m.user_id = ? AND c.track_id = ? ORDER BY c.position",
         )
+        .bind(user_id.to_string())
         .bind(track_id.to_string())
         .fetch_all(self.db.pool())
         .await?;

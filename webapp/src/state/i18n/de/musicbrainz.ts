@@ -57,6 +57,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.openRelease": "„{title}“ auf MusicBrainz ansehen",
   "mb.gave": "Ergänzt, was fehlt, mit: {facts}",
   "mb.wouldGive": "Würde ergänzt, wo es fehlt: {facts}",
+  "mb.credits": "Mitwirkende der Titel",
   "mb.givesNothing": "Aus dieser Veröffentlichung ist nichts zu ergänzen",
   "mb.score": "Übereinstimmung {score}",
   "mb.namedByFiles": "von Ihren Dateien genannt",

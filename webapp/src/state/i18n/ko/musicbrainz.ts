@@ -56,6 +56,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.openRelease": "MusicBrainz에서 “{title}” 보기",
   "mb.gave": "없는 항목을 채우는 내용: {facts}",
   "mb.wouldGive": "없는 곳에 추가될 내용: {facts}",
+  "mb.credits": "트랙 크레딧",
   "mb.givesNothing": "이 발매본에서 채울 것이 없습니다",
   "mb.score": "일치도 {score}",
   "mb.namedByFiles": "파일에 기록됨",
