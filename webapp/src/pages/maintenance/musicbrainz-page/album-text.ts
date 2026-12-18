@@ -61,6 +61,22 @@ function actsIn(album: EnrichmentAlbum): EnrichmentAct[] {
 }
 
 /**
+ * Whether the row of an album names credits among what its match gives.
+ *
+ * Of an applied album, the credits its tracks carry; of one that waits,
+ * those its release has for them. They are not the same thing: an album
+ * applied before credits were kept is given them by a later pass, and its
+ * release may be gone by then. A waiting album compared before the server
+ * counted them answers `null`, which says nothing either way, and nothing is
+ * then claimed for it.
+ */
+export function namesCredits(album: EnrichmentAlbum): boolean {
+  return album.state === "applied"
+    ? Boolean(album.credited)
+    : Boolean(album.release?.credited_tracks);
+}
+
+/**
  * What the release gives to the fields the files leave empty, of those the
  * operator lets a match fill.
  *

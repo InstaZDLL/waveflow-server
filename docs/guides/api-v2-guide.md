@@ -1917,8 +1917,11 @@ year of the album and of the tracks, and the album's `original_release_date`.
 It also gives each track the credits of the recording it was paired with, which
 `GET /api/v2/tracks/{track_id}` answers as `musicbrainz_credits`
 ([below](#a-tracks-credits)). An album's `release` says on how many of its tracks
-it credits somebody, as `credited_tracks`: `null` for an album compared before
-the server kept credits, which says nothing either way.
+it credits somebody, as `credited_tracks`, as it was when the server last read
+it for them: `null` when it has not since it keeps credits, which says nothing
+either way. The album's own `credited` says whether a track of it that is there
+carries a credit now. The two differ for an album applied before credits were
+kept, until a pass has given them.
 These routes are for a library's owner and managers; anyone else is answered
 **404**, an administrator who is not one of them included.
 

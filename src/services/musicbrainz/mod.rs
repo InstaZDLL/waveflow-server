@@ -164,9 +164,10 @@ pub struct EnrichmentAlbum {
     /// taken back. It can be so in any state, of an earlier match than
     /// `release`.
     pub filled: bool,
-    /// Whether a track of the album carries a credit a match gave it. What
-    /// its release would give is `release.credited_tracks`; this is what was
-    /// given, which is later for an album applied before credits were kept.
+    /// Whether a track of the album that is there carries a credit a match
+    /// gave it. What its release would give is `release.credited_tracks`;
+    /// this is what was given, which is later for an album applied before
+    /// credits were kept.
     pub credited: bool,
     /// Whether it was accepted with the library's other confident albums, and
     /// waits for its turn.
@@ -200,8 +201,8 @@ pub struct EnrichmentRelease {
     /// The genres a match fills, at most three.
     pub genres: Vec<String>,
     /// On how many of the album's tracks this release credits somebody, as
-    /// it was when the album was last compared. `null` when that was before
-    /// the server kept credits: it then says nothing either way.
+    /// it was when the server last read it for them. `null` when it has not
+    /// since it keeps credits: it then says nothing either way.
     pub credited_tracks: Option<i64>,
 }
 

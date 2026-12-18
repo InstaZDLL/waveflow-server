@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type EnrichmentAlbum } from "../../../api";
 import {
   actsOn,
+  namesCredits,
   refusal,
   releaseCountry,
   releasePage,
@@ -141,4 +142,39 @@ it("says why something was not done", () => {
   expect(of(503)).toBe("mb.unreachable");
   expect(of(500)).toBe("mb.failed");
   expect(refusal(new TypeError("offline"))).toBe("mb.failed");
+});
+
+it("names credits by what was given once applied, by the release before", () => {
+  const credited = { ...release, credited_tracks: 3 };
+  const silent = { ...release, credited_tracks: 0 };
+  // Waiting: what the release has for the album's tracks.
+  for (const state of ["confident", "pending", "rejected"] as const) {
+    expect(namesCredits(album({ state, release: credited }))).toBe(true);
+    expect(namesCredits(album({ state, release: silent }))).toBe(false);
+    // Compared before the server counted them: nothing is claimed.
+    expect(
+      namesCredits(
+        album({ state, release: { ...release, credited_tracks: null } }),
+      ),
+    ).toBe(false);
+    expect(namesCredits(album({ state, release }))).toBe(false);
+    // What the album carries is not what a waiting match would give.
+    expect(
+      namesCredits(album({ state, release: silent, credited: true })),
+    ).toBe(false);
+  }
+  // Applied: what its tracks carry, whatever the release would give. One
+  // applied before credits were kept carries none until a pass gives them.
+  expect(
+    namesCredits(
+      album({ state: "applied", release: credited, credited: false }),
+    ),
+  ).toBe(false);
+  expect(
+    namesCredits(album({ state: "applied", release: silent, credited: true })),
+  ).toBe(true);
+  expect(namesCredits(album({ state: "applied", release: credited }))).toBe(
+    false,
+  );
+  expect(namesCredits(album({ state: "no_match", release: null }))).toBe(false);
 });

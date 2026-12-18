@@ -265,7 +265,8 @@ pub(super) async fn enrichment_albums_in(
                  OR EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
                    ON t.id = c.track_id WHERE t.album_id = al.id)) AS filled, \
                EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
-                 ON t.id = c.track_id WHERE t.album_id = al.id) AS credited \
+                 ON t.id = c.track_id WHERE t.album_id = al.id AND t.is_available = 1) \
+                 AS credited \
              FROM musicbrainz_album_decision d JOIN album al ON al.id = d.album_id \
              LEFT JOIN artist ar ON ar.id = al.album_artist_id \
              WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \

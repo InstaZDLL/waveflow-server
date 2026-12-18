@@ -76,7 +76,11 @@ export type EnrichmentAlbum = {
   release: EnrichmentRelease | null;
   /** Whether something a match filled can be taken back. */
   filled: boolean;
-  /** Whether a track of the album carries a credit a match gave it. */
+  /**
+   * Whether a track of the album that is there carries a credit a match gave
+   * it. The server always answers it; optional here as every field a server
+   * of before these credits does not send.
+   */
   credited?: boolean;
   accepting: boolean;
   decided_at: number | null;

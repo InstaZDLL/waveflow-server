@@ -430,6 +430,8 @@ async fn a_recording_merged_since_is_credited_as_what_it_became() {
     held.accept().await;
     let mut merged = credited_release(&[]);
     merged["media"][0]["tracks"][1]["recording"]["id"] = serde_json::json!(mbid(9999));
+    // And it no longer credits anybody on the last track.
+    merged["media"][0]["tracks"][2]["recording"]["relations"] = serde_json::json!([]);
     held.shelf.catalogue.forget();
     held.shelf.catalogue.knows(merged);
     held.shelf
@@ -456,6 +458,12 @@ async fn a_recording_merged_since_is_credited_as_what_it_became() {
     .await
     .unwrap();
     assert!(score > 0.5 && score <= 1.0, "{score}");
+    // What the review says of the release is what was read of it just now:
+    // two tracks credited, where three were when the album was compared.
+    assert!(held.credited("Polly").await.is_empty());
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().credited_tracks, Some(2));
+    assert!(album.credited);
 }
 
 /// An album that was given credits and nothing else still carries something

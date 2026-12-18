@@ -14,8 +14,8 @@ ALTER TABLE musicbrainz_album_decision
     ADD COLUMN credits_settled INTEGER NOT NULL DEFAULT 0 CHECK (credits_settled IN (0, 1));
 
 -- On how many of the album's tracks the release credits somebody, as it was
--- when the album was last compared: what the review says a match would give.
--- NULL on a decision compared before this, which says nothing either way.
+-- when the server last read it for them: what the review says a match gives.
+-- NULL until then, which says nothing either way.
 ALTER TABLE musicbrainz_album_decision
     ADD COLUMN release_credited_tracks INTEGER
     CHECK (release_credited_tracks IS NULL OR release_credited_tracks >= 0);
