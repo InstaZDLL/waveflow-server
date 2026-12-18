@@ -218,6 +218,29 @@ pub(super) async fn drop_those_of_other_releases(
     Ok(())
 }
 
+/// Says the credits the album's tracks hold from release `old` are those of
+/// `new`, which MusicBrainz answers for it now.
+pub(super) async fn rename_release(
+    tx: &mut Transaction<'_, Sqlite>,
+    album_id: &str,
+    old: &str,
+    new: &str,
+) -> Result<(), sqlx::Error> {
+    if old == new {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE musicbrainz_track_credit SET release_id = ?1 WHERE release_id = ?2 \
+           AND track_id IN (SELECT id FROM track WHERE album_id = ?3)",
+    )
+    .bind(new)
+    .bind(old)
+    .bind(album_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Says the album's credits are as its release gives them, so no pass reads
 /// the release again for them.
 pub(super) async fn settled(
@@ -250,7 +273,8 @@ impl DomainServices {
     /// was given on purpose. The pairs recorded when it was applied say which
     /// recording each track is, and the release says who is credited on it.
     /// A release MusicBrainz no longer has gives nothing and takes nothing
-    /// away, and is not asked for again.
+    /// away, and is not asked for again. One it could not be read from is
+    /// asked for at a later pass, as an album that failed is.
     pub(super) async fn credit_album(
         &self,
         client: &MusicBrainzClient,
@@ -259,11 +283,13 @@ impl DomainServices {
         release_id: &str,
         left: u64,
     ) -> Result<Turn, TurnError> {
-        let release = match client.get_release(release_id).await.map_err(Into::into) {
-            Ok(release) => release,
-            Err(MusicBrainzError::Refused) => None,
-            Err(error) => return Err(error.into()),
-        };
+        // A release MusicBrainz says it does not have is gone. Any failure,
+        // a refusal included, says nothing of it: an answer too large to read
+        // is not an absence, and the album stays owed.
+        let release = client
+            .get_release(release_id)
+            .await
+            .map_err(MusicBrainzError::from)?;
         let writer = self.db.writer_guard().await;
         let mut tx = self
             .db

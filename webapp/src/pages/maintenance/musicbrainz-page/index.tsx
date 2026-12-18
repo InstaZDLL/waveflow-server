@@ -177,6 +177,9 @@ function Review({
         />
       ) : null}
       {willFill ? null : <p className="muted">{t("mb.fillsNothing")}</p>}
+      {now.fields.includes("credits") ? (
+        <p className="muted">{t("mb.givesCredits")}</p>
+      ) : null}
       {now.auto_apply ? <p className="muted">{t("mb.autoApply")}</p> : null}
       <ul className="quality-verdicts" aria-label={t("mb.filters")}>
         {ENRICHMENT_STATES.map((key) => (

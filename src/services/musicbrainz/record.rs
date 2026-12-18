@@ -166,6 +166,16 @@ pub(super) async fn settle(
         },
     };
     record(tx, album, finding, state, reason, &decided).await?;
+    // MusicBrainz merges releases, and answers for the one that went with the
+    // one that stayed. The credits read from the first are the second's: a
+    // track that is away, which is not compared, keeps them under its name.
+    if let (true, Some(old), Some((resolution, _))) = (
+        own,
+        before.and_then(|before| before.release_id.as_deref()),
+        found,
+    ) {
+        credits::rename_release(tx, &album.id, old, &resolution.facts.release_mbid).await?;
+    }
     if let (AlbumDecisionState::Applied, Some((resolution, _))) = (state, found) {
         fill(tx, album, resolution, fields).await?;
     }

@@ -556,6 +556,16 @@ async fn giving_credits_late_drops_those_of_another_release_on_an_away_track() {
     held.accept().await;
     // Left out, the field takes nothing back.
     assert_eq!(held.count(carried).await, 2);
+    // The tracks that are there keep the first release's too, and the review
+    // does not take them for what the release it now shows has given.
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert!(
+        !held
+            .shelf
+            .decision(held.library, "Nevermind")
+            .await
+            .credited
+    );
 
     held.shelf
         .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
@@ -563,4 +573,63 @@ async fn giving_credits_late_drops_those_of_another_release_on_an_away_track() {
     assert_eq!(held.shelf.pass().await.credited, 1);
     assert_eq!(held.credited("Lithium").await, with_a_drummer());
     assert_eq!(held.count(carried).await, 0);
+    assert!(
+        held.shelf
+            .decision(held.library, "Nevermind")
+            .await
+            .credited
+    );
+}
+
+/// MusicBrainz merges releases, and answers for the one that went with the one
+/// that stayed. That is the same release under another name: the credits a
+/// track that is away holds from it are kept, and named after it.
+#[tokio::test]
+async fn a_merged_release_keeps_the_credits_of_a_track_that_is_away() {
+    let held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    std::fs::remove_file(held.shelf.config.data_dir.join("crate/2.flac")).unwrap();
+    held.scan().await;
+    let mut merged = credited_release(&[]);
+    merged["id"] = serde_json::json!(mbid(2));
+    merged["answers-to"] = serde_json::json!(mbid(1));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(merged);
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().id, mbid(2));
+    let named: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT c.release_id FROM musicbrainz_track_credit c JOIN track t \
+         ON t.id = c.track_id WHERE t.title = 'Polly'",
+    )
+    .fetch_all(held.shelf.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(named, [mbid(2)]);
+}
+
+/// A release that could not be read is not one that is gone. An answer
+/// MusicBrainz refuses, or one too large to take, says nothing of the album:
+/// it stays owed its credits, and is given them once the release reads.
+#[tokio::test]
+async fn a_release_that_is_refused_leaves_the_album_owed() {
+    let mut held = Crate::crediting(MusicBrainzFields {
+        credits: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    held.accept().await;
+    let standing = held.standing().await;
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    held.shelf.catalogue.fail(&mbid(1), 422);
+    let refused = held.shelf.pass().await;
+    assert_eq!((refused.credited, refused.failed), (0, 1));
+    assert!(held.credited("Lithium").await.is_empty());
+    assert_eq!(held.standing().await, standing);
+
+    held.shelf.catalogue.mend();
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
 }

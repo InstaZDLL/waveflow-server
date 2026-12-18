@@ -4,7 +4,9 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
-    "파일에 없는 장르와 최초 발매일을 각 앨범과 일치하는 발매본에서 채웁니다. 파일은 절대 변경되지 않으며, 태그가 항상 우선합니다. 각 트랙에는 MusicBrainz에 있는 크레딧도 추가되어 속성에 표시됩니다.",
+    "파일에 없는 장르와 최초 발매일을 각 앨범과 일치하는 발매본에서 채웁니다. 파일은 절대 변경되지 않으며, 태그가 항상 우선합니다.",
+  "mb.givesCredits":
+    "일치한 앨범의 트랙에는 MusicBrainz에 있는 크레딧도 추가되어 속성에 표시됩니다.",
   "mb.notYours": "채울 내용은 이 라이브러리의 소유자나 관리자만 결정합니다.",
   "mb.enrol": "이 라이브러리를 MusicBrainz와 비교",
   "mb.enrolDetail":

@@ -42,6 +42,11 @@ impl Catalogue {
         self.failing.lock().unwrap().push((text.into(), status));
     }
 
+    /// Answers again what it had been told to fail.
+    pub(super) fn mend(&self) {
+        self.failing.lock().unwrap().clear();
+    }
+
     pub(super) fn close(&self) {
         let open = self.gate.available_permits() as u32;
         self.gate.try_acquire_many(open).unwrap().forget();

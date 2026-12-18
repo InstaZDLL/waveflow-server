@@ -164,10 +164,11 @@ pub struct EnrichmentAlbum {
     /// taken back. It can be so in any state, of an earlier match than
     /// `release`.
     pub filled: bool,
-    /// Whether a track of the album that is there carries a credit a match
-    /// gave it. What its release would give is `release.credited_tracks`;
-    /// this is what was given, which is later for an album applied before
-    /// credits were kept.
+    /// Whether a track of the album that is there carries a credit `release`
+    /// gave it. What that release would give is `release.credited_tracks`;
+    /// this is what it gave, which is later for an album applied before
+    /// credits were kept. Credits an earlier release left on a track, which
+    /// stay while `credits` is left out, are not this one's and do not count.
     pub credited: bool,
     /// Whether it was accepted with the library's other confident albums, and
     /// waits for its turn.
