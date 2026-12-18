@@ -23,6 +23,10 @@ the six RFC-032's enrichment will keep: `musicbrainz_album_decision`,
 `musicbrainz_track_credit` and `musicbrainz_artist_decision`.
 Going back to 2.5.0 requires restoring a backup.
 
+**One response grows one field.** `GET /api/v2/tracks/{track_id}` answers
+`musicbrainz_credits`, a list that is empty for a track MusicBrainz credits
+nobody on. No listing carries it.
+
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.
@@ -132,6 +136,21 @@ default, mounts the routes a worker calls; the registry is kept either way.
 `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` govern the MusicBrainz enrichment,
 off by default.
 
+**A matched album gives its tracks their credits** (RFC-032, its fifth step).
+Who wrote, played and recorded a track, as MusicBrainz has it for the recording
+the track was paired with: at most forty names a track, each with its role and,
+where there is one, the instrument. They are kept beside the catalogue and are
+names only, so no artist is made of a session player, and the file's own
+credits are left as the scan wrote them. A track's properties in the web player
+list both, each under its own heading; until now they listed neither. Undoing a
+match takes its credits back with the rest. Leaving `credits` out of
+`WAVEFLOW_MUSICBRAINZ_FIELDS` gives none, and takes none back.
+
+An album applied before this version has no credit, since the server did not
+keep them. The background pass reads its release once more, one request an
+album at the usual pace, and gives them without weighing the match again: an
+album someone accepted while it was doubtful stays applied.
+
 **A library's albums can be completed from MusicBrainz** (RFC-032, its second and
 third steps). With `WAVEFLOW_MUSICBRAINZ` on, an owner or a manager enrols a
 library in Maintenance › MusicBrainz, and a background pass finds the release
@@ -139,8 +158,8 @@ each album is, at one request every 1.1 seconds. The matches wait there, the sur
 ones apart: accepting one gives the album the genres, the year and the original
 release date its files leave out. A tag and a correction always win over what was
 filled, no file is written, and a match can be undone whole. Nothing is applied
-without being accepted unless `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` is on. Covers and
-credits are for later steps. An enrolled library sends its album titles and
+without being accepted unless `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` is on. Covers
+are for a later step. An enrolled library sends its album titles and
 artist names to `musicbrainz.org`; the privacy guide has the detail, and the API
 guide the routes.
 
