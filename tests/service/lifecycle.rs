@@ -285,3 +285,50 @@ async fn a_restore_moves_the_write_ahead_log_aside_with_its_database() {
         .unwrap();
     assert_eq!(names, ["after-the-backup", "before-the-backup"]);
 }
+
+/// A restored database is no more readable than the bundle it came from.
+///
+/// SQLite writes the restored file, and a file it creates takes its mode from
+/// the umask: a bundle kept to its owner would otherwise come back readable
+/// by every account on the host, with every password hash in it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_restore_keeps_the_mode_of_the_database_it_was_given() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_temp, config, state) = test_app().await;
+    let bundle = config.data_dir.with_file_name("backup-bundle");
+    std::fs::create_dir_all(&bundle).unwrap();
+    state
+        .db
+        .backup_to(&bundle.join("waveflow.db"))
+        .await
+        .unwrap();
+    std::fs::copy(&config.instance_key_path, bundle.join("instance.key")).unwrap();
+    state.db.pool().close().await;
+    drop(state);
+
+    for mode in [0o600, 0o640] {
+        std::fs::set_permissions(
+            bundle.join("waveflow.db"),
+            std::fs::Permissions::from_mode(mode),
+        )
+        .unwrap();
+        waveflow_server::cli::restore(
+            &config,
+            waveflow_server::cli::RestoreArgs {
+                input: bundle.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::metadata(&config.database_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            mode,
+            "the restored database does not have its bundle's mode"
+        );
+    }
+}

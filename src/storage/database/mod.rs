@@ -296,7 +296,8 @@ impl Database {
     /// less those writes. `VACUUM INTO` reads through the log, as every
     /// reader does, and what it writes needs none. The source is opened read
     /// only: its database and its log are left as they were, and SQLite may
-    /// leave a `-shm` index beside them.
+    /// leave a `-shm` index beside them. On Unix the copy takes the source's
+    /// mode.
     pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
         let destination = destination
             .to_str()
@@ -315,6 +316,17 @@ impl Database {
             .await;
         pool.close().await;
         copied.map_err(|error| anyhow::anyhow!("copying the SQLite database failed: {error}"))?;
+        // SQLite created the file under the umask. A copy of the file would
+        // have carried the source's mode, and a database kept from other
+        // accounts must not come back readable by them. Unix only: what
+        // Windows would carry over is the read-only attribute, and a database
+        // the server cannot write is no restore.
+        #[cfg(unix)]
+        tokio::fs::set_permissions(
+            destination,
+            tokio::fs::metadata(source).await?.permissions(),
+        )
+        .await?;
         Ok(())
     }
 
