@@ -411,10 +411,12 @@ pub(super) async fn fill(
         &album.id,
         Some(&on_album),
         &given,
+        Some(&facts.release_mbid),
         &credited,
     )
     .await?;
     if fields.credits {
+        credits::drop_those_of_other_releases(tx, &album.id, &facts.release_mbid).await?;
         credits::settled(tx, &album.id).await?;
     }
     Ok(())
@@ -436,6 +438,7 @@ pub(super) async fn fill(
 pub(super) async fn credit(
     tx: &mut Transaction<'_, Sqlite>,
     album: &Album,
+    release_id: &str,
     release: Option<&Release>,
 ) -> Result<(), sqlx::Error> {
     let pairs: Vec<(String, String)> = sqlx::query_as(
@@ -487,7 +490,7 @@ pub(super) async fn credit(
             },
         };
         credited += i64::from(!rows.is_empty());
-        if credits::write(tx, &album.library_id, id, &rows).await? {
+        if credits::write(tx, &album.library_id, id, Some(release_id), &rows).await? {
             credits::announce(tx, library, row_uuid(id)?, now).await?;
         }
     }
@@ -525,7 +528,7 @@ pub(super) async fn take_back(
         .collect();
     let none: HashMap<String, Vec<CreditRow>> =
         credited.iter().map(|id| (id.clone(), Vec::new())).collect();
-    write_fills(tx, library_id, album_id, None, &given, &none).await
+    write_fills(tx, library_id, album_id, None, &given, None, &none).await
 }
 
 async fn write_fills(
@@ -534,6 +537,7 @@ async fn write_fills(
     album_id: &str,
     on_album: Option<&AlbumFallback>,
     on_tracks: &[(&str, Option<TrackFallback>)],
+    release: Option<&str>,
     credited: &HashMap<String, Vec<CreditRow>>,
 ) -> Result<(), sqlx::Error> {
     let now = now_ms();
@@ -546,7 +550,7 @@ async fn write_fills(
         // A track named in `credited` has exactly those credits from here on.
         // One whose year or genres moved is announced already.
         if let Some(rows) = credited.get(*track_id) {
-            if credits::write(tx, library_id, track_id, rows).await? && !filled {
+            if credits::write(tx, library_id, track_id, release, rows).await? && !filled {
                 credits::announce(tx, library, track, now).await?;
             }
         }

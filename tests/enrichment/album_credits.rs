@@ -489,3 +489,48 @@ async fn credits_alone_are_something_to_undo() {
     held.undo().await;
     assert!(held.credited("Lithium").await.is_empty());
 }
+
+/// A track whose file is away is not compared when its album is matched, so it
+/// keeps what it has. Of the same release that is right. Once the album is
+/// matched with another, those credits are the first release's: they go, and
+/// do not come back with the file as if the new match had given them.
+#[tokio::test]
+async fn a_track_that_is_away_keeps_no_credit_of_another_release() {
+    let held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    let polly = held.shelf.track("Polly").await;
+    let carried = "SELECT COUNT(*) FROM musicbrainz_track_credit c JOIN track t \
+                   ON t.id = c.track_id WHERE t.title = 'Polly'";
+    std::fs::remove_file(held.shelf.config.data_dir.join("crate/2.flac")).unwrap();
+    held.scan().await;
+
+    // Applied again to the same release, for the two tracks that are there:
+    // the one that is away keeps its credits, which are that release's.
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    assert_eq!(held.count(carried).await, 2);
+
+    // MusicBrainz no longer has that release, and has another of the record.
+    let mut other = credited_release(&[]);
+    other["id"] = serde_json::json!(mbid(2));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(other);
+    held.write("Lithium", &[("track", "5")]);
+    held.scan().await;
+    held.accept().await;
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().id, mbid(2));
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(held.count(carried).await, 0);
+
+    // Back, the track reads as credited by nobody until a pass has looked.
+    held.write("Polly", &[]);
+    held.scan().await;
+    let back = held
+        .shelf
+        .state
+        .services
+        .track_musicbrainz_credits(held.shelf.owner, polly)
+        .await
+        .unwrap();
+    assert!(back.is_empty());
+}

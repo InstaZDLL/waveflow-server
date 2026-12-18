@@ -445,7 +445,7 @@ the cost is one lookup more every thirty days.
 | `musicbrainz_track_match` | `track_id` | the recording paired with the track, and the pairing's score |
 | `musicbrainz_album_fill` | `album_id` | the fallback year, original release date and cover hash, each with whether it is the value in the catalogue |
 | `musicbrainz_track_fill` | `track_id` | the fallback year and genres, each with whether it is the value in the catalogue |
-| `musicbrainz_track_credit` | `(track_id, role, position)` | the credits, as names. `position` counts across the roles of a track, so the order MusicBrainz lists them in is the order they are read back in |
+| `musicbrainz_track_credit` | `(track_id, role, position)` | the credits, as names. `position` counts across the roles of a track, so the order MusicBrainz lists them in is the order they are read back in. Each row names the release it was read from, so that a track whose file was away while its album was matched with another keeps none of the first one's |
 | `musicbrainz_artist_decision` | `artist_id` | state (`pending`, `accepted`, `rejected`), the artist identifier and the facts shown: kind, area, active years, disambiguation, genres |
 
 **Identity does not move.** Album and artist ids are derived from tags

@@ -13,6 +13,14 @@
 ALTER TABLE musicbrainz_album_decision
     ADD COLUMN credits_settled INTEGER NOT NULL DEFAULT 0 CHECK (credits_settled IN (0, 1));
 
+-- The release a track's credits were read from. The table has had none since
+-- it was laid down, so no row is without it. A track whose file is away is
+-- not compared when its album is matched with another release, and keeps what
+-- it has: this is what says those credits are another release's, so that they
+-- are dropped and do not come back with the file as the new match's.
+ALTER TABLE musicbrainz_track_credit
+    ADD COLUMN release_id TEXT CHECK (release_id IS NULL OR length(release_id) = 36);
+
 -- On how many of the album's tracks the release credits somebody, as it was
 -- when the server last read it for them: what the review says a match gives.
 -- NULL until then, which says nothing either way.

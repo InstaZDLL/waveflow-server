@@ -100,8 +100,10 @@ async fn stored(
         .collect())
 }
 
-/// Makes a track's credits exactly `credits`, an empty list taking them away.
-/// Says whether anything changed.
+/// Makes a track's credits exactly `credits`, read from `release`, an empty
+/// list taking them away. Says whether what a member reads of them changed:
+/// the same credits said again by another release are theirs from then on,
+/// and read as they did.
 ///
 /// `position` counts across the roles, so the order MusicBrainz lists them in
 /// is the order they are read back in.
@@ -109,9 +111,18 @@ pub(super) async fn write(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: &str,
     track_id: &str,
+    release: Option<&str>,
     credits: &[CreditRow],
 ) -> Result<bool, sqlx::Error> {
     if stored(tx, track_id).await? == credits {
+        sqlx::query(
+            "UPDATE musicbrainz_track_credit SET release_id = ?1 \
+             WHERE track_id = ?2 AND release_id IS NOT ?1",
+        )
+        .bind(release)
+        .bind(track_id)
+        .execute(&mut **tx)
+        .await?;
         return Ok(false);
     }
     sqlx::query("DELETE FROM musicbrainz_track_credit WHERE track_id = ?")
@@ -121,8 +132,8 @@ pub(super) async fn write(
     for (position, credit) in credits.iter().enumerate() {
         sqlx::query(
             "INSERT INTO musicbrainz_track_credit \
-               (track_id, library_id, role, position, name, detail, artist_mbid) \
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+               (track_id, library_id, role, position, name, detail, artist_mbid, release_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(track_id)
         .bind(library_id)
@@ -131,6 +142,7 @@ pub(super) async fn write(
         .bind(&credit.name)
         .bind(&credit.detail)
         .bind(&credit.artist_mbid)
+        .bind(release)
         .execute(&mut **tx)
         .await?;
     }
@@ -183,6 +195,27 @@ pub(super) async fn credited_tracks(
     .bind(album_id)
     .fetch_all(&mut **tx)
     .await
+}
+
+/// Drops the credits the album's away tracks hold from another release than
+/// `release`. A track whose file is away is not compared, so it keeps what it
+/// has, which is right only while it is this release's: come back, it would
+/// read as credited by a match that never looked at it. Nothing is announced
+/// of a track that is not there.
+pub(super) async fn drop_those_of_other_releases(
+    tx: &mut Transaction<'_, Sqlite>,
+    album_id: &str,
+    release: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM musicbrainz_track_credit WHERE release_id IS NOT ?1 AND track_id IN \
+           (SELECT id FROM track WHERE album_id = ?2 AND is_available = 0)",
+    )
+    .bind(release)
+    .bind(album_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Says the album's credits are as its release gives them, so no pass reads
@@ -245,7 +278,7 @@ impl DomainServices {
         if !unmoved {
             return Ok(Turn::Dropped);
         }
-        record::credit(&mut tx, album, release.as_ref())
+        record::credit(&mut tx, album, release_id, release.as_ref())
             .await
             .map_err(TurnError::Unwritten)?;
         tx.commit().await.map_err(TurnError::Unwritten)?;
