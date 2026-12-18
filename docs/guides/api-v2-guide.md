@@ -1916,7 +1916,9 @@ the files leave empty once a match is accepted: the genres of the tracks, the
 year of the album and of the tracks, and the album's `original_release_date`.
 It also gives each track the credits of the recording it was paired with, which
 `GET /api/v2/tracks/{track_id}` answers as `musicbrainz_credits`
-([below](#a-tracks-credits)).
+([below](#a-tracks-credits)). An album's `release` says on how many of its tracks
+it credits somebody, as `credited_tracks`: `null` for an album compared before
+the server kept credits, which says nothing either way.
 These routes are for a library's owner and managers; anyone else is answered
 **404**, an administrator who is not one of them included.
 

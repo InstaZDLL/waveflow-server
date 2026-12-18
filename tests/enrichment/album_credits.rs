@@ -134,6 +134,9 @@ async fn accepting_credits_the_tracks_and_undoing_takes_the_credits_back() {
     // Found, and not applied: nothing is given before someone says so.
     assert_eq!(held.state().await, AlbumDecisionState::Confident);
     assert!(held.credited("Lithium").await.is_empty());
+    // What the review says the match would give: somebody on each track.
+    let found = held.shelf.decision(held.library, "Nevermind").await.release;
+    assert_eq!(found.unwrap().credited_tracks, Some(3));
     held.announced().await;
 
     held.accept().await;
@@ -434,6 +437,14 @@ async fn a_recording_merged_since_is_credited_as_what_it_became() {
     .await
     .unwrap();
     assert_eq!(paired, [mbid(1500), mbid(9999), mbid(1502)]);
+    let score: f64 = sqlx::query_scalar(
+        "SELECT m.score FROM musicbrainz_track_match m WHERE m.recording_id = ?",
+    )
+    .bind(mbid(9999))
+    .fetch_one(held.shelf.state.db.pool())
+    .await
+    .unwrap();
+    assert!(score > 0.5 && score <= 1.0, "{score}");
 }
 
 /// An album that was given credits and nothing else still carries something

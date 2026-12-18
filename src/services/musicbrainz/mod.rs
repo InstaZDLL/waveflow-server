@@ -195,6 +195,10 @@ pub struct EnrichmentRelease {
     pub original_release_date: Option<String>,
     /// The genres a match fills, at most three.
     pub genres: Vec<String>,
+    /// On how many of the album's tracks this release credits somebody, as
+    /// it was when the album was last compared. `null` when that was before
+    /// the server kept credits: it then says nothing either way.
+    pub credited_tracks: Option<i64>,
 }
 
 /// The engine's own state, shared by every clone of [`DomainServices`].

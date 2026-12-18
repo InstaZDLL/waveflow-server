@@ -220,8 +220,8 @@ pub(super) async fn record(
            (album_id, library_id, state, signature, release_id, release_group_id, score, \
             release_title, release_credit, release_track_count, release_date, release_country, \
             original_release_date, release_genres_json, named_by_files, pending_reason, \
-            compared_at, updated_at, decided_by, decided_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+            compared_at, updated_at, decided_by, decided_at, release_credited_tracks) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (album_id) DO UPDATE SET state = excluded.state, \
            signature = excluded.signature, release_id = excluded.release_id, \
            release_group_id = excluded.release_group_id, score = excluded.score, \
@@ -233,6 +233,7 @@ pub(super) async fn record(
            named_by_files = excluded.named_by_files, \
            pending_reason = excluded.pending_reason, cover_state = NULL, \
            credits_settled = 0, \
+           release_credited_tracks = excluded.release_credited_tracks, \
            compared_at = excluded.compared_at, decided_by = excluded.decided_by, \
            decided_at = excluded.decided_at, accept_asked_by = NULL, accept_asked_at = NULL, \
            updated_at = excluded.updated_at",
@@ -261,6 +262,14 @@ pub(super) async fn record(
     .bind(now)
     .bind(&decided.by)
     .bind(decided.at)
+    .bind(found.map(|(resolution, _)| {
+        resolution
+            .tracks
+            .iter()
+            .filter(|pair| album.track_id(pair.track_id).is_some())
+            .filter(|pair| !credits::rows(&pair.credits).is_empty())
+            .count() as i64
+    }))
     .execute(&mut **tx)
     .await?;
     sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")
@@ -421,7 +430,9 @@ pub(super) async fn fill(
 /// MusicBrainz merges recordings, and the release then lists another
 /// identifier than the one the pair was recorded with. Such a track is
 /// credited with what it pairs with now, compared as the album was, and its
-/// pair is moved to that recording so the two never say different things.
+/// pair is moved to that recording: the credits are then those of the
+/// recording the pair names. One that pairs with nothing now is credited
+/// with nothing, and its pair is left as the decision recorded it.
 pub(super) async fn credit(
     tx: &mut Transaction<'_, Sqlite>,
     album: &Album,
@@ -439,6 +450,7 @@ pub(super) async fn credit(
     let given = credits::by_recording(release);
     // Compared again only if a recording is missing, which is rare.
     let mut afresh = None;
+    let mut credited = 0_i64;
     let now = now_ms();
     let library = row_uuid(&album.library_id)?;
     for id in &album.track_ids {
@@ -455,8 +467,8 @@ pub(super) async fn credit(
                         .iter()
                         .find(|pair| album.track_id(pair.track_id) == Some(id.as_str()))
                         .filter(|pair| is_mbid(&pair.recording_mbid));
-                    // The pair follows: whoever reads it sees the recording
-                    // these credits are of, and not one the release has lost.
+                    // The pair follows, so that it names the recording these
+                    // credits are of and not one the release has lost.
                     if let Some(pair) = now_pairs {
                         sqlx::query(
                             "UPDATE musicbrainz_track_match SET recording_id = ?, score = ? \
@@ -474,10 +486,19 @@ pub(super) async fn credit(
                 }
             },
         };
+        credited += i64::from(!rows.is_empty());
         if credits::write(tx, &album.library_id, id, &rows).await? {
             credits::announce(tx, library, row_uuid(id)?, now).await?;
         }
     }
+    // What the review says the release gives, now that it has been read.
+    sqlx::query(
+        "UPDATE musicbrainz_album_decision SET release_credited_tracks = ? WHERE album_id = ?",
+    )
+    .bind(credited)
+    .bind(&album.id)
+    .execute(&mut **tx)
+    .await?;
     credits::settled(tx, &album.id).await
 }
 

@@ -16,7 +16,8 @@ pub(super) fn decision_state(
 
 impl DomainServices {
     /// The credits MusicBrainz gave a track, in its order, for an account
-    /// that is a member of the track's library; none for any other.
+    /// that is a member of the track's library; none for any other, and none
+    /// of a track whose file is away, as nothing else of it is read.
     ///
     /// They are read whatever the switch or the library's enrolment say now:
     /// what a match gave stays until someone takes it back (decision 6).
@@ -27,7 +28,8 @@ impl DomainServices {
     ) -> Result<Vec<MusicBrainzCredit>, ServiceError> {
         let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
             "SELECT c.role, c.name, c.detail, c.artist_mbid FROM musicbrainz_track_credit c \
-             JOIN library_member m ON m.library_id = c.library_id \
+             JOIN track t ON t.id = c.track_id AND t.is_available = 1 \
+             JOIN library_member m ON m.library_id = t.library_id \
              WHERE m.user_id = ? AND c.track_id = ? ORDER BY c.position",
         )
         .bind(user_id.to_string())
@@ -318,6 +320,7 @@ fn enriched_album_from_row(
                 .transpose()
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?
                 .unwrap_or_default(),
+            credited_tracks: row.try_get("release_credited_tracks")?,
         }),
     };
     Ok(EnrichmentAlbum {

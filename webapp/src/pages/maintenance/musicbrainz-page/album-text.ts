@@ -64,10 +64,11 @@ function actsIn(album: EnrichmentAlbum): EnrichmentAct[] {
  * What the release gives to the fields the files leave empty, of those the
  * operator lets a match fill.
  *
- * `credits` is how to say that it gives the tracks their credits too. The
- * release as the review reads it does not list them, so they are named and
- * not counted; without the word, a match that gives credits and nothing else
- * would read as one that gives nothing.
+ * `credits` is how to say that it credits somebody on the album's tracks,
+ * which is said only of a release the server found to: one that credits
+ * nobody, and one compared before credits were kept, give none to name.
+ * Without the word, a match that gives credits and nothing else would read as
+ * one that gives nothing.
  */
 export function wouldFill(
   release: EnrichmentRelease,
@@ -79,7 +80,9 @@ export function wouldFill(
     facts.push(release.original_release_date);
   }
   if (fields.includes("genres")) facts.push(...release.genres);
-  if (credits && fields.includes("credits")) facts.push(credits);
+  if (credits && fields.includes("credits") && release.credited_tracks) {
+    facts.push(credits);
+  }
   return facts;
 }
 

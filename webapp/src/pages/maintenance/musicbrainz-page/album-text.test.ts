@@ -87,21 +87,31 @@ describe("what a release gives", () => {
     expect(wouldFill(release, all)).toEqual(["1991-09-24", "Grunge", "Rock"]);
     expect(wouldFill(release, ["genres"])).toEqual(["Grunge", "Rock"]);
     expect(wouldFill(release, ["dates"])).toEqual(["1991-09-24"]);
-    // Credits are named, since the release as it is read does not list them:
-    // a match that gives them alone must not read as one that gives nothing.
-    expect(wouldFill(release, ["credits"], "track credits")).toEqual([
+    // Credits are named only of a release that credits somebody: one that
+    // credits nobody, or was read before credits were kept, gives none.
+    const credited = { ...release, credited_tracks: 3 };
+    expect(wouldFill(credited, ["credits"], "track credits")).toEqual([
       "track credits",
     ]);
-    expect(wouldFill(release, all, "track credits")).toEqual([
+    expect(wouldFill(credited, all, "track credits")).toEqual([
       "1991-09-24",
       "Grunge",
       "Rock",
       "track credits",
     ]);
-    expect(wouldFill(release, ["genres"], "track credits")).toEqual([
+    expect(wouldFill(credited, ["genres"], "track credits")).toEqual([
       "Grunge",
       "Rock",
     ]);
+    for (const none of [0, null, undefined]) {
+      expect(
+        wouldFill(
+          { ...release, credited_tracks: none },
+          ["credits"],
+          "track credits",
+        ),
+      ).toEqual([]);
+    }
     expect(
       wouldFill({ ...release, original_release_date: null, genres: [] }, all),
     ).toEqual([]);

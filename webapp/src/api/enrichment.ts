@@ -54,6 +54,11 @@ export type EnrichmentRelease = {
   country: string | null;
   original_release_date: string | null;
   genres: string[];
+  /**
+   * On how many of the album's tracks the release credits somebody. `null`
+   * for an album compared before the server kept credits.
+   */
+  credited_tracks?: number | null;
 };
 
 export type EnrichmentAlbum = {
