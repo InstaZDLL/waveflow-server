@@ -172,6 +172,13 @@ guide the routes.
   an expiry whatever asked for it, so an administrator signed in with an
   expiring token could name their own account there and get one that never
   expired. It is bounded by the caller now, as `POST /api/v2/api-tokens` was.
+- **The smart playlist routes ask who is calling before they read the body.**
+  `POST /api/v2/smart-playlists`, `POST /api/v2/smart-playlists/preview` and
+  `PATCH /api/v2/smart-playlists/{playlist_id}` parsed the JSON they were
+  sent, `rules` included, before they looked at the session, so a caller with
+  none reached the parser on the way to its 401, and was answered 400, 413,
+  415 or 422 when the body could not be read. They answer it 401 now, whatever
+  it sent. A caller with a session is answered as before.
 
 ### Added
 
