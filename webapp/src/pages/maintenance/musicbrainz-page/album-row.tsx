@@ -36,8 +36,18 @@ export function AlbumRow({
     : undefined;
   // Applied to an album whose files left nothing out, a match gave nothing.
   const gave = album.state !== "applied" || album.filled;
+  // Of an applied album, the credits its tracks carry; of one that waits,
+  // those its release has for them. They are not the same thing: an album
+  // applied before credits were kept is given them by a later pass, and a
+  // release may be gone by then.
+  const credits =
+    album.state === "applied"
+      ? album.credited
+      : Boolean(release?.credited_tracks);
   const fills =
-    release && gave ? wouldFill(release, fields, t("mb.credits")) : [];
+    release && gave
+      ? wouldFill(release, fields, credits ? t("mb.credits") : undefined)
+      : [];
   const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     maximumFractionDigits: 0,

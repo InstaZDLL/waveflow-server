@@ -76,6 +76,8 @@ export type EnrichmentAlbum = {
   release: EnrichmentRelease | null;
   /** Whether something a match filled can be taken back. */
   filled: boolean;
+  /** Whether a track of the album carries a credit a match gave it. */
+  credited?: boolean;
   accepting: boolean;
   decided_at: number | null;
   compared_at: number;

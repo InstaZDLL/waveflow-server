@@ -240,6 +240,11 @@ async fn an_album_applied_without_credits_is_given_them_later() {
     for title in TITLES {
         assert!(held.credited(title).await.is_empty(), "{title}");
     }
+    // The review tells the two apart: the release has credits for the three
+    // tracks, and the album carries none of them yet.
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert!(!album.credited);
+    assert_eq!(album.release.unwrap().credited_tracks, Some(3));
     held.shelf.catalogue.asked();
     assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
     assert!(held.shelf.catalogue.asked().is_empty());
@@ -261,6 +266,12 @@ async fn an_album_applied_without_credits_is_given_them_later() {
     assert_eq!(held.credited("Polly").await, without());
     assert_eq!(held.announced().await, tracks());
     assert_eq!(held.standing().await, standing);
+    assert!(
+        held.shelf
+            .decision(held.library, "Nevermind")
+            .await
+            .credited
+    );
 
     // Once: the next pass has nothing to ask.
     assert_eq!(held.shelf.pass().await, EnrichmentPass::default());

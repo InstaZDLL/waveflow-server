@@ -263,7 +263,9 @@ pub(super) async fn enrichment_albums_in(
                  OR EXISTS (SELECT 1 FROM musicbrainz_track_fill f JOIN track t \
                    ON t.id = f.track_id WHERE t.album_id = al.id) \
                  OR EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
-                   ON t.id = c.track_id WHERE t.album_id = al.id)) AS filled \
+                   ON t.id = c.track_id WHERE t.album_id = al.id)) AS filled, \
+               EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
+                 ON t.id = c.track_id WHERE t.album_id = al.id) AS credited \
              FROM musicbrainz_album_decision d JOIN album al ON al.id = d.album_id \
              LEFT JOIN artist ar ON ar.id = al.album_artist_id \
              WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \
@@ -338,6 +340,7 @@ fn enriched_album_from_row(
         named_by_files: row.try_get("named_by_files")?,
         release,
         filled: row.try_get("filled")?,
+        credited: row.try_get("credited")?,
         accepting: row
             .try_get::<Option<String>, _>("accept_asked_by")?
             .is_some(),

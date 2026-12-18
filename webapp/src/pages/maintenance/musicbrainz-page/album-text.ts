@@ -65,10 +65,10 @@ function actsIn(album: EnrichmentAlbum): EnrichmentAct[] {
  * operator lets a match fill.
  *
  * `credits` is how to say that it credits somebody on the album's tracks,
- * which is said only of a release the server found to: one that credits
- * nobody, and one compared before credits were kept, give none to name.
- * Without the word, a match that gives credits and nothing else would read as
- * one that gives nothing.
+ * and is passed only when it does: the caller knows whether the tracks carry
+ * credits, or whether the release has some for them. Without the word, a
+ * match that gives credits and nothing else would read as one that gives
+ * nothing.
  */
 export function wouldFill(
   release: EnrichmentRelease,
@@ -80,9 +80,7 @@ export function wouldFill(
     facts.push(release.original_release_date);
   }
   if (fields.includes("genres")) facts.push(...release.genres);
-  if (credits && fields.includes("credits") && release.credited_tracks) {
-    facts.push(credits);
-  }
+  if (credits && fields.includes("credits")) facts.push(credits);
   return facts;
 }
 
