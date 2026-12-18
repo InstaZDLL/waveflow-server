@@ -289,6 +289,47 @@ impl Database {
         Ok(result == "ok")
     }
 
+    /// Writes the database at `source` into `destination` as one file.
+    ///
+    /// Not a copy of the file: a database a server was killed on has its last
+    /// writes in the `-wal` beside it, and the file alone is that database
+    /// less those writes. `VACUUM INTO` reads through the log, as every
+    /// reader does, and what it writes needs none. The source is opened read
+    /// only: its database and its log are left as they were, and SQLite may
+    /// leave a `-shm` index beside them. On Unix the copy takes the source's
+    /// mode.
+    pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
+        let destination = destination
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("the data directory's path is not valid UTF-8"))?;
+        let options = SqliteConnectOptions::new()
+            .filename(source)
+            .read_only(true)
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?;
+        let copied = sqlx::query("VACUUM INTO ?")
+            .bind(destination)
+            .execute(&pool)
+            .await;
+        pool.close().await;
+        copied.map_err(|error| anyhow::anyhow!("copying the SQLite database failed: {error}"))?;
+        // SQLite created the file under the umask. A copy of the file would
+        // have carried the source's mode, and a database kept from other
+        // accounts must not come back readable by them. Unix only: what
+        // Windows would carry over is the read-only attribute, and a database
+        // the server cannot write is no restore.
+        #[cfg(unix)]
+        tokio::fs::set_permissions(
+            destination,
+            tokio::fs::metadata(source).await?.permissions(),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Opens the database for an offline operation, refusing to share it.
     ///
     /// `locking_mode=EXCLUSIVE` followed at once by `BEGIN EXCLUSIVE` is the

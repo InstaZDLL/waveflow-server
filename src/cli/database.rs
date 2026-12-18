@@ -3,6 +3,7 @@
 
 use super::{BackupArgs, RestoreArgs};
 use crate::{auth::security, storage::database::Database, AppState};
+use std::path::{Path, PathBuf};
 
 pub(super) async fn backup(state: &AppState, args: BackupArgs) -> anyhow::Result<()> {
     if args.output.exists() {
@@ -42,7 +43,9 @@ pub async fn restore(config: &crate::Config, args: RestoreArgs) -> anyhow::Resul
     let suffix = uuid::Uuid::new_v4();
     let staged_db = config.data_dir.join(format!(".restore-{suffix}.db"));
     let staged_key = config.data_dir.join(format!(".restore-{suffix}.key"));
-    tokio::fs::copy(&source_db, &staged_db).await?;
+    // Through SQLite and not as a file: a bundle that is a database set aside
+    // by an earlier restore may have its last writes in a log beside it.
+    Database::copy_file(&source_db, &staged_db).await?;
     tokio::fs::copy(&source_key, &staged_key).await?;
     if !Database::check_file(&staged_db).await? {
         anyhow::bail!("staged SQLite restore failed integrity check");
@@ -55,6 +58,16 @@ pub async fn restore(config: &crate::Config, args: RestoreArgs) -> anyhow::Resul
     if config.database_path.exists() {
         tokio::fs::rename(&config.database_path, recovery.join("waveflow.db")).await?;
     }
+    // The log goes with the database it was written for, whether or not that
+    // database was there to move. Nothing in a log names its database, and
+    // SQLite replays the one it finds beside a file it opens: left here, the
+    // previous database's last writes would land in the restored one.
+    for suffix in ["-wal", "-shm"] {
+        let left = sibling(&config.database_path, suffix);
+        if left.exists() {
+            tokio::fs::rename(&left, recovery.join(format!("waveflow.db{suffix}"))).await?;
+        }
+    }
     if config.instance_key_path.exists() {
         tokio::fs::rename(&config.instance_key_path, recovery.join("instance.key")).await?;
     }
@@ -65,4 +78,11 @@ pub async fn restore(config: &crate::Config, args: RestoreArgs) -> anyhow::Resul
         recovery.display()
     );
     Ok(())
+}
+
+/// The file SQLite keeps beside `database` under `suffix`.
+fn sibling(database: &Path, suffix: &str) -> PathBuf {
+    let mut name = database.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    database.with_file_name(name)
 }
