@@ -883,13 +883,13 @@ async fn a_library_condition_matches_whatever_spelling_the_id_was_sent_in() {
     }
 }
 
-/// One request with the body and content type the case names, and its status.
+/// One request with the body and content type the case names, and its answer.
 async fn raw(
     router: &axum::Router,
     (method, uri): &(&str, String),
     token: Option<&str>,
     (body, content_type, _): &(String, Option<&str>, StatusCode),
-) -> StatusCode {
+) -> axum::response::Response {
     use tower::ServiceExt;
     let mut request = axum::http::Request::builder().method(*method).uri(uri);
     if let Some(token) = token {
@@ -899,7 +899,7 @@ async fn raw(
         request = request.header("content-type", *content_type);
     }
     let request = request.body(axum::body::Body::from(body.clone())).unwrap();
-    router.clone().oneshot(request).await.unwrap().status()
+    router.clone().oneshot(request).await.unwrap()
 }
 
 /// The three routes that take a body ask who is calling before they read it:
@@ -932,17 +932,18 @@ async fn a_body_is_read_only_once_the_caller_is_known() {
     ];
 
     // What each body answers a caller the server knows: axum's own refusals,
-    // and the 16 KiB every route of the API stops at.
+    // and the 16 KiB every route of the API stops at. None names `rules` in
+    // a way a route reads, so none gets as far as the allowlist.
     let json = Some("application/json");
     let bodies = [
         ("{\"rules\": ".to_owned(), json, StatusCode::BAD_REQUEST),
         (
-            "{\"rules\": 1, \"public\": \"yes\", \"name\": 2}".to_owned(),
+            "{\"public\": \"yes\", \"name\": 2}".to_owned(),
             json,
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
         (
-            "{\"rules\": {}}".to_owned(),
+            "{\"name\": \"Untyped\"}".to_owned(),
             None,
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
         ),
@@ -965,15 +966,17 @@ async fn a_body_is_read_only_once_the_caller_is_known() {
         .unwrap();
     for route in &routes {
         for body in &bodies {
-            let narrowed = raw(&router, route, Some(&reader), body).await;
+            let narrowed = raw(&router, route, Some(&reader), body).await.status();
             let read = route.1.ends_with("/preview").then_some(body.2);
             assert_eq!(narrowed, read.unwrap_or(StatusCode::FORBIDDEN), "{route:?}");
             for credential in [None, Some(stranger.as_str())] {
-                let status = raw(&router, route, credential, body).await;
+                let status = raw(&router, route, credential, body).await.status();
                 assert_eq!(status, StatusCode::UNAUTHORIZED, "{route:?} {credential:?}");
             }
-            let status = raw(&router, route, Some(&token), body).await;
-            assert_eq!(status, body.2, "{route:?}");
+            let answer = raw(&router, route, Some(&token), body).await;
+            assert_eq!(answer.status(), body.2, "{route:?}");
+            let text = body_text(answer).await;
+            assert!(!text.contains("invalid_rules"), "{route:?}: {text}");
         }
     }
 
