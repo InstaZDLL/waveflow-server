@@ -850,7 +850,8 @@ soundtrack out before storing it. The answer names what was stored:
 
 Placing and removing are writes: a credential limited to reading, such as an
 API token whose scopes name `read` alone, is answered `403` on both, whatever
-its account may do. Past that, a refusal is `404` when the track is missing,
+its account may do. That `403` carries no body, as no refusal of these routes
+does: there is no `code` to read. Past that, a refusal is `404` when the track is missing,
 the account may not place a
 canvas or the library takes none — the three are not told apart — `409` when
 the library's canvas quota is full, `413` over the size ceiling and `422` for a

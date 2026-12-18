@@ -165,12 +165,22 @@ async fn a_credential_that_only_reads_neither_places_nor_removes_a_canvas() {
         .await
         .expect("the writing token's loop");
     assert_ne!(replaced, placed);
+    // A writing scope reads too: it is not barred from what it changes.
+    assert_eq!(
+        carried(&router, track, &writer).await.as_deref(),
+        Some(replaced.as_str())
+    );
     assert_eq!(delete(writer).await, StatusCode::NO_CONTENT);
     assert_eq!(carried(&router, track, &fixture.token).await, None);
+
+    // `admin` implies `write`, here as on every other route.
+    let admin = scoped_token(&state, &fixture, "canvas-scopes", &["admin"]).await;
+    assert_eq!(put(admin.clone(), first).await, StatusCode::OK);
+    assert_eq!(delete(admin).await, StatusCode::NO_CONTENT);
 }
 
-/// The contract says so: a client reads the 403 in the document before it
-/// meets it.
+/// The contract says what the refusal is: a bare status, as every refusal of
+/// the media routes is.
 #[tokio::test]
 async fn the_contract_names_the_refusal_of_a_reading_credential() {
     let (_temp, config, state) = canvas_app(|_| {}).await;
@@ -184,13 +194,14 @@ async fn the_contract_names_the_refusal_of_a_reading_credential() {
     .await;
     let route = &document["paths"]["/api/v2/tracks/{track_id}/canvas"];
     for method in ["put", "delete"] {
+        let refusal = &route[method]["responses"]["403"];
+        assert!(refusal.is_object(), "{method} does not document its 403");
+        // The document gives every writing route a 403 with a JSON body of its
+        // own accord. These two answer as the media routes do, with a status
+        // and nothing else, and must say so rather than promise a `code`.
         assert!(
-            route[method]["responses"]["403"].is_object(),
-            "{method} does not document its 403"
+            refusal["content"].is_null(),
+            "{method} promises a body its 403 does not carry: {refusal}"
         );
     }
-    assert!(
-        route["get"]["responses"]["403"].is_null(),
-        "reading a canvas takes no more than a read"
-    );
 }

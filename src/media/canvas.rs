@@ -154,7 +154,7 @@ pub async fn canvas_for_track(
     responses(
         (status = 200, body = CanvasResponse),
         (status = 401),
-        (status = 403, description = "The credential may read and not write"),
+        (status = 403, description = "The credential may read and not write. No body."),
         (status = 404),
         (status = 409, description = "The library's canvas quota is full"),
         (status = 413),
@@ -192,7 +192,7 @@ pub async fn put_canvas(
     responses(
         (status = 204),
         (status = 401),
-        (status = 403, description = "The credential may read and not write"),
+        (status = 403, description = "The credential may read and not write. No body."),
         (status = 404)
     )
 )]

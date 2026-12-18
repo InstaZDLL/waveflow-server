@@ -34,8 +34,8 @@ moved past it; a write that names none is what it was.
 
 **Two routes refuse a credential they let through.**
 `PUT` and `DELETE /api/v2/tracks/{track_id}/canvas` answer `403` to a
-credential that may only read. A session and a token that writes are answered
-as before.
+credential that may only read, with no body. A credential that writes, an
+unrestricted session included, is answered as before.
 
 **One code is new on three routes.** `POST /api/v2/scrobbles`,
 `GET /api/v2/tracks/{track_id}` and `GET /api/v2/tracks/{track_id}/lyrics`
@@ -151,7 +151,8 @@ guide the routes.
   for no more than a read, so an API token limited to reading replaced and
   deleted the loops of the tracks its account manages. Both now answer `403`
   to such a token, before the body is read. The account's own rights are
-  unchanged: a session, and a token that writes, do what they did.
+  unchanged: an unrestricted session, and a token that writes, do what they
+  did. A session paired through a reading token is limited as that token is.
 - **A session an expiring API token authorized expires with it.** An API
   token with a deadline could pair a device through the native consent, and
   the session that came of it refreshed on its own deadlines: it outlived the
