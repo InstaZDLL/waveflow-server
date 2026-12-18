@@ -181,6 +181,9 @@ pub struct StreamQuery {
 #[derive(Debug)]
 pub enum MediaError {
     Unauthorized,
+    /// The caller is known and its credential may not do this: a token
+    /// limited to reading, on a route that writes.
+    Forbidden,
     NotFound,
     InvalidRequest,
     /// The range could not be honoured. The length is `None` when the
@@ -269,6 +272,7 @@ impl IntoResponse for MediaError {
     fn into_response(self) -> Response {
         match self {
             Self::Unauthorized => StatusCode::UNAUTHORIZED.into_response(),
+            Self::Forbidden => StatusCode::FORBIDDEN.into_response(),
             Self::NotFound => StatusCode::NOT_FOUND.into_response(),
             Self::InvalidRequest => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
             Self::Conflict => StatusCode::CONFLICT.into_response(),
@@ -390,31 +394,49 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// The caller of a media route that takes a body, resolved before the body is
-/// read: [`bearer_principal`] as an extractor of the request's head, refusing
-/// as these routes refuse, with a [`MediaError`]. See `crate::api::Caller`.
+/// The caller of a media route that writes, resolved from the request's head
+/// before any body is read, and refusing as these routes refuse, with a
+/// [`MediaError`]. See `crate::api::Caller`, whose levels it takes.
+///
+/// The level is named in the signature, `MediaCaller<Writes>`, because the
+/// one place it was left to a function's default is how placing and removing
+/// a canvas came to ask for no more than a read: [`bearer_principal`] is the
+/// door of the reads here, and both mutations went through it.
 #[derive(Debug)]
-pub struct MediaCaller(pub crate::auth::authentication::AuthUser);
+pub struct MediaCaller<L> {
+    pub user: crate::auth::authentication::AuthUser,
+    level: std::marker::PhantomData<L>,
+}
 
-impl axum::extract::FromRequestParts<AppState> for MediaCaller {
+impl<L: crate::api::Level> axum::extract::FromRequestParts<AppState> for MediaCaller<L> {
     type Rejection = MediaError;
 
     async fn from_request_parts(
         parts: &mut axum::http::request::Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        bearer_principal(state, &parts.headers).await.map(Self)
+        let user = crate::api::authenticated(state, &parts.headers, L::ACCESS)
+            .await
+            .map_err(|error| match error {
+                // Known, and not allowed this much: saying 401 would send a
+                // client to sign in again with the credential it already has.
+                crate::api::ApiError::Forbidden => MediaError::Forbidden,
+                _ => MediaError::Unauthorized,
+            })?;
+        Ok(Self {
+            user,
+            level: std::marker::PhantomData,
+        })
     }
 }
 
 /// Resolves a Bearer caller for the media routes through the same door as
 /// every other route.
 ///
-/// These three used to extract the header and call the authenticator
-/// themselves, which meant they were outside the one place scopes are
-/// checked. They are reads, so today the check grants what it already
-/// granted; the point is that a mutation added here cannot quietly skip it,
-/// which is exactly how the scope list came to be stored and never read.
+/// These used to extract the header and call the authenticator themselves,
+/// which meant they were outside the one place scopes are checked. This asks
+/// for a read and no more, so it is the door of the reads only: a route that
+/// writes names [`MediaCaller`] with its level instead.
 ///
 /// `/api/v2/stream/{ticket}` is deliberately not routed through this: its
 /// credential is the sealed ticket in the path, because `<audio src>` cannot

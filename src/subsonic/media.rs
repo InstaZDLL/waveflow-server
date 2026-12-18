@@ -114,7 +114,12 @@ pub(super) async fn media_response(
             }
             Ok(response)
         }
-        Err(MediaError::NotFound | MediaError::Unauthorized) => Err(not_found()),
+        // `Forbidden` is a credential's scope, refused before a media route's
+        // handler runs; `serve` never returns it. Blurred like the other two,
+        // so that if it ever did, nothing would be confirmed.
+        Err(MediaError::NotFound | MediaError::Unauthorized | MediaError::Forbidden) => {
+            Err(not_found())
+        }
         Err(MediaError::InvalidRequest) => Err(invalid("Invalid media parameters")),
         Err(error @ (MediaError::RangeNotSatisfiable(_) | MediaError::Busy)) => {
             Ok(error.into_response())
