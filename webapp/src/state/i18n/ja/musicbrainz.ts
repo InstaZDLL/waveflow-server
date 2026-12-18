@@ -6,7 +6,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
     "ファイルに含まれていないジャンルと最初の発売日を、各アルバムに対応するリリースから補います。ファイルが変更されることはなく、タグが常に優先されます。",
   "mb.givesCredits":
-    "一致したアルバムのトラックには MusicBrainz にあるクレジットも付き、プロパティに表示されます。",
+    "リリースの曲と対応付けられたトラックには MusicBrainz にあるクレジットも付き、プロパティに表示されます。",
   "mb.notYours":
     "補う内容を決められるのは、このライブラリの所有者と管理者だけです。",
   "mb.enrol": "このライブラリを MusicBrainz と照合する",

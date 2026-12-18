@@ -6,7 +6,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
     "I generi e le date originali che mancano nei tuoi file, presi dalla pubblicazione che corrisponde a ogni album. I tuoi file non vengono mai modificati e un tag prevale sempre.",
   "mb.givesCredits":
-    "I brani di un album abbinato ricevono inoltre i crediti che MusicBrainz conosce, mostrati nelle loro proprietà.",
+    "I brani che una corrispondenza abbina alla pubblicazione ricevono inoltre i crediti che MusicBrainz conosce, mostrati nelle loro proprietà.",
   "mb.notYours":
     "Solo un proprietario o un gestore di questa libreria decide che cosa viene completato.",
   "mb.enrol": "Confronta questa libreria con MusicBrainz",

@@ -6,7 +6,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
     "從與每張專輯相符的發行版本中，補充檔案裡缺少的類型和最初發行日期。您的檔案絕不會被修改，標籤一律優先。",
   "mb.givesCredits":
-    "已比對專輯的曲目還會取得 MusicBrainz 中的製作人員資訊，顯示在其屬性中。",
+    "與發行版本中的曲目配對的曲目還會取得 MusicBrainz 中的製作人員資訊，顯示在其屬性中。",
   "mb.notYours": "只有此音樂庫的擁有者或管理者才能決定補充哪些內容。",
   "mb.enrol": "將此音樂庫與 MusicBrainz 比對",
   "mb.enrolDetail":
