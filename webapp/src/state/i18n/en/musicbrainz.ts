@@ -1,7 +1,7 @@
 // Completing a library's albums from MusicBrainz (RFC-032).
 export const musicbrainz = {
   "mb.detail":
-    "The genres and original dates your files leave out, from the release each album matches. Your files are never changed, and a tag always wins.",
+    "The genres, original dates and credits your files leave out, from the release each album matches. Your files are never changed, and a tag always wins.",
   "mb.notYours":
     "Only an owner or a manager of this library decides what is completed.",
   "mb.enrol": "Compare this library with MusicBrainz",
@@ -10,7 +10,7 @@ export const musicbrainz = {
   "mb.unavailable":
     "Turned off on this server. An administrator allows it with WAVEFLOW_MUSICBRAINZ.",
   "mb.fillsNothing":
-    "This server fills neither genres nor dates: accepting an album changes nothing for now.",
+    "This server fills neither genres, dates nor credits: accepting an album changes nothing for now.",
   "mb.autoApply": "This server applies the sure matches on its own.",
   "mb.filters": "Matches",
   "mb.state.confident": "Sure",

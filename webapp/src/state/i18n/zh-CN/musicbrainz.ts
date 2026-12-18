@@ -4,14 +4,15 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
-    "从与每张专辑匹配的发行版本中，补充文件里缺少的流派和最初发行日期。您的文件绝不会被修改，标签始终优先。",
+    "从与每张专辑匹配的发行版本中，补充文件里缺少的流派、最初发行日期和制作人员。您的文件绝不会被修改，标签始终优先。",
   "mb.notYours": "只有此音乐库的所有者或管理者才能决定补充哪些内容。",
   "mb.enrol": "将此音乐库与 MusicBrainz 比对",
   "mb.enrolDetail":
     "每张专辑的标题和艺人会发送到 musicbrainz.org，每秒一个请求。不会发送任何关于您或您收听内容的信息。",
   "mb.unavailable":
     "此服务器已关闭该功能。管理员可通过 WAVEFLOW_MUSICBRAINZ 启用。",
-  "mb.fillsNothing": "此服务器不补充流派和日期：目前接受专辑不会改变任何内容。",
+  "mb.fillsNothing":
+    "此服务器不补充流派、日期和制作人员：目前接受专辑不会改变任何内容。",
   "mb.autoApply": "此服务器会自动应用确定的匹配。",
   "mb.filters": "匹配结果",
   "mb.state.confident": "确定",

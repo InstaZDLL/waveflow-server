@@ -4,7 +4,7 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
-    "Les genres et les dates d’origine absents de vos fichiers, pris dans la sortie qui correspond à chaque album. Vos fichiers ne sont jamais modifiés, et un tag l’emporte toujours.",
+    "Les genres, les dates d’origine et les crédits absents de vos fichiers, pris dans la sortie qui correspond à chaque album. Vos fichiers ne sont jamais modifiés, et un tag l’emporte toujours.",
   "mb.notYours":
     "Seul un propriétaire ou un gestionnaire de cette bibliothèque décide de ce qui est complété.",
   "mb.enrol": "Comparer cette bibliothèque à MusicBrainz",
@@ -13,7 +13,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "Désactivé sur ce serveur. Un administrateur l’autorise avec WAVEFLOW_MUSICBRAINZ.",
   "mb.fillsNothing":
-    "Ce serveur ne remplit ni les genres ni les dates : accepter un album ne change rien pour l’instant.",
+    "Ce serveur ne remplit ni les genres, ni les dates, ni les crédits : accepter un album ne change rien pour l’instant.",
   "mb.autoApply": "Ce serveur applique de lui-même les correspondances sûres.",
   "mb.filters": "Correspondances",
   "mb.state.confident": "Sûrs",

@@ -140,8 +140,9 @@ function Review({
   if (!status.data) return <Loading error={status.error} />;
   const now = status.data;
   const number = new Intl.NumberFormat(locale);
-  const willFill =
-    now.fields.includes("genres") || now.fields.includes("dates");
+  const willFill = ["genres", "dates", "credits"].some((field) =>
+    now.fields.includes(field),
+  );
 
   return (
     <>
