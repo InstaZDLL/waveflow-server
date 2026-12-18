@@ -10,6 +10,7 @@ use waveflow_core::enrichment::{extract::year_of, resolve::Resolution};
 use waveflow_core::metadata::musicbrainz::{is_mbid, Release};
 
 use super::album::Album;
+use super::credits::{self, CreditRow};
 use super::pass::Recorded;
 use super::*;
 use crate::storage::catalog::{
@@ -113,7 +114,9 @@ pub(super) async fn is_filled(
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM musicbrainz_album_fill WHERE album_id = ?1) \
            OR EXISTS (SELECT 1 FROM track t JOIN musicbrainz_track_fill f ON f.track_id = t.id \
-                      WHERE t.album_id = ?1)",
+                      WHERE t.album_id = ?1) \
+           OR EXISTS (SELECT 1 FROM track t JOIN musicbrainz_track_credit c \
+                      ON c.track_id = t.id WHERE t.album_id = ?1)",
     )
     .bind(album_id)
     .fetch_one(connection)
@@ -229,6 +232,7 @@ pub(super) async fn record(
            release_genres_json = excluded.release_genres_json, \
            named_by_files = excluded.named_by_files, \
            pending_reason = excluded.pending_reason, cover_state = NULL, \
+           credits_settled = 0, \
            compared_at = excluded.compared_at, decided_by = excluded.decided_by, \
            decided_at = excluded.decided_at, accept_asked_by = NULL, accept_asked_at = NULL, \
            updated_at = excluded.updated_at",
@@ -302,7 +306,8 @@ pub(super) fn whole_date(date: &str) -> Option<&str> {
 
 /// Fills what the album's files leave empty from the release it was matched
 /// with: its first date on the album, its year and its genres on the tracks
-/// that pair. A track there that no longer pairs loses what it was given.
+/// that pair, and their credits beside them. A track there that no longer
+/// pairs loses what it was given.
 pub(super) async fn fill(
     tx: &mut Transaction<'_, Sqlite>,
     album: &Album,
@@ -329,6 +334,21 @@ pub(super) async fn fill(
         .iter()
         .filter_map(|pair| album.track_id(pair.track_id))
         .collect();
+    // The credits of the tracks that were compared: those of the recording a
+    // track pairs with, and none for one that pairs with nothing. A track
+    // whose file is away was not compared and keeps what it has. With the
+    // field left out nothing is written, and nothing taken back either.
+    let mut credited: HashMap<String, Vec<CreditRow>> = HashMap::new();
+    if fields.credits {
+        for id in &album.track_ids {
+            credited.insert(id.clone(), Vec::new());
+        }
+        for pair in &resolution.tracks {
+            if let Some(id) = album.track_id(pair.track_id) {
+                credited.insert(id.to_owned(), credits::rows(&pair.credits));
+            }
+        }
+    }
     // A field the operator no longer lets a match fill is not filled; nor is
     // what it was given before taken away, of a track that pairs or of one that
     // does not: that is for someone to undo.
@@ -376,7 +396,51 @@ pub(super) async fn fill(
         }
         given.push((id.as_str(), Some(kept)));
     }
-    write_fills(tx, &album.library_id, &album.id, Some(&on_album), &given).await
+    write_fills(
+        tx,
+        &album.library_id,
+        &album.id,
+        Some(&on_album),
+        &given,
+        &credited,
+    )
+    .await?;
+    if fields.credits {
+        credits::settled(tx, &album.id).await?;
+    }
+    Ok(())
+}
+
+/// Gives the tracks of an applied album the credits `release` has for the
+/// recordings they were paired with, and says so on the decision, which is
+/// otherwise left as it is. A track that pairs with nothing has none, and
+/// neither has any when the release is gone.
+pub(super) async fn credit(
+    tx: &mut Transaction<'_, Sqlite>,
+    album: &Album,
+    release: Option<&Release>,
+) -> Result<(), sqlx::Error> {
+    let pairs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT track_id, recording_id FROM musicbrainz_track_match WHERE album_id = ?",
+    )
+    .bind(&album.id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let given = release.map(credits::by_recording).unwrap_or_default();
+    let now = now_ms();
+    let library = row_uuid(&album.library_id)?;
+    for id in &album.track_ids {
+        let rows = pairs
+            .iter()
+            .find(|(track, _)| track == id)
+            .and_then(|(_, recording)| given.get(recording.as_str()))
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if credits::write(tx, &album.library_id, id, rows).await? {
+            credits::announce(tx, library, row_uuid(id)?, now).await?;
+        }
+    }
+    credits::settled(tx, &album.id).await
 }
 
 /// Empties the columns that still show what a match filled of the album, and
@@ -393,8 +457,16 @@ pub(super) async fn take_back(
     .bind(album_id)
     .fetch_all(&mut **tx)
     .await?;
-    let given: Vec<_> = filled.iter().map(|id| (id.as_str(), None)).collect();
-    write_fills(tx, library_id, album_id, None, &given).await
+    // A track may carry credits and no fill: its files said everything else.
+    let credited = credits::credited_tracks(tx, album_id).await?;
+    let given: Vec<_> = filled
+        .iter()
+        .chain(credited.iter().filter(|id| !filled.contains(id)))
+        .map(|id| (id.as_str(), None))
+        .collect();
+    let none: HashMap<String, Vec<CreditRow>> =
+        credited.iter().map(|id| (id.clone(), Vec::new())).collect();
+    write_fills(tx, library_id, album_id, None, &given, &none).await
 }
 
 async fn write_fills(
@@ -403,13 +475,22 @@ async fn write_fills(
     album_id: &str,
     on_album: Option<&AlbumFallback>,
     on_tracks: &[(&str, Option<TrackFallback>)],
+    credited: &HashMap<String, Vec<CreditRow>>,
 ) -> Result<(), sqlx::Error> {
     let now = now_ms();
     let library = row_uuid(library_id)?;
     let mut moved = settle_album_fill(tx, library, album_id, on_album, now).await?;
     for (track_id, fallback) in on_tracks {
-        moved |=
-            settle_track_fill(tx, library, row_uuid(track_id)?, fallback.as_ref(), now).await?;
+        let track = row_uuid(track_id)?;
+        let filled = settle_track_fill(tx, library, track, fallback.as_ref(), now).await?;
+        moved |= filled;
+        // A track named in `credited` has exactly those credits from here on.
+        // One whose year or genres moved is announced already.
+        if let Some(rows) = credited.get(*track_id) {
+            if credits::write(tx, library_id, track_id, rows).await? && !filled {
+                credits::announce(tx, library, track, now).await?;
+            }
+        }
     }
     // The album too when only its tracks moved: its genres are theirs, and a
     // client that mirrors albums reads one again only when it is named.

@@ -15,6 +15,33 @@ pub(super) fn decision_state(
 }
 
 impl DomainServices {
+    /// The credits MusicBrainz gave a track, in its order. **The caller has
+    /// seen that the account reads the track**: this asks by its id alone.
+    ///
+    /// They are read whatever the switch or the library's enrolment say now:
+    /// what a match gave stays until someone takes it back (decision 6).
+    pub async fn track_musicbrainz_credits(
+        &self,
+        track_id: Uuid,
+    ) -> Result<Vec<MusicBrainzCredit>, ServiceError> {
+        let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT role, name, detail, artist_mbid FROM musicbrainz_track_credit \
+             WHERE track_id = ? ORDER BY position",
+        )
+        .bind(track_id.to_string())
+        .fetch_all(self.db.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(role, name, detail, artist_mbid)| MusicBrainzCredit {
+                role,
+                name,
+                detail: Some(detail).filter(|detail| !detail.is_empty()),
+                artist_mbid,
+            })
+            .collect())
+    }
+
     /// Where the enrichment stands for a library.
     pub async fn enrichment_status(
         &self,
@@ -229,7 +256,9 @@ pub(super) async fn enrichment_albums_in(
                  AS paired_tracks, \
                (EXISTS (SELECT 1 FROM musicbrainz_album_fill f WHERE f.album_id = al.id) \
                  OR EXISTS (SELECT 1 FROM musicbrainz_track_fill f JOIN track t \
-                   ON t.id = f.track_id WHERE t.album_id = al.id)) AS filled \
+                   ON t.id = f.track_id WHERE t.album_id = al.id) \
+                 OR EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
+                   ON t.id = c.track_id WHERE t.album_id = al.id)) AS filled \
              FROM musicbrainz_album_decision d JOIN album al ON al.id = d.album_id \
              LEFT JOIN artist ar ON ar.id = al.album_artist_id \
              WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \

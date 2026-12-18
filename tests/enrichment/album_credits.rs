@@ -1,0 +1,359 @@
+//! The credits a match gives a track (RFC-032 decision 6, step 5): names kept
+//! beside the catalogue, given with the match and taken back with it, and
+//! given late to an album that was applied before they were kept.
+
+use super::album_fills::{everything, Crate, TITLES};
+use super::album_fixtures::{mbid, release};
+use super::*;
+
+use waveflow_server::config::MusicBrainzFields;
+use waveflow_server::services::{AlbumDecisionState, EnrichmentPass, MusicBrainzCredit};
+
+/// A relationship of a recording, or of its work, to an artist.
+fn by(role: &str, name: &str, artist: u32, attributes: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "type": role,
+        "target-type": "artist",
+        "attributes": attributes,
+        "artist": {"id": mbid(artist), "name": name},
+    })
+}
+
+/// The release of the crate's files with who made it: every track written by
+/// Kurt Cobain and produced by Butch Vig, the first two with a drummer, and
+/// the last, which has none, with whatever `on_polly` adds.
+fn credited_release(on_polly: &[serde_json::Value]) -> serde_json::Value {
+    let mut found = release(1, "Nevermind", "Nirvana", &TITLES);
+    for (index, track) in found["media"][0]["tracks"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        track["length"] = serde_json::json!(100);
+        // The work comes after the producer here, and before it in what is
+        // kept: the writers of a song are read first.
+        let mut relations = vec![
+            by("producer", "Butch Vig", 7001, &[]),
+            serde_json::json!({
+                "type": "performance",
+                "target-type": "work",
+                "work": {
+                    "id": mbid(7100 + index as u32),
+                    "title": "the song",
+                    "relations": [by("composer", "Kurt Cobain", 7002, &[])],
+                },
+            }),
+        ];
+        if index < 2 {
+            relations.push(by("instrument", "Dave Grohl", 7003, &["drums (drum set)"]));
+        } else {
+            relations.extend(on_polly.iter().cloned());
+        }
+        track["recording"]["relations"] = serde_json::json!(relations);
+    }
+    found
+}
+
+fn credit(role: &str, name: &str, artist: u32, detail: Option<&str>) -> MusicBrainzCredit {
+    MusicBrainzCredit {
+        role: role.into(),
+        name: name.into(),
+        detail: detail.map(str::to_owned),
+        artist_mbid: Some(mbid(artist)),
+    }
+}
+
+fn with_a_drummer() -> Vec<MusicBrainzCredit> {
+    vec![
+        credit("composer", "Kurt Cobain", 7002, None),
+        credit("producer", "Butch Vig", 7001, None),
+        credit("instrument", "Dave Grohl", 7003, Some("drums (drum set)")),
+    ]
+}
+
+fn without() -> Vec<MusicBrainzCredit> {
+    with_a_drummer()[..2].to_vec()
+}
+
+fn tracks() -> Vec<(String, String)> {
+    everything()[1..].to_vec()
+}
+
+impl Crate {
+    /// A crate whose release credits people, filling `fields`.
+    async fn crediting(fields: MusicBrainzFields) -> Self {
+        let held = Self::filling(fields, false).await;
+        held.credits(&[]);
+        held
+    }
+
+    fn credits(&self, on_polly: &[serde_json::Value]) {
+        self.shelf.catalogue.forget();
+        self.shelf.catalogue.knows(credited_release(on_polly));
+    }
+
+    async fn credited(&self, title: &str) -> Vec<MusicBrainzCredit> {
+        let track = self.shelf.track(title).await;
+        self.shelf
+            .state
+            .services
+            .track_musicbrainz_credits(track)
+            .await
+            .unwrap()
+    }
+
+    /// Everything of the decision a catch-up must leave as it found it.
+    async fn standing(&self) -> (String, Option<String>, Option<i64>, i64, i64) {
+        sqlx::query_as(
+            "SELECT state, decided_by, decided_at, compared_at, updated_at \
+             FROM musicbrainz_album_decision",
+        )
+        .fetch_one(self.shelf.state.db.pool())
+        .await
+        .unwrap()
+    }
+
+    async fn count(&self, sql: &'static str) -> i64 {
+        sqlx::query_scalar(sql)
+            .fetch_one(self.shelf.state.db.pool())
+            .await
+            .unwrap()
+    }
+}
+
+/// Accepting gives each track the credits of the recording it pairs with, in
+/// the order they are read; undoing takes them back. Each track is announced
+/// once, for its year and genres and its credits together.
+#[tokio::test]
+async fn accepting_credits_the_tracks_and_undoing_takes_the_credits_back() {
+    let held = Crate::crediting(MusicBrainzFields::ALL).await;
+    let artists = held.count("SELECT COUNT(*) FROM artist").await;
+    let tagged = held.count("SELECT COUNT(*) FROM track_credit").await;
+    held.shelf.pass().await;
+    // Found, and not applied: nothing is given before someone says so.
+    assert_eq!(held.state().await, AlbumDecisionState::Confident);
+    assert!(held.credited("Lithium").await.is_empty());
+    held.announced().await;
+
+    held.accept().await;
+    assert_eq!(held.credited("In Bloom").await, with_a_drummer());
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(held.credited("Polly").await, without());
+    assert_eq!(held.announced().await, everything());
+    // Names, and nothing more: no artist of the library is made of one, and
+    // what the files credit is the scan's.
+    assert_eq!(held.count("SELECT COUNT(*) FROM artist").await, artists);
+    assert_eq!(
+        held.count("SELECT COUNT(*) FROM track_credit").await,
+        tagged
+    );
+    // Given, it is not asked for again.
+    held.shelf.catalogue.asked();
+    assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
+    assert!(held.shelf.catalogue.asked().is_empty());
+
+    held.undo().await;
+    for title in TITLES {
+        assert!(held.credited(title).await.is_empty(), "{title}");
+    }
+    assert_eq!(
+        held.count("SELECT COUNT(*) FROM musicbrainz_track_credit")
+            .await,
+        0
+    );
+    assert_eq!(held.announced().await, everything());
+}
+
+/// What Properties reads: the track's own route, the credits under their own
+/// name and the file's contributors beside them, as they were.
+#[tokio::test]
+async fn the_track_answers_its_credits_beside_the_files_own() {
+    let held = Crate::crediting(MusicBrainzFields::ALL).await;
+    let track = held.shelf.track("Lithium").await;
+    let path = format!("/api/v2/tracks/{track}");
+    let (status, before) = held.shelf.call("GET", &path, &held.shelf.token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(before["musicbrainz_credits"], serde_json::json!([]));
+
+    held.accept().await;
+    let (_, after) = held.shelf.call("GET", &path, &held.shelf.token, None).await;
+    assert_eq!(
+        after["musicbrainz_credits"],
+        serde_json::json!([
+            {"role": "composer", "name": "Kurt Cobain", "detail": null, "artist_mbid": mbid(7002)},
+            {"role": "producer", "name": "Butch Vig", "detail": null, "artist_mbid": mbid(7001)},
+            {
+                "role": "instrument",
+                "name": "Dave Grohl",
+                "detail": "drums (drum set)",
+                "artist_mbid": mbid(7003),
+            },
+        ])
+    );
+    assert_eq!(after["contributors"], before["contributors"]);
+    assert_eq!(after["artists"], before["artists"]);
+
+    // The contract names the field, and the list of songs does not carry it.
+    let (_, document) = held
+        .shelf
+        .call("GET", "/openapi.json", &held.shelf.token, None)
+        .await;
+    let schemas = &document["components"]["schemas"];
+    assert!(schemas["MusicBrainzCredit"]["properties"]["role"].is_object());
+    assert!(schemas["SongItem"]["properties"]["musicbrainz_credits"].is_null());
+}
+
+/// With `credits` left out of the fields a match gives none, and no pass goes
+/// looking for them. Put back, an album applied meanwhile is given its
+/// credits and nothing else of it is touched: one request, three tracks
+/// announced, no album, and a decision that stands exactly as it stood.
+#[tokio::test]
+async fn an_album_applied_without_credits_is_given_them_later() {
+    let mut held = Crate::crediting(MusicBrainzFields {
+        credits: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    held.accept().await;
+    for title in TITLES {
+        assert!(held.credited(title).await.is_empty(), "{title}");
+    }
+    held.shelf.catalogue.asked();
+    assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
+    assert!(held.shelf.catalogue.asked().is_empty());
+    let standing = held.standing().await;
+    held.announced().await;
+
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    assert_eq!(
+        held.shelf.pass().await,
+        EnrichmentPass {
+            credited: 1,
+            ..EnrichmentPass::default()
+        }
+    );
+    assert_eq!(held.shelf.catalogue.asked().len(), 1);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(held.credited("Polly").await, without());
+    assert_eq!(held.announced().await, tracks());
+    assert_eq!(held.standing().await, standing);
+
+    // Once: the next pass has nothing to ask.
+    assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
+    assert!(held.shelf.catalogue.asked().is_empty());
+}
+
+/// An album someone accepted while it was doubtful is applied because they
+/// said so. Given its credits later, it is not weighed again: it would read
+/// as doubtful still, and lose the standing it was given.
+#[tokio::test]
+async fn giving_credits_late_does_not_weigh_the_album_again() {
+    let mut held = Crate::crediting(MusicBrainzFields {
+        credits: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    let polly = held.shelf.track("Polly").await;
+    held.shelf.retitle(polly, "Wholly unlike the others").await;
+    assert_eq!(held.shelf.pass().await.pending, 1);
+    held.accept().await;
+    let standing = held.standing().await;
+
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    assert_eq!(held.state().await, AlbumDecisionState::Applied);
+    assert_eq!(held.standing().await, standing);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    // The track that pairs with no recording is credited with nothing.
+    let unpaired = held
+        .shelf
+        .state
+        .services
+        .track_musicbrainz_credits(polly)
+        .await
+        .unwrap();
+    assert!(unpaired.is_empty());
+}
+
+/// A release MusicBrainz no longer has gives nothing, and is not asked for
+/// at every pass for ever.
+#[tokio::test]
+async fn a_release_that_is_gone_credits_nothing_and_is_asked_for_once() {
+    let mut held = Crate::crediting(MusicBrainzFields {
+        credits: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    held.accept().await;
+    held.shelf.catalogue.forget();
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    held.shelf.catalogue.asked();
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    assert!(held.credited("Lithium").await.is_empty());
+    assert_eq!(held.state().await, AlbumDecisionState::Applied);
+    held.shelf.catalogue.asked();
+    assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
+    assert!(held.shelf.catalogue.asked().is_empty());
+}
+
+/// When only the credits move, the tracks they moved on are announced and
+/// nothing else is: a track that reads as it did, and the album, are not.
+#[tokio::test]
+async fn a_change_of_credits_alone_announces_the_tracks_it_touched() {
+    let held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    held.announced().await;
+
+    // MusicBrainz has learned who mixed the last track. The album is asked
+    // about again because a file of it was renumbered.
+    held.credits(&[by("mix", "Andy Wallace", 7004, &[])]);
+    held.write("Polly", &[("track", "4")]);
+    held.scan().await;
+    held.announced().await;
+    assert_eq!(held.shelf.pass().await.applied, 1);
+    let mut mixed = without();
+    mixed.push(credit("mix", "Andy Wallace", 7004, None));
+    assert_eq!(held.credited("Polly").await, mixed);
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+    assert_eq!(
+        held.announced().await,
+        vec![("track".to_owned(), "Polly".to_owned())]
+    );
+}
+
+/// A file retagged into another album takes its credits no further than its
+/// year and its genres: they were said of the first album's release.
+#[tokio::test]
+async fn a_track_that_leaves_the_album_leaves_its_credits() {
+    let held = Crate::crediting(MusicBrainzFields {
+        dates: false,
+        genres: false,
+        ..MusicBrainzFields::ALL
+    })
+    .await;
+    held.accept().await;
+    // Credits and no fill: the track carries nothing else of the match.
+    assert_eq!(
+        held.count("SELECT COUNT(*) FROM musicbrainz_track_fill")
+            .await,
+        0
+    );
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+
+    let path = held.shelf.config.data_dir.join("crate/1.flac");
+    support::write_tagged_flac(&path, "Lithium", "Elsewhere", 700);
+    held.scan().await;
+    assert!(held.credited("Lithium").await.is_empty());
+    assert_eq!(held.credited("In Bloom").await, with_a_drummer());
+
+    // And undoing an album that was given credits alone takes them back.
+    held.undo().await;
+    assert!(held.credited("In Bloom").await.is_empty());
+}

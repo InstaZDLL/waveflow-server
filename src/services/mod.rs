@@ -306,8 +306,8 @@ pub use model::{
     catalog::{
         AlbumDetail, AlbumItem, ArtistDetail, ArtistItem, ArtistRef, ArtistSummary,
         CatalogLookupResult, CatalogOverview, CatalogSearch, CatalogSnapshot, ClipSummary,
-        Contributor, DiscTitle, GenreItem, MusicFolderItem, ReleaseGroup, SearchResult, SongItem,
-        StarredCatalog, TrackDetail,
+        Contributor, DiscTitle, GenreItem, MusicBrainzCredit, MusicFolderItem, ReleaseGroup,
+        SearchResult, SongItem, StarredCatalog, TrackDetail,
     },
     enrichment::{
         ArtistEnrichment, EnrichedBio, EnrichedImage, EnrichedSimilar, EnrichmentSource,
