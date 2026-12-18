@@ -390,6 +390,23 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// The caller of a media route that takes a body, resolved before the body is
+/// read: [`bearer_principal`] as an extractor of the request's head, refusing
+/// as these routes refuse, with a [`MediaError`]. See `crate::api::Caller`.
+#[derive(Debug)]
+pub struct MediaCaller(pub crate::auth::authentication::AuthUser);
+
+impl axum::extract::FromRequestParts<AppState> for MediaCaller {
+    type Rejection = MediaError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        bearer_principal(state, &parts.headers).await.map(Self)
+    }
+}
+
 /// Resolves a Bearer caller for the media routes through the same door as
 /// every other route.
 ///

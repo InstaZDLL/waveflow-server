@@ -51,10 +51,9 @@ pub async fn podcast_overview(
 #[utoipa::path(post, path = "/api/v2/podcasts", tag = "podcasts", request_body = CreatePodcastChannelRequest, responses((status = 201, body = crate::services::PodcastChannelItem), (status = 401, body = ErrorResponse), (status = 404, description = "Podcasts are off, or this account may not manage them", body = ErrorResponse), (status = 409, description = "Already subscribed, or the instance holds as many channels as it may", body = ErrorResponse), (status = 422, description = "Not an address a feed may be fetched from, or the feed could not be read", body = FeedErrorResponse)))]
 pub async fn create_podcast_channel(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Writes>,
     Json(request): Json<CreatePodcastChannelRequest>,
 ) -> Result<(StatusCode, Json<crate::services::PodcastChannelItem>), PodcastRejection> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     match state
         .services
         .create_podcast_channel(user.id, &request.url)

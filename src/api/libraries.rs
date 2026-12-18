@@ -59,10 +59,9 @@ pub async fn list_libraries(
 #[utoipa::path(post, path = "/api/v2/libraries", tag = "administration", request_body = CreateLibraryRequest, responses((status = 201, body = CreateLibraryResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_library(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user: actor, .. }: Caller<Administers>,
     Json(request): Json<CreateLibraryRequest>,
 ) -> Result<(StatusCode, Json<CreateLibraryResponse>), ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     let created = register_library(
         &state,
         actor.id,
@@ -137,11 +136,10 @@ pub(super) async fn register_library(
 #[utoipa::path(put, path = "/api/v2/libraries/{library_id}/members/{user_id}", tag = "administration", params(("library_id" = Uuid, Path), ("user_id" = Uuid, Path)), request_body = SetLibraryMemberRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn set_library_member(
     State(state): State<AppState>,
+    Caller { user: actor, .. }: Caller<Administers>,
     Path((library_id, user_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
     Json(request): Json<SetLibraryMemberRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     if request.role == crate::storage::database::LibraryRole::Owner
         || state
             .db
@@ -275,11 +273,10 @@ pub async fn scan_events(
 )]
 pub async fn library_events_ack(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<LibraryEventAckRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let acknowledged = state
         .services
         .acknowledge_library_events(user.id, library_id, request.device_id, request.cursor)
@@ -429,16 +426,15 @@ pub struct DeleteLibraryRequest {
 #[utoipa::path(patch, path = "/api/v2/libraries/{library_id}", tag = "administration", params(("library_id" = Uuid, Path)), request_body = crate::services::LibraryUpdate, responses((status = 200, body = crate::services::LibraryUpdated), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn update_library(
     State(state): State<AppState>,
+    // What every change here needs, checked before the body; what the body
+    // then turns out to ask for is checked below, on the same credential.
+    Caller { user: actor, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<crate::services::LibraryUpdate>,
 ) -> Result<Json<crate::services::LibraryUpdated>, ApiError> {
-    let access = if request.is_administrative() {
-        Access::Admin
-    } else {
-        Access::Write
-    };
-    let actor = authenticated(&state, &headers, access).await?;
+    if request.is_administrative() {
+        Access::Admin.require(&actor)?;
+    }
     state
         .services
         .update_library(library_actor(&actor), library_id, request)
@@ -454,11 +450,10 @@ pub async fn update_library(
 #[utoipa::path(delete, path = "/api/v2/libraries/{library_id}", tag = "administration", params(("library_id" = Uuid, Path)), request_body = DeleteLibraryRequest, responses((status = 200, body = crate::services::LibraryDeleted), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn delete_library(
     State(state): State<AppState>,
+    Caller { user: actor, .. }: Caller<Administers>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<DeleteLibraryRequest>,
 ) -> Result<Json<crate::services::LibraryDeleted>, ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     state
         .services
         .delete_library(library_actor(&actor), library_id, &request.confirm)
@@ -521,11 +516,10 @@ pub async fn unavailable_tracks(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/unavailable-tracks/purge", tag = "catalog", params(("library_id" = Uuid, Path)), request_body = crate::services::PurgeRequest, responses((status = 200, body = crate::services::PurgeOutcome), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn purge_unavailable_tracks(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<crate::services::PurgeRequest>,
 ) -> Result<Json<crate::services::PurgeOutcome>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .purge_unavailable_tracks(library_actor(&user), library_id, request)
@@ -561,11 +555,10 @@ pub async fn purged_tracks(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/purged-tracks/restore", tag = "catalog", params(("library_id" = Uuid, Path)), request_body = crate::services::PurgeRequest, responses((status = 200, body = crate::services::RestoreOutcome), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn restore_purged_tracks(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<crate::services::PurgeRequest>,
 ) -> Result<Json<crate::services::RestoreOutcome>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .restore_purged_tracks(library_actor(&user), library_id, request)

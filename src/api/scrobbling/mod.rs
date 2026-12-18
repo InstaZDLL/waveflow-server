@@ -88,11 +88,10 @@ pub async fn list_scrobble_links(
 #[utoipa::path(put, path = "/api/v2/scrobble-links/{provider}/{destination}", tag = "scrobbling", params(("provider" = String, Path), ("destination" = String, Path)), request_body = LinkScrobbleRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn link_scrobble(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((name, destination)): Path<(String, String)>,
-    headers: HeaderMap,
     Json(request): Json<LinkScrobbleRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .link_scrobble(user.id, provider(&name)?, &destination, &request.secret)

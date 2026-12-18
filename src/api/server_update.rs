@@ -33,10 +33,9 @@ pub async fn get_server_update(
 #[utoipa::path(put, path = "/api/v2/server/update", tag = "server", request_body = UpdateCheckRequest, responses((status = 200, body = crate::services::UpdateStatus), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn put_server_update(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Administers>,
     Json(request): Json<UpdateCheckRequest>,
 ) -> Result<Json<crate::services::UpdateStatus>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Admin).await?;
     state
         .services
         .set_update_check(user.id, request.enabled)

@@ -147,10 +147,9 @@ pub struct CatalogLookupRequest {
 #[utoipa::path(post, path = "/api/v2/catalog/lookup", tag = "catalog", request_body = CatalogLookupRequest, responses((status = 200, body = crate::services::CatalogLookupResult), (status = 401, body = ErrorResponse), (status = 422, body = ErrorResponse, description = "more than 500 ids of one kind")))]
 pub async fn lookup_catalog(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Reads>,
     Json(request): Json<CatalogLookupRequest>,
 ) -> Result<Json<crate::services::CatalogLookupResult>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Read).await?;
     state
         .services
         .lookup_catalog(user.id, &request.tracks, &request.albums, &request.artists)
@@ -385,11 +384,10 @@ pub async fn list_songs_by_genre(
 #[utoipa::path(put, path = "/api/v2/artists/{artist_id}/image/{kind}", tag = "catalog", params(("artist_id" = Uuid, Path), ("kind" = String, Path, description = "portrait or banner")), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 200, body = crate::services::ArtistDetail), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 413, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn put_artist_image(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((artist_id, kind)): Path<(Uuid, String)>,
-    headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<crate::services::ArtistDetail>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let kind = crate::services::ArtistImageKind::parse(&kind).ok_or(ApiError::NotFound)?;
     state
         .services
@@ -461,11 +459,10 @@ pub struct DeezerPortraitPick {
 #[utoipa::path(put, path = "/api/v2/artists/{artist_id}/image/portrait/deezer", tag = "catalog", params(("artist_id" = Uuid, Path)), request_body = DeezerPortraitPick, responses((status = 200, body = crate::services::ArtistDetail), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn put_artist_deezer_portrait(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(artist_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(pick): Json<DeezerPortraitPick>,
 ) -> Result<Json<crate::services::ArtistDetail>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .choose_deezer_portrait(user.id, artist_id, pick.deezer_id)

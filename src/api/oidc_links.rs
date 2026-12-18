@@ -76,12 +76,11 @@ pub async fn own_oidc_link(
 )]
 pub async fn unlink_own_oidc(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Writes>,
     client: SignInAddress,
     Json(request): Json<OidcUnlinkRequest>,
 ) -> Result<StatusCode, ApiError> {
     state.oidc.as_ref().ok_or(ApiError::NotFound)?;
-    let user = authenticated(&state, &headers, Access::Write).await?;
     if !user.credential.is_interactive() {
         return Err(ApiError::InteractiveSessionRequired);
     }
@@ -139,11 +138,10 @@ pub(crate) fn invitation_address(public_url: &str, token: &str) -> String {
 #[utoipa::path(put, path = "/api/v2/admin/users/{username}/oidc", tag = "administration", params(("username" = String, Path)), request_body = OidcSubjectRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 404, body = ErrorResponse, description = "No such account, or no identity provider is configured"), (status = 409, body = ErrorResponse, description = "`oidc_link_conflict`: the identity is another account's, or this account is already linked"), (status = 422, body = ErrorResponse)))]
 pub async fn link_oidc_subject(
     State(state): State<AppState>,
+    Caller { user: actor, .. }: Caller<Administers>,
     Path(username): Path<String>,
-    headers: HeaderMap,
     Json(request): Json<OidcSubjectRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     require_provider_session(&state, &actor)?;
     state
         .services

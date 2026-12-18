@@ -61,6 +61,8 @@ mod worker_jobs;
 mod workers;
 
 pub(crate) use access::*;
+// Named in the signatures of the handlers this module exports.
+pub use access::{Access, Administers, Caller, Level, Reads, Writes};
 pub use attention::*;
 pub use auth::*;
 pub use bookmarks::*;

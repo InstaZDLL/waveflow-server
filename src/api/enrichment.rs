@@ -79,11 +79,10 @@ pub async fn enrichment_status(
 #[utoipa::path(patch, path = "/api/v2/libraries/{library_id}/enrichment", tag = "enrichment", params(("library_id" = Uuid, Path)), request_body = SetEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentStatus), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn set_enrichment(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<SetEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentStatus>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .set_library_enrichment(user.id, library_id, request.enabled)
@@ -148,11 +147,10 @@ pub async fn enrichment_albums(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = DecideEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
 pub async fn accept_enrichment_album(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
     Json(request): Json<DecideEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .accept_enrichment_album(user.id, library_id, album_id, &request.release_id)
@@ -169,11 +167,10 @@ pub async fn accept_enrichment_album(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/reject", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = DecideEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn reject_enrichment_album(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
     Json(request): Json<DecideEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .reject_enrichment_album(user.id, library_id, album_id, &request.release_id)
@@ -190,11 +187,10 @@ pub async fn reject_enrichment_album(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/undo", tag = "enrichment", params(("library_id" = Uuid, Path), ("album_id" = Uuid, Path)), request_body = DecideEnrichmentRequest, responses((status = 200, body = crate::services::EnrichmentAlbum), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn undo_enrichment_album(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((library_id, album_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
     Json(request): Json<DecideEnrichmentRequest>,
 ) -> Result<Json<crate::services::EnrichmentAlbum>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .undo_enrichment_album(user.id, library_id, album_id, &request.release_id)
@@ -232,11 +228,10 @@ pub async fn retry_enrichment_album(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/albums/accept-confident", tag = "enrichment", params(("library_id" = Uuid, Path)), request_body = AcceptConfidentRequest, responses((status = 202, body = crate::services::EnrichmentStatus), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn accept_confident_albums(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<AcceptConfidentRequest>,
 ) -> Result<(StatusCode, Json<crate::services::EnrichmentStatus>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .accept_confident_albums(user.id, library_id, request.as_of)

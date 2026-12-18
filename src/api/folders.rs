@@ -55,11 +55,10 @@ pub async fn list_folders(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/folders", tag = "catalog", params(("library_id" = Uuid, Path)), request_body = CreateFolderRequest, responses((status = 201, body = crate::services::FiledFolder), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_folder(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<CreateFolderRequest>,
 ) -> Result<(StatusCode, Json<crate::services::FiledFolder>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .create_folder(user.id, library_id, &request.name, request.parent_id)
@@ -72,11 +71,10 @@ pub async fn create_folder(
 #[utoipa::path(patch, path = "/api/v2/folders/{folder_id}", tag = "catalog", params(("folder_id" = Uuid, Path)), request_body = crate::services::FolderPatch, responses((status = 200, body = crate::services::FiledFolder), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn update_folder(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(folder_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(patch): Json<crate::services::FolderPatch>,
 ) -> Result<Json<crate::services::FiledFolder>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .update_folder(user.id, folder_id, patch)
@@ -130,11 +128,10 @@ pub async fn folder_tracks(
 #[utoipa::path(put, path = "/api/v2/libraries/{library_id}/placements", tag = "catalog", params(("library_id" = Uuid, Path)), request_body = PlacementRequest, responses((status = 200, body = crate::services::Placed), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 413, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn place_tracks(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<PlacementRequest>,
 ) -> Result<Json<crate::services::Placed>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .place_tracks(user.id, library_id, &request.track_ids, request.folder_id)

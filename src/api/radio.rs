@@ -81,10 +81,9 @@ pub async fn get_radio_station(
 #[utoipa::path(post, path = "/api/v2/radio-stations", tag = "radio", request_body = RadioStationRequest, responses((status = 201, body = crate::services::RadioStationItem), (status = 401, body = ErrorResponse), (status = 409, description = "The account already holds as many stations as it may", body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_radio_station(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Writes>,
     Json(request): Json<RadioStationRequest>,
 ) -> Result<(StatusCode, Json<crate::services::RadioStationItem>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let station = state
         .services
         .create_radio_station(
@@ -105,11 +104,10 @@ pub async fn create_radio_station(
 #[utoipa::path(put, path = "/api/v2/radio-stations/{station_id}", tag = "radio", params(("station_id" = Uuid, Path)), request_body = RadioStationRequest, responses((status = 200, body = crate::services::RadioStationItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn replace_radio_station(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(station_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<RadioStationRequest>,
 ) -> Result<Json<crate::services::RadioStationItem>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .update_radio_station(
@@ -243,11 +241,10 @@ pub struct AddDirectoryStationRequest {
 #[utoipa::path(post, path = "/api/v2/radio/directory/stations/{directory_id}", tag = "radio", params(("directory_id" = Uuid, Path, description = "The directory's own station id")), request_body(content = Option<AddDirectoryStationRequest>, description = "The address the client was shown, to add that one only"), responses((status = 201, body = crate::services::RadioStationItem), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, description = "The account already holds as many stations as it may", body = ErrorResponse), (status = 412, description = "The directory now gives the station another address", body = ErrorResponse), (status = 429, description = "The account has sent the directory as many questions as an hour allows", body = ErrorResponse), (status = 503, description = "The directory is off, or did not answer", body = ErrorResponse)))]
 pub async fn add_radio_station_from_directory(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(directory_id): Path<Uuid>,
-    headers: HeaderMap,
     body: Option<Json<AddDirectoryStationRequest>>,
 ) -> Result<(StatusCode, Json<crate::services::RadioStationItem>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let expected = body
         .as_ref()
         .and_then(|Json(body)| body.stream_url.as_deref());

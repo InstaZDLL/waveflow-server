@@ -38,11 +38,11 @@ pub async fn list_bookmarks(
 #[utoipa::path(put, path = "/api/v2/bookmarks/{track_id}", tag = "user-data", params(("track_id" = Uuid, Path)), request_body = BookmarkRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn set_bookmark(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(track_id): Path<Uuid>,
     headers: HeaderMap,
     Json(request): Json<BookmarkRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services

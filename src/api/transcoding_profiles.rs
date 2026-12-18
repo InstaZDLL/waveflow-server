@@ -44,10 +44,9 @@ pub async fn get_transcoding_profiles(
 #[utoipa::path(put, path = "/api/v2/transcoding-profiles", tag = "transcoding-profiles", request_body = TranscodingProfileRequest, responses((status = 200, body = crate::services::TranscodingProfileItem), (status = 401, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn put_transcoding_profile(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Writes>,
     Json(request): Json<TranscodingProfileRequest>,
 ) -> Result<Json<crate::services::TranscodingProfileItem>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .set_transcoding_profile(

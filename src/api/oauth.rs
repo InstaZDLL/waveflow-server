@@ -37,9 +37,6 @@ pub struct TokenRequest {
 #[utoipa::path(post, path = "/api/v2/oauth/authorize", tag = "authentication", request_body = AuthorizeRequest, responses((status = 200, body = AuthorizeResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 422, body = ErrorResponse)))]
 pub async fn oauth_authorize(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(request): Json<AuthorizeRequest>,
-) -> Result<Json<AuthorizeResponse>, ApiError> {
     // The browser session is the proof of identity; the consent screen is a
     // route of the embedded client, so this is a JSON call rather than a form.
     //
@@ -48,7 +45,9 @@ pub async fn oauth_authorize(
     // minted carried the account's whole authority whatever asked for it — is
     // gone: the caller's scopes are recorded on the grant just below and the
     // redeemed session is issued under them, so this cannot widen a credential.
-    let user = authenticated(&state, &headers, Access::Write).await?;
+    Caller { user, .. }: Caller<Writes>,
+    Json(request): Json<AuthorizeRequest>,
+) -> Result<Json<AuthorizeResponse>, ApiError> {
     // Pairing a device opens a new way in: in the provider-only mode, only a
     // session the provider opened consents to one.
     require_provider_session(&state, &user)?;

@@ -96,11 +96,10 @@ pub async fn list_credit_decisions(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/credit-decisions", tag = "catalog", params(("library_id" = Uuid, Path)), request_body = CreditDecisionRequest, responses((status = 201, body = crate::services::CreditDecisionRecord), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn create_credit_decision(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<CreditDecisionRequest>,
 ) -> Result<(StatusCode, Json<crate::services::CreditDecisionRecord>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .decide_credit(user.id, library_id, request.artist_id, request.decision)

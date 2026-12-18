@@ -58,10 +58,9 @@ pub async fn list_users(
 #[utoipa::path(post, path = "/api/v2/admin/users", tag = "administration", request_body = CreateUserRequest, responses((status = 201, body = crate::services::UserItem), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or, in the provider-only mode, `password_sign_in_disabled` for a `web_password` and `provider_sign_in_required` to any caller but a session the provider opened"), (status = 409, body = ErrorResponse, description = "The username is taken, or the `oidc_subject` is another account's"), (status = 422, body = ErrorResponse)))]
 pub async fn create_user(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user: actor, .. }: Caller<Administers>,
     Json(request): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<crate::services::UserItem>), ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     require_provider_session(&state, &actor)?;
     let only = provider_only(&state);
     let user = match (
@@ -95,11 +94,10 @@ pub async fn create_user(
 #[utoipa::path(patch, path = "/api/v2/admin/users/{username}", tag = "administration", params(("username" = String, Path)), request_body = UpdateUserRequest, responses((status = 200, body = crate::services::UserItem), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or, in the provider-only mode, `password_sign_in_disabled` for a `web_password` and `provider_sign_in_required` for a `subsonic_password` from any caller but a session the provider opened"), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: `subsonic_password` was given while the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`)")))]
 pub async fn update_user(
     State(state): State<AppState>,
+    Caller { user: actor, .. }: Caller<Administers>,
     Path(username): Path<String>,
-    headers: HeaderMap,
     Json(request): Json<UpdateUserRequest>,
 ) -> Result<Json<crate::services::UserItem>, ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     if request.web_password.is_some() && provider_only(&state) {
         return Err(ApiError::PasswordSignInDisabled);
     }
@@ -145,11 +143,10 @@ pub async fn delete_user(
 #[utoipa::path(put, path = "/api/v2/admin/users/{username}/subsonic-credential", tag = "administration", params(("username" = String, Path)), request_body = SetSubsonicCredentialRequest, responses((status = 200, body = SubsonicCredentialResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "Not an administrator; or `provider_sign_in_required` in the provider-only mode (RFC-031 decision 7), to any caller but a session the provider opened"), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`subsonic_disabled`: the Subsonic API is turned off on this server (`WAVEFLOW_SUBSONIC_ENABLED=false`), so no Subsonic password is read or set")))]
 pub async fn set_subsonic_credential(
     State(state): State<AppState>,
+    Caller { user: actor, .. }: Caller<Administers>,
     Path(username): Path<String>,
-    headers: HeaderMap,
     Json(request): Json<SetSubsonicCredentialRequest>,
 ) -> Result<Json<SubsonicCredentialResponse>, ApiError> {
-    let actor = authenticated(&state, &headers, Access::Admin).await?;
     require_subsonic(&state)?;
     require_provider_session(&state, &actor)?;
     let api_key = state

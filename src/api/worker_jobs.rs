@@ -149,11 +149,10 @@ pub async fn get_library_worker(
 #[utoipa::path(put, path = "/api/v2/libraries/{library_id}/workers/{worker_id}", tag = "workers", params(("library_id" = Uuid, Path), ("worker_id" = Uuid, Path)), request_body = GrantWorkerRequest, responses((status = 200, body = LibraryWorker), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 412, body = ErrorResponse, description = "`expected` was given and is no longer the grant: nothing was written"), (status = 422, body = ErrorResponse, description = "A capability that is not a library capability of the core")))]
 pub async fn grant_library_worker(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((library_id, worker_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
     Json(request): Json<GrantWorkerRequest>,
 ) -> Result<Json<LibraryWorker>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .grant_worker(
@@ -188,11 +187,10 @@ pub async fn get_job_policies(
 #[utoipa::path(put, path = "/api/v2/libraries/{library_id}/job-policies", tag = "workers", params(("library_id" = Uuid, Path)), request_body = JobPoliciesRequest, responses((status = 200, body = [JobPolicy]), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn put_job_policies(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<JobPoliciesRequest>,
 ) -> Result<Json<Vec<JobPolicy>>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .set_job_policies(user.id, library_id, &request.policies)
@@ -239,11 +237,10 @@ pub async fn get_library_job(
 #[utoipa::path(post, path = "/api/v2/libraries/{library_id}/jobs/{job_id}/approve", tag = "workers", params(("library_id" = Uuid, Path), ("job_id" = Uuid, Path)), request_body = ApproveJobRequest, responses((status = 200, body = JobSummary), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "The job is not pending, or another live job fetches this edition under another release group"), (status = 422, body = ErrorResponse, description = "No edition, one MusicBrainz does not know, not the edition the request named, or `edition_not_in_group`"), (status = 503, body = ErrorResponse, description = "`musicbrainz_unavailable`: MusicBrainz could not be asked; approve again later")))]
 pub async fn approve_library_job(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((library_id, job_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
     Json(request): Json<ApproveJobRequest>,
 ) -> Result<Json<JobSummary>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .approve_job(user.id, library_id, job_id, request.release_mbid)
@@ -323,10 +320,9 @@ pub async fn cancel_library_job(
 #[utoipa::path(post, path = "/api/v2/requests", tag = "workers", request_body = NewRequest, responses((status = 201, body = WorkerRequestView), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse, description = "Not a member of the library"), (status = 409, body = ErrorResponse, description = "`job_kind_off`, or the caller already asked for this"), (status = 422, body = ErrorResponse), (status = 429, body = ErrorResponse, description = "`request_limit_reached`")))]
 pub async fn create_request(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    Caller { user, .. }: Caller<Writes>,
     Json(request): Json<NewRequest>,
 ) -> Result<(StatusCode, Json<WorkerRequestView>), ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
         .create_worker_request(user.id, request)
@@ -396,10 +392,9 @@ pub async fn withdraw_request(
 #[utoipa::path(post, path = "/api/v2/worker/jobs/claim", tag = "workers", request_body = ClaimJobsRequest, responses((status = 200, body = ClaimJobsAnswer), (status = 401, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_hello_required`"), (status = 422, body = ErrorResponse)))]
 pub async fn claim_worker_jobs(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    WorkerCaller(worker): WorkerCaller,
     Json(request): Json<ClaimJobsRequest>,
 ) -> Result<Json<ClaimJobsAnswer>, ApiError> {
-    let worker = authenticated_worker(&state, &headers).await?;
     let wait = request.wait_seconds.map_or(
         crate::services::CLAIM_WAIT_MAX,
         std::time::Duration::from_secs,
@@ -416,11 +411,10 @@ pub async fn claim_worker_jobs(
 #[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/heartbeat", tag = "workers", params(("job_id" = Uuid, Path)), request_body = HeartbeatRequest, responses((status = 200, body = HeartbeatAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`: drop the job"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`: stop"), (status = 422, body = ErrorResponse), (status = 503, body = ErrorResponse, description = "The leases a restart left are not resumed yet: call again")))]
 pub async fn heartbeat_worker_job(
     State(state): State<AppState>,
+    WorkerCaller(worker): WorkerCaller,
     Path(job_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<HeartbeatRequest>,
 ) -> Result<Json<HeartbeatAnswer>, ApiError> {
-    let worker = authenticated_worker(&state, &headers).await?;
     state
         .services
         .heartbeat_job(&worker, job_id, request.attempt_id, &request.progress)
@@ -435,11 +429,10 @@ pub async fn heartbeat_worker_job(
 #[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/report", tag = "workers", params(("job_id" = Uuid, Path)), request_body = ReportRequest, responses((status = 200, body = ReportAnswer), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`, for `succeeded`"), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, `library_closed` for `succeeded`, or a different report for an attempt already reported"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse, description = "A malformed report, or a manifest that does not match what the attempt staged or the edition lists"), (status = 503, body = ErrorResponse, description = "The leases a restart left are not resumed yet: call again")))]
 pub async fn report_worker_job(
     State(state): State<AppState>,
+    WorkerCaller(worker): WorkerCaller,
     Path(job_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<ReportRequest>,
 ) -> Result<Json<ReportAnswer>, ApiError> {
-    let worker = authenticated_worker(&state, &headers).await?;
     state
         .services
         .report_job(&worker, job_id, request.attempt_id, &request.report)
@@ -460,11 +453,10 @@ pub struct DeliveryVerdicts {
 #[utoipa::path(post, path = "/api/v2/worker/jobs/{job_id}/uploads", tag = "workers", params(("job_id" = Uuid, Path)), request_body = DeliveryOffers, responses((status = 200, body = DeliveryVerdicts), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, or `library_closed`"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
 pub async fn offer_worker_delivery(
     State(state): State<AppState>,
+    WorkerCaller(worker): WorkerCaller,
     Path(job_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(request): Json<DeliveryOffers>,
 ) -> Result<Json<DeliveryVerdicts>, ApiError> {
-    let worker = authenticated_worker(&state, &headers).await?;
     state
         .services
         .offer_delivery(&worker, job_id, &request)
@@ -493,11 +485,10 @@ pub async fn worker_delivery_session(
 #[utoipa::path(put, path = "/api/v2/worker/uploads/{session_id}/chunks/{index}", tag = "workers", params(("session_id" = Uuid, Path), ("index" = i64, Path)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 200, body = DeliverySession), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse, description = "`worker_delivery_not_granted`"), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse, description = "`worker_attempt_ended`, `library_closed`, a fragment out of order, or a file already staged"), (status = 410, body = ErrorResponse, description = "`worker_job_stopped`"), (status = 422, body = ErrorResponse), (status = 503, body = ErrorResponse)))]
 pub async fn worker_delivery_chunk(
     State(state): State<AppState>,
+    WorkerCaller(worker): WorkerCaller,
     Path((session_id, index)): Path<(Uuid, i64)>,
-    headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<DeliverySession>, ApiError> {
-    let worker = authenticated_worker(&state, &headers).await?;
     state
         .services
         .receive_delivery_chunk(&worker, session_id, index, &body)
