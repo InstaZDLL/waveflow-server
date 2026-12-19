@@ -581,6 +581,41 @@ async fn giving_credits_late_drops_those_of_another_release_on_an_away_track() {
     );
 }
 
+/// And when that other release is gone by then, nothing can be written in
+/// their place: the credits of the first release go all the same, from every
+/// track, and the tracks that lost them are announced. Left there, they
+/// would be read as the word of a release that never gave them.
+#[tokio::test]
+async fn a_release_that_is_gone_takes_away_the_credits_of_another() {
+    let mut held = Crate::crediting(MusicBrainzFields::ALL).await;
+    held.accept().await;
+    held.shelf
+        .restart(|config| config.musicbrainz.fields.credits = false)
+        .await;
+    let mut other = credited_release(&[]);
+    other["id"] = serde_json::json!(mbid(2));
+    held.shelf.catalogue.forget();
+    held.shelf.catalogue.knows(other);
+    held.write("Lithium", &[("track", "5")]);
+    held.scan().await;
+    held.accept().await;
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.release.unwrap().id, mbid(2));
+    assert_eq!(held.credited("Lithium").await, with_a_drummer());
+
+    held.shelf.catalogue.forget();
+    held.shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    held.announced().await;
+    assert_eq!(held.shelf.pass().await.credited, 1);
+    for title in TITLES {
+        assert!(held.credited(title).await.is_empty(), "{title}");
+    }
+    assert_eq!(held.announced().await, tracks());
+    assert_eq!(held.shelf.pass().await, EnrichmentPass::default());
+}
+
 /// MusicBrainz merges releases, and answers for the one that went with the one
 /// that stayed. That is the same release under another name: the credits a
 /// track that is away holds from it are kept, and named after it.

@@ -218,6 +218,37 @@ pub(super) async fn drop_those_of_other_releases(
     Ok(())
 }
 
+/// Takes from every track of the album the credits another release than
+/// `release` gave it, and answers the tracks that held some.
+///
+/// For the album whose release is gone: nothing can be written in their
+/// place, and what stays would be read as the word of the release the album
+/// is matched with, which never gave it.
+pub(super) async fn drop_all_of_other_releases(
+    tx: &mut Transaction<'_, Sqlite>,
+    album_id: &str,
+    release: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    let held: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT c.track_id FROM musicbrainz_track_credit c \
+         JOIN track t ON t.id = c.track_id \
+         WHERE t.album_id = ?2 AND c.release_id IS NOT ?1",
+    )
+    .bind(release)
+    .bind(album_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM musicbrainz_track_credit WHERE release_id IS NOT ?1 AND track_id IN \
+           (SELECT id FROM track WHERE album_id = ?2)",
+    )
+    .bind(release)
+    .bind(album_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(held)
+}
+
 /// Says the credits the album's tracks hold from release `old` are those of
 /// `new`, which MusicBrainz answers for it now.
 pub(super) async fn rename_release(

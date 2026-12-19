@@ -443,8 +443,9 @@ pub(super) async fn fill(
 /// recordings they were paired with, and says so on the decision, which is
 /// otherwise left as it is. A track that was paired with nothing has none.
 ///
-/// A release that is gone says nothing, so what the tracks carry stays, as
-/// what a match filled does: it is for someone to take back.
+/// A release that is gone says nothing, so what the tracks carry of it
+/// stays, as what a match filled does: it is for someone to take back. What
+/// they carry of another release goes, and those tracks are announced.
 ///
 /// MusicBrainz merges recordings, and the release then lists another
 /// identifier than the one the pair was recorded with. Such a track is
@@ -465,6 +466,13 @@ pub(super) async fn credit(
     .fetch_all(&mut **tx)
     .await?;
     let Some(release) = release else {
+        // Those of this release stay. Those of another, kept while the field
+        // was left out, are nobody's word on the album as it is matched now.
+        let library = row_uuid(&album.library_id)?;
+        let now = now_ms();
+        for id in credits::drop_all_of_other_releases(tx, &album.id, release_id).await? {
+            credits::announce(tx, library, row_uuid(&id)?, now).await?;
+        }
         return credits::settled(tx, &album.id).await;
     };
     let given = credits::by_recording(release);
