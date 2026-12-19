@@ -54,6 +54,11 @@ export type EnrichmentRelease = {
   country: string | null;
   original_release_date: string | null;
   genres: string[];
+  /**
+   * On how many of the album's tracks the release credits somebody. `null`
+   * for an album compared before the server kept credits.
+   */
+  credited_tracks?: number | null;
 };
 
 export type EnrichmentAlbum = {
@@ -71,6 +76,12 @@ export type EnrichmentAlbum = {
   release: EnrichmentRelease | null;
   /** Whether something a match filled can be taken back. */
   filled: boolean;
+  /**
+   * Whether a track of the album that is there carries a credit a match gave
+   * it. The server always answers it; optional here as every field a server
+   * of before these credits does not send.
+   */
+  credited?: boolean;
   accepting: boolean;
   decided_at: number | null;
   compared_at: number;

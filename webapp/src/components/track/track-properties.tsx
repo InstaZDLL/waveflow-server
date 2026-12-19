@@ -6,6 +6,7 @@ import { lyricsQuery, trackPropertiesQuery } from "../../api/queries";
 import { useI18n } from "../../state/i18n";
 import { Artwork } from "../artwork/artwork";
 import { Icon } from "../layout/icons";
+import { CreditsSection } from "./credits-section";
 import { LyricsSection } from "./lyrics-section";
 import { QualitySection } from "./quality-section";
 
@@ -259,6 +260,10 @@ export function TrackProperties({
       ) : null}
       <Section title={t("properties.file")} rows={file} />
       <Section title={t("properties.tags")} rows={tags} />
+      <CreditsSection
+        file={track?.contributors}
+        musicBrainz={track?.musicbrainz_credits}
+      />
       <Section title={t("properties.sound")} rows={sound} />
       <QualitySection song={song} />
       <LyricsSection song={song} list={lyrics} known={lyricsKnown} />

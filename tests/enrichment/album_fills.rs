@@ -9,7 +9,7 @@ use uuid::Uuid;
 use waveflow_server::config::MusicBrainzFields;
 use waveflow_server::services::{AlbumDecisionState, ReviewError, TrackMetadataPatch};
 
-const TITLES: [&str; 3] = ["In Bloom", "Lithium", "Polly"];
+pub(super) const TITLES: [&str; 3] = ["In Bloom", "Lithium", "Polly"];
 
 /// What a member sees of the album and of one of its tracks.
 #[derive(Debug, PartialEq, Eq)]
@@ -45,9 +45,9 @@ fn blank() -> Shown {
 }
 
 /// A library of real files: the album's three tracks, on disk and scanned.
-struct Crate {
-    shelf: Shelf,
-    library: Uuid,
+pub(super) struct Crate {
+    pub(super) shelf: Shelf,
+    pub(super) library: Uuid,
 }
 
 impl Crate {
@@ -55,7 +55,7 @@ impl Crate {
         Self::filling(MusicBrainzFields::ALL, auto_apply).await
     }
 
-    async fn filling(fields: MusicBrainzFields, auto_apply: bool) -> Self {
+    pub(super) async fn filling(fields: MusicBrainzFields, auto_apply: bool) -> Self {
         let shelf = instance_set(|config| {
             config.musicbrainz.enabled = true;
             config.musicbrainz.fields = fields;
@@ -85,7 +85,7 @@ impl Crate {
     }
 
     /// Writes one track's file, with these tags more.
-    fn write(&self, title: &str, tags: &[(&str, &str)]) {
+    pub(super) fn write(&self, title: &str, tags: &[(&str, &str)]) {
         let place = TITLES.iter().position(|known| *known == title).unwrap_or(9);
         let path = self
             .shelf
@@ -119,7 +119,7 @@ impl Crate {
         );
     }
 
-    async fn scan(&self) {
+    pub(super) async fn scan(&self) {
         let record = self
             .shelf
             .state
@@ -131,7 +131,7 @@ impl Crate {
         support::run_scan(&self.shelf.state, self.shelf.owner, record).await;
     }
 
-    async fn album(&self) -> Uuid {
+    pub(super) async fn album(&self) -> Uuid {
         let id: String = sqlx::query_scalar("SELECT id FROM album WHERE title = 'Nevermind'")
             .fetch_one(self.shelf.state.db.pool())
             .await
@@ -139,11 +139,11 @@ impl Crate {
         id.parse().unwrap()
     }
 
-    async fn state(&self) -> AlbumDecisionState {
+    pub(super) async fn state(&self) -> AlbumDecisionState {
         self.shelf.decision(self.library, "Nevermind").await.state
     }
 
-    async fn accept(&self) {
+    pub(super) async fn accept(&self) {
         let shelf = &self.shelf;
         shelf.pass().await;
         let found = shelf.decision(self.library, "Nevermind").await.release;
@@ -162,7 +162,7 @@ impl Crate {
         assert!(album.filled && album.decided_at.is_some());
     }
 
-    async fn undo(&self) {
+    pub(super) async fn undo(&self) {
         let shelf = &self.shelf;
         let album = shelf
             .state
@@ -242,7 +242,7 @@ impl Crate {
     }
 
     /// What the library's feed gained since the last look, sorted.
-    async fn announced(&self) -> Vec<(String, String)> {
+    pub(super) async fn announced(&self) -> Vec<(String, String)> {
         let pool = self.shelf.state.db.pool();
         let mut events: Vec<(String, String)> = sqlx::query_as(
             "SELECT e.entity_type, COALESCE(t.title, al.title) FROM library_event e \
@@ -261,7 +261,7 @@ impl Crate {
     }
 }
 
-fn everything() -> Vec<(String, String)> {
+pub(super) fn everything() -> Vec<(String, String)> {
     [
         ("album", "Nevermind"),
         ("track", "In Bloom"),

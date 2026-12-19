@@ -76,20 +76,24 @@ pub async fn get_track(
     headers: HeaderMap,
 ) -> Result<Json<crate::services::TrackDetail>, ApiError> {
     let user = authenticated(&state, &headers, Access::Read).await?;
-    state
+    let song = state
         .services
         .songs_by_ids(user.id, &[track_id])
         .await
         .map_err(track_error)?
         .into_iter()
         .next()
-        .map(|song| {
-            Json(crate::services::TrackDetail {
-                relative_path: song.relative_path.clone(),
-                song,
-            })
-        })
-        .ok_or(ApiError::TrackNotFound)
+        .ok_or(ApiError::TrackNotFound)?;
+    let musicbrainz_credits = state
+        .services
+        .track_musicbrainz_credits(user.id, track_id)
+        .await
+        .map_err(service_error)?;
+    Ok(Json(crate::services::TrackDetail {
+        relative_path: song.relative_path.clone(),
+        song,
+        musicbrainz_credits,
+    }))
 }
 
 #[utoipa::path(get, path = "/api/v2/tracks/{track_id}/lyrics", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::library::lyrics::LyricsList), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track", body = ErrorResponse)))]

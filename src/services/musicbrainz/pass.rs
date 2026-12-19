@@ -14,6 +14,7 @@ use waveflow_core::metadata::musicbrainz::{is_mbid, MusicBrainzClient};
 use waveflow_core::metadata::LookupError;
 
 use super::album::{load_albums, Album};
+use super::credits::credits_owed;
 use super::record::{self, Decided, Finding};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
@@ -38,6 +39,9 @@ const PLAN_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 pub struct EnrichmentPass {
     /// Filled in, or extended to the tracks an applied album has gained.
     pub applied: usize,
+    /// Applied before credits were kept, and given them now: nothing else of
+    /// such an album is looked at again.
+    pub credited: usize,
     pub confident: usize,
     pub pending: usize,
     pub no_match: usize,
@@ -68,6 +72,8 @@ pub(super) struct Recorded {
     /// Who accepted it with every other confident album of the library, while
     /// it waits for its turn.
     pub accept_asked_by: Option<String>,
+    /// Its credits are as its release gives them.
+    pub credits_settled: bool,
 }
 
 impl Recorded {
@@ -99,6 +105,7 @@ impl PartialEq for Recorded {
             && self.compared_at == other.compared_at
             && self.updated_at == other.updated_at
             && self.accept_asked_by == other.accept_asked_by
+            && self.credits_settled == other.credits_settled
     }
 }
 
@@ -109,6 +116,9 @@ pub(super) enum Ask {
     Anew,
     /// Whether it still fits the release it was matched with.
     StillFits(String),
+    /// What that release credits its tracks with, and nothing else: the
+    /// decision is not weighed again.
+    Credits(String),
 }
 
 /// Whether an album is due, and for what (decision 4). `auto_apply` is the
@@ -162,6 +172,10 @@ pub(super) fn due(
 #[derive(Debug)]
 pub(super) enum Turn {
     Recorded(AlbumDecisionState),
+    /// Asked for its credits alone, and given them.
+    Credited,
+    /// Asked for them, and its release could not be read: it is still owed.
+    Owed,
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
     /// Asked, and not written: something moved meanwhile.
@@ -279,6 +293,7 @@ impl DomainServices {
                 Ok(pass) if pass == EnrichmentPass::default() => {}
                 Ok(pass) => tracing::info!(
                     applied = pass.applied,
+                    credited = pass.credited,
                     confident = pass.confident,
                     pending = pass.pending,
                     no_match = pass.no_match,
@@ -383,6 +398,7 @@ impl DomainServices {
                     // Read as the turn ends, not from the plan: an album asked
                     // about twice in it may have been answered in between.
                     let had_failed = match &turn {
+                        Ok(Turn::Owed) => self.enrichment_engine.owes(&album_id),
                         Ok(_) => {
                             self.enrichment_engine.forget_failure(&album_id);
                             false
@@ -411,6 +427,8 @@ impl DomainServices {
                                     // Found again, and refused already.
                                     AlbumDecisionState::Rejected => {}
                                 },
+                                Turn::Credited => pass.credited += 1,
+                                Turn::Owed => pass.failed += 1,
                                 // Behind the others; its turn reads it afresh, and
                                 // asks nothing if it is no longer due.
                                 Turn::Dropped => {
@@ -468,6 +486,7 @@ impl DomainServices {
         .await?;
         let now = now_ms();
         let auto_apply = self.enrichment_engine.0.auto_apply;
+        let credits = self.enrichment_engine.0.fields.credits;
         let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
         let mut failing: Vec<(Failure, Queue)> = Vec::new();
@@ -485,6 +504,9 @@ impl DomainServices {
             .await?;
             let (mut accepted, mut never) = (Vec::new(), Vec::new());
             let (mut moved, mut old) = (Vec::new(), Vec::new());
+            // Last: an album whose credits are owed reads as it should in
+            // every other respect, and one that does not comes first.
+            let mut owed = Vec::new();
             let mut compared = Vec::new();
             for (id, state, compared_at, asked) in rows {
                 match (state.as_deref(), compared_at) {
@@ -503,11 +525,19 @@ impl DomainServices {
                     let year = album.file_year;
                     if due(&album.signature, tagged, year, recorded, auto_apply, now).is_some() {
                         moved.push(album.id);
+                    } else if credits_owed(recorded, credits).is_some() {
+                        owed.push(album.id);
                     }
                 }
             }
             let mut albums = VecDeque::new();
-            for id in accepted.into_iter().chain(never).chain(moved).chain(old) {
+            for id in accepted
+                .into_iter()
+                .chain(never)
+                .chain(moved)
+                .chain(old)
+                .chain(owed)
+            {
                 match failed.get(&id) {
                     None => albums.push_back(id),
                     Some(failure) => failing.push((
@@ -562,13 +592,22 @@ impl DomainServices {
             then,
             auto_apply,
             now_ms(),
-        ) else {
+        )
+        .or_else(|| credits_owed(then, self.enrichment_engine.0.fields.credits).map(Ask::Credits)) else {
             return Ok(Turn::Settled);
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {
             return Ok(Turn::Held);
         }
+        let ask = match ask {
+            Ask::Credits(release) => {
+                return self
+                    .credit_album(client, &album, recorded, &release, left)
+                    .await;
+            }
+            ask => ask,
+        };
         let named = recorded
             .as_ref()
             .is_some_and(|recorded| recorded.is_named_by(&album));
@@ -723,7 +762,8 @@ pub(super) async fn recorded_decisions(
 ) -> Result<HashMap<String, Recorded>, sqlx::Error> {
     sqlx::query(
         "SELECT album_id, state, signature, release_id, compared_at, updated_at, decided_by, \
-           decided_at, accept_asked_by, named_by_files, original_release_date, pending_reason \
+           decided_at, accept_asked_by, named_by_files, original_release_date, pending_reason, \
+           credits_settled \
          FROM musicbrainz_album_decision WHERE album_id IN (SELECT value FROM json_each(?))",
     )
     .bind(serde_json::json!(ids).to_string())
@@ -752,6 +792,7 @@ pub(super) async fn recorded_decisions(
                     at: row.try_get("decided_at")?,
                 },
                 accept_asked_by: row.try_get("accept_asked_by")?,
+                credits_settled: row.try_get("credits_settled")?,
             },
         ))
     })

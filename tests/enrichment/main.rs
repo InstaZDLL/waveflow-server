@@ -37,6 +37,7 @@ use waveflow_server::{
     remote::portrait::AddressPolicy,
 };
 
+mod album_credits;
 mod album_fills;
 mod album_fixtures;
 mod album_pass;

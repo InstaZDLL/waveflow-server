@@ -5,6 +5,8 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
     "ファイルに含まれていないジャンルと最初の発売日を、各アルバムに対応するリリースから補います。ファイルが変更されることはなく、タグが常に優先されます。",
+  "mb.givesCredits":
+    "リリースの曲と対応付けられたトラックには MusicBrainz にあるクレジットも付き、プロパティに表示されます。",
   "mb.notYours":
     "補う内容を決められるのは、このライブラリの所有者と管理者だけです。",
   "mb.enrol": "このライブラリを MusicBrainz と照合する",
@@ -13,7 +15,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "このサーバーでは無効です。管理者が WAVEFLOW_MUSICBRAINZ で許可できます。",
   "mb.fillsNothing":
-    "このサーバーはジャンルも日付も補いません。現時点でアルバムを承認しても何も変わりません。",
+    "このサーバーはジャンルも日付もクレジットも補いません。現時点でアルバムを承認しても何も変わりません。",
   "mb.autoApply": "このサーバーは確実な一致を自動で適用します。",
   "mb.filters": "一致の結果",
   "mb.state.confident": "確実",
@@ -57,6 +59,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.openRelease": "「{title}」を MusicBrainz で見る",
   "mb.gave": "欠けている項目を補う内容: {facts}",
   "mb.wouldGive": "欠けている項目に追加される内容: {facts}",
+  "mb.credits": "トラックのクレジット",
   "mb.givesNothing": "このリリースから補うものはありません",
   "mb.score": "一致度 {score}",
   "mb.namedByFiles": "ファイルに記載",

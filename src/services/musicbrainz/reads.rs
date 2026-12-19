@@ -15,6 +15,38 @@ pub(super) fn decision_state(
 }
 
 impl DomainServices {
+    /// The credits MusicBrainz gave a track, in its order, for an account
+    /// that is a member of the track's library; none for any other, and none
+    /// of a track whose file is away, as nothing else of it is read.
+    ///
+    /// They are read whatever the switch or the library's enrolment say now:
+    /// what a match gave stays until someone takes it back (decision 6).
+    pub async fn track_musicbrainz_credits(
+        &self,
+        user_id: Uuid,
+        track_id: Uuid,
+    ) -> Result<Vec<MusicBrainzCredit>, ServiceError> {
+        let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.role, c.name, c.detail, c.artist_mbid FROM musicbrainz_track_credit c \
+             JOIN track t ON t.id = c.track_id AND t.is_available = 1 \
+             JOIN library_member m ON m.library_id = t.library_id \
+             WHERE m.user_id = ? AND c.track_id = ? ORDER BY c.position",
+        )
+        .bind(user_id.to_string())
+        .bind(track_id.to_string())
+        .fetch_all(self.db.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(role, name, detail, artist_mbid)| MusicBrainzCredit {
+                role,
+                name,
+                detail: Some(detail).filter(|detail| !detail.is_empty()),
+                artist_mbid,
+            })
+            .collect())
+    }
+
     /// Where the enrichment stands for a library.
     pub async fn enrichment_status(
         &self,
@@ -229,7 +261,12 @@ pub(super) async fn enrichment_albums_in(
                  AS paired_tracks, \
                (EXISTS (SELECT 1 FROM musicbrainz_album_fill f WHERE f.album_id = al.id) \
                  OR EXISTS (SELECT 1 FROM musicbrainz_track_fill f JOIN track t \
-                   ON t.id = f.track_id WHERE t.album_id = al.id)) AS filled \
+                   ON t.id = f.track_id WHERE t.album_id = al.id) \
+                 OR EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
+                   ON t.id = c.track_id WHERE t.album_id = al.id)) AS filled, \
+               EXISTS (SELECT 1 FROM musicbrainz_track_credit c JOIN track t \
+                 ON t.id = c.track_id WHERE t.album_id = al.id AND t.is_available = 1 \
+                 AND c.release_id IS d.release_id) AS credited \
              FROM musicbrainz_album_decision d JOIN album al ON al.id = d.album_id \
              LEFT JOIN artist ar ON ar.id = al.album_artist_id \
              WHERE d.library_id = ? AND (? IS NULL OR d.state = ?) \
@@ -286,6 +323,7 @@ fn enriched_album_from_row(
                 .transpose()
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?
                 .unwrap_or_default(),
+            credited_tracks: row.try_get("release_credited_tracks")?,
         }),
     };
     Ok(EnrichmentAlbum {
@@ -303,6 +341,7 @@ fn enriched_album_from_row(
         named_by_files: row.try_get("named_by_files")?,
         release,
         filled: row.try_get("filled")?,
+        credited: row.try_get("credited")?,
         accepting: row
             .try_get::<Option<String>, _>("accept_asked_by")?
             .is_some(),

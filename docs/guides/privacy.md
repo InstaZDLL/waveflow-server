@@ -201,7 +201,7 @@ is held in memory with the answer, and is not written to a log.
 is set: either builds the one MusicBrainz client, and an approval reads
 through it whichever switch built it. With both off, an approval sends nothing
 and answers that MusicBrainz is unavailable. Comparing a library's albums is
-another matter, with switches of its own ([below](#comparing-a-librarys-albums-musicbrainz)).
+another matter, with switches of its own ([below](#completing-a-librarys-albums-musicbrainz)).
 
 **When.** When a library's owner or a manager approves a job that fetches a
 record, once per approval; and when somebody looks a record up, to choose the
@@ -247,7 +247,10 @@ this.
 **When.** On its own, in the background: at boot, after a scan, when a library
 is enrolled, and when an owner or a manager asks. It goes through every album of
 the enrolled libraries, once each, then again when the album changes, when its
-match is accepted, or thirty days after nothing was found.
+match is accepted, or thirty days after nothing was found. While `credits` is
+among `WAVEFLOW_MUSICBRAINZ_FIELDS`, an album that was applied before the server
+kept credits, or while the field was left out, has its release read again for
+them: once if MusicBrainz answers, and at a later pass if it did not.
 
 **What.** With no credential:
 
@@ -269,7 +272,10 @@ left, and their answer is thrown away.
 artist, dates, country, number of tracks, genres — with a score, and the
 recording each track was paired with, and who accepted or refused it. Read by the
 library's owner and managers only, and deleted with the album. What an accepted
-match fills, genres and dates, shows to every member like a tag would.
+match fills, genres and dates, shows to every member like a tag would, and so do
+the credits it gives a track: the names of who wrote, played and recorded it, in
+the track's properties. The API answers each name with its MusicBrainz artist
+identifier, where MusicBrainz gave one.
 
 ## Scrobbling: ListenBrainz, Maloja, Last.fm
 

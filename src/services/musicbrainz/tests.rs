@@ -1,6 +1,7 @@
 //! What moves an album's signature, and what an album is asked when it is due.
 
 use super::album::{Album, TrackRow};
+use super::credits;
 use super::pass::{due, Ask, Outage, Recorded, Turn, TurnError, NO_MATCH_RETRY_MS};
 use super::record::{outcome, whole_date, Decided, Known, Outcome};
 use super::{AlbumDecisionState, EnrichmentRuntime};
@@ -151,6 +152,7 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
         dated_earlier: false,
         decided: Decided::default(),
         accept_asked_by: None,
+        credits_settled: false,
     };
     assert_eq!(due("same", None, None, None, false, now), Some(Ask::Anew));
 
@@ -217,6 +219,7 @@ fn an_album_is_due_when_new_moved_or_unmatched_for_thirty_days() {
     assert_eq!(due("same", None, None, Some(&confident), true, now), own);
     let accepted = Recorded {
         accept_asked_by: Some("manager".into()),
+        credits_settled: false,
         ..confident.clone()
     };
     assert_eq!(due("same", None, None, Some(&accepted), false, now), own);
@@ -242,6 +245,7 @@ fn a_year_that_changes_reopens_only_what_it_was_weighed_in() {
         dated_earlier,
         decided: Decided::default(),
         accept_asked_by: None,
+        credits_settled: false,
     };
     let asked = |album: &Recorded, year| due("same", None, year, Some(album), false, now).is_some();
     let confident = recorded(AlbumDecisionState::Confident, false, false);
@@ -496,4 +500,103 @@ async fn an_album_whose_turn_comes_during_a_scan_is_held() {
     drop(scan);
     let asked = state.services.compare_album(client, "album").await;
     assert!(matches!(asked, Err(TurnError::Service(_))), "{asked:?}");
+}
+
+fn said(
+    role: &str,
+    name: &str,
+    detail: &str,
+    artist: Option<&str>,
+) -> waveflow_core::enrichment::Credit {
+    waveflow_core::enrichment::Credit {
+        role: role.into(),
+        name: name.into(),
+        detail: detail.into(),
+        artist_mbid: artist.map(str::to_owned),
+    }
+}
+
+/// MusicBrainz is typed by hand. What is kept of a track's credits is what
+/// says something, once, at a length a row can be shown at, and no more than
+/// a track is ever credited with.
+#[test]
+fn the_credits_kept_are_bounded_and_say_something() {
+    let long = "é".repeat(500);
+    let kept = credits::rows(&[
+        said("producer", "  Butch Vig ", "", Some(RELEASE)),
+        // Said twice, once it is trimmed.
+        said("producer", "Butch Vig", "", None),
+        // The same name in another capacity is another credit.
+        said("mix", "Butch Vig", "", Some("not-an-identifier")),
+        said("", "Nobody's role", "", None),
+        said("vocal", "   ", "lead vocals", None),
+        said("instrument", &long, &long, None),
+    ]);
+    let read: Vec<_> = kept
+        .iter()
+        .map(|row| {
+            (
+                row.role.as_str(),
+                row.name.chars().count(),
+                row.artist_mbid.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("producer", 9, Some(RELEASE)),
+            ("mix", 9, None),
+            ("instrument", 200, None),
+        ]
+    );
+    assert_eq!(kept[2].detail.chars().count(), 200);
+
+    let many: Vec<_> = (0..60)
+        .map(|index| said("performer", &format!("Player {index}"), "", None))
+        .collect();
+    let kept = credits::rows(&many);
+    assert_eq!(kept.len(), 40);
+    assert_eq!(kept[39].name, "Player 39");
+}
+
+/// An applied album is owed its credits until it has been given them, and
+/// only while the operator lets a match give any. Nothing else is: an album
+/// that waits, or one someone refused, was given nothing to complete.
+#[test]
+fn only_an_applied_album_is_owed_its_credits() {
+    use AlbumDecisionState::{Applied, Confident, NoMatch, Pending, Rejected};
+    let recorded = |state, settled| Recorded {
+        state,
+        signature: "same".into(),
+        release_id: Some(RELEASE.into()),
+        compared_at: 0,
+        updated_at: 0,
+        named_by_files: false,
+        first_year: None,
+        dated_earlier: false,
+        decided: Decided::default(),
+        accept_asked_by: None,
+        credits_settled: settled,
+    };
+    let owed = Some(RELEASE.to_owned());
+    assert_eq!(
+        credits::credits_owed(Some(&recorded(Applied, false)), true),
+        owed
+    );
+    assert_eq!(
+        credits::credits_owed(Some(&recorded(Applied, true)), true),
+        None
+    );
+    assert_eq!(
+        credits::credits_owed(Some(&recorded(Applied, false)), false),
+        None
+    );
+    for state in [Confident, Pending, NoMatch, Rejected] {
+        assert_eq!(
+            credits::credits_owed(Some(&recorded(state, false)), true),
+            None
+        );
+    }
+    assert_eq!(credits::credits_owed(None, true), None);
 }

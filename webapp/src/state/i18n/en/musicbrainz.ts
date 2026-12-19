@@ -2,6 +2,8 @@
 export const musicbrainz = {
   "mb.detail":
     "The genres and original dates your files leave out, from the release each album matches. Your files are never changed, and a tag always wins.",
+  "mb.givesCredits":
+    "The tracks a match pairs with the release are also given the credits MusicBrainz has for them, shown in their properties.",
   "mb.notYours":
     "Only an owner or a manager of this library decides what is completed.",
   "mb.enrol": "Compare this library with MusicBrainz",
@@ -10,7 +12,7 @@ export const musicbrainz = {
   "mb.unavailable":
     "Turned off on this server. An administrator allows it with WAVEFLOW_MUSICBRAINZ.",
   "mb.fillsNothing":
-    "This server fills neither genres nor dates: accepting an album changes nothing for now.",
+    "This server fills neither genres, dates nor credits: accepting an album changes nothing for now.",
   "mb.autoApply": "This server applies the sure matches on its own.",
   "mb.filters": "Matches",
   "mb.state.confident": "Sure",
@@ -54,6 +56,7 @@ export const musicbrainz = {
   "mb.openRelease": "See “{title}” on MusicBrainz",
   "mb.gave": "Fills what is missing with: {facts}",
   "mb.wouldGive": "Would give where it is missing: {facts}",
+  "mb.credits": "track credits",
   "mb.givesNothing": "Nothing to complete from this release",
   "mb.score": "match {score}",
   "mb.namedByFiles": "named by your files",

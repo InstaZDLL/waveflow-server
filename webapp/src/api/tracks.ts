@@ -1,3 +1,4 @@
+import type { FileCredit, MusicBrainzCredit } from "../lib/track-credits";
 import type { Song } from "./catalog";
 import { call, request } from "./client";
 
@@ -38,6 +39,16 @@ export type TrackProperties = SongCredits & {
   replay_gain_track_peak: number | null;
   replay_gain_album_gain: number | null;
   replay_gain_album_peak: number | null;
+  /**
+   * Who the file's tags credit beyond its artists: every `SongItem` carries
+   * them, and only this panel reads them.
+   */
+  contributors: FileCredit[];
+  /**
+   * Who MusicBrainz credits on the recording the track was matched with
+   * (RFC-032). Only this route sends it; a server older than 2.6.0 does not.
+   */
+  musicbrainz_credits?: MusicBrainzCredit[];
 };
 
 export const getTrackProperties = (id: string) =>

@@ -251,6 +251,7 @@ pub const SCALAR_PATH: &str = "/reference";
         services::SongItem,
         services::ClipSummary,
         services::TrackDetail,
+        services::MusicBrainzCredit,
         services::TrackOverrides,
         services::TrackOverrideValues,
         services::TrackSourceTags,
