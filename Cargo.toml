@@ -50,7 +50,7 @@ ipnet = "2"
 # the scanner already has; `globset` and `walkdir` it builds on are in the
 # tree already.
 ignore = "0.4"
-lofty = "0.25"
+lofty = "0.26"
 # TTML lyrics uploads (RFC-012 decision 6). Already in the lock file through
 # the artwork renderer; named here because the server now parses XML itself.
 # Its default options refuse a DTD, which is what keeps entities out.
