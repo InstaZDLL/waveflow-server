@@ -391,8 +391,8 @@ async fn a_track_that_leaves_the_album_leaves_its_credits() {
 }
 
 /// A release that is gone says nothing of the album, so it takes nothing
-/// from it either: the credits a track already carries stay, as what a match
-/// filled does, until someone takes the match back.
+/// from it either: the credits a track already carries of that release stay,
+/// as what a match filled does, until someone takes the match back.
 #[tokio::test]
 async fn a_release_that_is_gone_takes_no_credit_away() {
     let mut held = Crate::crediting(MusicBrainzFields::ALL).await;
