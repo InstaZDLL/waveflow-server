@@ -112,9 +112,18 @@ impl Database {
         // an empty one made here beside its key would be bound to that key
         // and served in its place, with nothing to say so.
         if let Some(former) = read_as_a_uri(&config.database_path) {
-            if !config.database_path.exists() && former.is_file() {
+            // Asked so that an error is one: a directory that cannot be read
+            // is not a directory with no database in it.
+            let here = tokio::fs::try_exists(&config.database_path).await?;
+            let there = tokio::fs::try_exists(&former).await.map_err(|error| {
+                anyhow::anyhow!(
+                    "cannot tell whether a database was left at {}: {error}",
+                    former.display()
+                )
+            })?;
+            if !here && there {
                 anyhow::bail!(
-                    "the database of this data directory is at {}, where earlier versions opened it, and not at {}; stop here, move it and the -wal and -shm files beside it into {}, then start again",
+                    "there is a database at {}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file and the -wal and -shm files beside it into it, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
                     former.display(),
                     config.database_path.display(),
                     config.data_dir.display()
