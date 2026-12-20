@@ -173,14 +173,12 @@ impl Database {
                         false
                     }
                     Err(error) => anyhow::bail!(
-                        "cannot tell whether a database was left at {}: {error}",
-                        former.display()
+                        "cannot tell whether a database was left at {former:?}: {error}"
                     ),
                 };
             if there {
                 anyhow::bail!(
-                    "there is a database at {}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file to {}, and the -wal and -shm files beside it to that name with their suffix, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
-                    former.display(),
+                    "there is a database at {former:?}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file to {}, and the -wal and -shm files beside it to that name with their suffix, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
                     config.database_path.display(),
                     config.data_dir.display(),
                     config.database_path.display()
