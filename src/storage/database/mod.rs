@@ -95,17 +95,24 @@ pub(crate) fn plain_name(path: &Path) -> std::borrow::Cow<'_, Path> {
 /// The file SQLite opened for `path` while it read it as a URI, if it did.
 ///
 /// As SQLite reads one: the name less its scheme, up to a query or a
-/// fragment, with each `%HH` escape decoded. A name with an authority is
-/// left out: SQLite refuses every one but an empty one and `localhost`, and
-/// no data directory is called that by accident.
+/// fragment, with each `%HH` escape decoded, and past an authority when it is
+/// empty or `localhost`, the two SQLite accepts. With any other it opened
+/// nothing, so there is no former place.
 fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
     if !path.is_relative() {
         return None;
     }
     let rest = path.to_str()?.strip_prefix("file:")?;
-    if rest.starts_with("//") {
-        return None;
-    }
+    let rest = match rest.strip_prefix("//") {
+        Some(after) => {
+            let (authority, path) = after.split_at(after.find('/')?);
+            if !authority.is_empty() && authority != "localhost" {
+                return None;
+            }
+            path
+        }
+        None => rest,
+    };
     let rest = rest.split(['?', '#']).next()?.as_bytes();
     let mut name = Vec::with_capacity(rest.len());
     let mut at = 0;
@@ -113,6 +120,8 @@ fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
         let escaped = (rest[at] == b'%')
             .then(|| rest.get(at + 1..at + 3))
             .flatten()
+            // Two digits and nothing else: `from_str_radix` takes a sign.
+            .filter(|digits| digits.iter().all(u8::is_ascii_hexdigit))
             .and_then(|digits| std::str::from_utf8(digits).ok())
             .and_then(|digits| u8::from_str_radix(digits, 16).ok());
         match escaped {
@@ -128,8 +137,16 @@ fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
             }
         }
     }
+    if name.is_empty() {
+        return None;
+    }
+    // An escape can spell a byte no UTF-8 name holds, and SQLite opened the
+    // file so named where a name is bytes.
+    #[cfg(unix)]
+    let name = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(name);
+    #[cfg(not(unix))]
     let name = String::from_utf8(name).ok()?;
-    (!name.is_empty()).then(|| std::path::PathBuf::from(name))
+    Some(std::path::PathBuf::from(name))
 }
 
 impl Database {
@@ -162,10 +179,11 @@ impl Database {
                 };
             if there {
                 anyhow::bail!(
-                    "there is a database at {}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file and the -wal and -shm files beside it into it, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
+                    "there is a database at {}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file to {}, and the -wal and -shm files beside it to that name with their suffix, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
                     former.display(),
                     config.database_path.display(),
-                    config.data_dir.display()
+                    config.data_dir.display(),
+                    config.database_path.display()
                 );
             }
         }

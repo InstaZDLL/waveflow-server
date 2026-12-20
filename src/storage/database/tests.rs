@@ -642,6 +642,12 @@ fn the_former_place_of_a_database_is_where_sqlite_read_its_name() {
         ("file:data#old/waveflow.db", Some("data")),
         ("file:/srv/waveflow.db", Some("/srv/waveflow.db")),
         ("file://host/waveflow.db", None),
+        ("file:///srv/waveflow.db", Some("/srv/waveflow.db")),
+        ("file://localhost/srv/waveflow.db", Some("/srv/waveflow.db")),
+        ("file://localhost", None),
+        ("file:old%+1/waveflow.db", Some("old%+1/waveflow.db")),
+        ("file:old%4/waveflow.db", Some("old%4/waveflow.db")),
+        ("file:old%00new/waveflow.db", Some("old")),
         ("file:", None),
         ("data/waveflow.db", None),
         ("./file:other/waveflow.db", None),
@@ -652,4 +658,11 @@ fn the_former_place_of_a_database_is_where_sqlite_read_its_name() {
             "{given}"
         );
     }
+    #[cfg(unix)]
+    assert_eq!(
+        read_as_a_uri(Path::new("file:old%FF/waveflow.db")),
+        Some(std::path::PathBuf::from(
+            <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"old\xff/waveflow.db")
+        ))
+    );
 }
