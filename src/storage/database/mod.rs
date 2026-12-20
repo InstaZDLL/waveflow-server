@@ -92,8 +92,35 @@ pub(crate) fn plain_name(path: &Path) -> std::borrow::Cow<'_, Path> {
     }
 }
 
+/// The file SQLite opened for `path` while it read it as a URI, if it did:
+/// the name less its scheme. A query, a fragment or an escape in such a name
+/// is not followed; they name files nobody is likely to have, and the check
+/// this serves refuses a boot, which a wrong guess must not do.
+fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
+    if !path.is_relative() {
+        return None;
+    }
+    let rest = path.to_str()?.strip_prefix("file:")?;
+    (!rest.contains(['?', '#', '%']) && !rest.starts_with('/'))
+        .then(|| std::path::PathBuf::from(rest))
+}
+
 impl Database {
     pub async fn open(config: &Config) -> anyhow::Result<Self> {
+        // Before anything is created: an installation that ran on such a
+        // path before #552 has its database where SQLite read the name, and
+        // an empty one made here beside its key would be bound to that key
+        // and served in its place, with nothing to say so.
+        if let Some(former) = read_as_a_uri(&config.database_path) {
+            if !config.database_path.exists() && former.is_file() {
+                anyhow::bail!(
+                    "the database of this data directory is at {}, where earlier versions opened it, and not at {}; stop here, move it and the -wal and -shm files beside it into {}, then start again",
+                    former.display(),
+                    config.database_path.display(),
+                    config.data_dir.display()
+                );
+            }
+        }
         tokio::fs::create_dir_all(&config.data_dir).await?;
         let options = SqliteConnectOptions::new()
             .filename(plain_name(&config.database_path))

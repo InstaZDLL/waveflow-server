@@ -506,3 +506,31 @@ async fn a_data_directory_whose_name_reads_as_a_uri_holds_its_database() {
         "the database went to the directory the name reads as, as a URI"
     );
 }
+
+/// The installation that fix finds on its way in: one that ran on such a
+/// name before it has its database in the directory the name reads as. A
+/// boot that made an empty one beside the key would bind it to that key and
+/// serve it, with every account and the catalogue left on disk, unread.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_database_left_where_the_name_read_as_a_uri_refuses_the_boot() {
+    use waveflow_server::storage::database::Database;
+    let (literal, redirected, _removed) = uri_named_directory("left-test");
+    let former = Database::open(&waveflow_server::Config::for_data_dir(redirected.clone()))
+        .await
+        .unwrap();
+    former.migrate().await.unwrap();
+    former.pool().close().await;
+
+    let refused = Database::open(&waveflow_server::Config::for_data_dir(literal.clone())).await;
+
+    let reason = refused.err().expect("the boot went on").to_string();
+    assert!(
+        reason.contains(&redirected.join("waveflow.db").display().to_string()),
+        "the refusal does not say where the database is: {reason}"
+    );
+    assert!(
+        !literal.join("waveflow.db").exists(),
+        "an empty database was made beside the key"
+    );
+}
