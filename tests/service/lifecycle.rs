@@ -363,3 +363,47 @@ async fn a_copy_that_fails_leaves_nothing_and_writes_over_nothing() {
         "a file that was already there was written over or removed"
     );
 }
+
+/// A copy lands in the file it was asked for, whatever that file is called.
+///
+/// SQLite reads a filename that opens with `file:` as a URI, and the file
+/// system reads it as a name. A data directory given as `file:data` named two
+/// files that way: the copy went to `data/` and the file created for it, the
+/// one a restore then checks and installs, stayed empty in `file:data/` — an
+/// empty database passes the integrity check.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_copy_lands_in_a_directory_whose_name_reads_as_a_uri() {
+    use waveflow_server::storage::database::Database;
+    struct Removed(Vec<std::path::PathBuf>);
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            for directory in &self.0 {
+                let _ = std::fs::remove_dir_all(directory);
+            }
+        }
+    }
+    let (_temp, config, _state) = test_app().await;
+    // Relative, since that is the only path that can open with `file:`, and
+    // so beside the manifest, where a test runs. The second directory is
+    // where SQLite would write if it took the first for a URI.
+    let name = format!("copy-test-{}", uuid::Uuid::new_v4());
+    let literal = std::path::PathBuf::from(format!("file:{name}"));
+    let redirected = std::path::PathBuf::from(&name);
+    let _removed = Removed(vec![literal.clone(), redirected.clone()]);
+    std::fs::create_dir(&literal).unwrap();
+    std::fs::create_dir(&redirected).unwrap();
+
+    Database::copy_file(&config.database_path, &literal.join("copy.db"))
+        .await
+        .unwrap();
+
+    assert!(
+        std::fs::metadata(literal.join("copy.db")).unwrap().len() > 0,
+        "the file the copy was asked for is empty"
+    );
+    assert!(
+        !redirected.join("copy.db").exists(),
+        "the copy went to the file its name reads as, as a URI"
+    );
+}

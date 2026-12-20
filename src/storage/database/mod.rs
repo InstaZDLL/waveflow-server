@@ -305,6 +305,12 @@ impl Database {
     /// write is no restore. A copy that returns an error takes its file away
     /// first; one that is interrupted leaves it, still its owner's alone.
     pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
+        // One name for the file created here and the one SQLite writes. Its
+        // connections take URI filenames, and a relative path that opens
+        // with `file:` is one to SQLite and a plain name to the file system:
+        // the copy would go to one file and the mode, and the restore after
+        // it, to another left empty. An absolute path is never read as a URI.
+        let destination = &std::path::absolute(destination)?;
         let target = destination
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("the data directory's path is not valid UTF-8"))?;
