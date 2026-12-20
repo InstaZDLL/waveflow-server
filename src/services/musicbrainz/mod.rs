@@ -34,6 +34,7 @@ use crate::remote::musicbrainz::MusicBrainz;
 mod album;
 mod credits;
 mod pass;
+mod plan;
 mod reads;
 mod record;
 mod review;

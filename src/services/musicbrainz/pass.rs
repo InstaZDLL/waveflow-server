@@ -6,7 +6,7 @@
 //! set `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`, and those a manager accepted
 //! together. The rest is recorded and waits. `record` does the writing.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use sqlx::SqliteConnection;
 use waveflow_core::enrichment::{extract::year_of, matching::Verdict, resolve};
@@ -28,7 +28,7 @@ pub(super) const NO_MATCH_RETRY_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MAX_CONSECUTIVE_FAILURES: usize = 5;
 
 /// How many albums are read at a time to see whether their signature moved.
-const PAGE: usize = 200;
+pub(super) const PAGE: usize = 200;
 
 /// How long a pass waits before reading again what is due, after the database
 /// refused to say.
@@ -238,13 +238,6 @@ impl Outage {
     pub(super) fn is_down(&self) -> bool {
         self.down
     }
-}
-
-/// One library's albums waiting their turn.
-struct Queue {
-    /// The library, after when it was created: its place in the order.
-    library: (i64, String),
-    albums: VecDeque<String>,
 }
 
 /// Marks a pass as running for as long as it lives.
@@ -468,102 +461,6 @@ impl DomainServices {
         pass.unreachable = asked_any && outage.is_down();
         self.enrichment_engine.pass().unreachable = pass.unreachable;
         Ok(pass)
-    }
-
-    /// The albums due in every enrolled library: those a manager accepted, who
-    /// is waiting, then those never compared, then those whose signature moved
-    /// or that are now applied on their own, then the old `no_match` ones.
-    ///
-    /// Apart, and for after all of them, come those whose last turn failed,
-    /// the longest ago first. Five that always fail end a pass: anywhere else
-    /// they would keep every pass from the same albums, of their library or of
-    /// another.
-    async fn due_albums(&self) -> Result<(VecDeque<Queue>, VecDeque<Queue>), sqlx::Error> {
-        let libraries: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT created_at, id FROM library WHERE enrich = 1 ORDER BY created_at, id",
-        )
-        .fetch_all(self.db.pool())
-        .await?;
-        let now = now_ms();
-        let auto_apply = self.enrichment_engine.0.auto_apply;
-        let credits = self.enrichment_engine.0.fields.credits;
-        let failed = self.enrichment_engine.failed().clone();
-        let mut queues = VecDeque::with_capacity(libraries.len());
-        let mut failing: Vec<(Failure, Queue)> = Vec::new();
-        for library in libraries {
-            let rows: Vec<(String, Option<String>, Option<i64>, bool)> = sqlx::query_as(
-                "SELECT al.id, d.state, d.compared_at, d.accept_asked_by IS NOT NULL \
-                 FROM album al \
-                 LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
-                 WHERE al.library_id = ? AND EXISTS (SELECT 1 FROM track t \
-                   WHERE t.album_id = al.id AND t.is_available = 1) \
-                 ORDER BY al.created_at, al.id",
-            )
-            .bind(&library.1)
-            .fetch_all(self.db.pool())
-            .await?;
-            let (mut accepted, mut never) = (Vec::new(), Vec::new());
-            let (mut moved, mut old) = (Vec::new(), Vec::new());
-            // Last: an album whose credits are owed reads as it should in
-            // every other respect, and one that does not comes first.
-            let mut owed = Vec::new();
-            let mut compared = Vec::new();
-            for (id, state, compared_at, asked) in rows {
-                match (state.as_deref(), compared_at) {
-                    _ if asked => accepted.push(id),
-                    (None, _) => never.push(id),
-                    (Some("no_match"), Some(at)) if at <= now - NO_MATCH_RETRY_MS => old.push(id),
-                    _ => compared.push(id),
-                }
-            }
-            for page in compared.chunks(PAGE) {
-                let mut connection = self.db.pool().acquire().await?;
-                let recorded = recorded_decisions(&mut connection, page).await?;
-                for album in load_albums(&mut connection, page).await? {
-                    let tagged = album.tagged_release.as_deref();
-                    let recorded = recorded.get(&album.id);
-                    let year = album.file_year;
-                    if due(&album.signature, tagged, year, recorded, auto_apply, now).is_some() {
-                        moved.push(album.id);
-                    } else if credits_owed(recorded, credits).is_some() {
-                        owed.push(album.id);
-                    }
-                }
-            }
-            let mut albums = VecDeque::new();
-            for id in accepted
-                .into_iter()
-                .chain(never)
-                .chain(moved)
-                .chain(old)
-                .chain(owed)
-            {
-                match failed.get(&id) {
-                    None => albums.push_back(id),
-                    Some(failure) => failing.push((
-                        *failure,
-                        Queue {
-                            library: library.clone(),
-                            albums: VecDeque::from([id]),
-                        },
-                    )),
-                }
-            }
-            if !albums.is_empty() {
-                queues.push_back(Queue { library, albums });
-            }
-        }
-        failing.sort_by_key(|(failure, _)| failure.order);
-        self.enrichment_engine.keep_failures(
-            &failing
-                .iter()
-                .flat_map(|(_, queue)| queue.albums.iter().map(String::as_str))
-                .collect(),
-        );
-        Ok((
-            queues,
-            failing.into_iter().map(|(_, queue)| queue).collect(),
-        ))
     }
 
     /// One album's turn: read it, ask, and record the answer if nothing moved.
