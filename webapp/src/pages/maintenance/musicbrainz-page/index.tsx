@@ -140,8 +140,9 @@ function Review({
   if (!status.data) return <Loading error={status.error} />;
   const now = status.data;
   const number = new Intl.NumberFormat(locale);
-  const willFill =
-    now.fields.includes("genres") || now.fields.includes("dates");
+  const willFill = ["genres", "dates", "credits"].some((field) =>
+    now.fields.includes(field),
+  );
 
   return (
     <>
@@ -176,6 +177,9 @@ function Review({
         />
       ) : null}
       {willFill ? null : <p className="muted">{t("mb.fillsNothing")}</p>}
+      {now.fields.includes("credits") ? (
+        <p className="muted">{t("mb.givesCredits")}</p>
+      ) : null}
       {now.auto_apply ? <p className="muted">{t("mb.autoApply")}</p> : null}
       <ul className="quality-verdicts" aria-label={t("mb.filters")}>
         {ENRICHMENT_STATES.map((key) => (

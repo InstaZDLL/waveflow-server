@@ -248,6 +248,12 @@ pub struct TrackDetail {
     /// Relative to the library root, with `/` separators whatever the
     /// server's platform. Never absolute.
     pub relative_path: String,
+    /// Who MusicBrainz credits on the recording this track was matched with
+    /// (RFC-032), in the order it lists them; empty when the track's album
+    /// was matched with nothing, or its release credits nobody. Beside
+    /// `contributors`, which are the file's own, and never mixed with them:
+    /// these are names, and none is an artist of the library.
+    pub musicbrainz_credits: Vec<MusicBrainzCredit>,
 }
 
 /// One credited artist of a track. Only `id` and `name` are carried: those are
@@ -269,6 +275,21 @@ pub struct Contributor {
     pub role: String,
     pub sub_role: Option<String>,
     pub artist: ArtistRef,
+}
+
+/// One credit MusicBrainz gives a track: who did what on its recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MusicBrainzCredit {
+    /// MusicBrainz's own name for the relationship: `composer`, `lyricist`,
+    /// `writer`, `arranger`, `producer`, `mix`, `engineer`, `vocal`,
+    /// `instrument`, `performer`, `orchestrator`, `conductor` or `remixer`.
+    /// A client shows a role it does not know as it is.
+    pub role: String,
+    pub name: String,
+    /// The instrument or the vocal part, when the role has one.
+    pub detail: Option<String>,
+    /// The MusicBrainz artist the name is, to link to and for nothing else.
+    pub artist_mbid: Option<String>,
 }
 
 /// A browse view that stops short of the tracks.

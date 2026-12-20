@@ -7,6 +7,7 @@ import { Armed } from "../../../components/layout/armed-button";
 import { useI18n } from "../../../state/i18n";
 import {
   actsOn,
+  namesCredits,
   REASON_LABEL,
   releaseCountry,
   releasePage,
@@ -36,7 +37,14 @@ export function AlbumRow({
     : undefined;
   // Applied to an album whose files left nothing out, a match gave nothing.
   const gave = album.state !== "applied" || album.filled;
-  const fills = release && gave ? wouldFill(release, fields) : [];
+  const fills =
+    release && gave
+      ? wouldFill(
+          release,
+          fields,
+          namesCredits(album) ? t("mb.credits") : undefined,
+        )
+      : [];
   const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     maximumFractionDigits: 0,

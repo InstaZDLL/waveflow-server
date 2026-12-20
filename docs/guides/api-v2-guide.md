@@ -1877,6 +1877,36 @@ The Subsonic `changePassword` method is **not** this route and still requires
 an administrator. It is part of the frozen v2.0-beta contract, and the native
 surface is where a new rule belongs.
 
+### A track's credits
+
+`GET /api/v2/tracks/{track_id}` answers two lists of who is credited on a
+track, and they are never merged.
+
+`contributors` is the file's: what its tags say, each `{role, sub_role, artist}`
+where `artist` is an artist of the library, `{id, name}`. Every `SongItem`
+carries it.
+
+`musicbrainz_credits` is what MusicBrainz says of the recording the track was
+matched with (RFC-032), and only this route sends it:
+
+```json
+"musicbrainz_credits": [
+  {"role": "composer", "name": "Kurt Cobain", "detail": null, "artist_mbid": "…"},
+  {"role": "instrument", "name": "Dave Grohl", "detail": "drums (drum set)", "artist_mbid": "…"}
+]
+```
+
+They are names. None is an artist of the library, so there is no `id` to
+browse to; `artist_mbid` is the MusicBrainz artist, to link to and for nothing
+else, and may be `null`. `role` is MusicBrainz's own name for the relationship:
+`composer`, `lyricist`, `writer`, `arranger`, `producer`, `mix`, `engineer`,
+`vocal`, `instrument`, `performer`, `orchestrator`, `conductor` or `remixer`
+today, and a client shows one it does not know as it is. `detail` is the
+instrument or the vocal part where the role has one. The list is in the order
+MusicBrainz gives it, the writers of the song first, at most forty a track, and
+empty for a track whose album was matched with nothing. A track `upsert` in the
+library's feed announces a change of it. The Subsonic API does not carry them.
+
 ### Completing albums from MusicBrainz
 
 With `WAVEFLOW_MUSICBRAINZ` on, the server compares the albums of the libraries
@@ -1884,6 +1914,16 @@ enrolled for it with MusicBrainz
 ([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)), and fills what
 the files leave empty once a match is accepted: the genres of the tracks, the
 year of the album and of the tracks, and the album's `original_release_date`.
+It also gives each track the credits of the recording it was paired with, which
+`GET /api/v2/tracks/{track_id}` answers as `musicbrainz_credits`
+([below](#a-tracks-credits)). An album's `release` says on how many of its tracks
+it credits somebody, as `credited_tracks`, as it was when the server last read
+it for them: `null` when it has not since it keeps credits, which says nothing
+either way. The album's own `credited` says whether a track of it that is there
+carries a credit that release gave it. The two differ for an album applied
+before credits were kept, until a pass has given them; and credits an earlier
+release left on a track, which stay while `credits` is left out of the fields,
+are not counted as this one's.
 These routes are for a library's owner and managers; anyone else is answered
 **404**, an administrator who is not one of them included.
 

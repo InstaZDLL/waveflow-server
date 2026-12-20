@@ -32,6 +32,7 @@ use crate::config::{MusicBrainzFields, MusicBrainzSettings};
 use crate::remote::musicbrainz::MusicBrainz;
 
 mod album;
+mod credits;
 mod pass;
 mod reads;
 mod record;
@@ -163,6 +164,12 @@ pub struct EnrichmentAlbum {
     /// taken back. It can be so in any state, of an earlier match than
     /// `release`.
     pub filled: bool,
+    /// Whether a track of the album that is there carries a credit `release`
+    /// gave it. What that release would give is `release.credited_tracks`;
+    /// this is what it gave, which is later for an album applied before
+    /// credits were kept. Credits an earlier release left on a track, which
+    /// stay while `credits` is left out, are not this one's and do not count.
+    pub credited: bool,
     /// Whether it was accepted with the library's other confident albums, and
     /// waits for its turn.
     pub accepting: bool,
@@ -194,6 +201,10 @@ pub struct EnrichmentRelease {
     pub original_release_date: Option<String>,
     /// The genres a match fills, at most three.
     pub genres: Vec<String>,
+    /// On how many of the album's tracks this release credits somebody, as
+    /// it was when the server last read it for them. `null` when it has not
+    /// since it keeps credits: it then says nothing either way.
+    pub credited_tracks: Option<i64>,
 }
 
 /// The engine's own state, shared by every clone of [`DomainServices`].
@@ -321,6 +332,13 @@ impl EnrichmentRuntime {
         let by_service = by_service.unwrap_or(before);
         failed.insert(album_id.to_owned(), Failure { order, by_service });
         before
+    }
+
+    /// Records that an album is still owed its credits because its release
+    /// was refused: it comes after the others next time, as one that failed
+    /// does, and is no sign that MusicBrainz is down.
+    fn owes(&self, album_id: &str) -> bool {
+        self.note_failure(album_id, Some(false))
     }
 
     fn served(&self) -> std::sync::MutexGuard<'_, Option<(i64, String)>> {

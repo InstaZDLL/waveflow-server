@@ -5,6 +5,8 @@ import type { musicbrainz as en } from "../en/musicbrainz";
 export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.detail":
     "Los géneros y las fechas originales que faltan en tus archivos, tomados del lanzamiento que corresponde a cada álbum. Tus archivos nunca se modifican, y una etiqueta siempre prevalece.",
+  "mb.givesCredits":
+    "Las pistas que una coincidencia empareja con el lanzamiento reciben además los créditos que MusicBrainz conoce de ellas, que se muestran en sus propiedades.",
   "mb.notYours":
     "Solo un propietario o un gestor de esta biblioteca decide qué se completa.",
   "mb.enrol": "Comparar esta biblioteca con MusicBrainz",
@@ -13,7 +15,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "Desactivado en este servidor. Un administrador lo permite con WAVEFLOW_MUSICBRAINZ.",
   "mb.fillsNothing":
-    "Este servidor no completa ni géneros ni fechas: aceptar un álbum no cambia nada por ahora.",
+    "Este servidor no completa ni géneros, ni fechas, ni créditos: aceptar un álbum no cambia nada por ahora.",
   "mb.autoApply":
     "Este servidor aplica por sí mismo las coincidencias seguras.",
   "mb.filters": "Coincidencias",
@@ -59,6 +61,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.openRelease": "Ver «{title}» en MusicBrainz",
   "mb.gave": "Completa lo que falta con: {facts}",
   "mb.wouldGive": "Se añadiría donde falta: {facts}",
+  "mb.credits": "créditos de las pistas",
   "mb.givesNothing": "Nada que completar con este lanzamiento",
   "mb.score": "coincidencia del {score}",
   "mb.namedByFiles": "nombrado por tus archivos",

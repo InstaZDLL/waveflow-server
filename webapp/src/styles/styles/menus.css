@@ -201,6 +201,35 @@
   font-size: var(--text-xs);
 }
 
+/* Where a list of credits comes from: the file, or MusicBrainz. */
+.property-source {
+  margin: var(--space-4) 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.track-properties h3 + .property-source {
+  margin-top: 0;
+}
+
+.property-people {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The instrument or the vocal part, beside the name it belongs to. */
+.property-detail {
+  margin-inline-start: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
 @media (width <= 35rem) {
   .property-row {
     grid-template-columns: minmax(0, 1fr);

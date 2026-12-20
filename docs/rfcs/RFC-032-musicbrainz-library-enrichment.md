@@ -6,8 +6,12 @@
   album pass as a preview, and the routes that enrol a library and read it) in
   [#537](https://github.com/InstaZDLL/waveflow-server/pull/537); step 3
   (applying a match and taking it back, the review page, the events) in
-  [#539](https://github.com/InstaZDLL/waveflow-server/pull/539); covers and
-  everything after them are not built yet. The pull requests are listed
+  [#539](https://github.com/InstaZDLL/waveflow-server/pull/539); step 5 (the
+  credits of a track, kept beside the file's and shown in its properties),
+  built ahead of step 4, in
+  [#550](https://github.com/InstaZDLL/waveflow-server/pull/550). Covers, which
+  are step 4, artists and the Subsonic identifier are not built yet. The pull
+  requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.
@@ -118,7 +122,9 @@ point a test at a fake.
   in the same transaction and applies them over the file's values
   (`storage/catalog/overrides.rs`).
 - **Credits from tags** live in `track_credit`, rewritten from the file by each
-  scan of it, and Properties shows them.
+  scan of it. The native API answers them as `contributors`; the web client's
+  Properties did not show them until step 5, which lists them beside the
+  MusicBrainz ones.
 - **A background writer** already exists in the shape the desktop's engine
   has: the quality analysis (RFC-016), which waits out a scan, writes in short
   transactions under the writer gate, and wakes at boot and after a scan.
@@ -443,7 +449,7 @@ the cost is one lookup more every thirty days.
 | `musicbrainz_track_match` | `track_id` | the recording paired with the track, and the pairing's score |
 | `musicbrainz_album_fill` | `album_id` | the fallback year, original release date and cover hash, each with whether it is the value in the catalogue |
 | `musicbrainz_track_fill` | `track_id` | the fallback year and genres, each with whether it is the value in the catalogue |
-| `musicbrainz_track_credit` | `(track_id, role, position)` | the credits, as names |
+| `musicbrainz_track_credit` | `(track_id, role, position)` | the credits, as names. `position` counts across the roles of a track, so the order MusicBrainz lists them in is the order they are read back in. Each row names the release it was read from, so that a track whose file was away while its album was matched with another keeps none of the first one's |
 | `musicbrainz_artist_decision` | `artist_id` | state (`pending`, `accepted`, `rejected`), the artist identifier and the facts shown: kind, area, active years, disambiguation, genres |
 
 **Identity does not move.** Album and artist ids are derived from tags
@@ -571,11 +577,19 @@ Each step is one pull request, and each leaves the server working.
    it and a manager can undo it. `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` exists from
    here and stays off.
 4. **Covers** (decision 7).
-5. **Credits**: the table, the field, Properties.
+5. **Credits**: the table, the field, Properties. An album applied before
+   this step is given its credits by the pass, from the release it was matched
+   with and the pairs recorded then, without being weighed again.
 6. **Artists**: the search, the review, the facts on the artist page.
 7. **The Subsonic release identifier**, and the compatibility campaign on it.
 
 ## What is still open
+
+- **Credits given at the level of the release.** A producer MusicBrainz
+  credits on the release as a whole, and not on each of its recordings, is not
+  kept: the core reads the relationships of a recording and of its work, and
+  its `Release` carries none of its own. Step 5 keeps what the core extracts.
+  Reading the release's would be a change to the core first.
 
 - **A shared cache of releases.** Two libraries holding the same album look it
   up twice. A cache keyed by release identifier would be instance-wide and

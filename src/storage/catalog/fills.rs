@@ -41,15 +41,18 @@ fn decode(raw: Option<String>) -> Result<Option<Vec<String>>, sqlx::Error> {
 }
 
 /// The fallback of a track a scan is about to write into `album`, or `None`.
-/// One filled for another album is dropped: it was said of that album.
+/// One filled for another album is dropped, and its credits with it: they
+/// were said of that album's release.
 pub(super) async fn scanned_track_fallback(
     tx: &mut Transaction<'_, Sqlite>,
     track_id: Uuid,
     album: Option<Uuid>,
 ) -> Result<Option<TrackFallback>, sqlx::Error> {
     let Some(row) = sqlx::query(
-        "SELECT t.album_id, f.year, f.genres_json FROM musicbrainz_track_fill f \
-         JOIN track t ON t.id = f.track_id WHERE f.track_id = ?",
+        "SELECT t.album_id, f.track_id IS NOT NULL AS filled, f.year, f.genres_json \
+         FROM track t LEFT JOIN musicbrainz_track_fill f ON f.track_id = t.id \
+         WHERE t.id = ?1 AND (f.track_id IS NOT NULL OR EXISTS \
+           (SELECT 1 FROM musicbrainz_track_credit c WHERE c.track_id = t.id))",
     )
     .bind(track_id.to_string())
     .fetch_optional(&mut **tx)
@@ -63,6 +66,10 @@ pub(super) async fn scanned_track_fallback(
             .bind(track_id.to_string())
             .execute(&mut **tx)
             .await?;
+        sqlx::query("DELETE FROM musicbrainz_track_credit WHERE track_id = ?")
+            .bind(track_id.to_string())
+            .execute(&mut **tx)
+            .await?;
         // A signature no album has. Retagged back before a pass looked, the
         // album would read as it did when it was filled, and never be due.
         sqlx::query(
@@ -72,6 +79,10 @@ pub(super) async fn scanned_track_fallback(
         .bind(&filled_for)
         .execute(&mut **tx)
         .await?;
+        return Ok(None);
+    }
+    // Credits and no fill: the file says everything a fill would.
+    if !row.try_get::<bool, _>("filled")? {
         return Ok(None);
     }
     Ok(Some(TrackFallback {
