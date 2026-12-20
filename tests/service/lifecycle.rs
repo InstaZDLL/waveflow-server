@@ -307,7 +307,9 @@ async fn a_restore_keeps_the_mode_of_the_database_it_was_given() {
     state.db.pool().close().await;
     drop(state);
 
-    for mode in [0o600, 0o640] {
+    // The last is a bundle made read-only to protect it: the database comes
+    // back with its group's right as given, and its owner able to write it.
+    for (mode, restored) in [(0o600, 0o600), (0o640, 0o640), (0o440, 0o640)] {
         std::fs::set_permissions(
             bundle.join("waveflow.db"),
             std::fs::Permissions::from_mode(mode),
@@ -327,7 +329,7 @@ async fn a_restore_keeps_the_mode_of_the_database_it_was_given() {
                 .permissions()
                 .mode()
                 & 0o777,
-            mode,
+            restored,
             "the restored database does not have its bundle's mode"
         );
     }

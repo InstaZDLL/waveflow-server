@@ -573,3 +573,25 @@ async fn a_repair_does_not_restore_a_portrait_the_cache_replaced() {
         .expect("event count");
     assert_eq!(events, 0);
 }
+
+/// The file a copy is written into is its owner's from its first byte.
+///
+/// What a restore reads at the end is the mode the copy was given once it was
+/// whole, and that says nothing of the time it took to write: created by
+/// SQLite, the file is under the umask until then, open to every account the
+/// directory lets in, and a handle opened then outlives the mode put right.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_copy_is_created_for_its_owner_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::TempDir::new().unwrap();
+    let path = temp.path().join("copy.db");
+    Database::create_for_owner(&path).await.unwrap();
+    let created = std::fs::metadata(&path).unwrap();
+    assert_eq!(created.len(), 0);
+    assert_eq!(created.permissions().mode() & 0o777, 0o600);
+    assert!(
+        Database::create_for_owner(&path).await.is_err(),
+        "a file that was already there was taken for the copy"
+    );
+}

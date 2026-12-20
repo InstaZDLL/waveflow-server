@@ -300,21 +300,20 @@ impl Database {
     ///
     /// `destination` must not exist. It is created here, empty and on Unix
     /// for its owner alone, before SQLite writes a byte into it, and takes
-    /// the source's mode once it is whole. A copy that fails takes its file
-    /// away with it.
+    /// the source's mode once it is whole, with its owner's right to read
+    /// and write it whatever the source said: a database the server cannot
+    /// write is no restore. A copy that returns an error takes its file away
+    /// first; one that is interrupted leaves it, still its owner's alone.
     pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
         let target = destination
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("the data directory's path is not valid UTF-8"))?;
-        // SQLite would create the file under the umask, and a database kept
-        // from other accounts would be theirs to open for as long as the copy
-        // lasts: a handle opened then keeps reading after the mode is put
-        // right. `VACUUM INTO` accepts a file that is there and empty.
-        let mut create = tokio::fs::OpenOptions::new();
-        create.write(true).create_new(true);
-        #[cfg(unix)]
-        create.mode(0o600);
-        drop(create.open(destination).await?);
+        Self::create_for_owner(destination).await.map_err(|error| {
+            anyhow::anyhow!(
+                "creating {} for the copy failed: {error}",
+                destination.display()
+            )
+        })?;
         let copied = Self::copy_into(source, destination, target).await;
         if copied.is_err() {
             // Ours, since `create_new` made it: a file that was already
@@ -322,6 +321,21 @@ impl Database {
             let _ = tokio::fs::remove_file(destination).await;
         }
         copied
+    }
+
+    /// Creates `path`, empty, refusing one that is already there.
+    ///
+    /// SQLite would create the file under the umask, and a database kept from
+    /// other accounts would be theirs to open for as long as the copy lasts:
+    /// a handle opened then keeps reading after the mode is put right.
+    /// `VACUUM INTO` accepts a file that is there and empty, and the journal
+    /// SQLite keeps beside it takes that file's mode.
+    async fn create_for_owner(path: &Path) -> std::io::Result<()> {
+        let mut create = tokio::fs::OpenOptions::new();
+        create.write(true).create_new(true);
+        #[cfg(unix)]
+        create.mode(0o600);
+        create.open(path).await.map(drop)
     }
 
     async fn copy_into(source: &Path, destination: &Path, target: &str) -> anyhow::Result<()> {
@@ -340,15 +354,20 @@ impl Database {
         pool.close().await;
         copied.map_err(|error| anyhow::anyhow!("copying the SQLite database failed: {error}"))?;
         // A copy of the file would have carried the source's mode, and the
-        // restored database keeps it. Unix only: what Windows would carry
-        // over is the read-only attribute, and a database the server cannot
-        // write is no restore.
+        // restored database keeps it, less what would keep its owner out: a
+        // bundle made read-only to protect it must not restore a database
+        // the server cannot write. Unix only, for the same reason: what
+        // Windows would carry over is the read-only attribute.
         #[cfg(unix)]
-        tokio::fs::set_permissions(
-            destination,
-            tokio::fs::metadata(source).await?.permissions(),
-        )
-        .await?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = tokio::fs::metadata(source).await?.permissions().mode();
+            tokio::fs::set_permissions(
+                destination,
+                std::fs::Permissions::from_mode(mode & 0o777 | 0o600),
+            )
+            .await?;
+        }
         #[cfg(not(unix))]
         let _ = destination;
         Ok(())
