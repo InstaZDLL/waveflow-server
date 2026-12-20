@@ -4690,7 +4690,7 @@ dependencies = [
 
 [[package]]
 name = "waveflow-server"
-version = "2.5.1"
+version = "2.6.0-beta.0"
 dependencies = [
  "anyhow",
  "argon2",
