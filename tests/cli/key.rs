@@ -564,3 +564,51 @@ async fn a_key_change_prints_what_it_costs_and_then_what_it_did() {
         "the adoption left no key behind"
     );
 }
+
+/// A key command on a data directory whose relative name opens with `file:`
+/// (#552). SQLite reads such a name as a URI, so the command opened the
+/// database of another directory, or none, and wrote its recovery copy there.
+///
+/// Both directories exist, so that a write gone astray is seen instead of
+/// failing for a directory that is not there.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_key_command_stays_in_a_data_directory_whose_name_reads_as_a_uri() {
+    struct Removed([std::path::PathBuf; 2]);
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            for directory in &self.0 {
+                let _ = std::fs::remove_dir_all(directory);
+            }
+        }
+    }
+    let name = format!("key-test-{}", uuid::Uuid::new_v4());
+    let literal = std::path::PathBuf::from(format!("file:{name}"));
+    let redirected = std::path::PathBuf::from(&name);
+    let _removed = Removed([literal.clone(), redirected.clone()]);
+    std::fs::create_dir(&literal).unwrap();
+    std::fs::create_dir(&redirected).unwrap();
+    let config = waveflow_server::Config::for_data_dir(literal.clone());
+    let state = waveflow_server::initialize(&config).await.unwrap();
+    stop_server(state).await;
+
+    waveflow_server::cli::key(
+        &config,
+        waveflow_server::cli::KeyCommand::Rotate(waveflow_server::cli::KeyArgs { confirm: true }),
+    )
+    .await
+    .unwrap();
+
+    let recovery = recovery_directory(&config);
+    assert!(
+        waveflow_server::storage::database::Database::check_file(&recovery.join("waveflow.db"))
+            .await
+            .unwrap_or(false),
+        "the recovery copy is not beside the key it was saved with"
+    );
+    assert_eq!(
+        std::fs::read_dir(&redirected).unwrap().count(),
+        0,
+        "the command wrote into the directory the name reads as, as a URI"
+    );
+}

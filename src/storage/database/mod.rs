@@ -76,11 +76,27 @@ pub struct Database {
     pid: crate::library::pid::PidSpecs,
 }
 
+/// `path` as SQLite reads it for the file the file system means by it.
+///
+/// sqlx opens every connection with `SQLITE_OPEN_URI`, and SQLite reads a
+/// name that opens with the five bytes `file:` as a URI: `file:other/x.db` is
+/// `other/x.db` to it, and a file in the directory `file:other` to everything
+/// else. Only a relative path can open that way, so such a path is given
+/// another head, which names the same file and is a URI to nobody. Every
+/// other path is handed over as it came.
+pub(crate) fn plain_name(path: &Path) -> std::borrow::Cow<'_, Path> {
+    if path.is_relative() && path.as_os_str().as_encoded_bytes().starts_with(b"file:") {
+        std::borrow::Cow::Owned(Path::new(".").join(path))
+    } else {
+        std::borrow::Cow::Borrowed(path)
+    }
+}
+
 impl Database {
     pub async fn open(config: &Config) -> anyhow::Result<Self> {
         tokio::fs::create_dir_all(&config.data_dir).await?;
         let options = SqliteConnectOptions::new()
-            .filename(&config.database_path)
+            .filename(plain_name(&config.database_path))
             .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
@@ -261,6 +277,7 @@ impl Database {
         if let Some(parent) = destination.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        let destination = plain_name(destination);
         let destination = destination
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("backup path is not valid UTF-8"))?;
@@ -275,7 +292,7 @@ impl Database {
 
     pub async fn check_file(path: &Path) -> anyhow::Result<bool> {
         let options = SqliteConnectOptions::new()
-            .filename(path)
+            .filename(plain_name(path))
             .read_only(true)
             .foreign_keys(true);
         let pool = SqlitePoolOptions::new()
@@ -355,7 +372,7 @@ impl Database {
 
     async fn copy_into(source: &Path, destination: &Path, target: &str) -> anyhow::Result<()> {
         let options = SqliteConnectOptions::new()
-            .filename(source)
+            .filename(plain_name(source))
             .read_only(true)
             .foreign_keys(true);
         let pool = SqlitePoolOptions::new()
@@ -413,7 +430,7 @@ impl Database {
         }
         let mut connection = SqliteConnection::connect_with(
             &SqliteConnectOptions::new()
-                .filename(path)
+                .filename(plain_name(path))
                 .create_if_missing(false)
                 .foreign_keys(true)
                 .journal_mode(SqliteJournalMode::Wal)

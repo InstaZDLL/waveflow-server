@@ -595,3 +595,36 @@ async fn a_copy_is_created_for_its_owner_alone() {
         "a file that was already there was taken for the copy"
     );
 }
+
+/// Only a relative path that opens with `file:` is a URI to SQLite, and only
+/// that one is changed: every other path reaches SQLite as it was given.
+#[test]
+fn a_path_is_reheaded_only_where_sqlite_would_read_a_uri() {
+    let reheaded = plain_name(Path::new("file:other/waveflow.db"));
+    assert_eq!(reheaded, Path::new(".").join("file:other/waveflow.db"));
+    assert!(!reheaded
+        .as_os_str()
+        .as_encoded_bytes()
+        .starts_with(b"file:"));
+
+    for untouched in [
+        "data/waveflow.db",
+        "./file:other/waveflow.db",
+        "data/file:other/waveflow.db",
+        "File:other/waveflow.db",
+        "file",
+    ] {
+        assert!(
+            matches!(
+                plain_name(Path::new(untouched)),
+                std::borrow::Cow::Borrowed(_)
+            ),
+            "{untouched} was changed"
+        );
+    }
+    let absolute = std::env::temp_dir().join("file:other").join("waveflow.db");
+    assert!(matches!(
+        plain_name(&absolute),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
