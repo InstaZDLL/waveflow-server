@@ -364,8 +364,8 @@ async fn a_copy_that_fails_leaves_nothing_and_writes_over_nothing() {
     );
 }
 
-/// Directories a test made beside the manifest, taken away when it ends
-/// however it ends.
+/// Directories and files a test made beside the manifest, taken away when it
+/// ends however it ends.
 #[cfg(unix)]
 struct Removed(Vec<std::path::PathBuf>);
 
@@ -374,6 +374,7 @@ impl Drop for Removed {
     fn drop(&mut self) {
         for directory in &self.0 {
             let _ = std::fs::remove_dir_all(directory);
+            let _ = std::fs::remove_file(directory);
         }
     }
 }
@@ -546,4 +547,57 @@ async fn a_database_left_where_the_name_read_as_a_uri_refuses_the_boot() {
         .pool()
         .close()
         .await;
+}
+
+/// The recovery the refusal describes, where the two names differ most. A
+/// query ends the name SQLite read, so the database of `file:<name>?x` was
+/// the *file* `<name>`, not a `waveflow.db` in a directory: moved "into the
+/// data directory" under the name it had, it would be found by nobody and
+/// the next boot would make an empty one. So the refusal names the file to
+/// move it to, and following it to the letter brings the accounts back.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_refusal_names_the_file_a_database_left_behind_moves_to() {
+    use waveflow_server::storage::database::Database;
+    let (_temp, made, state) = test_app().await;
+    marker_account(&state, "left-behind").await;
+    state.db.pool().close().await;
+    drop(state);
+    let name = format!("query-test-{}", uuid::Uuid::new_v4());
+    let former = std::path::PathBuf::from(&name);
+    let literal = std::path::PathBuf::from(format!("file:{name}?x"));
+    let _removed = Removed(vec![literal.clone(), former.clone()]);
+    std::fs::copy(&made.database_path, &former).unwrap();
+    let config = waveflow_server::Config::for_data_dir(literal.clone());
+
+    let reason = Database::open(&config)
+        .await
+        .err()
+        .expect("the boot went on")
+        .to_string();
+
+    let destination = literal.join("waveflow.db").display().to_string();
+    assert!(
+        reason.contains(&format!("{former:?}")),
+        "the refusal does not name the file found: {reason}"
+    );
+    assert!(
+        reason.contains(&format!("move the file to {destination}")),
+        "the refusal does not name the file to move it to: {reason}"
+    );
+    assert!(
+        reason.contains("-wal") && reason.contains("-shm"),
+        "the refusal leaves the log behind: {reason}"
+    );
+
+    std::fs::create_dir(&literal).unwrap();
+    std::fs::rename(&former, &destination).unwrap();
+    let recovered = Database::open(&config).await.unwrap();
+    let kept: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM account WHERE username = 'left-behind'")
+            .fetch_one(recovered.pool())
+            .await
+            .unwrap();
+    recovered.pool().close().await;
+    assert_eq!(kept, 1, "the database moved as told is not the one opened");
 }
