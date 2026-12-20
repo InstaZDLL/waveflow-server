@@ -6,7 +6,7 @@
 //! set `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`, and those a manager accepted
 //! together. The rest is recorded and waits. `record` does the writing.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use sqlx::SqliteConnection;
 use waveflow_core::enrichment::{extract::year_of, matching::Verdict, resolve};
@@ -28,7 +28,7 @@ pub(super) const NO_MATCH_RETRY_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MAX_CONSECUTIVE_FAILURES: usize = 5;
 
 /// How many albums are read at a time to see whether their signature moved.
-const PAGE: usize = 200;
+pub(super) const PAGE: usize = 200;
 
 /// How long a pass waits before reading again what is due, after the database
 /// refused to say.
@@ -42,6 +42,8 @@ pub struct EnrichmentPass {
     /// Applied before credits were kept, and given them now: nothing else of
     /// such an album is looked at again.
     pub credited: usize,
+    /// Applied albums given a cover from the Cover Art Archive.
+    pub covered: usize,
     pub confident: usize,
     pub pending: usize,
     pub no_match: usize,
@@ -176,6 +178,18 @@ pub(super) enum Turn {
     Credited,
     /// Asked for them, and its release could not be read: it is still owed.
     Owed,
+    /// Asked for its cover alone, and given one.
+    Covered,
+    /// Asked for it, and neither its release nor the release group has one.
+    Coverless,
+    /// Asked for it, and the archive did not say: it is still owed.
+    CoverOwed,
+    /// Asked for it, and not written: something moved meanwhile. Whether the
+    /// archive answered, which is still worth knowing of the archive.
+    CoverDropped(bool),
+    /// Owed a cover, and not asked: the archive has failed too often in this
+    /// pass. Nothing is learned of the album, so nothing is forgotten of it.
+    CoverSkipped,
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
     /// Asked, and not written: something moved meanwhile.
@@ -240,13 +254,6 @@ impl Outage {
     }
 }
 
-/// One library's albums waiting their turn.
-struct Queue {
-    /// The library, after when it was created: its place in the order.
-    library: (i64, String),
-    albums: VecDeque<String>,
-}
-
 /// Marks a pass as running for as long as it lives.
 struct Passing(EnrichmentRuntime);
 
@@ -294,6 +301,7 @@ impl DomainServices {
                 Ok(pass) => tracing::info!(
                     applied = pass.applied,
                     credited = pass.credited,
+                    covered = pass.covered,
                     confident = pass.confident,
                     pending = pass.pending,
                     no_match = pass.no_match,
@@ -341,6 +349,10 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
         let mut asked_any = false;
+        // Whether covers are asked for: the operator's field, until the
+        // archive fails five albums in a row, and then not again in this pass.
+        let mut covers = self.enrichment_engine.0.fields.covers;
+        let mut archive_failures = 0;
         'plan: loop {
             while *scans.borrow_and_update() > 0 {
                 // Cut short with albums left: to whoever reads the status it is
@@ -390,7 +402,7 @@ impl DomainServices {
                     let Some(album_id) = queue.albums.pop_front() else {
                         continue;
                     };
-                    let turn = self.compare_album(client, &album_id).await;
+                    let turn = self.compare_album(client, &album_id, covers).await;
                     if matches!(turn, Ok(Turn::Held)) {
                         continue 'plan;
                     }
@@ -398,7 +410,11 @@ impl DomainServices {
                     // Read as the turn ends, not from the plan: an album asked
                     // about twice in it may have been answered in between.
                     let had_failed = match &turn {
-                        Ok(Turn::Owed) => self.enrichment_engine.owes(&album_id),
+                        Ok(Turn::Owed | Turn::CoverOwed) => self.enrichment_engine.owes(&album_id),
+                        // Not asked: what it failed before stands, or an
+                        // archive that stays down would have the albums that
+                        // failed first take every turn from the others.
+                        Ok(Turn::CoverSkipped) => false,
                         Ok(_) => {
                             self.enrichment_engine.forget_failure(&album_id);
                             false
@@ -413,11 +429,52 @@ impl DomainServices {
                         ),
                     };
                     match turn {
-                        Ok(Turn::Settled | Turn::Held) => {}
+                        Ok(Turn::Settled | Turn::Held | Turn::CoverSkipped) => {}
+                        // The archive's answers say nothing of whether
+                        // MusicBrainz is there, and nothing of how many of its
+                        // own failures came in a row: the archive's are counted
+                        // apart, and end the asking for covers, not the pass.
+                        Ok(Turn::Covered) => {
+                            archive_failures = 0;
+                            pass.covered += 1;
+                        }
+                        Ok(Turn::Coverless) => archive_failures = 0,
+                        Ok(Turn::CoverOwed) => {
+                            pass.failed += 1;
+                            archive_failures += 1;
+                            if archive_failures >= MAX_CONSECUTIVE_FAILURES {
+                                covers = false;
+                            }
+                        }
+                        // Behind the others, as an album dropped is.
+                        Ok(Turn::CoverDropped(answered)) => {
+                            match answered {
+                                true => archive_failures = 0,
+                                false => {
+                                    archive_failures += 1;
+                                    if archive_failures >= MAX_CONSECUTIVE_FAILURES {
+                                        covers = false;
+                                    }
+                                }
+                            }
+                            pass.dropped += 1;
+                            queue.albums.push_back(album_id.clone());
+                        }
                         Ok(turn) => {
                             in_a_row = 0;
                             asked_any = true;
                             outage.answered();
+                            // An album applied or credited may be owed a cover
+                            // next, which the plan it was read in did not know:
+                            // behind the others, and it asks nothing if not.
+                            if covers
+                                && matches!(
+                                    turn,
+                                    Turn::Recorded(AlbumDecisionState::Applied) | Turn::Credited
+                                )
+                            {
+                                queue.albums.push_back(album_id.clone());
+                            }
                             match turn {
                                 Turn::Recorded(state) => match state {
                                     AlbumDecisionState::Applied => pass.applied += 1,
@@ -435,7 +492,13 @@ impl DomainServices {
                                     pass.dropped += 1;
                                     queue.albums.push_back(album_id);
                                 }
-                                Turn::Settled | Turn::Held => {}
+                                Turn::Settled
+                                | Turn::Held
+                                | Turn::Covered
+                                | Turn::Coverless
+                                | Turn::CoverOwed
+                                | Turn::CoverDropped(_)
+                                | Turn::CoverSkipped => {}
                             }
                         }
                         Err(error) => {
@@ -470,107 +533,12 @@ impl DomainServices {
         Ok(pass)
     }
 
-    /// The albums due in every enrolled library: those a manager accepted, who
-    /// is waiting, then those never compared, then those whose signature moved
-    /// or that are now applied on their own, then the old `no_match` ones.
-    ///
-    /// Apart, and for after all of them, come those whose last turn failed,
-    /// the longest ago first. Five that always fail end a pass: anywhere else
-    /// they would keep every pass from the same albums, of their library or of
-    /// another.
-    async fn due_albums(&self) -> Result<(VecDeque<Queue>, VecDeque<Queue>), sqlx::Error> {
-        let libraries: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT created_at, id FROM library WHERE enrich = 1 ORDER BY created_at, id",
-        )
-        .fetch_all(self.db.pool())
-        .await?;
-        let now = now_ms();
-        let auto_apply = self.enrichment_engine.0.auto_apply;
-        let credits = self.enrichment_engine.0.fields.credits;
-        let failed = self.enrichment_engine.failed().clone();
-        let mut queues = VecDeque::with_capacity(libraries.len());
-        let mut failing: Vec<(Failure, Queue)> = Vec::new();
-        for library in libraries {
-            let rows: Vec<(String, Option<String>, Option<i64>, bool)> = sqlx::query_as(
-                "SELECT al.id, d.state, d.compared_at, d.accept_asked_by IS NOT NULL \
-                 FROM album al \
-                 LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id \
-                 WHERE al.library_id = ? AND EXISTS (SELECT 1 FROM track t \
-                   WHERE t.album_id = al.id AND t.is_available = 1) \
-                 ORDER BY al.created_at, al.id",
-            )
-            .bind(&library.1)
-            .fetch_all(self.db.pool())
-            .await?;
-            let (mut accepted, mut never) = (Vec::new(), Vec::new());
-            let (mut moved, mut old) = (Vec::new(), Vec::new());
-            // Last: an album whose credits are owed reads as it should in
-            // every other respect, and one that does not comes first.
-            let mut owed = Vec::new();
-            let mut compared = Vec::new();
-            for (id, state, compared_at, asked) in rows {
-                match (state.as_deref(), compared_at) {
-                    _ if asked => accepted.push(id),
-                    (None, _) => never.push(id),
-                    (Some("no_match"), Some(at)) if at <= now - NO_MATCH_RETRY_MS => old.push(id),
-                    _ => compared.push(id),
-                }
-            }
-            for page in compared.chunks(PAGE) {
-                let mut connection = self.db.pool().acquire().await?;
-                let recorded = recorded_decisions(&mut connection, page).await?;
-                for album in load_albums(&mut connection, page).await? {
-                    let tagged = album.tagged_release.as_deref();
-                    let recorded = recorded.get(&album.id);
-                    let year = album.file_year;
-                    if due(&album.signature, tagged, year, recorded, auto_apply, now).is_some() {
-                        moved.push(album.id);
-                    } else if credits_owed(recorded, credits).is_some() {
-                        owed.push(album.id);
-                    }
-                }
-            }
-            let mut albums = VecDeque::new();
-            for id in accepted
-                .into_iter()
-                .chain(never)
-                .chain(moved)
-                .chain(old)
-                .chain(owed)
-            {
-                match failed.get(&id) {
-                    None => albums.push_back(id),
-                    Some(failure) => failing.push((
-                        *failure,
-                        Queue {
-                            library: library.clone(),
-                            albums: VecDeque::from([id]),
-                        },
-                    )),
-                }
-            }
-            if !albums.is_empty() {
-                queues.push_back(Queue { library, albums });
-            }
-        }
-        failing.sort_by_key(|(failure, _)| failure.order);
-        self.enrichment_engine.keep_failures(
-            &failing
-                .iter()
-                .flat_map(|(_, queue)| queue.albums.iter().map(String::as_str))
-                .collect(),
-        );
-        Ok((
-            queues,
-            failing.into_iter().map(|(_, queue)| queue).collect(),
-        ))
-    }
-
     /// One album's turn: read it, ask, and record the answer if nothing moved.
     pub(super) async fn compare_album(
         &self,
         client: &MusicBrainzClient,
         album_id: &str,
+        covers: bool,
     ) -> Result<Turn, TurnError> {
         // Before the library is read: one that leaves after this is seen to
         // have left, even if it is back by the time the answer is.
@@ -594,7 +562,7 @@ impl DomainServices {
             now_ms(),
         )
         .or_else(|| credits_owed(then, self.enrichment_engine.0.fields.credits).map(Ask::Credits)) else {
-            return Ok(Turn::Settled);
+            return self.cover_turn(&album, recorded, left, covers).await;
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {

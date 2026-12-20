@@ -27,6 +27,15 @@ pub(super) struct Catalogue {
     asked: Arc<Mutex<Vec<String>>>,
     /// One permit per request let through; wide open unless a test closes it.
     pub(super) gate: Arc<Semaphore>,
+    /// The covers the fake Cover Art Archive has, by release or release
+    /// group, and what it was asked for them: kept apart from `asked`, which
+    /// is MusicBrainz's.
+    covers: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    covers_asked: Arc<Mutex<Vec<String>>>,
+    /// The User-Agent of each of those requests.
+    cover_agents: Arc<Mutex<Vec<String>>>,
+    /// The host a cover's redirect names, when it is not the archive's own.
+    cover_host: Arc<Mutex<Option<String>>>,
 }
 
 impl Catalogue {
@@ -36,6 +45,26 @@ impl Catalogue {
 
     pub(super) fn forget(&self) {
         self.releases.lock().unwrap().clear();
+    }
+
+    /// The archive has this front cover for the release or release group.
+    pub(super) fn covers(&self, id: &str, image: Vec<u8>) {
+        self.covers.lock().unwrap().insert(id.into(), image);
+    }
+
+    /// The archive sends whoever asks for a cover to `host` for its file.
+    pub(super) fn sends_covers_to(&self, host: &str) {
+        *self.cover_host.lock().unwrap() = Some(host.into());
+    }
+
+    /// The name each request to the archive was made under.
+    pub(super) fn cover_agents(&self) -> Vec<String> {
+        self.cover_agents.lock().unwrap().clone()
+    }
+
+    /// The paths the archive was asked since the last look.
+    pub(super) fn covers_asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.covers_asked.lock().unwrap())
     }
 
     pub(super) fn fail(&self, text: &str, status: u16) {
@@ -75,12 +104,44 @@ impl Catalogue {
 async fn serve(
     State(catalogue): State<Catalogue>,
     uri: axum::http::Uri,
+    headers: axum::http::HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let wanted = match query.get("query") {
         Some(query) => query.clone(),
         None => uri.path().to_owned(),
     };
+    // The Cover Art Archive, at the same address: a cover is a redirect to
+    // the file, as the real one answers.
+    let cover = wanted.ends_with("/front-500") || wanted.starts_with("/files/");
+    if cover {
+        catalogue.covers_asked.lock().unwrap().push(wanted.clone());
+        let agent = headers
+            .get(header::USER_AGENT)
+            .and_then(|agent| agent.to_str().ok())
+            .unwrap_or_default();
+        catalogue
+            .cover_agents
+            .lock()
+            .unwrap()
+            .push(agent.to_owned());
+        let failing = catalogue.failing.lock().unwrap().clone();
+        if let Some((_, status)) = failing.iter().find(|(text, _)| wanted.contains(text)) {
+            return StatusCode::from_u16(*status).unwrap().into_response();
+        }
+        let covers = catalogue.covers.lock().unwrap().clone();
+        let Some((id, image)) = covers.iter().find(|(id, _)| wanted.contains(id.as_str())) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        if wanted.starts_with("/files/") {
+            return ([(header::CONTENT_TYPE, "image/jpeg")], image.clone()).into_response();
+        }
+        let file = match catalogue.cover_host.lock().unwrap().as_deref() {
+            Some(host) => format!("http://{host}/files/{id}.jpg"),
+            None => format!("/files/{id}.jpg"),
+        };
+        return (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, file)]).into_response();
+    }
     catalogue.asked.lock().unwrap().push(wanted.clone());
     catalogue.gate.acquire().await.unwrap().forget();
     let failing = catalogue.failing.lock().unwrap().clone();
@@ -155,7 +216,7 @@ pub(super) struct Shelf {
     pub(super) catalogue: Catalogue,
     pub(super) config: waveflow_server::Config,
     /// Where the fake MusicBrainz listens.
-    base: String,
+    pub(super) base: String,
     rows: std::cell::Cell<usize>,
     moments: std::cell::Cell<i64>,
     _temp: tempfile::TempDir,
@@ -191,6 +252,10 @@ pub(super) async fn instance_set(set: impl FnOnce(&mut waveflow_server::Config))
         failing: Arc::default(),
         asked: Arc::default(),
         gate: Arc::new(Semaphore::new(10_000)),
+        covers: Arc::default(),
+        covers_asked: Arc::default(),
+        cover_agents: Arc::default(),
+        cover_host: Arc::default(),
     };
     let router = Router::new()
         .fallback(get(serve))
@@ -275,6 +340,18 @@ impl Shelf {
 
     /// One more track of `record`, as a scan finding its file would add it.
     pub(super) async fn add(&self, library: Uuid, record: &Record<'_>, title: &str, number: i64) {
+        self.add_as(library, record, title, number, |_| {}).await;
+    }
+
+    /// The same, with what `set` says of the file.
+    pub(super) async fn add_as(
+        &self,
+        library: Uuid,
+        record: &Record<'_>,
+        title: &str,
+        number: i64,
+        set: impl FnOnce(&mut waveflow_server::storage::catalog::CatalogTrackInput),
+    ) {
         let row = self.rows.replace(self.rows.get() + 1);
         let db = &self.state.db;
         let scan = db
@@ -293,6 +370,7 @@ impl Shelf {
         input.musicbrainz_release_id = record.tagged.clone();
         input.year = None;
         input.genre = None;
+        set(&mut input);
         db.apply_catalog_track(library, scan, &input, None, false)
             .await
             .unwrap();

@@ -1007,9 +1007,10 @@ files leave out
 ([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md)). In this version
 that is the genres of the tracks, the year, the date a record first came out, and
 the credits of each track, which are kept beside the file's own and shown apart
-from them in its properties; covers are for a later one. **No value is ever
-replaced**, from a
-file or from a member, and no audio file is ever written.
+from them in its properties, and a front cover for an album that has none, from
+the Cover Art Archive. **No value is ever replaced**, from a file or from a
+member, and no audio file is ever written. A cover found later in the files
+takes the album's place of honour back from the one that was fetched.
 
 Two switches are needed, and both start off. `WAVEFLOW_MUSICBRAINZ=true` allows
 the feature on the server. Then an owner or a manager enrols a library in
@@ -1034,7 +1035,7 @@ what was recorded and filled.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `WAVEFLOW_MUSICBRAINZ` | `false` | The switch for the instance. Even on, a library is enriched only once its owner or a manager enrols it |
-| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start. `covers` is read and fills nothing yet. Putting `credits` back after leaving it out gives the albums applied meanwhile their credits, one request each, on the next pass |
+| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start. Putting `covers` back after leaving it out has the albums applied meanwhile asked for theirs on the next pass: one or two questions to the archive each, and the image's download when it has one. After five albums in a row whose cover could not be had, because the archive did not answer or because the image could not be written to the store, a pass asks for no more covers; the albums left wait for the next pass, which starts as any does: at boot, after a scan, when a library is enrolled, or when an owner or a manager asks for one. Putting `credits` back after leaving it out gives the albums applied meanwhile their credits, one request each, on the next pass |
 | `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` | `false` | Whether a match that leaves no doubt is applied without asking |
 | `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` | 15 | How long one request may take before it counts as unanswered; at most 120 |
 

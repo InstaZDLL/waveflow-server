@@ -7,6 +7,8 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "파일에 없는 장르와 최초 발매일을 각 앨범과 일치하는 발매본에서 채웁니다. 파일은 절대 변경되지 않으며, 태그가 항상 우선합니다.",
   "mb.givesCredits":
     "발매본의 곡과 짝지어진 트랙에는 MusicBrainz에 있는 크레딧도 추가되어 속성에 표시됩니다.",
+  "mb.givesCovers":
+    "커버가 없는 앨범에는 Cover Art Archive에 해당 발매본(없으면 발매 그룹)의 앞면 커버가 있으면 그것이 추가됩니다. 파일에서 커버가 발견되면 항상 그것으로 바뀝니다.",
   "mb.notYours": "채울 내용은 이 라이브러리의 소유자나 관리자만 결정합니다.",
   "mb.enrol": "이 라이브러리를 MusicBrainz와 비교",
   "mb.enrolDetail":
@@ -14,7 +16,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "이 서버에서는 꺼져 있습니다. 관리자가 WAVEFLOW_MUSICBRAINZ로 허용할 수 있습니다.",
   "mb.fillsNothing":
-    "이 서버는 장르도 날짜도 크레딧도 채우지 않습니다. 지금은 앨범을 수락해도 바뀌는 것이 없습니다.",
+    "이 서버는 장르도 날짜도 커버도 크레딧도 채우지 않습니다. 지금은 앨범을 수락해도 바뀌는 것이 없습니다.",
   "mb.autoApply": "이 서버는 확실한 일치를 스스로 적용합니다.",
   "mb.filters": "일치 결과",
   "mb.state.confident": "확실함",

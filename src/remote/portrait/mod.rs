@@ -336,6 +336,28 @@ pub async fn fetch_followed(
         .unwrap_or(Err(Refusal::Unreached))
 }
 
+/// [`fetch_followed`] for an image a service of known hosts answers with a
+/// redirect — the Cover Art Archive, which sends every cover to `archive.org`.
+/// Every hop's host is put to `admits` before it is contacted, on top of
+/// every rule above, so the allowlist a provider's image is held to holds
+/// along the redirects too. `agent` is the User-Agent the service asks for.
+pub async fn fetch_among(
+    url: &url::Url,
+    policy: crate::remote::podcast::FetchPolicy,
+    admits: &(dyn Fn(&str) -> bool + Sync),
+    agent: &str,
+) -> Result<Portrait, Refusal> {
+    let within = async {
+        let response = crate::remote::podcast::open_among(url, policy, admits, Some(agent))
+            .await
+            .map_err(Refusal::from)?;
+        checked_image(response, Declared::ImageOrUnlabelled).await
+    };
+    tokio::time::timeout(policy.timeout, within)
+        .await
+        .unwrap_or(Err(Refusal::Unreached))
+}
+
 impl From<crate::remote::podcast::FetchError> for Refusal {
     fn from(error: crate::remote::podcast::FetchError) -> Self {
         use crate::remote::podcast::FetchError;
@@ -380,7 +402,24 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 pub async fn store(artwork_dir: &Path, portrait: &Portrait) -> std::io::Result<()> {
     let target = artwork_dir.join(format!("{}.{}", portrait.hash, portrait.format));
     if tokio::fs::try_exists(&target).await? {
-        return Ok(());
+        // Taken up again, so new again: the sweep removes a file nothing
+        // names once it is old, and one left by an image long gone would be
+        // old on the day a row names it anew. Best effort: a file that cannot
+        // be dated is still there.
+        let adopted = target.clone();
+        let dated = tokio::task::spawn_blocking(move || {
+            std::fs::File::options()
+                .write(true)
+                .open(adopted)
+                .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+        })
+        .await;
+        // Gone between the two looks: it is written as if it had never been
+        // there. Any other failure leaves a file that is there.
+        let gone = matches!(&dated, Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound);
+        if !gone {
+            return Ok(());
+        }
     }
     tokio::fs::create_dir_all(artwork_dir).await?;
     let staging = artwork_dir.join(format!("{}.part", uuid::Uuid::new_v4().simple()));

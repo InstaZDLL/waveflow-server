@@ -7,6 +7,8 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "ファイルに含まれていないジャンルと最初の発売日を、各アルバムに対応するリリースから補います。ファイルが変更されることはなく、タグが常に優先されます。",
   "mb.givesCredits":
     "リリースの曲と対応付けられたトラックには MusicBrainz にあるクレジットも付き、プロパティに表示されます。",
+  "mb.givesCovers":
+    "カバーのないアルバムには、Cover Art Archive にそのリリース（なければリリースグループ）の表カバーがあれば、それが付きます。ファイルにカバーが見つかれば、常にそちらが使われます。",
   "mb.notYours":
     "補う内容を決められるのは、このライブラリの所有者と管理者だけです。",
   "mb.enrol": "このライブラリを MusicBrainz と照合する",
@@ -15,7 +17,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "このサーバーでは無効です。管理者が WAVEFLOW_MUSICBRAINZ で許可できます。",
   "mb.fillsNothing":
-    "このサーバーはジャンルも日付もクレジットも補いません。現時点でアルバムを承認しても何も変わりません。",
+    "このサーバーはジャンルも日付もカバーもクレジットも補いません。現時点でアルバムを承認しても何も変わりません。",
   "mb.autoApply": "このサーバーは確実な一致を自動で適用します。",
   "mb.filters": "一致の結果",
   "mb.state.confident": "確実",

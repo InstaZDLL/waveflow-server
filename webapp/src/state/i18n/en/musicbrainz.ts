@@ -4,6 +4,8 @@ export const musicbrainz = {
     "The genres and original dates your files leave out, from the release each album matches. Your files are never changed, and a tag always wins.",
   "mb.givesCredits":
     "The tracks a match pairs with the release are also given the credits MusicBrainz has for them, shown in their properties.",
+  "mb.givesCovers":
+    "An album with no cover is given the front cover of its release, or failing that of its release group, from the Cover Art Archive, when the archive has one. A cover found in your files always replaces it.",
   "mb.notYours":
     "Only an owner or a manager of this library decides what is completed.",
   "mb.enrol": "Compare this library with MusicBrainz",
@@ -12,7 +14,7 @@ export const musicbrainz = {
   "mb.unavailable":
     "Turned off on this server. An administrator allows it with WAVEFLOW_MUSICBRAINZ.",
   "mb.fillsNothing":
-    "This server fills neither genres, dates nor credits: accepting an album changes nothing for now.",
+    "This server fills neither genres, dates, covers nor credits: accepting an album changes nothing for now.",
   "mb.autoApply": "This server applies the sure matches on its own.",
   "mb.filters": "Matches",
   "mb.state.confident": "Sure",

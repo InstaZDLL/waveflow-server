@@ -100,7 +100,9 @@ export function AlbumRow({
                   facts: fills.join(" · "),
                 })}
               </small>
-            ) : (
+            ) : // Whether the release has a cover is not known here: with covers
+            // among the fields, nothing is no longer certain.
+            fields.includes("covers") ? null : (
               <small className="muted">{t("mb.givesNothing")}</small>
             )}
             <small className="muted">

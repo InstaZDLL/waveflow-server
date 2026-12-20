@@ -140,7 +140,7 @@ function Review({
   if (!status.data) return <Loading error={status.error} />;
   const now = status.data;
   const number = new Intl.NumberFormat(locale);
-  const willFill = ["genres", "dates", "credits"].some((field) =>
+  const willFill = ["genres", "dates", "covers", "credits"].some((field) =>
     now.fields.includes(field),
   );
 
@@ -177,6 +177,9 @@ function Review({
         />
       ) : null}
       {willFill ? null : <p className="muted">{t("mb.fillsNothing")}</p>}
+      {now.fields.includes("covers") ? (
+        <p className="muted">{t("mb.givesCovers")}</p>
+      ) : null}
       {now.fields.includes("credits") ? (
         <p className="muted">{t("mb.givesCredits")}</p>
       ) : null}

@@ -556,7 +556,19 @@ pub(super) async fn take_back(
         .collect();
     let none: HashMap<String, Vec<CreditRow>> =
         credited.iter().map(|id| (id.clone(), Vec::new())).collect();
-    write_fills(tx, library_id, album_id, None, &given, None, &none).await
+    // The cover a match gave shows on the songs with none of their own.
+    let covered: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM musicbrainz_album_fill \
+           WHERE album_id = ? AND artwork_in_catalog = 1)",
+    )
+    .bind(album_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    write_fills(tx, library_id, album_id, None, &given, None, &none).await?;
+    if covered {
+        cover::announce_uncovered_tracks(tx, row_uuid(library_id)?, album_id, now_ms()).await?;
+    }
+    Ok(())
 }
 
 async fn write_fills(

@@ -372,8 +372,15 @@ impl DomainServices {
 
         let mut entries = match tokio::fs::read_dir(&self.artwork_dir).await {
             Ok(entries) => entries,
-            // No store yet is not a failure: nothing has been scanned.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(swept),
+            // No store yet is not a failure: nothing has been scanned. One
+            // that is gone holds none of the files its rows name, and the
+            // covers that can be had again are asked for.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let lost: Vec<String> = named.into_iter().collect();
+                swept.dead_links = lost.len();
+                self.owe_lost_covers(&lost).await?;
+                return Ok(swept);
+            }
             Err(error) => {
                 tracing::warn!(%error, "cannot read the artwork store");
                 return Err(ServiceError::Unavailable);
@@ -428,19 +435,25 @@ impl DomainServices {
             }
         }
 
-        // The other direction, reported and never repaired.
+        // The other direction, reported, and repaired only where the image can
+        // be had again without anyone: a cover the Cover Art Archive gave is
+        // asked for anew (RFC-032 decision 7).
+        let mut lost = Vec::new();
         for hash in &named {
             if !seen.contains(hash) {
                 tracing::warn!(%hash, "an artwork row names a file the store does not hold");
                 swept.dead_links += 1;
+                lost.push(hash.clone());
             }
         }
+        self.owe_lost_covers(&lost).await?;
         Ok(swept)
     }
 
     /// Drops every `artwork` row no artist, album, track, hand-chosen artist
-    /// image (RFC-013), podcast channel or radio station (RFC-025, amended)
-    /// names, and says how many went. The choice table's key has no
+    /// image (RFC-013), podcast channel, radio station (RFC-025, amended) or
+    /// cover kept as a fallback (RFC-032 decision 6) names, and says how many
+    /// went. The choice table's key has no
     /// `ON DELETE`: forgetting it here would fail the sweep rather than strand
     /// a choice. A channel's cover and a station's image are released by
     /// deleting the channel or the station — or by the feed naming another
@@ -472,7 +485,8 @@ impl DomainServices {
                AND NOT EXISTS (SELECT 1 FROM artist_image_choice c WHERE c.artwork_hash = artwork.hash) \
                AND NOT EXISTS (SELECT 1 FROM artist_image_candidate c WHERE c.artwork_hash = artwork.hash) \
                AND NOT EXISTS (SELECT 1 FROM podcast_channel p WHERE p.artwork_hash = artwork.hash) \
-               AND NOT EXISTS (SELECT 1 FROM radio_station r WHERE r.artwork_hash = artwork.hash)",
+               AND NOT EXISTS (SELECT 1 FROM radio_station r WHERE r.artwork_hash = artwork.hash) \
+               AND NOT EXISTS (SELECT 1 FROM musicbrainz_album_fill f WHERE f.artwork_hash = artwork.hash)",
         )
         .execute(&mut *tx)
         .await?

@@ -7,6 +7,8 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "Les genres et les dates d’origine absents de vos fichiers, pris dans la sortie qui correspond à chaque album. Vos fichiers ne sont jamais modifiés, et un tag l’emporte toujours.",
   "mb.givesCredits":
     "Les pistes qu’un rapprochement associe à la sortie reçoivent aussi les crédits que MusicBrainz leur connaît, affichés dans leurs propriétés.",
+  "mb.givesCovers":
+    "Un album sans pochette reçoit la pochette avant de sa sortie ou, à défaut, celle de son groupe de sorties, prise sur Cover Art Archive, quand il y en a une. Une pochette trouvée dans vos fichiers la remplace toujours.",
   "mb.notYours":
     "Seul un propriétaire ou un gestionnaire de cette bibliothèque décide de ce qui est complété.",
   "mb.enrol": "Comparer cette bibliothèque à MusicBrainz",
@@ -15,7 +17,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "Désactivé sur ce serveur. Un administrateur l’autorise avec WAVEFLOW_MUSICBRAINZ.",
   "mb.fillsNothing":
-    "Ce serveur ne remplit ni les genres, ni les dates, ni les crédits : accepter un album ne change rien pour l’instant.",
+    "Ce serveur ne remplit ni les genres, ni les dates, ni les pochettes, ni les crédits : accepter un album ne change rien pour l’instant.",
   "mb.autoApply": "Ce serveur applique de lui-même les correspondances sûres.",
   "mb.filters": "Correspondances",
   "mb.state.confident": "Sûrs",

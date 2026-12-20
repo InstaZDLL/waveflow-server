@@ -166,9 +166,24 @@ fn next_hop(current: &url::Url, location: &str) -> Result<url::Url, FetchError> 
 /// Bounded by the caller's deadline, not by one of its own: a download and a
 /// feed have different budgets and both include every hop.
 pub async fn open(url: &url::Url, policy: FetchPolicy) -> Result<reqwest::Response, FetchError> {
+    open_among(url, policy, &|_| true, None).await
+}
+
+/// [`open`], with every hop's host put to `admits` before it is contacted:
+/// for an address that comes from a service whose hosts are known, where a
+/// redirect to any other is the service pointing somewhere it should not.
+/// `agent` replaces the outbound client's own User-Agent on every hop.
+pub async fn open_among(
+    url: &url::Url,
+    policy: FetchPolicy,
+    admits: &(dyn Fn(&str) -> bool + Sync),
+    agent: Option<&str>,
+) -> Result<reqwest::Response, FetchError> {
     let mut current = url.clone();
     for _ in 0..=MAX_REDIRECTS {
-        if !acceptable(&current, policy.allow_http, policy.addresses) {
+        if !acceptable(&current, policy.allow_http, policy.addresses)
+            || !current.host_str().is_some_and(admits)
+        {
             return Err(FetchError::Destination);
         }
         let pinned = resolve(&current, policy.addresses).await?;
@@ -183,6 +198,10 @@ pub async fn open(url: &url::Url, policy: FetchPolicy) -> Result<reqwest::Respon
             .ok_or(FetchError::Destination)?
             .to_owned();
         let mut builder = crate::remote::outbound::builder(policy.timeout);
+        // The name a service asks its clients to send, where it asks for one.
+        if let Some(agent) = agent {
+            builder = builder.user_agent(agent);
+        }
         if matches!(current.host(), Some(url::Host::Domain(_))) {
             builder = builder.resolve(&host, pinned);
         }

@@ -49,3 +49,33 @@ fn the_bytes_decide_the_format() {
     assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
     assert_eq!(sniff(b"<html>"), None);
 }
+
+/// An image whose file is already in the store is taken up again as new: the
+/// sweep removes a file nothing names once it is old, and this one may have
+/// been left there long ago by an image nothing names any more.
+#[tokio::test]
+async fn storing_an_image_already_there_makes_its_file_new_again() {
+    let store_dir = tempfile::tempdir().unwrap();
+    let portrait = Portrait::from_bytes(vec![0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).unwrap();
+    store(store_dir.path(), &portrait).await.unwrap();
+    let file = store_dir
+        .path()
+        .join(format!("{}.{}", portrait.hash, portrait.format));
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(7 * 24 * 60 * 60);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+
+    store(store_dir.path(), &portrait).await.unwrap();
+
+    let age = std::fs::metadata(&file)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .elapsed()
+        .unwrap();
+    assert!(age < Duration::from_secs(60), "the file is {age:?} old");
+}

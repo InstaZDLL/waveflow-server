@@ -250,7 +250,14 @@ the enrolled libraries, once each, then again when the album changes, when its
 match is accepted, or thirty days after nothing was found. While `credits` is
 among `WAVEFLOW_MUSICBRAINZ_FIELDS`, an album that was applied before the server
 kept credits, or while the field was left out, has its release read again for
-them: once if MusicBrainz answers, and at a later pass if it did not.
+them: once if MusicBrainz answers, and at a later pass if it did not. While
+`covers` is among them, an applied album with no cover of its own — none from
+its files, whether or not the archive gave it one before — has the Cover Art
+Archive asked for one. An answer ends the asking, "there is none" included; an
+error, a `503` for one, does not, and the album is asked about again at a later
+pass. One thing asks again after an answer: an image that was fetched and whose
+file the server no longer holds, which its daily sweep of the image store finds,
+is asked for once more.
 
 **What.** With no credential:
 
@@ -258,6 +265,14 @@ them: once if MusicBrainz answers, and at a later pass if it did not.
 | --- | --- | --- |
 | `musicbrainz.org` | `GET /ws/2/release?query=…` | The album's title and its artist. Sent a second time as loose words when the exact phrase finds nothing |
 | `musicbrainz.org` | `GET /ws/2/release/{mbid}` | The MusicBrainz identifier of a release found that way, or the one the files already carry, and the fields asked for with it |
+| `coverartarchive.org` | `GET /release/{mbid}/front-500`, then `GET /release-group/{mbid}/front-500` when the release has no cover | The MusicBrainz identifier of the release an applied album was matched with, or of its release group. Nothing of the library's own |
+| `archive.org` and its hosts | `GET` of the image the archive's answer redirects to | The address the archive gave, which names the release and the image |
+
+The cover is fetched over https only, each redirect followed by the server
+itself and refused when it leaves those hosts or resolves to an address that is
+not public, and what comes back is kept only if it is a JPEG, PNG or WebP image
+under ten mebibytes. Each question to the archive waits its turn at the pace of
+the requests to MusicBrainz; the redirects it answers with are followed at once.
 
 Track titles, lengths and numbers are compared on the server with the release it
 received, and are never sent. Nor is anything about the members: who listens to
@@ -272,7 +287,7 @@ left, and their answer is thrown away.
 artist, dates, country, number of tracks, genres — with a score, and the
 recording each track was paired with, and who accepted or refused it. Read by the
 library's owner and managers only, and deleted with the album. What an accepted
-match fills, genres and dates, shows to every member like a tag would, and so do
+match fills, genres, dates and a cover, shows to every member like a tag would, and so do
 the credits it gives a track: the names of who wrote, played and recorded it, in
 the track's properties. The API answers each name with its MusicBrainz artist
 identifier, where MusicBrainz gave one.
