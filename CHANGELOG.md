@@ -307,6 +307,14 @@ guide the routes.
 
 ### Fixed
 
+- **`database restore` leaves no write-ahead log behind.** A server that was
+  killed leaves `waveflow.db-wal` beside the database, and the restore moved
+  the database and its key aside and nothing else: SQLite then replayed that
+  log over the database just restored, so writes of the database being
+  replaced came back into the one from the bundle. The log now goes into the
+  `pre-restore-<epoch ms>/` directory with the database it belongs to, and a
+  restore from such a directory reads through it, so what was set aside is the
+  previous database whole and not that one less its last writes.
 - **A fragment the disk refused is no longer confirmed.** A received
   fragment was synced to disk without first collecting the result of its
   write, and tokio holds such an error back for the next call: an upload could

@@ -289,6 +289,105 @@ impl Database {
         Ok(result == "ok")
     }
 
+    /// Writes the database at `source` into `destination` as one file.
+    ///
+    /// Not a copy of the file: a database a server was killed on has its last
+    /// writes in the `-wal` beside it, and the file alone is that database
+    /// less those writes. `VACUUM INTO` reads through the log, as every
+    /// reader does, and what it writes needs none. The source is opened read
+    /// only: its database and its log are left as they were, and SQLite may
+    /// leave a `-shm` index beside them.
+    ///
+    /// `destination` must not exist. It is created here, empty and on Unix
+    /// for its owner alone, before SQLite writes a byte into it, and takes
+    /// the source's mode once it is whole, with its owner's right to read
+    /// and write it whatever the source said: a database the server cannot
+    /// write is no restore. A copy that returns an error takes its file away
+    /// first; one that is interrupted leaves it, still its owner's alone.
+    pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
+        // One name for the file created here and the one SQLite writes. Its
+        // connections take URI filenames, and a relative path that opens
+        // with `file:` is one to SQLite and a plain name to the file system:
+        // the copy would go to one file and the mode, and the restore after
+        // it, to another left empty. Only those five bytes at its head make a
+        // URI of a filename, so a relative path is given another head. Not
+        // made absolute: that would bring the working directory into a path
+        // that has to be UTF-8, which the data directory alone had to be.
+        let anchored;
+        let destination = if destination.is_relative() {
+            anchored = Path::new(".").join(destination);
+            anchored.as_path()
+        } else {
+            destination
+        };
+        let target = destination
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("the data directory's path is not valid UTF-8"))?;
+        Self::create_for_owner(destination).await.map_err(|error| {
+            anyhow::anyhow!(
+                "creating {} for the copy failed: {error}",
+                destination.display()
+            )
+        })?;
+        let copied = Self::copy_into(source, destination, target).await;
+        if copied.is_err() {
+            // Ours, since `create_new` made it: a file that was already
+            // there never reaches this line.
+            let _ = tokio::fs::remove_file(destination).await;
+        }
+        copied
+    }
+
+    /// Creates `path`, empty, refusing one that is already there.
+    ///
+    /// SQLite would create the file under the umask, and a database kept from
+    /// other accounts would be theirs to open for as long as the copy lasts:
+    /// a handle opened then keeps reading after the mode is put right.
+    /// `VACUUM INTO` accepts a file that is there and empty, and the journal
+    /// SQLite keeps beside it takes that file's mode.
+    async fn create_for_owner(path: &Path) -> std::io::Result<()> {
+        let mut create = tokio::fs::OpenOptions::new();
+        create.write(true).create_new(true);
+        #[cfg(unix)]
+        create.mode(0o600);
+        create.open(path).await.map(drop)
+    }
+
+    async fn copy_into(source: &Path, destination: &Path, target: &str) -> anyhow::Result<()> {
+        let options = SqliteConnectOptions::new()
+            .filename(source)
+            .read_only(true)
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?;
+        let copied = sqlx::query("VACUUM INTO ?")
+            .bind(target)
+            .execute(&pool)
+            .await;
+        pool.close().await;
+        copied.map_err(|error| anyhow::anyhow!("copying the SQLite database failed: {error}"))?;
+        // A copy of the file would have carried the source's mode, and the
+        // restored database keeps it, less what would keep its owner out: a
+        // bundle made read-only to protect it must not restore a database
+        // the server cannot write. Unix only, for the same reason: what
+        // Windows would carry over is the read-only attribute.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = tokio::fs::metadata(source).await?.permissions().mode();
+            tokio::fs::set_permissions(
+                destination,
+                std::fs::Permissions::from_mode(mode & 0o777 | 0o600),
+            )
+            .await?;
+        }
+        #[cfg(not(unix))]
+        let _ = destination;
+        Ok(())
+    }
+
     /// Opens the database for an offline operation, refusing to share it.
     ///
     /// `locking_mode=EXCLUSIVE` followed at once by `BEGIN EXCLUSIVE` is the
