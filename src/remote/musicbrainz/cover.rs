@@ -7,8 +7,9 @@
 //! checked and pinned, and what comes back an image the artwork store knows,
 //! under its size ceiling.
 //!
-//! One request is one slot of the pacer MusicBrainz's own requests wait on:
-//! the two services are run by the same people, and count as one.
+//! One request is one slot of the pacer MusicBrainz's own requests wait on,
+//! and names this server as those do (decision 3): the two services are run
+//! by the same people, and count as one.
 
 use std::{sync::Arc, time::Duration};
 
@@ -96,7 +97,14 @@ impl CoverArt {
             .join(&format!("/{kind}/{id}/{SIZE}"))
             .map_err(|_| CoverUnanswered)?;
         self.pacer.wait().await;
-        match fetch_among(&url, self.policy, &|host| self.admits(host)).await {
+        match fetch_among(
+            &url,
+            self.policy,
+            &|host| self.admits(host),
+            super::USER_AGENT,
+        )
+        .await
+        {
             Ok(cover) => Ok(Some(cover)),
             // The archive has no such cover, or one this server does not keep.
             Err(Refusal::Status(404) | Refusal::NotAnImage | Refusal::TooLarge) => Ok(None),

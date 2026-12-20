@@ -22,7 +22,10 @@ macro_rules! song_select {
                 t.genre_display, COALESCE(ovr.year, t.year) AS year, \
                 COALESCE(ovr.track_number, t.track_number) AS track_number, \
                 COALESCE(ovr.disc_number, t.disc_number) AS disc_number, t.duration_ms, t.bitrate, \
-                t.codec, t.relative_path, t.file_size, t.artwork_hash, t.full_hash, t.created_at, \
+                t.codec, t.relative_path, t.file_size, \
+                COALESCE(t.artwork_hash, (SELECT mbf.artwork_hash FROM musicbrainz_album_fill mbf \
+                  WHERE mbf.album_id=t.album_id AND mbf.artwork_in_catalog=1)) AS artwork_hash, \
+                t.full_hash, t.created_at, \
                 us.starred_at, ur.rating AS user_rating, \
                 t.sample_rate, t.channels, t.bit_depth, \
                 (SELECT COUNT(*) FROM play_event pe \

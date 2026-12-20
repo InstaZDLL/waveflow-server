@@ -340,14 +340,15 @@ pub async fn fetch_followed(
 /// redirect — the Cover Art Archive, which sends every cover to `archive.org`.
 /// Every hop's host is put to `admits` before it is contacted, on top of
 /// every rule above, so the allowlist a provider's image is held to holds
-/// along the redirects too.
+/// along the redirects too. `agent` is the User-Agent the service asks for.
 pub async fn fetch_among(
     url: &url::Url,
     policy: crate::remote::podcast::FetchPolicy,
     admits: &(dyn Fn(&str) -> bool + Sync),
+    agent: &str,
 ) -> Result<Portrait, Refusal> {
     let within = async {
-        let response = crate::remote::podcast::open_among(url, policy, admits)
+        let response = crate::remote::podcast::open_among(url, policy, admits, Some(agent))
             .await
             .map_err(Refusal::from)?;
         checked_image(response, Declared::ImageOrUnlabelled).await

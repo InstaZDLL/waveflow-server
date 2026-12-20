@@ -186,6 +186,9 @@ pub(super) enum Turn {
     CoverOwed,
     /// Asked for it, and not written: something moved meanwhile.
     CoverDropped,
+    /// Owed a cover, and not asked: the archive has failed too often in this
+    /// pass. Nothing is learned of the album, so nothing is forgotten of it.
+    CoverSkipped,
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
     /// Asked, and not written: something moved meanwhile.
@@ -297,6 +300,7 @@ impl DomainServices {
                 Ok(pass) => tracing::info!(
                     applied = pass.applied,
                     credited = pass.credited,
+                    covered = pass.covered,
                     confident = pass.confident,
                     pending = pass.pending,
                     no_match = pass.no_match,
@@ -406,6 +410,10 @@ impl DomainServices {
                     // about twice in it may have been answered in between.
                     let had_failed = match &turn {
                         Ok(Turn::Owed | Turn::CoverOwed) => self.enrichment_engine.owes(&album_id),
+                        // Not asked: what it failed before stands, or an
+                        // archive that stays down would have the albums that
+                        // failed first take every turn from the others.
+                        Ok(Turn::CoverSkipped) => false,
                         Ok(_) => {
                             self.enrichment_engine.forget_failure(&album_id);
                             false
@@ -420,9 +428,8 @@ impl DomainServices {
                         ),
                     };
                     match turn {
-                        Ok(Turn::Settled | Turn::Held) => {}
-                        // The archive's answers, which say nothing of whether
-                        // MusicBrainz is there.
+                        Ok(Turn::Settled | Turn::Held | Turn::CoverSkipped) => {}
+                        // The archive's answers say nothing of whether
                         // MusicBrainz is there, and nothing of how many of its
                         // own failures came in a row: the archive's are counted
                         // apart, and end the asking for covers, not the pass.
@@ -480,7 +487,8 @@ impl DomainServices {
                                 | Turn::Covered
                                 | Turn::Coverless
                                 | Turn::CoverOwed
-                                | Turn::CoverDropped => {}
+                                | Turn::CoverDropped
+                                | Turn::CoverSkipped => {}
                             }
                         }
                         Err(error) => {
@@ -544,10 +552,7 @@ impl DomainServices {
             now_ms(),
         )
         .or_else(|| credits_owed(then, self.enrichment_engine.0.fields.credits).map(Ask::Credits)) else {
-            return match covers {
-                true => self.cover_turn(&album, recorded, left).await,
-                false => Ok(Turn::Settled),
-            };
+            return self.cover_turn(&album, recorded, left, covers).await;
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {

@@ -32,6 +32,8 @@ pub(super) struct Catalogue {
     /// is MusicBrainz's.
     covers: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     covers_asked: Arc<Mutex<Vec<String>>>,
+    /// The User-Agent of each of those requests.
+    cover_agents: Arc<Mutex<Vec<String>>>,
     /// The host a cover's redirect names, when it is not the archive's own.
     cover_host: Arc<Mutex<Option<String>>>,
 }
@@ -53,6 +55,11 @@ impl Catalogue {
     /// The archive sends whoever asks for a cover to `host` for its file.
     pub(super) fn sends_covers_to(&self, host: &str) {
         *self.cover_host.lock().unwrap() = Some(host.into());
+    }
+
+    /// The name each request to the archive was made under.
+    pub(super) fn cover_agents(&self) -> Vec<String> {
+        self.cover_agents.lock().unwrap().clone()
     }
 
     /// The paths the archive was asked since the last look.
@@ -97,6 +104,7 @@ impl Catalogue {
 async fn serve(
     State(catalogue): State<Catalogue>,
     uri: axum::http::Uri,
+    headers: axum::http::HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let wanted = match query.get("query") {
@@ -108,6 +116,15 @@ async fn serve(
     let cover = wanted.ends_with("/front-500") || wanted.starts_with("/files/");
     if cover {
         catalogue.covers_asked.lock().unwrap().push(wanted.clone());
+        let agent = headers
+            .get(header::USER_AGENT)
+            .and_then(|agent| agent.to_str().ok())
+            .unwrap_or_default();
+        catalogue
+            .cover_agents
+            .lock()
+            .unwrap()
+            .push(agent.to_owned());
         let failing = catalogue.failing.lock().unwrap().clone();
         if let Some((_, status)) = failing.iter().find(|(text, _)| wanted.contains(text)) {
             return StatusCode::from_u16(*status).unwrap().into_response();
@@ -237,6 +254,7 @@ pub(super) async fn instance_set(set: impl FnOnce(&mut waveflow_server::Config))
         gate: Arc::new(Semaphore::new(10_000)),
         covers: Arc::default(),
         covers_asked: Arc::default(),
+        cover_agents: Arc::default(),
         cover_host: Arc::default(),
     };
     let router = Router::new()

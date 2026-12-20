@@ -65,6 +65,29 @@ async fn owed(
     .await
 }
 
+/// Tells whoever mirrors the library that the album's tracks with no cover
+/// of their own read differently: a song shows the cover a match gave its
+/// album (`song_select!`), so it changes with it.
+pub(super) async fn announce_uncovered_tracks(
+    tx: &mut Transaction<'_, Sqlite>,
+    library: Uuid,
+    album_id: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let tracks: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM track WHERE album_id = ? AND artwork_hash IS NULL AND is_available = 1",
+    )
+    .bind(album_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for track in tracks {
+        let track =
+            Uuid::parse_str(&track).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+        credits::announce(tx, library, track, now).await?;
+    }
+    Ok(())
+}
+
 async fn answered(
     tx: &mut Transaction<'_, Sqlite>,
     album_id: &str,
@@ -80,7 +103,8 @@ async fn answered(
 
 impl DomainServices {
     /// An album's turn when nothing else is due of it: its cover, if it is
-    /// owed one. The pass calls this only while covers are asked for.
+    /// owed one and the operator left `covers` among the fields. `asking` is
+    /// the pass's: false once the archive has failed too often in it.
     ///
     /// Every failure of the database here is [`TurnError::Database`], never
     /// `Unwritten`: that one says MusicBrainz answered, and it was not asked.
@@ -89,7 +113,11 @@ impl DomainServices {
         album: &Album,
         recorded: Option<Recorded>,
         left: u64,
+        asking: bool,
     ) -> Result<Turn, TurnError> {
+        if !self.enrichment_engine.0.fields.covers {
+            return Ok(Turn::Settled);
+        }
         let asked = {
             let mut connection = self.db.pool().acquire().await?;
             owed(&mut connection, &album.id).await?
@@ -97,6 +125,9 @@ impl DomainServices {
         let Some((release, group)) = asked else {
             return Ok(Turn::Settled);
         };
+        if !asking {
+            return Ok(Turn::CoverSkipped);
+        }
         if *self.scanner.scans_in_flight().borrow() > 0 {
             return Ok(Turn::Held);
         }
@@ -179,6 +210,7 @@ impl DomainServices {
         let moved = settle_album_cover(tx, library, &album.id, hash, now).await?;
         answered(tx, &album.id, state).await?;
         if moved {
+            announce_uncovered_tracks(tx, library, &album.id, now).await?;
             record_library_event(
                 tx,
                 LibraryChange {

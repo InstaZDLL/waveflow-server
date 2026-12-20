@@ -75,6 +75,65 @@ async fn held(fields: MusicBrainzFields) -> (Shelf, Uuid) {
     (shelf, library)
 }
 
+/// The cover each song of the album shows, as a member reads them.
+async fn song_covers(shelf: &Shelf, library: Uuid) -> Vec<Option<String>> {
+    let album = shelf.decision(library, "Nevermind").await.album_id;
+    let detail = shelf
+        .state
+        .services
+        .album(shelf.owner, album)
+        .await
+        .unwrap();
+    detail
+        .songs
+        .into_iter()
+        .map(|song| song.artwork_hash)
+        .collect()
+}
+
+async fn track_events(shelf: &Shelf) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM library_event WHERE entity_type = 'track' AND action = 'upsert'",
+    )
+    .fetch_one(shelf.state.db.pool())
+    .await
+    .unwrap()
+}
+
+/// A library of `count` records of two songs each, every one known to
+/// MusicBrainz and applied on its own, on an instance whose archive has none
+/// of their covers unless a test says so.
+async fn many(count: u32) -> Shelf {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+    })
+    .await;
+    let titles: Vec<String> = (1..=count).map(|n| format!("Record {n}")).collect();
+    let songs: Vec<[String; 2]> = (1..=count)
+        .map(|n| [format!("First of {n}"), format!("Second of {n}")])
+        .collect();
+    let tracks: Vec<Vec<&str>> = songs
+        .iter()
+        .map(|pair| pair.iter().map(String::as_str).collect())
+        .collect();
+    let mut records = Vec::new();
+    for (n, title) in titles.iter().enumerate() {
+        shelf
+            .catalogue
+            .knows(release(n as u32 + 1, title, "Nirvana", &tracks[n]));
+        records.push(super::album_fixtures::Record {
+            title,
+            artist: "Nirvana",
+            tagged: None,
+            titles: &tracks[n],
+        });
+    }
+    let library = shelf.library("many", &records).await;
+    shelf.enrol(library).await;
+    shelf
+}
+
 async fn album_events(shelf: &Shelf) -> i64 {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM library_event WHERE entity_type = 'album' AND action = 'upsert'",
@@ -86,7 +145,7 @@ async fn album_events(shelf: &Shelf) -> i64 {
 
 #[tokio::test]
 async fn an_applied_album_with_no_cover_is_given_its_releases() {
-    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    let (shelf, library) = held(MusicBrainzFields::ALL).await;
     let image = jpeg(1);
     shelf.catalogue.covers(&mbid(RELEASE), image.clone());
 
@@ -119,6 +178,22 @@ async fn an_applied_album_with_no_cover_is_given_its_releases() {
         (format.as_str(), source.as_str(), size),
         ("jpg", "coverartarchive", image.len() as i64)
     );
+    // On its songs too, which have no cover of their own: what a player
+    // shows is the song's.
+    assert_eq!(
+        song_covers(&shelf, library).await,
+        vec![Some(hash(&image)); 3]
+    );
+    // Asked under the name MusicBrainz is asked under, with a way to reach
+    // whoever runs this server, on the redirect as on the first request.
+    let agents = shelf.catalogue.cover_agents();
+    assert_eq!(agents.len(), 2);
+    for agent in agents {
+        assert!(
+            agent.contains("https://github.com/InstaZDLL/waveflow-server"),
+            "{agent}"
+        );
+    }
     let stored = shelf
         .config
         .artwork_dir
@@ -140,6 +215,7 @@ async fn a_cover_fetched_is_announced_on_the_librarys_feed() {
     // from the one the fill makes.
     shelf.pass().await;
     let before = album_events(&shelf).await;
+    let tracks_before = track_events(&shelf).await;
     sqlx::query("UPDATE musicbrainz_album_decision SET cover_state = NULL")
         .execute(shelf.state.db.pool())
         .await
@@ -149,6 +225,8 @@ async fn a_cover_fetched_is_announced_on_the_librarys_feed() {
     assert_eq!(shelf.pass().await.covered, 1);
 
     assert_eq!(album_events(&shelf).await, before + 1);
+    // Its three songs read differently too.
+    assert_eq!(track_events(&shelf).await, tracks_before + 3);
 }
 
 #[tokio::test]
@@ -244,34 +322,7 @@ async fn a_cover_is_not_followed_off_the_archives_hosts() {
 /// it is no longer asked in this pass, and the albums go on being compared.
 #[tokio::test]
 async fn an_archive_that_is_down_stops_being_asked_and_ends_nothing() {
-    let shelf = instance_set(|config| {
-        config.musicbrainz.enabled = true;
-        config.musicbrainz.auto_apply = true;
-    })
-    .await;
-    let titles: Vec<String> = (1..=7).map(|n| format!("Record {n}")).collect();
-    let songs: Vec<[String; 2]> = (1..=7)
-        .map(|n| [format!("First of {n}"), format!("Second of {n}")])
-        .collect();
-    let mut records = Vec::new();
-    for (n, title) in titles.iter().enumerate() {
-        let tracks: Vec<&str> = songs[n].iter().map(String::as_str).collect();
-        shelf
-            .catalogue
-            .knows(release(n as u32 + 1, title, "Nirvana", &tracks));
-        records.push((title.as_str(), tracks));
-    }
-    let records: Vec<super::album_fixtures::Record<'_>> = records
-        .iter()
-        .map(|(title, tracks)| super::album_fixtures::Record {
-            title,
-            artist: "Nirvana",
-            tagged: None,
-            titles: tracks,
-        })
-        .collect();
-    let library = shelf.library("many", &records).await;
-    shelf.enrol(library).await;
+    let shelf = many(7).await;
     shelf.catalogue.fail("front-500", 503);
 
     let pass = shelf.pass().await;
@@ -283,6 +334,27 @@ async fn an_archive_that_is_down_stops_being_asked_and_ends_nothing() {
     assert_eq!(pass.failed, 5, "the archive was asked past five failures");
     assert!(!pass.unreachable);
     assert_eq!(shelf.catalogue.covers_asked().len(), 5);
+}
+
+/// An archive that stays down, over a library with more albums than one pass
+/// asks about. An album passed over because the asking had stopped keeps what
+/// it failed before: forgotten, the albums that failed first would be first
+/// again at every other pass, and the last one would never be asked.
+#[tokio::test]
+async fn an_album_passed_over_is_asked_before_those_that_failed() {
+    let shelf = many(11).await;
+    shelf.catalogue.fail("front-500", 503);
+    // The first five fail and the asking stops; then the next five, with the
+    // first five passed over; the eleventh has never been asked.
+    shelf.pass().await;
+    shelf.pass().await;
+    let last = format!("/release/{}/front-500", mbid(11));
+    shelf.catalogue.covers_asked();
+
+    shelf.pass().await;
+
+    let asked = shelf.catalogue.covers_asked();
+    assert_eq!(asked.first(), Some(&last), "{asked:?}");
 }
 
 #[tokio::test]
@@ -363,6 +435,7 @@ async fn undoing_takes_the_cover_back() {
 
     let undone = cover(&shelf).await;
     assert_eq!((undone.shown, undone.kept), (None, None));
+    assert_eq!(song_covers(&shelf, library).await, vec![None; 3]);
     // Refused from then on: no pass fetches it again.
     shelf.pass().await;
     assert_eq!(cover(&shelf).await.shown, None);
