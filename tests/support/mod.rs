@@ -132,7 +132,10 @@ pub async fn scan_once(
         .trigger(library, Some(owner), "manual")
         .await
         .unwrap();
-    for _ in 0..200 {
+    // Twenty seconds, and not the two a scan of three small files takes: a
+    // loaded runner has taken longer than two with nothing wrong, and the
+    // loop leaves as soon as the scan is over.
+    for _ in 0..2000 {
         let job = state
             .db
             .scan_job_for_user(owner, id)
