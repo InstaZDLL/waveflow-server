@@ -535,6 +535,21 @@ async fn a_database_left_where_the_name_read_as_a_uri_refuses_the_boot() {
         "an empty database was made beside the key"
     );
 
+    // A restore is refused on the same ground, before it reads its bundle:
+    // it would set aside a key with no database and call that recoverable.
+    let restore = waveflow_server::cli::restore(
+        &waveflow_server::Config::for_data_dir(literal.clone()),
+        waveflow_server::cli::RestoreArgs {
+            input: literal.join("no-such-bundle"),
+        },
+    )
+    .await;
+    let reason = restore.err().expect("the restore went on").to_string();
+    assert!(
+        reason.contains(&redirected.join("waveflow.db").display().to_string()),
+        "the restore was refused for another reason: {reason}"
+    );
+
     // Moved as the refusal says, the database opens, and the place it left
     // has no more say: unreadable, it stops nothing.
     use std::os::unix::fs::PermissionsExt;

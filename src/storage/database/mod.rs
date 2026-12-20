@@ -151,10 +151,46 @@ fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
 
 impl Database {
     pub async fn open(config: &Config) -> anyhow::Result<Self> {
-        // Before anything is created: an installation that ran on such a
-        // path before #552 has its database where SQLite read the name, and
-        // an empty one made here beside its key would be bound to that key
-        // and served in its place, with nothing to say so.
+        Self::refuse_a_database_left_behind(config).await?;
+        tokio::fs::create_dir_all(&config.data_dir).await?;
+        let options = SqliteConnectOptions::new()
+            .filename(plain_name(&config.database_path))
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(config.sqlite_busy_timeout)
+            // Numbers in names by value, for listings paged in SQL; see
+            // `natural_order` for why no schema object may name it.
+            .collation(
+                crate::storage::natural_order::COLLATION,
+                crate::storage::natural_order::compare,
+            );
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(config.db_max_connections)
+            .acquire_timeout(config.db_acquire_timeout)
+            .connect_with(options)
+            .await
+            .map_err(|error| anyhow::anyhow!("sqlite connect failed: {error}"))?;
+
+        Ok(Self {
+            pool,
+            writer: Arc::new(Mutex::new(())),
+            pid: config.pid.clone(),
+        })
+    }
+
+    /// Stops before a database is made, or installed, at a path whose former
+    /// reading left one elsewhere.
+    ///
+    /// An installation that ran on a relative name opening with `file:`
+    /// before #552 has its database where SQLite read the name. A boot would
+    /// make an empty one beside its key, bind it to that key and serve it in
+    /// its place; a restore would install another and set aside a key with no
+    /// database, under a message that says the previous files can be had
+    /// back. Neither says anything, so both ask here first.
+    pub async fn refuse_a_database_left_behind(config: &Config) -> anyhow::Result<()> {
         if let Some(former) = read_as_a_uri(&config.database_path) {
             // Asked so that an error is one: a directory that cannot be read
             // is not a directory with no database in it. And asked of the
@@ -185,33 +221,7 @@ impl Database {
                 );
             }
         }
-        tokio::fs::create_dir_all(&config.data_dir).await?;
-        let options = SqliteConnectOptions::new()
-            .filename(plain_name(&config.database_path))
-            .create_if_missing(true)
-            .foreign_keys(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Normal)
-            .busy_timeout(config.sqlite_busy_timeout)
-            // Numbers in names by value, for listings paged in SQL; see
-            // `natural_order` for why no schema object may name it.
-            .collation(
-                crate::storage::natural_order::COLLATION,
-                crate::storage::natural_order::compare,
-            );
-
-        let pool = SqlitePoolOptions::new()
-            .max_connections(config.db_max_connections)
-            .acquire_timeout(config.db_acquire_timeout)
-            .connect_with(options)
-            .await
-            .map_err(|error| anyhow::anyhow!("sqlite connect failed: {error}"))?;
-
-        Ok(Self {
-            pool,
-            writer: Arc::new(Mutex::new(())),
-            pid: config.pid.clone(),
-        })
+        Ok(())
     }
 
     pub async fn migrate(&self) -> anyhow::Result<()> {
