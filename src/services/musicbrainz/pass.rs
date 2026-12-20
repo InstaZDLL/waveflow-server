@@ -184,8 +184,9 @@ pub(super) enum Turn {
     Coverless,
     /// Asked for it, and the archive did not say: it is still owed.
     CoverOwed,
-    /// Asked for it, and not written: something moved meanwhile.
-    CoverDropped,
+    /// Asked for it, and not written: something moved meanwhile. Whether the
+    /// archive answered, which is still worth knowing of the archive.
+    CoverDropped(bool),
     /// Owed a cover, and not asked: the archive has failed too often in this
     /// pass. Nothing is learned of the album, so nothing is forgotten of it.
     CoverSkipped,
@@ -446,7 +447,16 @@ impl DomainServices {
                             }
                         }
                         // Behind the others, as an album dropped is.
-                        Ok(Turn::CoverDropped) => {
+                        Ok(Turn::CoverDropped(answered)) => {
+                            match answered {
+                                true => archive_failures = 0,
+                                false => {
+                                    archive_failures += 1;
+                                    if archive_failures >= MAX_CONSECUTIVE_FAILURES {
+                                        covers = false;
+                                    }
+                                }
+                            }
                             pass.dropped += 1;
                             queue.albums.push_back(album_id.clone());
                         }
@@ -487,7 +497,7 @@ impl DomainServices {
                                 | Turn::Covered
                                 | Turn::Coverless
                                 | Turn::CoverOwed
-                                | Turn::CoverDropped
+                                | Turn::CoverDropped(_)
                                 | Turn::CoverSkipped => {}
                             }
                         }

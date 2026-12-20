@@ -190,6 +190,15 @@ async fn an_applied_album_with_no_cover_is_given_its_releases() {
         song_covers(&shelf, library).await,
         vec![Some(hash(&image)); 3]
     );
+    // And by a song's identifier, which some clients ask a cover by.
+    let song = shelf.track("Polly").await.to_string();
+    let by_song = shelf
+        .state
+        .services
+        .artwork_for_user(shelf.owner, &song)
+        .await
+        .unwrap();
+    assert_eq!(by_song.map(|(found, _)| found), Some(hash(&image)));
     // Asked under the name MusicBrainz is asked under, with a way to reach
     // whoever runs this server, on the redirect as on the first request.
     let agents = shelf.catalogue.cover_agents();
@@ -564,4 +573,25 @@ async fn a_fetched_cover_whose_file_is_gone_is_fetched_again() {
     assert_eq!(shelf.pass().await.covered, 1);
     assert_eq!(std::fs::read(&file).unwrap(), image);
     assert_eq!(cover(&shelf).await.answer, Some("fetched".into()));
+}
+
+/// The same when the whole store is gone, which a sweep reads as a store
+/// that holds nothing.
+#[tokio::test]
+async fn a_fetched_cover_is_fetched_again_when_the_store_is_gone() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    let image = jpeg(15);
+    shelf.catalogue.covers(&mbid(RELEASE), image.clone());
+    shelf.pass().await;
+    std::fs::remove_dir_all(&shelf.config.artwork_dir).unwrap();
+
+    shelf.state.services.sweep_artwork_store().await.unwrap();
+
+    assert_eq!(cover(&shelf).await.answer, None);
+    assert_eq!(shelf.pass().await.covered, 1);
+    let file = shelf
+        .config
+        .artwork_dir
+        .join(format!("{}.jpg", hash(&image)));
+    assert_eq!(std::fs::read(file).unwrap(), image);
 }

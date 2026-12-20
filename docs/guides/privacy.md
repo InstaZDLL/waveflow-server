@@ -255,7 +255,9 @@ them: once if MusicBrainz answers, and at a later pass if it did not. While
 its files, whether or not the archive gave it one before — has the Cover Art
 Archive asked for one. An answer ends the asking, "there is none" included; an
 error, a `503` for one, does not, and the album is asked about again at a later
-pass.
+pass. One thing asks again after an answer: an image that was fetched and whose
+file the server no longer holds, which its daily sweep of the image store finds,
+is asked for once more.
 
 **What.** With no credential:
 

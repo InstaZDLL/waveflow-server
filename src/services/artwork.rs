@@ -372,8 +372,15 @@ impl DomainServices {
 
         let mut entries = match tokio::fs::read_dir(&self.artwork_dir).await {
             Ok(entries) => entries,
-            // No store yet is not a failure: nothing has been scanned.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(swept),
+            // No store yet is not a failure: nothing has been scanned. One
+            // that is gone holds none of the files its rows name, and the
+            // covers that can be had again are asked for.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let lost: Vec<String> = named.into_iter().collect();
+                swept.dead_links = lost.len();
+                self.owe_lost_covers(&lost).await?;
+                return Ok(swept);
+            }
             Err(error) => {
                 tracing::warn!(%error, "cannot read the artwork store");
                 return Err(ServiceError::Unavailable);

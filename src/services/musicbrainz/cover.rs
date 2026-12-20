@@ -194,7 +194,7 @@ impl DomainServices {
                 .map_err(TurnError::Database)?
                 == Some((release, group));
         if !unmoved {
-            return Ok(Turn::CoverDropped);
+            return Ok(Turn::CoverDropped(fetched.is_ok()));
         }
         let turn = self
             .record_cover(&mut tx, album, &fetched)

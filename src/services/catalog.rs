@@ -260,10 +260,12 @@ impl DomainServices {
                UNION SELECT 1 FROM artist_image_candidate c JOIN artist_image_search s ON s.id=c.search_id JOIN artist ar ON ar.id=s.artist_id JOIN library_member m ON m.library_id=ar.library_id WHERE c.artwork_hash=a.hash AND m.user_id=? AND m.role IN ('owner', 'manager') \
                UNION SELECT 1 FROM podcast_channel pc WHERE pc.artwork_hash=a.hash \
                UNION SELECT 1 FROM radio_station rs WHERE rs.artwork_hash=a.hash AND rs.user_id=? \
-             ) UNION ALL SELECT a.hash, a.format FROM track t JOIN library_member m ON m.library_id=t.library_id JOIN artwork a ON a.hash=t.artwork_hash WHERE t.id=? AND m.user_id=? \
+             ) UNION ALL SELECT a.hash, a.format FROM track t JOIN library_member m ON m.library_id=t.library_id JOIN artwork a ON a.hash=COALESCE(t.artwork_hash, (SELECT mbf.artwork_hash FROM musicbrainz_album_fill mbf WHERE mbf.album_id=t.album_id AND mbf.artwork_in_catalog=1)) WHERE t.id=? AND m.user_id=? \
              UNION ALL SELECT a.hash, a.format FROM album al JOIN library_member m ON m.library_id=al.library_id JOIN artwork a ON a.hash=al.artwork_hash WHERE al.id=? AND m.user_id=? \
              UNION ALL SELECT a.hash, a.format FROM artist ar JOIN library_member m ON m.library_id=ar.library_id JOIN artwork a ON a.hash=COALESCE((SELECT c.artwork_hash FROM artist_image_choice c WHERE c.artist_id=ar.id AND c.kind='portrait'), ar.artwork_hash) WHERE ar.id=? AND m.user_id=? LIMIT 1",
         )
+        // A track's id resolves to the cover a song is read with: its own,
+        // else the one a match gave its album (RFC-032 decision 7).
         // A chosen image (RFC-013) is served to the members of the library
         // whose artist names it, and an artist's id resolves to its effective
         // portrait, the chosen one first. A Deezer preview is served to those
