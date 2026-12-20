@@ -3,6 +3,7 @@
 //! redirect to its file, as the real one does.
 
 use super::album_fixtures::{instance_set, mbid, nevermind, release, Shelf};
+use super::*;
 
 use uuid::Uuid;
 use waveflow_server::config::MusicBrainzFields;
@@ -210,26 +211,78 @@ async fn a_cover_the_archive_did_not_give_is_asked_for_again() {
     assert_eq!(cover(&shelf).await.shown, Some(hash(&image)));
 }
 
-/// The archive's file is somewhere its redirect has no business naming: the
-/// same listener under another name, which is another host to the allowlist.
+/// The archive's redirect names a host that is not its own, and that host
+/// answers: a listener of this test, on another loopback address, serving an
+/// image to whoever asks. The allowlist is all that keeps the server from it.
 #[tokio::test]
 async fn a_cover_is_not_followed_off_the_archives_hosts() {
     let (shelf, _) = held(MusicBrainzFields::ALL).await;
     shelf.catalogue.covers(&mbid(RELEASE), jpeg(5));
-    let port = shelf.base.rsplit(':').next().unwrap();
-    shelf
-        .catalogue
-        .sends_covers_to(&format!("localhost:{port}"));
+    let reached = Arc::new(AtomicUsize::new(0));
+    let hits = reached.clone();
+    let elsewhere = Router::new().fallback(get(move || {
+        hits.fetch_add(1, Ordering::SeqCst);
+        async { ([(header::CONTENT_TYPE, "image/jpeg")], jpeg(5)) }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.2:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(listener, elsewhere).await.unwrap() });
+    shelf.catalogue.sends_covers_to(&host);
 
     let pass = shelf.pass().await;
 
     assert_eq!((pass.covered, pass.failed), (0, 1));
     assert_eq!(cover(&shelf).await.shown, None);
-    // The redirect was read, and the file it names never asked for.
     assert_eq!(
-        shelf.catalogue.covers_asked(),
-        [format!("/release/{}/front-500", mbid(RELEASE))]
+        reached.load(Ordering::SeqCst),
+        0,
+        "the other host was asked"
     );
+}
+
+/// MusicBrainz answers and the archive does not: after five albums in a row
+/// it is no longer asked in this pass, and the albums go on being compared.
+#[tokio::test]
+async fn an_archive_that_is_down_stops_being_asked_and_ends_nothing() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+    })
+    .await;
+    let titles: Vec<String> = (1..=7).map(|n| format!("Record {n}")).collect();
+    let songs: Vec<[String; 2]> = (1..=7)
+        .map(|n| [format!("First of {n}"), format!("Second of {n}")])
+        .collect();
+    let mut records = Vec::new();
+    for (n, title) in titles.iter().enumerate() {
+        let tracks: Vec<&str> = songs[n].iter().map(String::as_str).collect();
+        shelf
+            .catalogue
+            .knows(release(n as u32 + 1, title, "Nirvana", &tracks));
+        records.push((title.as_str(), tracks));
+    }
+    let records: Vec<super::album_fixtures::Record<'_>> = records
+        .iter()
+        .map(|(title, tracks)| super::album_fixtures::Record {
+            title,
+            artist: "Nirvana",
+            tagged: None,
+            titles: tracks,
+        })
+        .collect();
+    let library = shelf.library("many", &records).await;
+    shelf.enrol(library).await;
+    shelf.catalogue.fail("front-500", 503);
+
+    let pass = shelf.pass().await;
+
+    assert_eq!(
+        pass.applied, 7,
+        "the archive's failures ended the comparing"
+    );
+    assert_eq!(pass.failed, 5, "the archive was asked past five failures");
+    assert!(!pass.unreachable);
+    assert_eq!(shelf.catalogue.covers_asked().len(), 5);
 }
 
 #[tokio::test]

@@ -495,10 +495,10 @@ async fn an_album_whose_turn_comes_during_a_scan_is_held() {
     .unwrap();
     let client = musicbrainz.client().unwrap();
     let scan = state.scanner.begin_scan(uuid::Uuid::new_v4());
-    let held = state.services.compare_album(client, "album").await;
+    let held = state.services.compare_album(client, "album", true).await;
     assert!(matches!(held, Ok(Turn::Held)), "{held:?}");
     drop(scan);
-    let asked = state.services.compare_album(client, "album").await;
+    let asked = state.services.compare_album(client, "album", true).await;
     assert!(matches!(asked, Err(TurnError::Service(_))), "{asked:?}");
 }
 

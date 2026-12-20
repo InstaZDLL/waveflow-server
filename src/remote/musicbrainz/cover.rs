@@ -61,7 +61,7 @@ impl CoverArt {
         })
     }
 
-    fn admits(&self, host: &str) -> bool {
+    pub(super) fn admits(&self, host: &str) -> bool {
         Some(host) == self.base.host_str()
             || host == FILE_HOST
             || host

@@ -80,16 +80,13 @@ async fn answered(
 
 impl DomainServices {
     /// An album's turn when nothing else is due of it: its cover, if it is
-    /// owed one and the operator left `covers` among the fields.
+    /// owed one. The pass calls this only while covers are asked for.
     pub(super) async fn cover_turn(
         &self,
         album: &Album,
         recorded: Option<Recorded>,
         left: u64,
     ) -> Result<Turn, TurnError> {
-        if !self.enrichment_engine.0.fields.covers {
-            return Ok(Turn::Settled);
-        }
         let asked = {
             let mut connection = self.db.pool().acquire().await?;
             owed(&mut connection, &album.id).await?
@@ -134,7 +131,7 @@ impl DomainServices {
                 .map_err(TurnError::Unwritten)?
                 == Some((release, group));
         if !unmoved {
-            return Ok(Turn::Dropped);
+            return Ok(Turn::CoverDropped);
         }
         let turn = self
             .record_cover(&mut tx, album, fetched)

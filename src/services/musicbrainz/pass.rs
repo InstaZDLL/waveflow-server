@@ -184,6 +184,8 @@ pub(super) enum Turn {
     Coverless,
     /// Asked for it, and the archive did not say: it is still owed.
     CoverOwed,
+    /// Asked for it, and not written: something moved meanwhile.
+    CoverDropped,
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
     /// Asked, and not written: something moved meanwhile.
@@ -342,7 +344,10 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
         let mut asked_any = false;
-        let covers = self.enrichment_engine.0.fields.covers;
+        // Whether covers are asked for: the operator's field, until the
+        // archive fails five albums in a row, and then not again in this pass.
+        let mut covers = self.enrichment_engine.0.fields.covers;
+        let mut archive_failures = 0;
         'plan: loop {
             while *scans.borrow_and_update() > 0 {
                 // Cut short with albums left: to whoever reads the status it is
@@ -392,7 +397,7 @@ impl DomainServices {
                     let Some(album_id) = queue.albums.pop_front() else {
                         continue;
                     };
-                    let turn = self.compare_album(client, &album_id).await;
+                    let turn = self.compare_album(client, &album_id, covers).await;
                     if matches!(turn, Ok(Turn::Held)) {
                         continue 'plan;
                     }
@@ -418,17 +423,25 @@ impl DomainServices {
                         Ok(Turn::Settled | Turn::Held) => {}
                         // The archive's answers, which say nothing of whether
                         // MusicBrainz is there.
+                        // MusicBrainz is there, and nothing of how many of its
+                        // own failures came in a row: the archive's are counted
+                        // apart, and end the asking for covers, not the pass.
                         Ok(Turn::Covered) => {
-                            in_a_row = 0;
+                            archive_failures = 0;
                             pass.covered += 1;
                         }
-                        Ok(Turn::Coverless) => in_a_row = 0,
+                        Ok(Turn::Coverless) => archive_failures = 0,
                         Ok(Turn::CoverOwed) => {
                             pass.failed += 1;
-                            in_a_row += 1;
-                            if in_a_row >= MAX_CONSECUTIVE_FAILURES {
-                                break 'plan;
+                            archive_failures += 1;
+                            if archive_failures >= MAX_CONSECUTIVE_FAILURES {
+                                covers = false;
                             }
+                        }
+                        // Behind the others, as an album dropped is.
+                        Ok(Turn::CoverDropped) => {
+                            pass.dropped += 1;
+                            queue.albums.push_back(album_id.clone());
                         }
                         Ok(turn) => {
                             in_a_row = 0;
@@ -466,7 +479,8 @@ impl DomainServices {
                                 | Turn::Held
                                 | Turn::Covered
                                 | Turn::Coverless
-                                | Turn::CoverOwed => {}
+                                | Turn::CoverOwed
+                                | Turn::CoverDropped => {}
                             }
                         }
                         Err(error) => {
@@ -506,6 +520,7 @@ impl DomainServices {
         &self,
         client: &MusicBrainzClient,
         album_id: &str,
+        covers: bool,
     ) -> Result<Turn, TurnError> {
         // Before the library is read: one that leaves after this is seen to
         // have left, even if it is back by the time the answer is.
@@ -529,7 +544,10 @@ impl DomainServices {
             now_ms(),
         )
         .or_else(|| credits_owed(then, self.enrichment_engine.0.fields.credits).map(Ask::Credits)) else {
-            return self.cover_turn(&album, recorded, left).await;
+            return match covers {
+                true => self.cover_turn(&album, recorded, left).await,
+                false => Ok(Turn::Settled),
+            };
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {
