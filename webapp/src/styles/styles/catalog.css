@@ -166,7 +166,10 @@
    hides a button and still has the compositor blur what lies behind it, so a
    grid of a thousand albums froze the page for seconds on opening and again
    while it scrolled, and one of five thousand for a quarter of a minute. A
-   touch screen shows every card's buttons at once and so blurs none. */
+   touch screen shows every card's buttons at once, and blurs only the card
+   last touched. The blur goes the moment the pointer leaves, while the
+   buttons take 160ms to fade: a transition would have to restate the one
+   every button already has. */
 :is(.grid, .mix-shelf) li:is(:hover, :focus-within) .card-action {
   backdrop-filter: blur(0.5rem);
 }
