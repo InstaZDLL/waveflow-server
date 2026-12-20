@@ -102,6 +102,35 @@ async fn answered(
 }
 
 impl DomainServices {
+    /// Has the albums whose fetched cover is one of `hashes` asked for it
+    /// again: the artwork sweep found those rows naming files the store does
+    /// not hold. A file can go after its row is written — the sweep removes
+    /// one nothing names, and may have judged this one before it was taken up
+    /// again — and `fetched` would otherwise stand for good over an image
+    /// nobody can read. The next pass fetches it and writes the file back.
+    pub(crate) async fn owe_lost_covers(&self, hashes: &[String]) -> Result<(), ServiceError> {
+        if hashes.is_empty() {
+            return Ok(());
+        }
+        let writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&writer).await?;
+        let owed = sqlx::query(
+            "UPDATE musicbrainz_album_decision SET cover_state = NULL \
+             WHERE cover_state = 'fetched' AND album_id IN \
+               (SELECT album_id FROM musicbrainz_album_fill \
+                WHERE artwork_hash IN (SELECT value FROM json_each(?)))",
+        )
+        .bind(serde_json::json!(hashes).to_string())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if owed > 0 && self.enrichment_engine.0.fields.covers {
+            self.enrichment_engine.ask();
+        }
+        Ok(())
+    }
+
     /// An album's turn when nothing else is due of it: its cover, if it is
     /// owed one and the operator left `covers` among the fields. `asking` is
     /// the pass's: false once the archive has failed too often in it.
@@ -175,8 +204,9 @@ impl DomainServices {
         // Once more, now that a row names it. The sweep removes a file nothing
         // names, and one that judged this file before it was taken up again
         // may have removed it since: from here on every sweep finds it named.
-        // What is left is a sweep that judged it before the first store and
-        // removes it after this one.
+        // A sweep that judged it before the first store and removes it after
+        // this one, or a failure here, leaves a row with no file: the next
+        // sweep finds it and has the cover asked for again.
         if let Ok(Some(cover)) = &fetched {
             if let Err(error) = portrait::store(&self.artwork_dir, cover).await {
                 tracing::warn!(album_id = album.id, %error, "a cover was not stored again");

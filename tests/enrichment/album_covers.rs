@@ -472,6 +472,7 @@ async fn a_cover_found_in_the_files_wins_and_outlives_an_undo() {
     shelf.catalogue.covers(&mbid(RELEASE), fetched.clone());
     shelf.pass().await;
     let own = jpeg(11);
+    let events = track_events(&shelf).await;
 
     shelf
         .add_as(library, &nevermind(), "Breed", 4, |input| {
@@ -492,6 +493,13 @@ async fn a_cover_found_in_the_files_wins_and_outlives_an_undo() {
             answer: Some("fetched".into()),
         }
     );
+    // The songs with no cover of their own showed the fetched one, and no
+    // longer do: each is announced, the scan having named only its file.
+    assert_eq!(
+        song_covers(&shelf, library).await,
+        [None, None, None, Some(hash(&own))]
+    );
+    assert_eq!(track_events(&shelf).await, events + 4);
     let album = shelf.decision(library, "Nevermind").await;
     shelf
         .state
@@ -530,4 +538,30 @@ async fn a_cover_kept_as_a_fill_is_not_swept() {
         .await
         .unwrap();
     assert_eq!(kept, 1, "the fill's image was swept");
+}
+
+/// A row can outlive its file: the sweep removes a file nothing names, and
+/// may have judged this one just before a cover turn took it up again. The
+/// next sweep finds the row with no file and has the cover asked for again,
+/// instead of `fetched` standing for good over an image nobody can read.
+#[tokio::test]
+async fn a_fetched_cover_whose_file_is_gone_is_fetched_again() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    let image = jpeg(14);
+    shelf.catalogue.covers(&mbid(RELEASE), image.clone());
+    shelf.pass().await;
+    let file = shelf
+        .config
+        .artwork_dir
+        .join(format!("{}.jpg", hash(&image)));
+    std::fs::remove_file(&file).unwrap();
+    shelf.catalogue.covers_asked();
+
+    let swept = shelf.state.services.sweep_artwork_store().await.unwrap();
+
+    assert_eq!(swept.dead_links, 1);
+    assert_eq!(cover(&shelf).await.answer, None);
+    assert_eq!(shelf.pass().await.covered, 1);
+    assert_eq!(std::fs::read(&file).unwrap(), image);
+    assert_eq!(cover(&shelf).await.answer, Some("fetched".into()));
 }

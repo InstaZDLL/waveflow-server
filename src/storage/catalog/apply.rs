@@ -10,7 +10,10 @@ use super::{
     credit_decisions,
     credits::{credit_names, with_album_artist_sorts},
     display_of,
-    fills::{genre_as_written, joined, mark_track_fill, scanned_track_fallback, unmark_album_fill},
+    fills::{
+        announce_uncovered_tracks, genre_as_written, joined, mark_track_fill,
+        scanned_track_fallback, unmark_album_fill,
+    },
     identity::{album_artist_display, track_credits, TrackIdentity},
     parse_uuid, record_library_event, track_override_lists, track_pid, write_track_credits,
     LibraryChange,
@@ -328,7 +331,7 @@ impl Database {
         .await?;
         let album_id = album.map(|(id, _)| id);
         if let Some(id) = album_id {
-            unmark_album_fill(
+            let uncovered = unmark_album_fill(
                 tx,
                 id,
                 input.year.is_some(),
@@ -336,6 +339,9 @@ impl Database {
                 artwork_hash.is_some(),
             )
             .await?;
+            if uncovered {
+                announce_uncovered_tracks(tx, library_id, id, now).await?;
+            }
         }
         // RFC-007 left open whether an album needs its own event or whether a
         // client can derive one from the tracks. It cannot, and the desktop

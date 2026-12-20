@@ -428,13 +428,18 @@ impl DomainServices {
             }
         }
 
-        // The other direction, reported and never repaired.
+        // The other direction, reported, and repaired only where the image can
+        // be had again without anyone: a cover the Cover Art Archive gave is
+        // asked for anew (RFC-032 decision 7).
+        let mut lost = Vec::new();
         for hash in &named {
             if !seen.contains(hash) {
                 tracing::warn!(%hash, "an artwork row names a file the store does not hold");
                 swept.dead_links += 1;
+                lost.push(hash.clone());
             }
         }
+        self.owe_lost_covers(&lost).await?;
         Ok(swept)
     }
 

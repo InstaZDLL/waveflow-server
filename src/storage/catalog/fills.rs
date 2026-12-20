@@ -163,17 +163,27 @@ pub(super) async fn unmark_track_genres(
 }
 
 /// A file that names an album's year, original date or cover takes the column,
-/// and the fill is no longer what shows, even when the two are equal.
+/// and the fill is no longer what shows, even when the two are equal. Says
+/// whether the cover a match gave stopped being the album's: its songs with
+/// no cover of their own showed it, and no longer do.
 pub(super) async fn unmark_album_fill(
     tx: &mut Transaction<'_, Sqlite>,
     album_id: Uuid,
     year: bool,
     original_release_date: bool,
     artwork: bool,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     if !(year || original_release_date || artwork) {
-        return Ok(());
+        return Ok(false);
     }
+    let uncovered = artwork
+        && sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM musicbrainz_album_fill \
+               WHERE album_id = ? AND artwork_in_catalog = 1)",
+        )
+        .bind(album_id.to_string())
+        .fetch_one(&mut **tx)
+        .await?;
     sqlx::query(
         "UPDATE musicbrainz_album_fill SET \
            year_in_catalog = year_in_catalog AND NOT ?2, \
@@ -187,6 +197,42 @@ pub(super) async fn unmark_album_fill(
     .bind(artwork)
     .execute(&mut **tx)
     .await?;
+    Ok(uncovered)
+}
+
+/// Tells whoever mirrors the library that the album's songs with no cover of
+/// their own read differently: they showed the cover a match gave the album
+/// (`song_select!`), which a file's has just replaced.
+pub(super) async fn announce_uncovered_tracks(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    album_id: Uuid,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let tracks: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, full_hash FROM track \
+         WHERE album_id = ? AND artwork_hash IS NULL AND is_available = 1",
+    )
+    .bind(album_id.to_string())
+    .fetch_all(&mut **tx)
+    .await?;
+    for (id, full_hash) in tracks {
+        super::record_library_event(
+            tx,
+            super::LibraryChange {
+                library_id,
+                entity_type: "track",
+                entity_id: Uuid::parse_str(&id)
+                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                action: "upsert",
+                payload: serde_json::json!({ "full_hash": full_hash }),
+                changed_at: now,
+                // What the server derived is nobody's own echo.
+                origin_device_id: None,
+            },
+        )
+        .await?;
+    }
     Ok(())
 }
 
