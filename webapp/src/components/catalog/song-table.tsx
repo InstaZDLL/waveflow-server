@@ -172,6 +172,9 @@ export function SongTable({
   });
   // The header is a row too, and the first one.
   const headed = variant === "album" ? 1 : 0;
+  // Number, title, duration and marks; the artists where the sleeve is not
+  // on screen, and the checkbox where rows are picked.
+  const columns = 4 + (variant === "default" ? 1 : 0) + (selection ? 1 : 0);
   // Offered only where the server would accept the correction. It refuses
   // anyway; this keeps the table from offering a refusal on every row.
   const mayCorrect = (song: Song) =>
@@ -237,7 +240,13 @@ export function SongTable({
         <tbody ref={rows.list} {...rows.focus}>
           {rows.entries.map((entry) => {
             if (entry.kind === "room") {
-              return <TableRoom key={entry.key} height={entry.height} />;
+              return (
+                <TableRoom
+                  key={entry.key}
+                  height={entry.height}
+                  columns={columns}
+                />
+              );
             }
             const position = entry.index;
             const song = songs[position];

@@ -1,8 +1,10 @@
 import {
   defaultRangeExtractor,
   measureElement,
+  type Range,
   useWindowVirtualizer,
   type VirtualItem,
+  windowScroll,
 } from "@tanstack/react-virtual";
 import {
   type FocusEvent,
@@ -134,7 +136,9 @@ export function useWindowed<Container extends HTMLElement>({
     const top = Math.round(
       element.getBoundingClientRect().top + window.scrollY,
     );
-    setMargin((current) => (current === top ? current : top));
+    // Within a pixel is the same place: a start that falls on a half would
+    // otherwise round one way and then the other.
+    setMargin((current) => (Math.abs(current - top) <= 1 ? current : top));
     setShape((current) => {
       const next = shapeOf(element, current);
       remembered.set(name, next);
@@ -148,11 +152,13 @@ export function useWindowed<Container extends HTMLElement>({
     });
   }, [name]);
 
-  // After every render, before the paint: a filter typed or a page loaded
-  // moves nothing here, and a shelf arriving above the list moves its start.
+  // Before the first paint, and again when the list changes length — a
+  // filter typed, a page loaded. What grows above the list is seen by the
+  // observer below; a render that only follows the scroll reads nothing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the count is what a change of may have moved.
   useLayoutEffect(() => {
     if (windowed) read();
-  });
+  }, [windowed, read, count]);
   useLayoutEffect(() => {
     if (!windowed || typeof ResizeObserver === "undefined") return;
     const element = node.current;
@@ -165,6 +171,16 @@ export function useWindowed<Container extends HTMLElement>({
   }, [windowed, read]);
 
   const rows = Math.ceil(count / shape.lanes);
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const drawn = defaultRangeExtractor(range);
+      if (pinned === null || pinned >= range.count || drawn.includes(pinned)) {
+        return drawn;
+      }
+      return [...drawn, pinned].sort((a, b) => a - b);
+    },
+    [pinned],
+  );
   // Read once, at mount: the heights of this very list, if it is the one
   // that was last here.
   const [held] = useState(() => {
@@ -190,13 +206,11 @@ export function useWindowed<Container extends HTMLElement>({
     // and waits for an effect: the window's size, and how far it is scrolled.
     initialRect: { width: window.innerWidth, height: window.innerHeight },
     initialOffset: () => window.scrollY,
-    rangeExtractor: (range) => {
-      const drawn = defaultRangeExtractor(range);
-      if (pinned === null || pinned >= range.count || drawn.includes(pinned)) {
-        return drawn;
-      }
-      return [...drawn, pinned].sort((a, b) => a - b);
-    },
+    rangeExtractor,
+    // The page scrolls smoothly, and a correction is not a journey: where
+    // the library has to move the page itself, it moves it at once.
+    scrollToFn: (offset, options, instance) =>
+      windowScroll(offset, { ...options, behavior: "instant" }, instance),
   });
 
   // A row measured taller or shorter than estimated moves what is under it,
@@ -206,17 +220,43 @@ export function useWindowed<Container extends HTMLElement>({
   // browser does not, the library's correction is the only one and stays.
   if (ANCHORS) virtualizer.shouldAdjustScrollPositionOnItemSizeChange = NEVER;
   const { lanes, gap } = shape;
-  const latest = useRef({ rows, lanes });
-  latest.current = { rows, lanes };
+  const latest = useRef({ rows, lanes, windowed });
+  latest.current = { rows, lanes, windowed };
   useLayoutEffect(
     () => () => {
+      // A list drawn whole measured nothing, and has nothing to hand on: it
+      // must not wipe what a long one of its kind left.
+      if (!latest.current.windowed) return;
       measured.set(name, {
-        ...latest.current,
+        rows: latest.current.rows,
+        lanes: latest.current.lanes,
         items: virtualizer.measurementsCache,
       });
     },
     [name, virtualizer],
   );
+  const columnsSeen = useRef(lanes);
+  // A row of six cards is not as tall as a row of two: when the columns
+  // change, the heights held are those of rows that no longer exist.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the columns are what a change of invalidates the heights.
+  useLayoutEffect(() => {
+    // Not at mount: the heights then are the ones handed on, for these columns.
+    if (columnsSeen.current !== lanes) virtualizer.measure();
+    columnsSeen.current = lanes;
+  }, [lanes]);
+  // One ref a row, and the same one while the row is the same. React calls a
+  // ref again only when it is another function: an item that moves to another
+  // row without being taken down — one removed above it, a filter — has to
+  // be handed over anew, or it stays filed under the row it left.
+  const refs = useRef(new Map<number, (element: HTMLElement | null) => void>());
+  const measureRow = (row: number) => {
+    let ref = refs.current.get(row);
+    if (!ref) {
+      ref = (element) => virtualizer.measureElement(element);
+      refs.current.set(row, ref);
+    }
+    return ref;
+  };
 
   const drawn = virtualizer.getVirtualItems();
   const total = virtualizer.getTotalSize();
@@ -272,7 +312,7 @@ export function useWindowed<Container extends HTMLElement>({
         ? {
             "data-row": entry.row,
             ...(entry.first
-              ? { "data-index": entry.row, ref: virtualizer.measureElement }
+              ? { "data-index": entry.row, ref: measureRow(entry.row) }
               : {}),
           }
         : {},
@@ -286,6 +326,9 @@ export function useWindowed<Container extends HTMLElement>({
         setPinned(row === null || row === undefined ? null : Number(row));
       },
       onBlur: (event: FocusEvent<HTMLElement>) => {
+        // The window losing the focus is not the row losing it: it comes
+        // back to the same element, which has to be there still.
+        if (event.relatedTarget === null && !document.hasFocus()) return;
         if (!event.currentTarget.contains(event.relatedTarget)) setPinned(null);
       },
     },
@@ -314,11 +357,18 @@ export function ListRoom({ height }: { height: number }) {
 }
 
 /** The same in a table: a row of one empty cell. */
-export function TableRoom({ height }: { height: number }) {
+export function TableRoom({
+  height,
+  columns,
+}: {
+  height: number;
+  /** How many cells a row of this table has, which this one spans. */
+  columns: number;
+}) {
   return (
     // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a table row takes no focus, and this one holds nothing that could.
     <tr aria-hidden="true">
-      <td colSpan={99} style={{ height, padding: 0, border: 0 }} />
+      <td colSpan={columns} style={{ height, padding: 0, border: 0 }} />
     </tr>
   );
 }
