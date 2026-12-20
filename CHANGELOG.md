@@ -136,6 +136,18 @@ default, mounts the routes a worker calls; the registry is kept either way.
 `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` govern the MusicBrainz enrichment,
 off by default.
 
+**A matched album with no cover is given one** (RFC-032, its fourth step). The
+front cover of the release an applied album is matched with, or of its release
+group when the pressing has none, from the Cover Art Archive: over https only,
+every redirect followed by the server and held to the archive's hosts. It is
+kept as the genres and the dates are: a cover found in the files takes its
+place, and undoing the match takes it back. A song with no cover of its own
+answers it as its `artwork_hash`, in `/api/v2` and as `coverArt` in the
+Subsonic API, and `getCoverArt` resolves a song's identifier to it. The
+identifier of the release is sent to `coverartarchive.org`, and the image is
+read from `archive.org`; the privacy guide has the detail. Leaving `covers` out
+of `WAVEFLOW_MUSICBRAINZ_FIELDS` asks for none.
+
 **A matched album gives its tracks their credits** (RFC-032, its fifth step).
 Who wrote, played and recorded a track, as MusicBrainz has it for the recording
 the track was paired with: at most forty names a track, each with its role and,
@@ -158,8 +170,7 @@ each album is, at one request every 1.1 seconds. The matches wait there, the sur
 ones apart: accepting one gives the album the genres, the year and the original
 release date its files leave out. A tag and a correction always win over what was
 filled, no file is written, and a match can be undone whole. Nothing is applied
-without being accepted unless `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` is on. Covers
-are for a later step. An enrolled library sends its album titles and
+without being accepted unless `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` is on. An enrolled library sends its album titles and
 artist names to `musicbrainz.org`; the privacy guide has the detail, and the API
 guide the routes.
 
@@ -293,6 +304,11 @@ guide the routes.
 
 ### Changed
 
+- **Long lists no longer freeze the web player.** The albums, tracks, artists
+  and playlists of a large library were all drawn at once, and the two buttons
+  of every album card blurred what lay behind them whether or not they showed.
+  A list now draws the rows on screen, and a card blurs only while its buttons
+  show (#553, #554).
 - **Playlists open without freezing the web player.** The list of playlists
   showed every playlist with every track: some 100,000 elements and 2.6 MB of
   JSON for an account with a few long ones, and the page froze for up to
@@ -307,6 +323,14 @@ guide the routes.
 
 ### Fixed
 
+- **A relative path that opens with `file:` names one file** (#552). SQLite
+  reads a file name that opens with those five bytes as a URI, so a relative
+  data directory or bundle path of that shape was one file to SQLite and
+  another to the file system: a database away from its key, and a backup that
+  reported success for a bundle with no database in it. Such a path is now
+  handed to SQLite as a file name. An installation that ran on one has its
+  database where SQLite read the name: the server refuses to start beside it,
+  and says where to move it. An absolute path was never read that way.
 - **`database restore` leaves no write-ahead log behind.** A server that was
   killed leaves `waveflow.db-wal` beside the database, and the restore moved
   the database and its key aside and nothing else: SQLite then replayed that
