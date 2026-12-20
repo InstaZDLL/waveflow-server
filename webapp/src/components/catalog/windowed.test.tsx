@@ -86,7 +86,33 @@ describe("useWindowed", () => {
     const measured = [...host.querySelectorAll("[data-index]")];
     expect(measured.length).toBe(items().length);
     expect(measured[3].getAttribute("data-index")).toBe("3");
-    expect(measured[3].getAttribute("data-row")).toBe("3");
+    expect(measured[3].getAttribute("data-item")).toBe("3");
+  });
+
+  it("keeps the focused item drawn, and the rows either side of it", () => {
+    act(() => root.render(<List count={2000} name="focus-list" />));
+    const texts = () => items().map((item) => item.textContent);
+    act(() => items()[1].querySelector("button")?.focus());
+    // The window moves far from the focus.
+    act(() => {
+      Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        value: 40_000,
+      });
+      window.dispatchEvent(new Event("scroll"));
+    });
+    try {
+      expect(texts()).toContain("item 800");
+      expect(texts().slice(0, 3)).toEqual(["item 0", "item 1", "item 2"]);
+      expect(document.activeElement?.textContent).toBe("item 1");
+      // Room before the window's rows, and after them; none before item 0.
+      expect(rooms()).toHaveLength(2);
+    } finally {
+      Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        value: 0,
+      });
+    }
   });
 
   it("draws again whole once the list is short enough", () => {

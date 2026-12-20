@@ -125,9 +125,16 @@ export function useWindowed<Container extends HTMLElement>({
   // Where the list starts in the page: what sits above it — a header, a
   // shelf — is scrolled past before its first row is.
   const [margin, setMargin] = useState(0);
-  // The row holding the focus is drawn wherever the window is. Without it a
-  // reader who tabs to a row and then scrolls would have the focused element
-  // removed under them, and the next Tab would start from the page's top.
+  // The item that last held the focus here is drawn wherever the window is,
+  // with the row before its own and the row after. Without it a reader who
+  // tabs to a row and then scrolls would have the focused element removed
+  // under them, and the next Tab would start from the page's top; without
+  // its neighbours, Tab would jump from it to whatever the window shows.
+  //
+  // The item and not its row: a row is a count of columns, and the same item
+  // is in another one once the window narrows. And it is kept when the focus
+  // leaves the list — a track's menu takes the focus and gives it back to
+  // the row it was opened from, which has to be there to take it.
   const [pinned, setPinned] = useState<number | null>(null);
 
   const read = useCallback(() => {
@@ -171,15 +178,23 @@ export function useWindowed<Container extends HTMLElement>({
   }, [windowed, read]);
 
   const rows = Math.ceil(count / shape.lanes);
+  const pinnedRow =
+    pinned === null || pinned >= count
+      ? null
+      : Math.floor(pinned / shape.lanes);
   const rangeExtractor = useCallback(
     (range: Range) => {
       const drawn = defaultRangeExtractor(range);
-      if (pinned === null || pinned >= range.count || drawn.includes(pinned)) {
-        return drawn;
+      if (pinnedRow === null) return drawn;
+      const kept = new Set(drawn);
+      for (const row of [pinnedRow - 1, pinnedRow, pinnedRow + 1]) {
+        if (row >= 0 && row < range.count) kept.add(row);
       }
-      return [...drawn, pinned].sort((a, b) => a - b);
+      return kept.size === drawn.length
+        ? drawn
+        : [...kept].sort((a, b) => a - b);
     },
-    [pinned],
+    [pinnedRow],
   );
   // Read once, at mount: the heights of this very list, if it is the one
   // that was last here.
@@ -304,32 +319,26 @@ export function useWindowed<Container extends HTMLElement>({
     /** Whether rows are left out, and so whether an item must say its place. */
     windowed,
     /**
-     * Go on each item's element. Every item names its row, so the focus can
+     * Go on each item's element. Every item names itself, so the focus can
      * be traced to it; the first of a row is also the one measured.
      */
     item: (entry: Extract<WindowEntry, { kind: "item" }>) =>
       windowed
         ? {
-            "data-row": entry.row,
+            "data-item": entry.index,
             ...(entry.first
               ? { "data-index": entry.row, ref: measureRow(entry.row) }
               : {}),
           }
         : {},
-    /** Go on the same element as `list`: they keep the focused row drawn. */
+    /** Goes on the same element as `list`: it keeps the focused item drawn. */
     focus: {
       onFocus: (event: FocusEvent<HTMLElement>) => {
         if (!windowed) return;
-        const row = (event.target as HTMLElement)
-          .closest<HTMLElement>("[data-row]")
-          ?.getAttribute("data-row");
-        setPinned(row === null || row === undefined ? null : Number(row));
-      },
-      onBlur: (event: FocusEvent<HTMLElement>) => {
-        // The window losing the focus is not the row losing it: it comes
-        // back to the same element, which has to be there still.
-        if (event.relatedTarget === null && !document.hasFocus()) return;
-        if (!event.currentTarget.contains(event.relatedTarget)) setPinned(null);
+        const item = (event.target as HTMLElement)
+          .closest<HTMLElement>("[data-item]")
+          ?.getAttribute("data-item");
+        if (item !== null && item !== undefined) setPinned(Number(item));
       },
     },
   };

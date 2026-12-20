@@ -153,7 +153,48 @@ test("keeps the focused row of a long list while it is scrolled away", async ({
     document.activeElement?.closest("tr")?.getAttribute("aria-rowindex"),
   );
   expect(focusedRow).toBe("3");
+  // And on to the next row, not to whatever the window is showing: the rows
+  // either side of the focused one are drawn with it.
+  const rowOfFocus = () =>
+    page.evaluate(() =>
+      document.activeElement?.closest("tr")?.getAttribute("aria-rowindex"),
+    );
+  for (let press = 0; press < 20 && (await rowOfFocus()) === "3"; press += 1) {
+    await page.keyboard.press("Tab");
+  }
+  expect(await rowOfFocus()).toBe("4");
   await expectNoWcagViolations(page);
+});
+
+/**
+ * A track's menu takes the focus and gives it back to the row it was opened
+ * from. Opened from a row scrolled out of sight, the row has to be there
+ * still when the menu closes.
+ */
+test("gives the focus back to a row scrolled away when its menu closes", async ({
+  page,
+}) => {
+  const long = Array.from({ length: COUNT }, (_, index) =>
+    song(index + 1, `Track ${index + 1}`, 0, false),
+  );
+  await page.route("**/api/v2/songs/by-genre?*", (route) =>
+    route.fulfill({ json: paged(long, route.request().url()) }),
+  );
+  await page.goto("/genres/Art%20Pop");
+  const title = page
+    .locator('.songs tbody tr[aria-rowindex="3"]')
+    .locator("button.song-title");
+  await title.focus();
+  await toEnd(page);
+  await expect(
+    page.locator(`.songs tbody tr[aria-rowindex="${COUNT}"]`),
+  ).toBeVisible();
+
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(title).toBeFocused();
 });
 
 /** The artists' list is two columns of rows, drawn the same way. */
