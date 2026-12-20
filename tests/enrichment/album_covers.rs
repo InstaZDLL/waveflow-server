@@ -100,37 +100,43 @@ async fn track_events(shelf: &Shelf) -> i64 {
     .unwrap()
 }
 
-/// A library of `count` records of two songs each, every one known to
-/// MusicBrainz and applied on its own, on an instance whose archive has none
-/// of their covers unless a test says so.
+/// One more library, `name`, of the records numbered in `numbers`: two songs
+/// each, every one known to MusicBrainz, and the library enrolled.
+async fn records(shelf: &Shelf, name: &str, numbers: std::ops::RangeInclusive<u32>) {
+    let titles: Vec<(u32, String)> = numbers.map(|n| (n, format!("Record {n}"))).collect();
+    let songs: Vec<[String; 2]> = titles
+        .iter()
+        .map(|(n, _)| [format!("First of {n}"), format!("Second of {n}")])
+        .collect();
+    let tracks: Vec<Vec<&str>> = songs
+        .iter()
+        .map(|pair| pair.iter().map(String::as_str).collect())
+        .collect();
+    let mut held = Vec::new();
+    for (index, (n, title)) in titles.iter().enumerate() {
+        shelf
+            .catalogue
+            .knows(release(*n, title, "Nirvana", &tracks[index]));
+        held.push(super::album_fixtures::Record {
+            title,
+            artist: "Nirvana",
+            tagged: None,
+            titles: &tracks[index],
+        });
+    }
+    let library = shelf.library(name, &held).await;
+    shelf.enrol(library).await;
+}
+
+/// A library of `count` such records, applied on their own, on an instance
+/// whose archive has none of their covers unless a test says so.
 async fn many(count: u32) -> Shelf {
     let shelf = instance_set(|config| {
         config.musicbrainz.enabled = true;
         config.musicbrainz.auto_apply = true;
     })
     .await;
-    let titles: Vec<String> = (1..=count).map(|n| format!("Record {n}")).collect();
-    let songs: Vec<[String; 2]> = (1..=count)
-        .map(|n| [format!("First of {n}"), format!("Second of {n}")])
-        .collect();
-    let tracks: Vec<Vec<&str>> = songs
-        .iter()
-        .map(|pair| pair.iter().map(String::as_str).collect())
-        .collect();
-    let mut records = Vec::new();
-    for (n, title) in titles.iter().enumerate() {
-        shelf
-            .catalogue
-            .knows(release(n as u32 + 1, title, "Nirvana", &tracks[n]));
-        records.push(super::album_fixtures::Record {
-            title,
-            artist: "Nirvana",
-            tagged: None,
-            titles: &tracks[n],
-        });
-    }
-    let library = shelf.library("many", &records).await;
-    shelf.enrol(library).await;
+    records(&shelf, "many", 1..=count).await;
     shelf
 }
 
@@ -318,15 +324,30 @@ async fn a_cover_is_not_followed_off_the_archives_hosts() {
     );
 }
 
-/// MusicBrainz answers and the archive does not: after five albums in a row
-/// it is no longer asked in this pass, and the albums go on being compared.
+/// MusicBrainz answers and the archive does not. One library's albums are
+/// owed their covers, another's have never been compared, and the pass takes
+/// them in turn: the fifth cover the archive fails ends the asking for
+/// covers, and the albums left to compare are compared after it.
 #[tokio::test]
 async fn an_archive_that_is_down_stops_being_asked_and_ends_nothing() {
-    let shelf = many(7).await;
+    let mut shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    records(&shelf, "owed", 1..=7).await;
+    assert_eq!(shelf.pass().await.applied, 7);
+    shelf
+        .restart(|config| config.musicbrainz.fields = MusicBrainzFields::ALL)
+        .await;
+    records(&shelf, "new", 8..=14).await;
     shelf.catalogue.fail("front-500", 503);
 
     let pass = shelf.pass().await;
 
+    // Some of the new ones were compared by the fifth failure; the others
+    // are what a pass ended there would have left.
     assert_eq!(
         pass.applied, 7,
         "the archive's failures ended the comparing"

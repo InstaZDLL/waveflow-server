@@ -168,10 +168,20 @@ impl DomainServices {
             return Ok(Turn::CoverDropped);
         }
         let turn = self
-            .record_cover(&mut tx, album, fetched)
+            .record_cover(&mut tx, album, &fetched)
             .await
             .map_err(TurnError::Database)?;
         tx.commit().await.map_err(TurnError::Database)?;
+        // Once more, now that a row names it. The sweep removes a file nothing
+        // names, and one that judged this file before it was taken up again
+        // may have removed it since: from here on every sweep finds it named.
+        // What is left is a sweep that judged it before the first store and
+        // removes it after this one.
+        if let Ok(Some(cover)) = &fetched {
+            if let Err(error) = portrait::store(&self.artwork_dir, cover).await {
+                tracing::warn!(album_id = album.id, %error, "a cover was not stored again");
+            }
+        }
         Ok(turn)
     }
 
@@ -179,7 +189,7 @@ impl DomainServices {
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         album: &Album,
-        fetched: Result<Option<portrait::Portrait>, ()>,
+        fetched: &Result<Option<portrait::Portrait>, ()>,
     ) -> Result<Turn, sqlx::Error> {
         let now = now_ms();
         let library = Uuid::parse_str(&album.library_id)

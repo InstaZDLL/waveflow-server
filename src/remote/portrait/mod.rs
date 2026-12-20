@@ -407,14 +407,19 @@ pub async fn store(artwork_dir: &Path, portrait: &Portrait) -> std::io::Result<(
         // old on the day a row names it anew. Best effort: a file that cannot
         // be dated is still there.
         let adopted = target.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let dated = tokio::task::spawn_blocking(move || {
             std::fs::File::options()
                 .write(true)
                 .open(adopted)
                 .and_then(|file| file.set_modified(std::time::SystemTime::now()))
         })
         .await;
-        return Ok(());
+        // Gone between the two looks: it is written as if it had never been
+        // there. Any other failure leaves a file that is there.
+        let gone = matches!(&dated, Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound);
+        if !gone {
+            return Ok(());
+        }
     }
     tokio::fs::create_dir_all(artwork_dir).await?;
     let staging = artwork_dir.join(format!("{}.part", uuid::Uuid::new_v4().simple()));

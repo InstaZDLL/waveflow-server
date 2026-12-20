@@ -251,9 +251,11 @@ match is accepted, or thirty days after nothing was found. While `credits` is
 among `WAVEFLOW_MUSICBRAINZ_FIELDS`, an album that was applied before the server
 kept credits, or while the field was left out, has its release read again for
 them: once if MusicBrainz answers, and at a later pass if it did not. While
-`covers` is among them, an applied album that shows no cover has the Cover Art
-Archive asked for one: once if the archive answers, whatever it answers, and at
-a later pass if it did not.
+`covers` is among them, an applied album with no cover of its own — none from
+its files, whether or not the archive gave it one before — has the Cover Art
+Archive asked for one. An answer ends the asking, "there is none" included; an
+error, a `503` for one, does not, and the album is asked about again at a later
+pass.
 
 **What.** With no credential:
 
