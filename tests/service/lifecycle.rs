@@ -332,3 +332,32 @@ async fn a_restore_keeps_the_mode_of_the_database_it_was_given() {
         );
     }
 }
+
+/// A copy that fails leaves no file behind, and never writes over one.
+///
+/// The destination is created before SQLite is asked for anything, so that it
+/// is never readable by another account while it fills. Created first, it has
+/// to be taken away when the copy does not happen — and only then: a file
+/// that was already there is someone else's, refused and left as it was.
+#[tokio::test]
+async fn a_copy_that_fails_leaves_nothing_and_writes_over_nothing() {
+    use waveflow_server::storage::database::Database;
+    let temp = tempfile::TempDir::new().unwrap();
+    let source = temp.path().join("not-a-database.db");
+    std::fs::write(&source, vec![b'x'; 8192]).unwrap();
+    let destination = temp.path().join("copy.db");
+
+    assert!(Database::copy_file(&source, &destination).await.is_err());
+    assert!(
+        !destination.exists(),
+        "a copy that failed left its file behind"
+    );
+
+    std::fs::write(&destination, b"someone else's").unwrap();
+    assert!(Database::copy_file(&source, &destination).await.is_err());
+    assert_eq!(
+        std::fs::read(&destination).unwrap(),
+        b"someone else's",
+        "a file that was already there was written over or removed"
+    );
+}

@@ -296,12 +296,35 @@ impl Database {
     /// less those writes. `VACUUM INTO` reads through the log, as every
     /// reader does, and what it writes needs none. The source is opened read
     /// only: its database and its log are left as they were, and SQLite may
-    /// leave a `-shm` index beside them. On Unix the copy takes the source's
-    /// mode.
+    /// leave a `-shm` index beside them.
+    ///
+    /// `destination` must not exist. It is created here, empty and on Unix
+    /// for its owner alone, before SQLite writes a byte into it, and takes
+    /// the source's mode once it is whole. A copy that fails takes its file
+    /// away with it.
     pub async fn copy_file(source: &Path, destination: &Path) -> anyhow::Result<()> {
-        let destination = destination
+        let target = destination
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("the data directory's path is not valid UTF-8"))?;
+        // SQLite would create the file under the umask, and a database kept
+        // from other accounts would be theirs to open for as long as the copy
+        // lasts: a handle opened then keeps reading after the mode is put
+        // right. `VACUUM INTO` accepts a file that is there and empty.
+        let mut create = tokio::fs::OpenOptions::new();
+        create.write(true).create_new(true);
+        #[cfg(unix)]
+        create.mode(0o600);
+        drop(create.open(destination).await?);
+        let copied = Self::copy_into(source, destination, target).await;
+        if copied.is_err() {
+            // Ours, since `create_new` made it: a file that was already
+            // there never reaches this line.
+            let _ = tokio::fs::remove_file(destination).await;
+        }
+        copied
+    }
+
+    async fn copy_into(source: &Path, destination: &Path, target: &str) -> anyhow::Result<()> {
         let options = SqliteConnectOptions::new()
             .filename(source)
             .read_only(true)
@@ -311,22 +334,23 @@ impl Database {
             .connect_with(options)
             .await?;
         let copied = sqlx::query("VACUUM INTO ?")
-            .bind(destination)
+            .bind(target)
             .execute(&pool)
             .await;
         pool.close().await;
         copied.map_err(|error| anyhow::anyhow!("copying the SQLite database failed: {error}"))?;
-        // SQLite created the file under the umask. A copy of the file would
-        // have carried the source's mode, and a database kept from other
-        // accounts must not come back readable by them. Unix only: what
-        // Windows would carry over is the read-only attribute, and a database
-        // the server cannot write is no restore.
+        // A copy of the file would have carried the source's mode, and the
+        // restored database keeps it. Unix only: what Windows would carry
+        // over is the read-only attribute, and a database the server cannot
+        // write is no restore.
         #[cfg(unix)]
         tokio::fs::set_permissions(
             destination,
             tokio::fs::metadata(source).await?.permissions(),
         )
         .await?;
+        #[cfg(not(unix))]
+        let _ = destination;
         Ok(())
     }
 
