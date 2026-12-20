@@ -7,6 +7,8 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "從與每張專輯相符的發行版本中，補充檔案裡缺少的類型和最初發行日期。您的檔案絕不會被修改，標籤一律優先。",
   "mb.givesCredits":
     "與發行版本中的曲目配對的曲目還會取得 MusicBrainz 中的製作人員資訊，顯示在其屬性中。",
+  "mb.givesCovers":
+    "沒有封面的專輯會取得其發行版本在 Cover Art Archive 中的正面封面。在您的檔案中找到的封面一律會取代它。",
   "mb.notYours": "只有此音樂庫的擁有者或管理者才能決定補充哪些內容。",
   "mb.enrol": "將此音樂庫與 MusicBrainz 比對",
   "mb.enrolDetail":
@@ -14,7 +16,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unavailable":
     "此伺服器已關閉該功能。管理員可透過 WAVEFLOW_MUSICBRAINZ 啟用。",
   "mb.fillsNothing":
-    "此伺服器不補充類型、日期和製作人員：目前接受專輯不會改變任何內容。",
+    "此伺服器不補充類型、日期、封面和製作人員：目前接受專輯不會改變任何內容。",
   "mb.autoApply": "此伺服器會自動套用確定的比對結果。",
   "mb.filters": "比對結果",
   "mb.state.confident": "確定",
