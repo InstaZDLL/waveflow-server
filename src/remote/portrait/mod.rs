@@ -401,6 +401,18 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 pub async fn store(artwork_dir: &Path, portrait: &Portrait) -> std::io::Result<()> {
     let target = artwork_dir.join(format!("{}.{}", portrait.hash, portrait.format));
     if tokio::fs::try_exists(&target).await? {
+        // Taken up again, so new again: the sweep removes a file nothing
+        // names once it is old, and one left by an image long gone would be
+        // old on the day a row names it anew. Best effort: a file that cannot
+        // be dated is still there.
+        let adopted = target.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            std::fs::File::options()
+                .write(true)
+                .open(adopted)
+                .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+        })
+        .await;
         return Ok(());
     }
     tokio::fs::create_dir_all(artwork_dir).await?;

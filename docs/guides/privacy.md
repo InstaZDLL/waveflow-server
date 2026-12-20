@@ -267,8 +267,8 @@ a later pass if it did not.
 The cover is fetched over https only, each redirect followed by the server
 itself and refused when it leaves those hosts or resolves to an address that is
 not public, and what comes back is kept only if it is a JPEG, PNG or WebP image
-under ten mebibytes. These requests wait their turn at the pace of the ones to
-MusicBrainz.
+under ten mebibytes. Each question to the archive waits its turn at the pace of
+the requests to MusicBrainz; the redirects it answers with are followed at once.
 
 Track titles, lengths and numbers are compared on the server with the release it
 received, and are never sent. Nor is anything about the members: who listens to

@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "リリースの曲と対応付けられたトラックには MusicBrainz にあるクレジットも付き、プロパティに表示されます。",
   "mb.givesCovers":
-    "カバーのないアルバムには、Cover Art Archive にあるそのリリースの表カバーが付きます。ファイルにカバーが見つかれば、常にそちらが使われます。",
+    "カバーのないアルバムには、Cover Art Archive にそのリリースの表カバーがあれば、それが付きます。ファイルにカバーが見つかれば、常にそちらが使われます。",
   "mb.notYours":
     "補う内容を決められるのは、このライブラリの所有者と管理者だけです。",
   "mb.enrol": "このライブラリを MusicBrainz と照合する",

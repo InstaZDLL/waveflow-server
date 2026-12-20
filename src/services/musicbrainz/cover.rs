@@ -81,6 +81,9 @@ async fn answered(
 impl DomainServices {
     /// An album's turn when nothing else is due of it: its cover, if it is
     /// owed one. The pass calls this only while covers are asked for.
+    ///
+    /// Every failure of the database here is [`TurnError::Database`], never
+    /// `Unwritten`: that one says MusicBrainz answered, and it was not asked.
     pub(super) async fn cover_turn(
         &self,
         album: &Album,
@@ -120,15 +123,15 @@ impl DomainServices {
             .db
             .begin_write(&writer)
             .await
-            .map_err(TurnError::Unwritten)?;
+            .map_err(TurnError::Database)?;
         let unmoved = !self.enrichment_engine.left_since(&album.library_id, left)
             && read_enrolled(&mut tx, &album.id)
                 .await
-                .map_err(TurnError::Unwritten)?
+                .map_err(TurnError::Database)?
                 .is_some_and(|(now, then)| now.signature == album.signature && then == recorded)
             && owed(&mut tx, &album.id)
                 .await
-                .map_err(TurnError::Unwritten)?
+                .map_err(TurnError::Database)?
                 == Some((release, group));
         if !unmoved {
             return Ok(Turn::CoverDropped);
@@ -136,8 +139,8 @@ impl DomainServices {
         let turn = self
             .record_cover(&mut tx, album, fetched)
             .await
-            .map_err(TurnError::Unwritten)?;
-        tx.commit().await.map_err(TurnError::Unwritten)?;
+            .map_err(TurnError::Database)?;
+        tx.commit().await.map_err(TurnError::Database)?;
         Ok(turn)
     }
 

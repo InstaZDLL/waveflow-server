@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "Las pistas que una coincidencia empareja con el lanzamiento reciben además los créditos que MusicBrainz conoce de ellas, que se muestran en sus propiedades.",
   "mb.givesCovers":
-    "Un álbum sin carátula recibe la portada de su lanzamiento, tomada de Cover Art Archive. Una carátula encontrada en tus archivos siempre la sustituye.",
+    "Un álbum sin carátula recibe la portada de su lanzamiento, tomada de Cover Art Archive, cuando allí hay una. Una carátula encontrada en tus archivos siempre la sustituye.",
   "mb.notYours":
     "Solo un propietario o un gestor de esta biblioteca decide qué se completa.",
   "mb.enrol": "Comparar esta biblioteca con MusicBrainz",

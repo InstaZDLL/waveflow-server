@@ -5,7 +5,7 @@ export const musicbrainz = {
   "mb.givesCredits":
     "The tracks a match pairs with the release are also given the credits MusicBrainz has for them, shown in their properties.",
   "mb.givesCovers":
-    "An album with no cover is given the front cover of its release, from the Cover Art Archive. A cover found in your files always replaces it.",
+    "An album with no cover is given the front cover of its release, from the Cover Art Archive, when the archive has one. A cover found in your files always replaces it.",
   "mb.notYours":
     "Only an owner or a manager of this library decides what is completed.",
   "mb.enrol": "Compare this library with MusicBrainz",
