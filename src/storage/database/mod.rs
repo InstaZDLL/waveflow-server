@@ -309,8 +309,17 @@ impl Database {
         // connections take URI filenames, and a relative path that opens
         // with `file:` is one to SQLite and a plain name to the file system:
         // the copy would go to one file and the mode, and the restore after
-        // it, to another left empty. An absolute path is never read as a URI.
-        let destination = &std::path::absolute(destination)?;
+        // it, to another left empty. Only those five bytes at its head make a
+        // URI of a filename, so a relative path is given another head. Not
+        // made absolute: that would bring the working directory into a path
+        // that has to be UTF-8, which the data directory alone had to be.
+        let anchored;
+        let destination = if destination.is_relative() {
+            anchored = Path::new(".").join(destination);
+            anchored.as_path()
+        } else {
+            destination
+        };
         let target = destination
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("the data directory's path is not valid UTF-8"))?;
