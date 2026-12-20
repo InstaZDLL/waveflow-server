@@ -148,7 +148,6 @@
   border-color: transparent;
   border-radius: 0.5rem;
   background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(0.5rem);
   place-items: center;
 }
 
@@ -160,6 +159,19 @@
 .grid li:hover .card-actions,
 .grid li:focus-within .card-actions {
   opacity: 1;
+}
+
+/* The blur belongs to the card that shows its buttons, and to no other. On
+   every button it was two backdrop filters a card, drawn or not: `opacity: 0`
+   hides a button and still has the compositor blur what lies behind it, so a
+   grid of a thousand albums froze the page for seconds on opening and again
+   while it scrolled, and one of five thousand for a quarter of a minute. A
+   touch screen shows every card's buttons at once, and blurs only the card
+   last touched. The blur goes the moment the pointer leaves, while the
+   buttons take 160ms to fade: a transition would have to restate the one
+   every button already has. */
+:is(.grid, .mix-shelf) li:is(:hover, :focus-within) .card-action {
+  backdrop-filter: blur(0.5rem);
 }
 
 /* Travel with the cover so the buttons stay on it, not beside it. Keyboard
