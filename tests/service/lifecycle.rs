@@ -544,7 +544,7 @@ async fn a_database_left_where_the_name_read_as_a_uri_refuses_the_boot() {
         },
     )
     .await;
-    let reason = restore.err().expect("the restore went on").to_string();
+    let reason = restore.expect_err("the restore went on").to_string();
     assert!(
         reason.contains(&redirected.join("waveflow.db").display().to_string()),
         "the restore was refused for another reason: {reason}"
