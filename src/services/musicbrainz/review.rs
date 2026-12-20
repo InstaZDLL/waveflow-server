@@ -144,6 +144,10 @@ impl DomainServices {
         }
         let album = enrichment_album_in(&mut tx, library_id, &id).await?;
         tx.commit().await?;
+        // Its cover is the pass's to fetch, and nothing else would wake one.
+        if self.enrichment_engine.0.fields.covers {
+            self.enrichment_engine.ask();
+        }
         Ok(album)
     }
 

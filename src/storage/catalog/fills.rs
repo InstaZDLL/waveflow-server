@@ -216,6 +216,10 @@ pub(super) async fn genre_as_written(
 
 /// Gives an album its fallback, or takes it away with `None`, and brings the
 /// columns to what the rule says. Says whether a column moved.
+///
+/// The cover is given apart, by [`settle_album_cover`], since it is fetched
+/// apart; a fallback with nothing in it leaves the cover where it is. `None`
+/// takes everything a match gave the album, the cover with the rest.
 pub(crate) async fn settle_album_fill(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
@@ -226,7 +230,8 @@ pub(crate) async fn settle_album_fill(
     let row = sqlx::query(
         "SELECT al.year, al.original_release_date, \
            COALESCE(f.year_in_catalog, 0) AS filled_year, \
-           COALESCE(f.original_release_date_in_catalog, 0) AS filled_date \
+           COALESCE(f.original_release_date_in_catalog, 0) AS filled_date, \
+           f.artwork_hash IS NOT NULL AS covered \
          FROM album al LEFT JOIN musicbrainz_album_fill f ON f.album_id = al.id WHERE al.id = ?",
     )
     .bind(album_id)
@@ -241,6 +246,13 @@ pub(crate) async fn settle_album_fill(
         shown.1.clone().filter(|_| !filled_date),
     );
     let none = AlbumFallback::default();
+    let mut moved = false;
+    // A cover outlives a fallback with nothing else in it, and goes with one
+    // that is taken away.
+    let keeps_cover = fallback.is_some() && row.try_get::<bool, _>("covered")?;
+    if fallback.is_none() {
+        moved = settle_album_cover(tx, library_id, album_id, None, now).await?;
+    }
     let fallback = fallback.unwrap_or(&none);
     let becomes = (
         tagged.0.or(fallback.year),
@@ -249,8 +261,8 @@ pub(crate) async fn settle_album_fill(
             .clone()
             .or_else(|| fallback.original_release_date.clone()),
     );
-    let moved = becomes != shown;
-    if moved {
+    if becomes != shown {
+        moved = true;
         sqlx::query(
             "UPDATE album SET year = ?, original_release_date = ?, updated_at = ? WHERE id = ?",
         )
@@ -261,7 +273,7 @@ pub(crate) async fn settle_album_fill(
         .execute(&mut **tx)
         .await?;
     }
-    if *fallback == none {
+    if *fallback == none && !keeps_cover {
         sqlx::query("DELETE FROM musicbrainz_album_fill WHERE album_id = ?")
             .bind(album_id)
             .execute(&mut **tx)
@@ -286,6 +298,78 @@ pub(crate) async fn settle_album_fill(
         .bind(now)
         .execute(&mut **tx)
         .await?;
+    }
+    Ok(moved)
+}
+
+/// Gives an album the cover a match found for it, or takes it away with
+/// `None`, under the rule the rest of a fill follows: the cover the files or a
+/// person gave shows, else this one. Says whether the album's cover moved.
+///
+/// `hash` names a row of `artwork` the caller has written. A cover that stops
+/// being the fallback is not removed from the store here: the artwork sweep
+/// collects an image once nothing names it.
+pub(crate) async fn settle_album_cover(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    album_id: &str,
+    hash: Option<&str>,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT al.artwork_hash, COALESCE(f.artwork_in_catalog, 0) AS filled, \
+           f.album_id IS NOT NULL AS kept, \
+           f.year IS NULL AND f.original_release_date IS NULL AS only_cover \
+         FROM album al LEFT JOIN musicbrainz_album_fill f ON f.album_id = al.id WHERE al.id = ?",
+    )
+    .bind(album_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let shown: Option<String> = row.try_get("artwork_hash")?;
+    let filled: bool = row.try_get("filled")?;
+    let given = shown.clone().filter(|_| !filled);
+    let becomes = given.clone().or_else(|| hash.map(str::to_owned));
+    let moved = becomes != shown;
+    if moved {
+        sqlx::query("UPDATE album SET artwork_hash = ?, updated_at = ? WHERE id = ?")
+            .bind(&becomes)
+            .bind(now)
+            .bind(album_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    match hash {
+        Some(hash) => {
+            sqlx::query(
+                "INSERT INTO musicbrainz_album_fill \
+                   (album_id, library_id, artwork_hash, artwork_in_catalog, updated_at) \
+                 VALUES (?, ?, ?, ?, ?) \
+                 ON CONFLICT (album_id) DO UPDATE SET artwork_hash = excluded.artwork_hash, \
+                   artwork_in_catalog = excluded.artwork_in_catalog, \
+                   updated_at = excluded.updated_at",
+            )
+            .bind(album_id)
+            .bind(library_id.to_string())
+            .bind(hash)
+            .bind(given.is_none())
+            .bind(now)
+            .execute(&mut **tx)
+            .await?;
+        }
+        None if row.try_get("kept")? => {
+            // The mark first: the table refuses one without its value.
+            let statement = if row.try_get("only_cover")? {
+                "DELETE FROM musicbrainz_album_fill WHERE album_id = ?"
+            } else {
+                "UPDATE musicbrainz_album_fill SET artwork_in_catalog = 0, artwork_hash = NULL \
+                 WHERE album_id = ?"
+            };
+            sqlx::query(statement)
+                .bind(album_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        None => {}
     }
     Ok(moved)
 }

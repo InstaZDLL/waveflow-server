@@ -35,6 +35,11 @@ use waveflow_core::metadata::musicbrainz::{
 use waveflow_core::metadata::LookupError;
 
 use crate::config::MusicBrainzSettings;
+use crate::remote::portrait::{AddressPolicy, Portrait};
+
+mod cover;
+
+pub use cover::{CoverUnanswered, COVER_ART_URL};
 
 pub use waveflow_core::metadata::musicbrainz::MIN_INTERVAL;
 
@@ -106,6 +111,7 @@ pub struct MusicBrainz {
 struct Engine {
     client: MusicBrainzClient,
     pacer: Arc<Pacer>,
+    covers: cover::CoverArt,
 }
 
 impl MusicBrainz {
@@ -116,24 +122,39 @@ impl MusicBrainz {
 
     /// The client `settings` describe, for the public service.
     pub fn new(settings: &MusicBrainzSettings) -> anyhow::Result<Self> {
-        Self::build(settings, BASE_URL, MIN_INTERVAL, RETRY_FLOOR)
+        Self::build(
+            settings,
+            BASE_URL,
+            (COVER_ART_URL, AddressPolicy::Public),
+            MIN_INTERVAL,
+            RETRY_FLOOR,
+        )
     }
 
     /// [`Self::new`], sent to `base_url` and paced at `interval`, retrying
     /// after `retry_floor` when a throttled answer names no wait: the test
-    /// suite's own listener, which is the only reason this exists.
+    /// suite's own listener, which is the only reason this exists. The covers
+    /// of the Cover Art Archive are asked of the same listener.
     pub fn with_base(
         settings: &MusicBrainzSettings,
         base_url: &str,
         interval: Duration,
         retry_floor: Duration,
     ) -> anyhow::Result<Self> {
-        Self::build(settings, base_url, interval, retry_floor)
+        // The same listener for the covers, which is why loopback is let in.
+        Self::build(
+            settings,
+            base_url,
+            (base_url, AddressPolicy::AllowLoopback),
+            interval,
+            retry_floor,
+        )
     }
 
     fn build(
         settings: &MusicBrainzSettings,
         base_url: &str,
+        covers: (&str, AddressPolicy),
         interval: Duration,
         retry_floor: Duration,
     ) -> anyhow::Result<Self> {
@@ -150,9 +171,30 @@ impl MusicBrainz {
         Ok(Self {
             engine: Some(Arc::new(Engine {
                 client: MusicBrainzClient::with_http(http, base_url, pacer.clone(), retry_floor),
+                covers: cover::CoverArt::new(
+                    covers.0,
+                    covers.1,
+                    settings.request_timeout,
+                    pacer.clone(),
+                )?,
                 pacer,
             })),
         })
+    }
+
+    /// The front cover of a release, or of its release group when the
+    /// pressing has none, from the Cover Art Archive (RFC-032 decision 7).
+    /// `Ok(None)` when the archive has none this server can keep.
+    pub async fn front_cover(
+        &self,
+        release: &str,
+        group: Option<&str>,
+    ) -> Result<Option<Portrait>, MusicBrainzError> {
+        self.engine()?
+            .covers
+            .front(release, group)
+            .await
+            .map_err(|CoverUnanswered| MusicBrainzError::Unreached)
     }
 
     pub fn is_enabled(&self) -> bool {

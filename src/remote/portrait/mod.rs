@@ -336,6 +336,27 @@ pub async fn fetch_followed(
         .unwrap_or(Err(Refusal::Unreached))
 }
 
+/// [`fetch_followed`] for an image a service of known hosts answers with a
+/// redirect — the Cover Art Archive, which sends every cover to `archive.org`.
+/// Every hop's host is put to `admits` before it is contacted, on top of
+/// every rule above, so the allowlist a provider's image is held to holds
+/// along the redirects too.
+pub async fn fetch_among(
+    url: &url::Url,
+    policy: crate::remote::podcast::FetchPolicy,
+    admits: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<Portrait, Refusal> {
+    let within = async {
+        let response = crate::remote::podcast::open_among(url, policy, admits)
+            .await
+            .map_err(Refusal::from)?;
+        checked_image(response, Declared::ImageOrUnlabelled).await
+    };
+    tokio::time::timeout(policy.timeout, within)
+        .await
+        .unwrap_or(Err(Refusal::Unreached))
+}
+
 impl From<crate::remote::podcast::FetchError> for Refusal {
     fn from(error: crate::remote::podcast::FetchError) -> Self {
         use crate::remote::podcast::FetchError;

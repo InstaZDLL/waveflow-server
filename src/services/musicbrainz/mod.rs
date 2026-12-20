@@ -32,6 +32,7 @@ use crate::config::{MusicBrainzFields, MusicBrainzSettings};
 use crate::remote::musicbrainz::MusicBrainz;
 
 mod album;
+mod cover;
 mod credits;
 mod pass;
 mod plan;

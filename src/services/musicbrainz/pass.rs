@@ -42,6 +42,8 @@ pub struct EnrichmentPass {
     /// Applied before credits were kept, and given them now: nothing else of
     /// such an album is looked at again.
     pub credited: usize,
+    /// Applied albums given a cover from the Cover Art Archive.
+    pub covered: usize,
     pub confident: usize,
     pub pending: usize,
     pub no_match: usize,
@@ -176,6 +178,12 @@ pub(super) enum Turn {
     Credited,
     /// Asked for them, and its release could not be read: it is still owed.
     Owed,
+    /// Asked for its cover alone, and given one.
+    Covered,
+    /// Asked for it, and neither its release nor the release group has one.
+    Coverless,
+    /// Asked for it, and the archive did not say: it is still owed.
+    CoverOwed,
     /// Nothing was asked: it is gone, its library left, or it is settled.
     Settled,
     /// Asked, and not written: something moved meanwhile.
@@ -334,6 +342,7 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
         let mut asked_any = false;
+        let mut again = false;
         'plan: loop {
             while *scans.borrow_and_update() > 0 {
                 // Cut short with albums left: to whoever reads the status it is
@@ -391,7 +400,7 @@ impl DomainServices {
                     // Read as the turn ends, not from the plan: an album asked
                     // about twice in it may have been answered in between.
                     let had_failed = match &turn {
-                        Ok(Turn::Owed) => self.enrichment_engine.owes(&album_id),
+                        Ok(Turn::Owed | Turn::CoverOwed) => self.enrichment_engine.owes(&album_id),
                         Ok(_) => {
                             self.enrichment_engine.forget_failure(&album_id);
                             false
@@ -407,10 +416,30 @@ impl DomainServices {
                     };
                     match turn {
                         Ok(Turn::Settled | Turn::Held) => {}
+                        // The archive's answers, which say nothing of whether
+                        // MusicBrainz is there.
+                        Ok(Turn::Covered) => {
+                            in_a_row = 0;
+                            pass.covered += 1;
+                        }
+                        Ok(Turn::Coverless) => in_a_row = 0,
+                        Ok(Turn::CoverOwed) => {
+                            pass.failed += 1;
+                            in_a_row += 1;
+                            if in_a_row >= MAX_CONSECUTIVE_FAILURES {
+                                break 'plan;
+                            }
+                        }
                         Ok(turn) => {
                             in_a_row = 0;
                             asked_any = true;
                             outage.answered();
+                            // An album applied or credited may be owed a cover
+                            // next, which the plan it was read in did not know.
+                            again |= matches!(
+                                turn,
+                                Turn::Recorded(AlbumDecisionState::Applied) | Turn::Credited
+                            );
                             match turn {
                                 Turn::Recorded(state) => match state {
                                     AlbumDecisionState::Applied => pass.applied += 1,
@@ -428,7 +457,11 @@ impl DomainServices {
                                     pass.dropped += 1;
                                     queue.albums.push_back(album_id);
                                 }
-                                Turn::Settled | Turn::Held => {}
+                                Turn::Settled
+                                | Turn::Held
+                                | Turn::Covered
+                                | Turn::Coverless
+                                | Turn::CoverOwed => {}
                             }
                         }
                         Err(error) => {
@@ -454,6 +487,9 @@ impl DomainServices {
                         continue 'plan;
                     }
                 }
+            }
+            if std::mem::take(&mut again) {
+                continue;
             }
             break;
         }
@@ -491,7 +527,7 @@ impl DomainServices {
             now_ms(),
         )
         .or_else(|| credits_owed(then, self.enrichment_engine.0.fields.credits).map(Ask::Credits)) else {
-            return Ok(Turn::Settled);
+            return self.cover_turn(&album, recorded, left).await;
         };
         // After the read, which a scan may have begun during.
         if *self.scanner.scans_in_flight().borrow() > 0 {

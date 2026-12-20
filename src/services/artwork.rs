@@ -439,8 +439,9 @@ impl DomainServices {
     }
 
     /// Drops every `artwork` row no artist, album, track, hand-chosen artist
-    /// image (RFC-013), podcast channel or radio station (RFC-025, amended)
-    /// names, and says how many went. The choice table's key has no
+    /// image (RFC-013), podcast channel, radio station (RFC-025, amended) or
+    /// cover kept as a fallback (RFC-032 decision 6) names, and says how many
+    /// went. The choice table's key has no
     /// `ON DELETE`: forgetting it here would fail the sweep rather than strand
     /// a choice. A channel's cover and a station's image are released by
     /// deleting the channel or the station — or by the feed naming another
@@ -472,7 +473,8 @@ impl DomainServices {
                AND NOT EXISTS (SELECT 1 FROM artist_image_choice c WHERE c.artwork_hash = artwork.hash) \
                AND NOT EXISTS (SELECT 1 FROM artist_image_candidate c WHERE c.artwork_hash = artwork.hash) \
                AND NOT EXISTS (SELECT 1 FROM podcast_channel p WHERE p.artwork_hash = artwork.hash) \
-               AND NOT EXISTS (SELECT 1 FROM radio_station r WHERE r.artwork_hash = artwork.hash)",
+               AND NOT EXISTS (SELECT 1 FROM radio_station r WHERE r.artwork_hash = artwork.hash) \
+               AND NOT EXISTS (SELECT 1 FROM musicbrainz_album_fill f WHERE f.artwork_hash = artwork.hash)",
         )
         .execute(&mut *tx)
         .await?

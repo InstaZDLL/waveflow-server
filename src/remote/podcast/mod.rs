@@ -166,9 +166,22 @@ fn next_hop(current: &url::Url, location: &str) -> Result<url::Url, FetchError> 
 /// Bounded by the caller's deadline, not by one of its own: a download and a
 /// feed have different budgets and both include every hop.
 pub async fn open(url: &url::Url, policy: FetchPolicy) -> Result<reqwest::Response, FetchError> {
+    open_among(url, policy, &|_| true).await
+}
+
+/// [`open`], with every hop's host put to `admits` before it is contacted:
+/// for an address that comes from a service whose hosts are known, where a
+/// redirect to any other is the service pointing somewhere it should not.
+pub async fn open_among(
+    url: &url::Url,
+    policy: FetchPolicy,
+    admits: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<reqwest::Response, FetchError> {
     let mut current = url.clone();
     for _ in 0..=MAX_REDIRECTS {
-        if !acceptable(&current, policy.allow_http, policy.addresses) {
+        if !acceptable(&current, policy.allow_http, policy.addresses)
+            || !current.host_str().is_some_and(admits)
+        {
             return Err(FetchError::Destination);
         }
         let pinned = resolve(&current, policy.addresses).await?;

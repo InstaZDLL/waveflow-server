@@ -35,6 +35,7 @@ impl DomainServices {
         let now = now_ms();
         let auto_apply = self.enrichment_engine.0.auto_apply;
         let credits = self.enrichment_engine.0.fields.credits;
+        let covers = self.enrichment_engine.0.fields.covers;
         let failed = self.enrichment_engine.failed().clone();
         let mut queues = VecDeque::with_capacity(libraries.len());
         let mut failing: Vec<(Failure, Queue)> = Vec::new();
@@ -50,10 +51,16 @@ impl DomainServices {
             .bind(&library.1)
             .fetch_all(self.db.pool())
             .await?;
+            let uncovered = if covers {
+                let mut connection = self.db.pool().acquire().await?;
+                cover::owed_in(&mut connection, &library.1).await?
+            } else {
+                HashSet::new()
+            };
             let (mut accepted, mut never) = (Vec::new(), Vec::new());
             let (mut moved, mut old) = (Vec::new(), Vec::new());
-            // Last: an album whose credits are owed reads as it should in
-            // every other respect, and one that does not comes first.
+            // Last: an album whose credits or cover are owed reads as it
+            // should in every other respect, and one that does not comes first.
             let mut owed = Vec::new();
             let mut compared = Vec::new();
             for (id, state, compared_at, asked) in rows {
@@ -73,7 +80,9 @@ impl DomainServices {
                     let year = album.file_year;
                     if due(&album.signature, tagged, year, recorded, auto_apply, now).is_some() {
                         moved.push(album.id);
-                    } else if credits_owed(recorded, credits).is_some() {
+                    } else if credits_owed(recorded, credits).is_some()
+                        || uncovered.contains(&album.id)
+                    {
                         owed.push(album.id);
                     }
                 }

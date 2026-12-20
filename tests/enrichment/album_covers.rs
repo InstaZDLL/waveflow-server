@@ -1,0 +1,386 @@
+//! The cover a matched release gives an album that has none (RFC-032
+//! decision 7), against a fake Cover Art Archive that answers a cover with a
+//! redirect to its file, as the real one does.
+
+use super::album_fixtures::{instance_set, mbid, nevermind, release, Shelf};
+
+use uuid::Uuid;
+use waveflow_server::config::MusicBrainzFields;
+use waveflow_server::storage::catalog::ArtworkInput;
+
+/// The release the album is matched with, and its release group.
+const RELEASE: u32 = 1;
+const GROUP: u32 = RELEASE + 800;
+
+/// An image as the store takes one: a JPEG by its first bytes.
+fn jpeg(mark: u8) -> Vec<u8> {
+    vec![
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, b'J', b'F', b'I', b'F', mark,
+    ]
+}
+
+fn hash(image: &[u8]) -> String {
+    blake3::hash(image).to_hex().to_string()
+}
+
+/// What a member, and the tables, hold of the album's cover.
+#[derive(Debug, PartialEq, Eq)]
+struct Cover {
+    /// The cover the album shows.
+    shown: Option<String>,
+    /// The one kept as a fill, and whether it is the one shown.
+    kept: Option<(Option<String>, bool)>,
+    /// What the archive is recorded to have answered.
+    answer: Option<String>,
+}
+
+async fn cover(shelf: &Shelf) -> Cover {
+    let pool = shelf.state.db.pool();
+    let (shown, answer): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT al.artwork_hash, d.cover_state FROM album al \
+         LEFT JOIN musicbrainz_album_decision d ON d.album_id = al.id WHERE al.title = 'Nevermind'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let kept = sqlx::query_as(
+        "SELECT f.artwork_hash, f.artwork_in_catalog FROM musicbrainz_album_fill f \
+         JOIN album al ON al.id = f.album_id WHERE al.title = 'Nevermind'",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap();
+    Cover {
+        shown,
+        kept,
+        answer,
+    }
+}
+
+/// A library holding the album, with no cover, matched on its own.
+async fn held(fields: MusicBrainzFields) -> (Shelf, Uuid) {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.fields = fields;
+        config.musicbrainz.auto_apply = true;
+    })
+    .await;
+    let record = nevermind();
+    let library = shelf.library("covers", &[nevermind()]).await;
+    shelf
+        .catalogue
+        .knows(release(RELEASE, record.title, record.artist, record.titles));
+    shelf.enrol(library).await;
+    (shelf, library)
+}
+
+async fn album_events(shelf: &Shelf) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM library_event WHERE entity_type = 'album' AND action = 'upsert'",
+    )
+    .fetch_one(shelf.state.db.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_applied_album_with_no_cover_is_given_its_releases() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    let image = jpeg(1);
+    shelf.catalogue.covers(&mbid(RELEASE), image.clone());
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.applied, pass.covered, pass.failed), (1, 1, 0));
+    assert_eq!(
+        cover(&shelf).await,
+        Cover {
+            shown: Some(hash(&image)),
+            kept: Some((Some(hash(&image)), true)),
+            answer: Some("fetched".into()),
+        }
+    );
+    // Through the redirect, to the file, and nowhere else.
+    assert_eq!(
+        shelf.catalogue.covers_asked(),
+        [
+            format!("/release/{}/front-500", mbid(RELEASE)),
+            format!("/files/{}.jpg", mbid(RELEASE)),
+        ]
+    );
+    let (format, source, size): (String, String, i64) =
+        sqlx::query_as("SELECT format, source, byte_size FROM artwork WHERE hash = ?")
+            .bind(hash(&image))
+            .fetch_one(shelf.state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        (format.as_str(), source.as_str(), size),
+        ("jpg", "coverartarchive", image.len() as i64)
+    );
+    let stored = shelf
+        .config
+        .artwork_dir
+        .join(format!("{}.jpg", hash(&image)));
+    assert_eq!(std::fs::read(stored).unwrap(), image);
+
+    // Answered: a later pass asks for nothing.
+    let events = album_events(&shelf).await;
+    let again = shelf.pass().await;
+    assert_eq!((again.covered, again.failed), (0, 0));
+    assert!(shelf.catalogue.covers_asked().is_empty());
+    assert_eq!(album_events(&shelf).await, events);
+}
+
+#[tokio::test]
+async fn a_cover_fetched_is_announced_on_the_librarys_feed() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    // Applied first, with nothing at the archive, to tell the cover's event
+    // from the one the fill makes.
+    shelf.pass().await;
+    let before = album_events(&shelf).await;
+    sqlx::query("UPDATE musicbrainz_album_decision SET cover_state = NULL")
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf.catalogue.covers(&mbid(RELEASE), jpeg(2));
+
+    assert_eq!(shelf.pass().await.covered, 1);
+
+    assert_eq!(album_events(&shelf).await, before + 1);
+}
+
+#[tokio::test]
+async fn the_release_groups_cover_stands_in_for_a_pressing_with_none() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    let image = jpeg(3);
+    shelf.catalogue.covers(&mbid(GROUP), image.clone());
+
+    assert_eq!(shelf.pass().await.covered, 1);
+
+    assert_eq!(cover(&shelf).await.shown, Some(hash(&image)));
+    assert_eq!(
+        shelf.catalogue.covers_asked(),
+        [
+            format!("/release/{}/front-500", mbid(RELEASE)),
+            format!("/release-group/{}/front-500", mbid(GROUP)),
+            format!("/files/{}.jpg", mbid(GROUP)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_release_with_no_cover_anywhere_is_not_asked_again() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.applied, pass.covered, pass.failed), (1, 0, 0));
+    assert_eq!(
+        cover(&shelf).await,
+        Cover {
+            shown: None,
+            // The dates the match filled, and no cover beside them.
+            kept: Some((None, false)),
+            answer: Some("none".into()),
+        }
+    );
+    assert_eq!(shelf.catalogue.covers_asked().len(), 2);
+    shelf.pass().await;
+    assert!(shelf.catalogue.covers_asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_cover_the_archive_did_not_give_is_asked_for_again() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    let image = jpeg(4);
+    shelf.catalogue.covers(&mbid(RELEASE), image.clone());
+    shelf.catalogue.fail("front-500", 503);
+
+    let pass = shelf.pass().await;
+
+    // Applied all the same: the cover is one more thing, asked for apart.
+    assert_eq!((pass.applied, pass.covered, pass.failed), (1, 0, 1));
+    assert!(!pass.unreachable, "the archive is not MusicBrainz");
+    let owed = cover(&shelf).await;
+    assert_eq!((owed.shown, owed.answer), (None, Some("wanted".into())));
+
+    shelf.catalogue.mend();
+    assert_eq!(shelf.pass().await.covered, 1);
+    assert_eq!(cover(&shelf).await.shown, Some(hash(&image)));
+}
+
+/// The archive's file is somewhere its redirect has no business naming: the
+/// same listener under another name, which is another host to the allowlist.
+#[tokio::test]
+async fn a_cover_is_not_followed_off_the_archives_hosts() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    shelf.catalogue.covers(&mbid(RELEASE), jpeg(5));
+    let port = shelf.base.rsplit(':').next().unwrap();
+    shelf
+        .catalogue
+        .sends_covers_to(&format!("localhost:{port}"));
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.covered, pass.failed), (0, 1));
+    assert_eq!(cover(&shelf).await.shown, None);
+    // The redirect was read, and the file it names never asked for.
+    assert_eq!(
+        shelf.catalogue.covers_asked(),
+        [format!("/release/{}/front-500", mbid(RELEASE))]
+    );
+}
+
+#[tokio::test]
+async fn what_the_archive_answers_that_is_no_image_is_no_cover() {
+    let (shelf, _) = held(MusicBrainzFields::ALL).await;
+    shelf
+        .catalogue
+        .covers(&mbid(RELEASE), b"<html>not found</html>".to_vec());
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.covered, pass.failed), (0, 0));
+    let none = cover(&shelf).await;
+    assert_eq!((none.shown, none.answer), (None, Some("none".into())));
+}
+
+#[tokio::test]
+async fn an_album_with_a_cover_of_its_own_is_asked_for_none() {
+    let (shelf, library) = held(MusicBrainzFields::ALL).await;
+    let own = jpeg(6);
+    // A fourth file of the album, which carries a cover.
+    shelf
+        .add_as(library, &nevermind(), "Breed", 4, |input| {
+            input.artwork = Some(ArtworkInput {
+                hash: hash(&own),
+                format: "jpg".into(),
+                source: "embedded".into(),
+                byte_size: own.len() as i64,
+            });
+        })
+        .await;
+    shelf.catalogue.forget();
+    shelf.catalogue.knows(release(
+        RELEASE,
+        "Nevermind",
+        "Nirvana",
+        &["In Bloom", "Lithium", "Polly", "Breed"],
+    ));
+    shelf.catalogue.covers(&mbid(RELEASE), jpeg(7));
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.applied, pass.covered), (1, 0));
+    assert!(shelf.catalogue.covers_asked().is_empty());
+    assert_eq!(cover(&shelf).await.shown, Some(hash(&own)));
+}
+
+#[tokio::test]
+async fn a_field_left_out_asks_for_no_cover() {
+    let fields = MusicBrainzFields {
+        covers: false,
+        ..MusicBrainzFields::ALL
+    };
+    let (shelf, _) = held(fields).await;
+    shelf.catalogue.covers(&mbid(RELEASE), jpeg(8));
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.applied, pass.covered), (1, 0));
+    assert!(shelf.catalogue.covers_asked().is_empty());
+    assert_eq!(cover(&shelf).await.shown, None);
+}
+
+#[tokio::test]
+async fn undoing_takes_the_cover_back() {
+    let (shelf, library) = held(MusicBrainzFields::ALL).await;
+    shelf.catalogue.covers(&mbid(RELEASE), jpeg(9));
+    shelf.pass().await;
+    let album = shelf.decision(library, "Nevermind").await;
+    assert!(album.artwork_hash.is_some());
+
+    shelf
+        .state
+        .services
+        .undo_enrichment_album(shelf.owner, library, album.album_id, &mbid(RELEASE))
+        .await
+        .unwrap();
+
+    let undone = cover(&shelf).await;
+    assert_eq!((undone.shown, undone.kept), (None, None));
+    // Refused from then on: no pass fetches it again.
+    shelf.pass().await;
+    assert_eq!(cover(&shelf).await.shown, None);
+}
+
+/// Decision 6's rule, for the cover: the one a file brings takes the album,
+/// the fill is kept but is no longer what shows, and undoing leaves the
+/// file's alone.
+#[tokio::test]
+async fn a_cover_found_in_the_files_wins_and_outlives_an_undo() {
+    let (shelf, library) = held(MusicBrainzFields::ALL).await;
+    let fetched = jpeg(10);
+    shelf.catalogue.covers(&mbid(RELEASE), fetched.clone());
+    shelf.pass().await;
+    let own = jpeg(11);
+
+    shelf
+        .add_as(library, &nevermind(), "Breed", 4, |input| {
+            input.artwork = Some(ArtworkInput {
+                hash: hash(&own),
+                format: "jpg".into(),
+                source: "embedded".into(),
+                byte_size: own.len() as i64,
+            });
+        })
+        .await;
+
+    assert_eq!(
+        cover(&shelf).await,
+        Cover {
+            shown: Some(hash(&own)),
+            kept: Some((Some(hash(&fetched)), false)),
+            answer: Some("fetched".into()),
+        }
+    );
+    let album = shelf.decision(library, "Nevermind").await;
+    shelf
+        .state
+        .services
+        .undo_enrichment_album(shelf.owner, library, album.album_id, &mbid(RELEASE))
+        .await
+        .unwrap();
+    assert_eq!(cover(&shelf).await.shown, Some(hash(&own)));
+}
+
+/// The sweep removes an image nothing names. A fill that is not what shows is
+/// named by its fill alone, and is what comes back if the file's cover goes.
+#[tokio::test]
+async fn a_cover_kept_as_a_fill_is_not_swept() {
+    let (shelf, library) = held(MusicBrainzFields::ALL).await;
+    let fetched = jpeg(12);
+    shelf.catalogue.covers(&mbid(RELEASE), fetched.clone());
+    shelf.pass().await;
+    let own = jpeg(13);
+    shelf
+        .add_as(library, &nevermind(), "Breed", 4, |input| {
+            input.artwork = Some(ArtworkInput {
+                hash: hash(&own),
+                format: "jpg".into(),
+                source: "embedded".into(),
+                byte_size: own.len() as i64,
+            });
+        })
+        .await;
+
+    shelf.state.services.sweep_artwork_store().await.unwrap();
+
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM artwork WHERE hash = ?")
+        .bind(hash(&fetched))
+        .fetch_one(shelf.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(kept, 1, "the fill's image was swept");
+}
