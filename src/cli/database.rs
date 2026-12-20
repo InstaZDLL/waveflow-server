@@ -25,6 +25,9 @@ pub(super) async fn backup(state: &AppState, args: BackupArgs) -> anyhow::Result
 }
 
 pub async fn restore(config: &crate::Config, args: RestoreArgs) -> anyhow::Result<()> {
+    // Before the bundle is even read: the pair this would set aside is not
+    // the one the installation ran on, if its database is still elsewhere.
+    Database::refuse_a_database_left_behind(config).await?;
     let source_db = args.input.join("waveflow.db");
     let source_key = args.input.join("instance.key");
     if !Database::check_file(&source_db).await? {

@@ -63,7 +63,7 @@ impl Database {
 
     pub async fn check_file_instance_key(path: &Path, fingerprint: &[u8]) -> anyhow::Result<bool> {
         let options = SqliteConnectOptions::new()
-            .filename(path)
+            .filename(super::plain_name(path))
             .read_only(true)
             .foreign_keys(true);
         let pool = SqlitePoolOptions::new()

@@ -274,6 +274,7 @@ async fn copy_the_pair_aside(
         .join(format!("pre-key-{}", chrono::Utc::now().timestamp_millis()));
     tokio::fs::create_dir_all(&recovery).await?;
     let saved = recovery.join("waveflow.db");
+    let saved = crate::storage::database::plain_name(&saved);
     let saved = saved
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("the recovery path is not valid UTF-8"))?;

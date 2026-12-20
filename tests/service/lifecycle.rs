@@ -364,6 +364,36 @@ async fn a_copy_that_fails_leaves_nothing_and_writes_over_nothing() {
     );
 }
 
+/// Directories and files a test made beside the manifest, taken away when it
+/// ends however it ends.
+#[cfg(unix)]
+struct Removed(Vec<std::path::PathBuf>);
+
+#[cfg(unix)]
+impl Drop for Removed {
+    fn drop(&mut self) {
+        for directory in &self.0 {
+            let _ = std::fs::remove_dir_all(directory);
+            let _ = std::fs::remove_file(directory);
+        }
+    }
+}
+
+/// A directory whose relative name opens with `file:`, and the one SQLite
+/// would use in its place if it read that name as a URI. Both exist, so a
+/// write that goes astray succeeds and is seen, instead of failing for a
+/// directory that is not there.
+#[cfg(unix)]
+fn uri_named_directory(label: &str) -> (std::path::PathBuf, std::path::PathBuf, Removed) {
+    let name = format!("{label}-{}", uuid::Uuid::new_v4());
+    let literal = std::path::PathBuf::from(format!("file:{name}"));
+    let redirected = std::path::PathBuf::from(&name);
+    let removed = Removed(vec![literal.clone(), redirected.clone()]);
+    std::fs::create_dir(&literal).unwrap();
+    std::fs::create_dir(&redirected).unwrap();
+    (literal, redirected, removed)
+}
+
 /// A copy lands in the file it was asked for, whatever that file is called.
 ///
 /// SQLite reads a filename that opens with `file:` as a URI, and the file
@@ -375,24 +405,11 @@ async fn a_copy_that_fails_leaves_nothing_and_writes_over_nothing() {
 #[tokio::test]
 async fn a_copy_lands_in_a_directory_whose_name_reads_as_a_uri() {
     use waveflow_server::storage::database::Database;
-    struct Removed(Vec<std::path::PathBuf>);
-    impl Drop for Removed {
-        fn drop(&mut self) {
-            for directory in &self.0 {
-                let _ = std::fs::remove_dir_all(directory);
-            }
-        }
-    }
     let (_temp, config, _state) = test_app().await;
     // Relative, since that is the only path that can open with `file:`, and
     // so beside the manifest, where a test runs. The second directory is
     // where SQLite would write if it took the first for a URI.
-    let name = format!("copy-test-{}", uuid::Uuid::new_v4());
-    let literal = std::path::PathBuf::from(format!("file:{name}"));
-    let redirected = std::path::PathBuf::from(&name);
-    let _removed = Removed(vec![literal.clone(), redirected.clone()]);
-    std::fs::create_dir(&literal).unwrap();
-    std::fs::create_dir(&redirected).unwrap();
+    let (literal, redirected, _removed) = uri_named_directory("copy-test");
 
     Database::copy_file(&config.database_path, &literal.join("copy.db"))
         .await
@@ -406,4 +423,196 @@ async fn a_copy_lands_in_a_directory_whose_name_reads_as_a_uri() {
         !redirected.join("copy.db").exists(),
         "the copy went to the file its name reads as, as a URI"
     );
+}
+
+/// The same reading, everywhere else a path reaches SQLite (#552). A bundle
+/// written into `file:out` had its database in `out/` and its key in
+/// `file:out/`, both checks read the database back through the same reading
+/// and passed, and the command named a bundle with no database in it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_bundle_in_a_directory_whose_name_reads_as_a_uri_holds_its_database() {
+    use waveflow_server::storage::database::Database;
+    let (_temp, config, state) = test_app().await;
+    marker_account(&state, "kept-by-the-bundle").await;
+    let (literal, redirected, _removed) = uri_named_directory("bundle-test");
+
+    state
+        .db
+        .backup_to(&literal.join("waveflow.db"))
+        .await
+        .unwrap();
+    std::fs::copy(&config.instance_key_path, literal.join("instance.key")).unwrap();
+    state.db.pool().close().await;
+    drop(state);
+
+    assert!(
+        literal.join("waveflow.db").exists(),
+        "the bundle has no database"
+    );
+    assert!(
+        !redirected.join("waveflow.db").exists(),
+        "the database went to the directory the bundle's name reads as, as a URI"
+    );
+    // The two reads a backup and a restore check a bundle with: of the file
+    // the bundle holds, where the other directory holds none to answer for it.
+    assert!(Database::check_file(&literal.join("waveflow.db"))
+        .await
+        .unwrap());
+    let key = std::fs::read(literal.join("instance.key")).unwrap();
+    assert!(Database::check_file_instance_key(
+        &literal.join("waveflow.db"),
+        &security::bytes_hash(&key)
+    )
+    .await
+    .unwrap());
+
+    waveflow_server::cli::restore(
+        &config,
+        waveflow_server::cli::RestoreArgs {
+            input: literal.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let restored = Database::open(&config).await.unwrap();
+    let kept: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM account WHERE username = 'kept-by-the-bundle'")
+            .fetch_one(restored.pool())
+            .await
+            .unwrap();
+    assert_eq!(kept, 1, "the restore did not read the bundle's database");
+}
+
+/// And the data directory itself: the database of `WAVEFLOW_DATA_DIR=file:x`
+/// was opened in `x/`, away from the key and from everything else the server
+/// keeps under the name it was given.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_data_directory_whose_name_reads_as_a_uri_holds_its_database() {
+    use waveflow_server::storage::database::Database;
+    let (literal, redirected, _removed) = uri_named_directory("data-test");
+    let config = waveflow_server::Config::for_data_dir(literal.clone());
+
+    let database = Database::open(&config).await.unwrap();
+    database.migrate().await.unwrap();
+    database.pool().close().await;
+
+    assert!(
+        literal.join("waveflow.db").exists(),
+        "the data directory has no database"
+    );
+    assert!(
+        !redirected.join("waveflow.db").exists(),
+        "the database went to the directory the name reads as, as a URI"
+    );
+}
+
+/// The installation that fix finds on its way in: one that ran on such a
+/// name before it has its database in the directory the name reads as. A
+/// boot that made an empty one beside the key would bind it to that key and
+/// serve it, with every account and the catalogue left on disk, unread.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_database_left_where_the_name_read_as_a_uri_refuses_the_boot() {
+    use waveflow_server::storage::database::Database;
+    let (literal, redirected, _removed) = uri_named_directory("left-test");
+    let former = Database::open(&waveflow_server::Config::for_data_dir(redirected.clone()))
+        .await
+        .unwrap();
+    former.migrate().await.unwrap();
+    former.pool().close().await;
+
+    let refused = Database::open(&waveflow_server::Config::for_data_dir(literal.clone())).await;
+
+    let reason = refused.err().expect("the boot went on").to_string();
+    assert!(
+        reason.contains(&redirected.join("waveflow.db").display().to_string()),
+        "the refusal does not say where the database is: {reason}"
+    );
+    assert!(
+        !literal.join("waveflow.db").exists(),
+        "an empty database was made beside the key"
+    );
+
+    // A restore is refused on the same ground, before it reads its bundle:
+    // it would set aside a key with no database and call that recoverable.
+    let restore = waveflow_server::cli::restore(
+        &waveflow_server::Config::for_data_dir(literal.clone()),
+        waveflow_server::cli::RestoreArgs {
+            input: literal.join("no-such-bundle"),
+        },
+    )
+    .await;
+    let reason = restore.expect_err("the restore went on").to_string();
+    assert!(
+        reason.contains(&redirected.join("waveflow.db").display().to_string()),
+        "the restore was refused for another reason: {reason}"
+    );
+
+    // Moved as the refusal says, the database opens, and the place it left
+    // has no more say: unreadable, it stops nothing.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::rename(redirected.join("waveflow.db"), literal.join("waveflow.db")).unwrap();
+    std::fs::set_permissions(&redirected, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let moved = Database::open(&waveflow_server::Config::for_data_dir(literal.clone())).await;
+    std::fs::set_permissions(&redirected, std::fs::Permissions::from_mode(0o755)).unwrap();
+    moved
+        .expect("the place the database left stopped the boot")
+        .pool()
+        .close()
+        .await;
+}
+
+/// The recovery the refusal describes, where the two names differ most. A
+/// query ends the name SQLite read, so the database of `file:<name>?x` was
+/// the *file* `<name>`, not a `waveflow.db` in a directory: moved "into the
+/// data directory" under the name it had, it would be found by nobody and
+/// the next boot would make an empty one. So the refusal names the file to
+/// move it to, and following it to the letter brings the accounts back.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_refusal_names_the_file_a_database_left_behind_moves_to() {
+    use waveflow_server::storage::database::Database;
+    let (_temp, made, state) = test_app().await;
+    marker_account(&state, "left-behind").await;
+    state.db.pool().close().await;
+    drop(state);
+    let name = format!("query-test-{}", uuid::Uuid::new_v4());
+    let former = std::path::PathBuf::from(&name);
+    let literal = std::path::PathBuf::from(format!("file:{name}?x"));
+    let _removed = Removed(vec![literal.clone(), former.clone()]);
+    std::fs::copy(&made.database_path, &former).unwrap();
+    let config = waveflow_server::Config::for_data_dir(literal.clone());
+
+    let reason = Database::open(&config)
+        .await
+        .err()
+        .expect("the boot went on")
+        .to_string();
+
+    let destination = literal.join("waveflow.db").display().to_string();
+    assert!(
+        reason.contains(&format!("{former:?}")),
+        "the refusal does not name the file found: {reason}"
+    );
+    assert!(
+        reason.contains(&format!("move the file to {destination}")),
+        "the refusal does not name the file to move it to: {reason}"
+    );
+    assert!(
+        reason.contains("-wal") && reason.contains("-shm"),
+        "the refusal leaves the log behind: {reason}"
+    );
+
+    std::fs::create_dir(&literal).unwrap();
+    std::fs::rename(&former, &destination).unwrap();
+    let recovered = Database::open(&config).await.unwrap();
+    let kept: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM account WHERE username = 'left-behind'")
+            .fetch_one(recovered.pool())
+            .await
+            .unwrap();
+    recovered.pool().close().await;
+    assert_eq!(kept, 1, "the database moved as told is not the one opened");
 }

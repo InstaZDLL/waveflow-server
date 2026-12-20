@@ -76,11 +76,85 @@ pub struct Database {
     pid: crate::library::pid::PidSpecs,
 }
 
+/// `path` as SQLite reads it for the file the file system means by it.
+///
+/// sqlx opens every connection with `SQLITE_OPEN_URI`, and SQLite reads a
+/// name that opens with the five bytes `file:` as a URI: `file:other/x.db` is
+/// `other/x.db` to it, and a file in the directory `file:other` to everything
+/// else. Only a relative path can open that way, so such a path is given
+/// another head, which names the same file and is a URI to nobody. Every
+/// other path is handed over as it came.
+pub(crate) fn plain_name(path: &Path) -> std::borrow::Cow<'_, Path> {
+    if path.is_relative() && path.as_os_str().as_encoded_bytes().starts_with(b"file:") {
+        std::borrow::Cow::Owned(Path::new(".").join(path))
+    } else {
+        std::borrow::Cow::Borrowed(path)
+    }
+}
+
+/// The file SQLite opened for `path` while it read it as a URI, if it did.
+///
+/// As SQLite reads one: the name less its scheme, up to a query or a
+/// fragment, with each `%HH` escape decoded, and past an authority when it is
+/// empty or `localhost`, the two SQLite accepts. With any other it opened
+/// nothing, so there is no former place.
+fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
+    if !path.is_relative() {
+        return None;
+    }
+    let rest = path.to_str()?.strip_prefix("file:")?;
+    let rest = match rest.strip_prefix("//") {
+        Some(after) => {
+            let (authority, path) = after.split_at(after.find('/')?);
+            if !authority.is_empty() && authority != "localhost" {
+                return None;
+            }
+            path
+        }
+        None => rest,
+    };
+    let rest = rest.split(['?', '#']).next()?.as_bytes();
+    let mut name = Vec::with_capacity(rest.len());
+    let mut at = 0;
+    while at < rest.len() {
+        let escaped = (rest[at] == b'%')
+            .then(|| rest.get(at + 1..at + 3))
+            .flatten()
+            // Two digits and nothing else: `from_str_radix` takes a sign.
+            .filter(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        match escaped {
+            // What follows an escaped zero is dropped with it.
+            Some(0) => break,
+            Some(byte) => {
+                name.push(byte);
+                at += 3;
+            }
+            None => {
+                name.push(rest[at]);
+                at += 1;
+            }
+        }
+    }
+    if name.is_empty() {
+        return None;
+    }
+    // An escape can spell a byte no UTF-8 name holds, and SQLite opened the
+    // file so named where a name is bytes.
+    #[cfg(unix)]
+    let name = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(name);
+    #[cfg(not(unix))]
+    let name = String::from_utf8(name).ok()?;
+    Some(std::path::PathBuf::from(name))
+}
+
 impl Database {
     pub async fn open(config: &Config) -> anyhow::Result<Self> {
+        Self::refuse_a_database_left_behind(config).await?;
         tokio::fs::create_dir_all(&config.data_dir).await?;
         let options = SqliteConnectOptions::new()
-            .filename(&config.database_path)
+            .filename(plain_name(&config.database_path))
             .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
@@ -105,6 +179,49 @@ impl Database {
             writer: Arc::new(Mutex::new(())),
             pid: config.pid.clone(),
         })
+    }
+
+    /// Stops before a database is made, or installed, at a path whose former
+    /// reading left one elsewhere.
+    ///
+    /// An installation that ran on a relative name opening with `file:`
+    /// before #552 has its database where SQLite read the name. A boot would
+    /// make an empty one beside its key, bind it to that key and serve it in
+    /// its place; a restore would install another and set aside a key with no
+    /// database, under a message that says the previous files can be had
+    /// back. Neither says anything, so both ask here first.
+    pub async fn refuse_a_database_left_behind(config: &Config) -> anyhow::Result<()> {
+        if let Some(former) = read_as_a_uri(&config.database_path) {
+            // Asked so that an error is one: a directory that cannot be read
+            // is not a directory with no database in it. And asked of the
+            // former place only while this one is empty: once the database
+            // is here, nothing there has a say in whether it opens.
+            let here = tokio::fs::try_exists(&config.database_path).await?;
+            let there = !here
+                && match tokio::fs::metadata(&former).await {
+                    Ok(found) => found.is_file(),
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                        ) =>
+                    {
+                        false
+                    }
+                    Err(error) => anyhow::bail!(
+                        "cannot tell whether a database was left at {former:?}: {error}"
+                    ),
+                };
+            if there {
+                anyhow::bail!(
+                    "there is a database at {former:?}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file to {}, and the -wal and -shm files beside it to that name with their suffix, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
+                    config.database_path.display(),
+                    config.data_dir.display(),
+                    config.database_path.display()
+                );
+            }
+        }
+        Ok(())
     }
 
     pub async fn migrate(&self) -> anyhow::Result<()> {
@@ -261,6 +378,7 @@ impl Database {
         if let Some(parent) = destination.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        let destination = plain_name(destination);
         let destination = destination
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("backup path is not valid UTF-8"))?;
@@ -275,7 +393,7 @@ impl Database {
 
     pub async fn check_file(path: &Path) -> anyhow::Result<bool> {
         let options = SqliteConnectOptions::new()
-            .filename(path)
+            .filename(plain_name(path))
             .read_only(true)
             .foreign_keys(true);
         let pool = SqlitePoolOptions::new()
@@ -355,7 +473,7 @@ impl Database {
 
     async fn copy_into(source: &Path, destination: &Path, target: &str) -> anyhow::Result<()> {
         let options = SqliteConnectOptions::new()
-            .filename(source)
+            .filename(plain_name(source))
             .read_only(true)
             .foreign_keys(true);
         let pool = SqlitePoolOptions::new()
@@ -413,7 +531,7 @@ impl Database {
         }
         let mut connection = SqliteConnection::connect_with(
             &SqliteConnectOptions::new()
-                .filename(path)
+                .filename(plain_name(path))
                 .create_if_missing(false)
                 .foreign_keys(true)
                 .journal_mode(SqliteJournalMode::Wal)

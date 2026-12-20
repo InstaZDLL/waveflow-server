@@ -595,3 +595,74 @@ async fn a_copy_is_created_for_its_owner_alone() {
         "a file that was already there was taken for the copy"
     );
 }
+
+/// Only a relative path that opens with `file:` is a URI to SQLite, and only
+/// that one is changed: every other path reaches SQLite as it was given.
+#[test]
+fn a_path_is_reheaded_only_where_sqlite_would_read_a_uri() {
+    let reheaded = plain_name(Path::new("file:other/waveflow.db"));
+    assert_eq!(reheaded, Path::new(".").join("file:other/waveflow.db"));
+    assert!(!reheaded
+        .as_os_str()
+        .as_encoded_bytes()
+        .starts_with(b"file:"));
+
+    for untouched in [
+        "data/waveflow.db",
+        "./file:other/waveflow.db",
+        "data/file:other/waveflow.db",
+        "File:other/waveflow.db",
+        "file",
+    ] {
+        assert!(
+            matches!(
+                plain_name(Path::new(untouched)),
+                std::borrow::Cow::Borrowed(_)
+            ),
+            "{untouched} was changed"
+        );
+    }
+    let absolute = std::env::temp_dir().join("file:other").join("waveflow.db");
+    assert!(matches!(
+        plain_name(&absolute),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
+
+/// Where a database made before #552 is looked for: where SQLite read the
+/// name, which is not always the name less its scheme.
+#[test]
+fn the_former_place_of_a_database_is_where_sqlite_read_its_name() {
+    for (given, read) in [
+        ("file:other/waveflow.db", Some("other/waveflow.db")),
+        ("file:ol%64/waveflow.db", Some("old/waveflow.db")),
+        ("file:a%2Fb/waveflow.db", Some("a/b/waveflow.db")),
+        ("file:100%/waveflow.db", Some("100%/waveflow.db")),
+        ("file:data?mode=ro/waveflow.db", Some("data")),
+        ("file:data#old/waveflow.db", Some("data")),
+        ("file:/srv/waveflow.db", Some("/srv/waveflow.db")),
+        ("file://host/waveflow.db", None),
+        ("file:///srv/waveflow.db", Some("/srv/waveflow.db")),
+        ("file://localhost/srv/waveflow.db", Some("/srv/waveflow.db")),
+        ("file://localhost", None),
+        ("file:old%+1/waveflow.db", Some("old%+1/waveflow.db")),
+        ("file:old%4/waveflow.db", Some("old%4/waveflow.db")),
+        ("file:old%00new/waveflow.db", Some("old")),
+        ("file:", None),
+        ("data/waveflow.db", None),
+        ("./file:other/waveflow.db", None),
+    ] {
+        assert_eq!(
+            read_as_a_uri(Path::new(given)),
+            read.map(std::path::PathBuf::from),
+            "{given}"
+        );
+    }
+    #[cfg(unix)]
+    assert_eq!(
+        read_as_a_uri(Path::new("file:old%FF/waveflow.db")),
+        Some(std::path::PathBuf::from(
+            <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"old\xff/waveflow.db")
+        ))
+    );
+}
