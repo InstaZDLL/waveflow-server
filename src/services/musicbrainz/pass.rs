@@ -342,7 +342,7 @@ impl DomainServices {
         let mut in_a_row = 0;
         let mut outage = Outage::since(self.enrichment_engine.pass().unreachable);
         let mut asked_any = false;
-        let mut again = false;
+        let covers = self.enrichment_engine.0.fields.covers;
         'plan: loop {
             while *scans.borrow_and_update() > 0 {
                 // Cut short with albums left: to whoever reads the status it is
@@ -435,11 +435,16 @@ impl DomainServices {
                             asked_any = true;
                             outage.answered();
                             // An album applied or credited may be owed a cover
-                            // next, which the plan it was read in did not know.
-                            again |= matches!(
-                                turn,
-                                Turn::Recorded(AlbumDecisionState::Applied) | Turn::Credited
-                            );
+                            // next, which the plan it was read in did not know:
+                            // behind the others, and it asks nothing if not.
+                            if covers
+                                && matches!(
+                                    turn,
+                                    Turn::Recorded(AlbumDecisionState::Applied) | Turn::Credited
+                                )
+                            {
+                                queue.albums.push_back(album_id.clone());
+                            }
                             match turn {
                                 Turn::Recorded(state) => match state {
                                     AlbumDecisionState::Applied => pass.applied += 1,
@@ -487,9 +492,6 @@ impl DomainServices {
                         continue 'plan;
                     }
                 }
-            }
-            if std::mem::take(&mut again) {
-                continue;
             }
             break;
         }
