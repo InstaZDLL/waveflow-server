@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { genresQuery } from "../../api/queries";
+import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { FilterField } from "../../components/layout/filter-field";
 import {
   EmptyState,
@@ -26,6 +27,12 @@ export function GenresPage() {
         : value.filter((genre) => matches(genre.name, needle)),
     [value, needle],
   );
+  const rows = useWindowed<HTMLUListElement>({
+    name: "genre-list",
+    count: shown.length,
+    estimate: 49,
+    overscan: 10,
+  });
   if (!value) return <Loading error={error} />;
   return (
     <section>
@@ -49,18 +56,29 @@ export function GenresPage() {
       ) : shown.length === 0 ? (
         <EmptyState message={t("browse.noMatch")} />
       ) : (
-        <ul className="list genre-list">
-          {shown.map((genre) => (
-            <li key={genre.name}>
-              <Link to="/genres/$genre" params={{ genre: genre.name }}>
-                <strong>{genre.name}</strong>
-              </Link>
-              <span className="muted">
-                {t("common.tracks", { count: genre.song_count })} ·{" "}
-                {t("common.albums", { count: genre.album_count })}
-              </span>
-            </li>
-          ))}
+        <ul className="list genre-list" ref={rows.list} {...rows.focus}>
+          {rows.entries.map((entry) => {
+            if (entry.kind === "room") {
+              return <ListRoom key={entry.key} height={entry.height} />;
+            }
+            const genre = shown[entry.index];
+            return (
+              <li
+                key={genre.name}
+                {...rows.item(entry)}
+                aria-setsize={rows.windowed ? shown.length : undefined}
+                aria-posinset={rows.windowed ? entry.index + 1 : undefined}
+              >
+                <Link to="/genres/$genre" params={{ genre: genre.name }}>
+                  <strong>{genre.name}</strong>
+                </Link>
+                <span className="muted">
+                  {t("common.tracks", { count: genre.song_count })} ·{" "}
+                  {t("common.albums", { count: genre.album_count })}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
