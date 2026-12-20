@@ -92,17 +92,44 @@ pub(crate) fn plain_name(path: &Path) -> std::borrow::Cow<'_, Path> {
     }
 }
 
-/// The file SQLite opened for `path` while it read it as a URI, if it did:
-/// the name less its scheme. A query, a fragment or an escape in such a name
-/// is not followed; they name files nobody is likely to have, and the check
-/// this serves refuses a boot, which a wrong guess must not do.
+/// The file SQLite opened for `path` while it read it as a URI, if it did.
+///
+/// As SQLite reads one: the name less its scheme, up to a query or a
+/// fragment, with each `%HH` escape decoded. A name with an authority is
+/// left out: SQLite refuses every one but an empty one and `localhost`, and
+/// no data directory is called that by accident.
 fn read_as_a_uri(path: &Path) -> Option<std::path::PathBuf> {
     if !path.is_relative() {
         return None;
     }
     let rest = path.to_str()?.strip_prefix("file:")?;
-    (!rest.contains(['?', '#', '%']) && !rest.starts_with('/'))
-        .then(|| std::path::PathBuf::from(rest))
+    if rest.starts_with("//") {
+        return None;
+    }
+    let rest = rest.split(['?', '#']).next()?.as_bytes();
+    let mut name = Vec::with_capacity(rest.len());
+    let mut at = 0;
+    while at < rest.len() {
+        let escaped = (rest[at] == b'%')
+            .then(|| rest.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        match escaped {
+            // What follows an escaped zero is dropped with it.
+            Some(0) => break,
+            Some(byte) => {
+                name.push(byte);
+                at += 3;
+            }
+            None => {
+                name.push(rest[at]);
+                at += 1;
+            }
+        }
+    }
+    let name = String::from_utf8(name).ok()?;
+    (!name.is_empty()).then(|| std::path::PathBuf::from(name))
 }
 
 impl Database {
@@ -113,15 +140,27 @@ impl Database {
         // and served in its place, with nothing to say so.
         if let Some(former) = read_as_a_uri(&config.database_path) {
             // Asked so that an error is one: a directory that cannot be read
-            // is not a directory with no database in it.
+            // is not a directory with no database in it. And asked of the
+            // former place only while this one is empty: once the database
+            // is here, nothing there has a say in whether it opens.
             let here = tokio::fs::try_exists(&config.database_path).await?;
-            let there = tokio::fs::try_exists(&former).await.map_err(|error| {
-                anyhow::anyhow!(
-                    "cannot tell whether a database was left at {}: {error}",
-                    former.display()
-                )
-            })?;
-            if !here && there {
+            let there = !here
+                && match tokio::fs::metadata(&former).await {
+                    Ok(found) => found.is_file(),
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                        ) =>
+                    {
+                        false
+                    }
+                    Err(error) => anyhow::bail!(
+                        "cannot tell whether a database was left at {}: {error}",
+                        former.display()
+                    ),
+                };
+            if there {
                 anyhow::bail!(
                     "there is a database at {}, where earlier versions opened the one of this data directory, and none at {}; stop here. If that file belongs to this installation, create {} if it is missing, move the file and the -wal and -shm files beside it into it, then start again. Otherwise leave it in place and set another WAVEFLOW_DATA_DIR",
                     former.display(),

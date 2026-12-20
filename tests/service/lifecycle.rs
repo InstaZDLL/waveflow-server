@@ -533,4 +533,17 @@ async fn a_database_left_where_the_name_read_as_a_uri_refuses_the_boot() {
         !literal.join("waveflow.db").exists(),
         "an empty database was made beside the key"
     );
+
+    // Moved as the refusal says, the database opens, and the place it left
+    // has no more say: unreadable, it stops nothing.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::rename(redirected.join("waveflow.db"), literal.join("waveflow.db")).unwrap();
+    std::fs::set_permissions(&redirected, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let moved = Database::open(&waveflow_server::Config::for_data_dir(literal.clone())).await;
+    std::fs::set_permissions(&redirected, std::fs::Permissions::from_mode(0o755)).unwrap();
+    moved
+        .expect("the place the database left stopped the boot")
+        .pool()
+        .close()
+        .await;
 }

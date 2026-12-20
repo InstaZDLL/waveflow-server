@@ -628,3 +628,28 @@ fn a_path_is_reheaded_only_where_sqlite_would_read_a_uri() {
         std::borrow::Cow::Borrowed(_)
     ));
 }
+
+/// Where a database made before #552 is looked for: where SQLite read the
+/// name, which is not always the name less its scheme.
+#[test]
+fn the_former_place_of_a_database_is_where_sqlite_read_its_name() {
+    for (given, read) in [
+        ("file:other/waveflow.db", Some("other/waveflow.db")),
+        ("file:ol%64/waveflow.db", Some("old/waveflow.db")),
+        ("file:a%2Fb/waveflow.db", Some("a/b/waveflow.db")),
+        ("file:100%/waveflow.db", Some("100%/waveflow.db")),
+        ("file:data?mode=ro/waveflow.db", Some("data")),
+        ("file:data#old/waveflow.db", Some("data")),
+        ("file:/srv/waveflow.db", Some("/srv/waveflow.db")),
+        ("file://host/waveflow.db", None),
+        ("file:", None),
+        ("data/waveflow.db", None),
+        ("./file:other/waveflow.db", None),
+    ] {
+        assert_eq!(
+            read_as_a_uri(Path::new(given)),
+            read.map(std::path::PathBuf::from),
+            "{given}"
+        );
+    }
+}
