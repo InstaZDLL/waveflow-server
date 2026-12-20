@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "Die Titel, die ein Treffer der Veröffentlichung zuordnet, erhalten außerdem die Mitwirkenden, die MusicBrainz dazu kennt; sie stehen in ihren Eigenschaften.",
   "mb.givesCovers":
-    "Ein Album ohne Cover erhält das Frontcover seiner Veröffentlichung aus dem Cover Art Archive, sofern es dort eines gibt. Ein Cover aus deinen Dateien ersetzt es immer.",
+    "Ein Album ohne Cover erhält das Frontcover seiner Veröffentlichung, ersatzweise das ihrer Veröffentlichungsgruppe, aus dem Cover Art Archive, sofern es dort eines gibt. Ein Cover aus deinen Dateien ersetzt es immer.",
   "mb.notYours":
     "Nur Eigentümer oder Verwalter dieser Bibliothek entscheiden, was ergänzt wird.",
   "mb.enrol": "Diese Bibliothek mit MusicBrainz vergleichen",

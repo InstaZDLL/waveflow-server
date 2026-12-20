@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "발매본의 곡과 짝지어진 트랙에는 MusicBrainz에 있는 크레딧도 추가되어 속성에 표시됩니다.",
   "mb.givesCovers":
-    "커버가 없는 앨범에는 Cover Art Archive에 해당 발매본의 앞면 커버가 있으면 그것이 추가됩니다. 파일에서 커버가 발견되면 항상 그것으로 바뀝니다.",
+    "커버가 없는 앨범에는 Cover Art Archive에 해당 발매본(없으면 발매 그룹)의 앞면 커버가 있으면 그것이 추가됩니다. 파일에서 커버가 발견되면 항상 그것으로 바뀝니다.",
   "mb.notYours": "채울 내용은 이 라이브러리의 소유자나 관리자만 결정합니다.",
   "mb.enrol": "이 라이브러리를 MusicBrainz와 비교",
   "mb.enrolDetail":

@@ -1035,7 +1035,7 @@ what was recorded and filled.
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `WAVEFLOW_MUSICBRAINZ` | `false` | The switch for the instance. Even on, a library is enriched only once its owner or a manager enrols it |
-| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start. Putting `covers` back after leaving it out has the albums applied meanwhile asked for theirs on the next pass: one or two questions to the archive each, and the image's download. Putting `credits` back after leaving it out gives the albums applied meanwhile their credits, one request each, on the next pass |
+| `WAVEFLOW_MUSICBRAINZ_FIELDS` | `genres,dates,covers,credits` | Which fields may be filled, a comma-separated subset; an unknown name or one given twice refuses to start. Putting `covers` back after leaving it out has the albums applied meanwhile asked for theirs on the next pass: one or two questions to the archive each, and the image's download when it has one. Putting `credits` back after leaving it out gives the albums applied meanwhile their credits, one request each, on the next pass |
 | `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` | `false` | Whether a match that leaves no doubt is applied without asking |
 | `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` | 15 | How long one request may take before it counts as unanswered; at most 120 |
 

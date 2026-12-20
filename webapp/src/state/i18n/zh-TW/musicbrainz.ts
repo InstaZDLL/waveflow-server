@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "與發行版本中的曲目配對的曲目還會取得 MusicBrainz 中的製作人員資訊，顯示在其屬性中。",
   "mb.givesCovers":
-    "沒有封面的專輯會取得其發行版本在 Cover Art Archive 中的正面封面（如果有的話）。在您的檔案中找到的封面一律會取代它。",
+    "沒有封面的專輯會取得其發行版本（若沒有，則為其發行群組）在 Cover Art Archive 中的正面封面（如果有的話）。在您的檔案中找到的封面一律會取代它。",
   "mb.notYours": "只有此音樂庫的擁有者或管理者才能決定補充哪些內容。",
   "mb.enrol": "將此音樂庫與 MusicBrainz 比對",
   "mb.enrolDetail":

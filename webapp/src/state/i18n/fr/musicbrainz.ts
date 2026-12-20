@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "Les pistes qu’un rapprochement associe à la sortie reçoivent aussi les crédits que MusicBrainz leur connaît, affichés dans leurs propriétés.",
   "mb.givesCovers":
-    "Un album sans pochette reçoit la pochette avant de sa sortie, prise sur Cover Art Archive, quand il y en a une. Une pochette trouvée dans vos fichiers la remplace toujours.",
+    "Un album sans pochette reçoit la pochette avant de sa sortie ou, à défaut, celle de son groupe de sorties, prise sur Cover Art Archive, quand il y en a une. Une pochette trouvée dans vos fichiers la remplace toujours.",
   "mb.notYours":
     "Seul un propriétaire ou un gestionnaire de cette bibliothèque décide de ce qui est complété.",
   "mb.enrol": "Comparer cette bibliothèque à MusicBrainz",

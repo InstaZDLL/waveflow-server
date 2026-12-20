@@ -8,7 +8,7 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.givesCredits":
     "I brani che una corrispondenza abbina alla pubblicazione ricevono inoltre i crediti che MusicBrainz conosce, mostrati nelle loro proprietà.",
   "mb.givesCovers":
-    "Un album senza copertina riceve la copertina frontale della sua pubblicazione, da Cover Art Archive, quando ce n’è una. Una copertina trovata nei tuoi file la sostituisce sempre.",
+    "Un album senza copertina riceve la copertina frontale della sua pubblicazione o, in mancanza, quella del suo gruppo di pubblicazioni, da Cover Art Archive, quando ce n’è una. Una copertina trovata nei tuoi file la sostituisce sempre.",
   "mb.notYours":
     "Solo un proprietario o un gestore di questa libreria decide che cosa viene completato.",
   "mb.enrol": "Confronta questa libreria con MusicBrainz",
