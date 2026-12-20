@@ -353,10 +353,11 @@
   overflow-x: auto;
 }
 
-/* The marker past a long list's last drawn row: given a height so that it
-   has an area to come into view with. */
-.songs-more {
-  height: 1px;
+/* A long table draws the rows on screen, and the browser sizes a table's
+   columns from the rows it has: the artists' column would widen and narrow
+   with whichever names scrolled past. Given a share of its own, it stays. */
+.songs.windowed .song-artists {
+  width: 30%;
 }
 
 .songs {

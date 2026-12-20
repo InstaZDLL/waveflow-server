@@ -357,10 +357,13 @@ test("lists playlists counted, and opens one onto its own page", async ({
 });
 
 /**
- * A long playlist is drawn in batches as it is scrolled, not whole: the first
- * rows at once, the next ones when the end of the drawn rows comes near.
+ * A long playlist draws the rows on screen and leaves room for the others:
+ * the page is as tall as the whole list, and scrolling to its end shows the
+ * last rows without the first ones still being there.
  */
-test("draws a long playlist in batches as it is scrolled", async ({ page }) => {
+test("draws the rows of a long playlist that are on screen", async ({
+  page,
+}) => {
   const long = Array.from({ length: 450 }, (_, index) =>
     song(index + 1, `Track ${index + 1}`, 0, false),
   );
@@ -368,17 +371,22 @@ test("draws a long playlist in batches as it is scrolled", async ({ page }) => {
     route.fulfill({ json: { ...playlists[0], songs: long } }),
   );
   await page.goto("/playlists/playlist-1");
-  const rows = page.locator(".songs tbody tr");
-  await expect(rows).toHaveCount(200);
+  // A row of the list, as against the room left for those not drawn.
+  const rows = page.locator(".songs tbody tr[aria-rowindex]");
+  await expect(rows.first().locator("td.index")).toHaveText("1");
   await expect(page.getByText("450 tracks")).toBeVisible();
+  expect(await rows.count()).toBeLessThan(100);
+  await expect(page.locator(".songs")).toHaveAttribute("aria-rowcount", "450");
 
-  await rows.last().scrollIntoViewIfNeeded();
-  await expect(rows).toHaveCount(400);
-  await rows.last().scrollIntoViewIfNeeded();
-  await expect(rows).toHaveCount(450);
-  await expect(page.locator(".songs-more")).toHaveCount(0);
-  // Numbered by their place in the whole list, not in the batch.
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }),
+  );
+  // Numbered by their place in the whole list, not among the rows drawn.
   await expect(rows.last().locator("td.index")).toHaveText("450");
+  await expect(rows.last()).toHaveAttribute("aria-rowindex", "450");
+  await expect(rows.last()).toContainText("Track 450");
+  await expect(page.getByText("Track 1", { exact: true })).toHaveCount(0);
+  expect(await rows.count()).toBeLessThan(100);
 });
 
 /**

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import { artistsQuery } from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
+import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { FilterField } from "../../components/layout/filter-field";
 import {
   EmptyState,
@@ -29,6 +30,12 @@ export function ArtistsPage() {
         : value.filter((artist) => matches(artist.name, needle)),
     [value, needle],
   );
+  const rows = useWindowed<HTMLUListElement>({
+    name: "artist-list",
+    count: shown.length,
+    estimate: 76,
+    overscan: 8,
+  });
   if (!value) return <Loading error={error} />;
   if (value.length === 0)
     return <p className="muted">{t("common.noArtists")}</p>;
@@ -52,22 +59,33 @@ export function ArtistsPage() {
       {needle && shown.length === 0 ? (
         <EmptyState message={t("browse.noMatch")} />
       ) : null}
-      <ul className="list artist-list">
-        {shown.map((artist) => (
-          <li key={artist.id}>
-            <Link to="/artists/$artistId" params={{ artistId: artist.id }}>
-              <Artwork
-                artworkId={artist.artwork_hash}
-                title={artist.name}
-                className="artist-avatar"
-              />
-              <strong>{artist.name}</strong>
-            </Link>
-            <span className="muted">
-              {t("common.albums", { count: artist.album_count })}
-            </span>
-          </li>
-        ))}
+      <ul className="list artist-list" ref={rows.list} {...rows.focus}>
+        {rows.entries.map((entry) => {
+          if (entry.kind === "room") {
+            return <ListRoom key={entry.key} height={entry.height} />;
+          }
+          const artist = shown[entry.index];
+          return (
+            <li
+              key={artist.id}
+              {...rows.item(entry)}
+              aria-setsize={rows.windowed ? shown.length : undefined}
+              aria-posinset={rows.windowed ? entry.index + 1 : undefined}
+            >
+              <Link to="/artists/$artistId" params={{ artistId: artist.id }}>
+                <Artwork
+                  artworkId={artist.artwork_hash}
+                  title={artist.name}
+                  className="artist-avatar"
+                />
+                <strong>{artist.name}</strong>
+              </Link>
+              <span className="muted">
+                {t("common.albums", { count: artist.album_count })}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { formatDuration } from "../../api";
 import { Artwork } from "../../components/artwork/artwork";
+import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { EmptyState, PageHeader } from "../../components/layout/page-shell";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
@@ -17,6 +18,13 @@ export function QueuePage() {
       return `${song.id}-${occurrence}`;
     });
   }, [player.queue]);
+  // "Play all" on a catalogue queues thousands of tracks.
+  const rows = useWindowed<HTMLOListElement>({
+    name: "queue-list",
+    count: player.queue.length,
+    estimate: 76,
+    overscan: 8,
+  });
   return (
     <section>
       <PageHeader
@@ -34,42 +42,52 @@ export function QueuePage() {
               {t("queue.clear")}
             </button>
           </div>
-          <ol className="queue-list">
-            {player.queue.map((song, position) => (
-              <li
-                key={queueKeys[position]}
-                className={player.index === position ? "active" : undefined}
-              >
-                <button
-                  type="button"
-                  className="queue-track"
-                  onClick={() => player.play(player.queue, position)}
+          <ol className="queue-list" ref={rows.list} {...rows.focus}>
+            {rows.entries.map((entry) => {
+              if (entry.kind === "room") {
+                return <ListRoom key={entry.key} height={entry.height} />;
+              }
+              const position = entry.index;
+              const song = player.queue[position];
+              return (
+                <li
+                  key={queueKeys[position]}
+                  className={player.index === position ? "active" : undefined}
+                  {...rows.item(entry)}
+                  aria-setsize={rows.windowed ? player.queue.length : undefined}
+                  aria-posinset={rows.windowed ? position + 1 : undefined}
                 >
-                  <Artwork
-                    artworkId={song.artwork_hash}
-                    title={song.title}
-                    className="queue-cover"
-                  />
-                  <span className="queue-copy">
-                    <strong className="queue-song-title">{song.title}</strong>
-                    <small className="queue-artist muted">
-                      {song.artist ?? t("common.unknownArtist")}
-                    </small>
+                  <button
+                    type="button"
+                    className="queue-track"
+                    onClick={() => player.play(player.queue, position)}
+                  >
+                    <Artwork
+                      artworkId={song.artwork_hash}
+                      title={song.title}
+                      className="queue-cover"
+                    />
+                    <span className="queue-copy">
+                      <strong className="queue-song-title">{song.title}</strong>
+                      <small className="queue-artist muted">
+                        {song.artist ?? t("common.unknownArtist")}
+                      </small>
+                    </span>
+                  </button>
+                  <span className="queue-duration muted">
+                    {formatDuration(song.duration_ms)}
                   </span>
-                </button>
-                <span className="queue-duration muted">
-                  {formatDuration(song.duration_ms)}
-                </span>
-                <button
-                  type="button"
-                  className="queue-remove"
-                  onClick={() => player.remove(position)}
-                  aria-label={`${t("queue.remove")}: ${song.title}`}
-                >
-                  {t("queue.remove")}
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    className="queue-remove"
+                    onClick={() => player.remove(position)}
+                    aria-label={`${t("queue.remove")}: ${song.title}`}
+                  >
+                    {t("queue.remove")}
+                  </button>
+                </li>
+              );
+            })}
           </ol>
         </>
       ) : (
