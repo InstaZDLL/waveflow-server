@@ -329,7 +329,10 @@ is opened, and moves the previous pair into a timestamped recovery directory.
 `waveflow.db-wal` is still beside the database with its last writes in it: the
 restore moves that log into the recovery directory with the database, so the
 restored one starts without it, and `database restore --input` on that
-directory brings back the previous database with those writes.
+directory brings back the previous database with those writes. Run that
+restore with the version that made the directory, or a later one: the
+`database restore` of 2.5.1 and earlier accepts it and succeeds, but copies
+the database file alone and leaves the log's writes behind.
 
 The pair is the catalogue and every account's data, but not every byte the
 server keeps. Beside it in the data directory, `artwork_dir` holds the artist
