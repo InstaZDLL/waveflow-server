@@ -106,7 +106,7 @@ utoipa = { version = "6", features = ["axum_extras", "uuid"] }
 unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4", "v8", "serde"] }
-walkdir = "2"
+walkdir = "3"
 # `musicbrainz` brings the core's MusicBrainz client and the parts of its
 # enrichment engine that decide (RFC-032 decision 1). It adds a timer to the
 # core and nothing this binary does not already link.
