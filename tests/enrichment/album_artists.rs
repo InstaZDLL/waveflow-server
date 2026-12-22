@@ -357,8 +357,7 @@ async fn undoing_an_acceptance_takes_the_facts_off_the_artists_page() {
     services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap()
-        .0;
+        .unwrap();
     assert!(shown(&shelf, found.artist_id).await.is_some());
     let before = artist_events(&shelf).await;
 
