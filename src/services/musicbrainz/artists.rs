@@ -294,7 +294,7 @@ pub(super) async fn propose(
 }
 
 /// The identifier an artist's files carry, as it is compared and sent.
-fn tagged(id: Option<String>) -> Option<String> {
+pub(super) fn tagged(id: Option<String>) -> Option<String> {
     id.map(|id| id.trim().to_lowercase())
         .filter(|id| is_mbid(id))
 }

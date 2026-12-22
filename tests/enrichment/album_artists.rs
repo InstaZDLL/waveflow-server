@@ -168,7 +168,8 @@ async fn the_artists_an_album_vouches_for_are_accepted_together_without_asking()
         .services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
 
     assert_eq!(accepted, 1);
     assert!(shelf.catalogue.artists_asked().is_empty());
@@ -182,7 +183,8 @@ async fn the_artists_an_album_vouches_for_are_accepted_together_without_asking()
         .services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(again, 0);
 }
 
@@ -213,7 +215,8 @@ async fn an_artist_found_by_name_alone_waits_and_is_read_when_accepted() {
         .services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(together, 0);
 
     let accepted = shelf
@@ -330,7 +333,8 @@ async fn a_refused_artist_is_not_proposed_again_until_it_is_retried() {
     let together = services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(together, 0);
 
     services
@@ -353,7 +357,8 @@ async fn undoing_an_acceptance_takes_the_facts_off_the_artists_page() {
     services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
     assert!(shown(&shelf, found.artist_id).await.is_some());
     let before = artist_events(&shelf).await;
 
@@ -737,7 +742,8 @@ async fn an_artist_vouched_for_later_is_not_accepted_with_what_a_search_answered
         .services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(together, 0);
 }
 
@@ -819,7 +825,8 @@ async fn an_album_filed_under_another_artist_since_vouches_for_nobody() {
         .services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(together, 0);
 }
 
@@ -929,5 +936,39 @@ async fn an_answer_for_an_identifier_the_files_no_longer_carry_is_dropped() {
     assert_eq!(
         nirvana(&shelf, library).await.state,
         ArtistDecisionState::NoMatch
+    );
+}
+
+/// The same for whoever accepts: the files giving the artist another
+/// identifier while its record is read again move nothing of the decision,
+/// and what was looked at is no longer what they say.
+#[tokio::test]
+async fn an_artist_whose_files_changed_identifier_meanwhile_is_not_accepted() {
+    let (shelf, library) = held().await;
+    shelf.pass().await;
+    let found = nirvana(&shelf, library).await;
+    shelf.catalogue.artists_asked();
+    shelf.catalogue.close();
+
+    let services = shelf.state.services.clone();
+    let owner = shelf.owner;
+    let accepting = tokio::spawn(async move {
+        services
+            .accept_enrichment_artist(owner, library, found.artist_id, &mbid(NIRVANA))
+            .await
+    });
+    shelf.catalogue.wait_until_an_artist_is_asked().await;
+    sqlx::query("UPDATE artist SET musicbrainz_id = ? WHERE name = 'Nirvana'")
+        .bind(mbid(NAMESAKE))
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf.catalogue.open();
+    let accepted = accepting.await.unwrap();
+
+    assert!(matches!(accepted, Err(ReviewError::Moved)), "{accepted:?}");
+    assert_eq!(
+        nirvana(&shelf, library).await.state,
+        ArtistDecisionState::Pending
     );
 }

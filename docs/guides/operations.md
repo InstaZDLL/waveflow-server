@@ -1012,7 +1012,9 @@ the Cover Art Archive. **No value is ever replaced**, from a file or from a
 member, and no audio file is ever written. A cover found later in the files
 takes the album's place of honour back from the one that was fetched.
 
-Artists are compared once the albums are done, one request each. **Nothing is
+Artists are compared once the albums are done, one request each as a rule
+and three at most: an identifier the files carry, then one a matched album
+credits, when MusicBrainz knows neither, and then the name. **Nothing is
 applied to an artist on its own**, whatever `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`
 says: two bands share a name, and the candidate waits until an owner or a
 manager accepts it, through the artist routes the

@@ -156,11 +156,6 @@ pub async fn accept_credited_artists(
         .services
         .accept_credited_artists(user.id, library_id)
         .await
-        .map_err(review_error)?;
-    state
-        .services
-        .enrichment_status(user.id, library_id)
-        .await
-        .map(Json)
-        .map_err(enrichment_error)
+        .map(|(_, status)| Json(status))
+        .map_err(review_error)
 }

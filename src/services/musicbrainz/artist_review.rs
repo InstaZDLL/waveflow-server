@@ -9,7 +9,9 @@
 //! it read. Refusing and taking back ask nothing, and work with the
 //! enrichment off.
 
-use super::artists::{album_evidence, propose, still_there, ArtistDecisionState, Candidate};
+use super::artists::{
+    album_evidence, propose, still_there, tagged, ArtistDecisionState, Candidate,
+};
 use super::review::{detached, ReviewError};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
@@ -244,6 +246,19 @@ async fn decide(
     Ok(())
 }
 
+/// The identifier an artist's files carry now, as a pass compares it.
+async fn tagged_now(
+    tx: &mut Transaction<'_, Sqlite>,
+    artist_id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let files: Option<Option<String>> =
+        sqlx::query_scalar("SELECT musicbrainz_id FROM artist WHERE id = ?")
+            .bind(artist_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(tagged(files.flatten()))
+}
+
 impl DomainServices {
     /// One page of a library's artists with the MusicBrainz artist each was
     /// compared with, the most recently decided first.
@@ -294,11 +309,12 @@ impl DomainServices {
     ) -> Result<EnrichmentArtist, ReviewError> {
         let id = artist_id.to_string();
         let left = self.enrichment_engine.leavings();
-        let before = {
+        let (before, tagged) = {
             let mut tx = self.db.pool().begin().await?;
             curated_library(&mut tx, user_id, library_id).await?;
             self.may_ask(&mut tx, library_id).await?;
-            artist_in(&mut tx, library_id, &id).await?
+            let before = artist_in(&mut tx, library_id, &id).await?;
+            (before, tagged_now(&mut tx, &id).await?)
         };
         let own = before
             .candidate
@@ -350,7 +366,10 @@ impl DomainServices {
                     && now.updated_at == before.updated_at
                     && now.candidate.map(|candidate| candidate.id) == Some(own.clone())
             });
-        if !unmoved {
+        // A scan gave the artist another identifier while MusicBrainz was
+        // answering: what was looked at is no longer what the files say, as
+        // a pass would find, and the decision is not touched by a scan.
+        if !unmoved || tagged_now(&mut tx, &id).await? != tagged {
             return Err(ReviewError::Moved);
         }
         let now = now_ms();
@@ -372,12 +391,14 @@ impl DomainServices {
     /// Accepts every artist of the library that waits with a candidate a
     /// matched album vouches for, and whose record a pass read. Nothing is
     /// asked of MusicBrainz: what is accepted is what was read then. Says how
-    /// many were accepted.
+    /// many were accepted, and the library's status once they are: read in
+    /// the transaction that accepts them, so that whoever asked is never told
+    /// of a failure for a batch that went through.
     pub async fn accept_credited_artists(
         &self,
         user_id: Uuid,
         library_id: Uuid,
-    ) -> Result<u64, ReviewError> {
+    ) -> Result<(u64, EnrichmentStatus), ReviewError> {
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
         curated_library(&mut tx, user_id, library_id).await?;
@@ -403,8 +424,11 @@ impl DomainServices {
             let artist = Uuid::parse_str(id).map_err(|_| ServiceError::Unavailable)?;
             announce(&mut tx, library_id, artist, now).await?;
         }
+        let status = self
+            .enrichment_status_in(&mut tx, library_id, self.enrichment_engine.now())
+            .await?;
         tx.commit().await?;
-        Ok(accepted.len() as u64)
+        Ok((accepted.len() as u64, status))
     }
 
     /// Refuses the candidate an artist waits with. No pass looks at the
