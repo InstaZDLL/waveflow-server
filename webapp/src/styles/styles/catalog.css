@@ -308,6 +308,21 @@
   font-size: var(--text-sm);
 }
 
+/* What MusicBrainz says of an accepted artist: a few lines, no heading. */
+.artist-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-8);
+}
+
+.artist-facts p {
+  margin: 0;
+}
+
+.artist-facts a {
+  text-decoration: underline;
+}
+
 .list,
 .queue-list,
 .resource-list {
