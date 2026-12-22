@@ -361,7 +361,13 @@ impl DomainServices {
         // Those whose last turn failed go last, as an album's does, and the
         // one that failed longest ago first among them: five that always fail
         // would otherwise stop every pass before a sixth had its turn.
-        let failed = self.enrichment_engine.failed_artists().clone();
+        // One no longer due has nothing to wait for: decided of by hand, or
+        // gone with its library.
+        let failed = {
+            let mut failed = self.enrichment_engine.failed_artists();
+            failed.retain(|id, _| artists.iter().any(|artist| &artist.id == id));
+            failed.clone()
+        };
         let (artists, mut failing): (Vec<Due>, Vec<Due>) = artists
             .into_iter()
             .partition(|artist| !failed.contains_key(&artist.id));
