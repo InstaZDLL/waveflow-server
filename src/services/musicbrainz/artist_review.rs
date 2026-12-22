@@ -386,7 +386,7 @@ impl DomainServices {
             album_evidence!(),
             " > 0 AND ",
             still_there!(),
-            " RETURNING ad.artist_id"
+            " RETURNING artist_id"
         ))
         .bind(user_id.to_string())
         .bind(now)
