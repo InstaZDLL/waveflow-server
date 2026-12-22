@@ -346,6 +346,7 @@ impl DomainServices {
             if self
                 .enrichment_engine
                 .left_since(&artist.library_id, listed)
+                || !self.still_enrolled(&artist).await
             {
                 continue;
             }
@@ -377,6 +378,22 @@ impl DomainServices {
                 }
             }
         }
+    }
+
+    /// Whether the artist is still there under that name, in a library that is
+    /// still enrolled, read at the moment its name is about to be sent. A
+    /// library deleted since the list was read has left no other trace, and a
+    /// read that fails says no.
+    async fn still_enrolled(&self, artist: &Due) -> bool {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT 1 FROM artist ar JOIN library l ON l.id = ar.library_id AND l.enrich = 1 \
+             WHERE ar.id = ? AND ar.name = ?",
+        )
+        .bind(&artist.id)
+        .bind(&artist.name)
+        .fetch_optional(self.db.pool())
+        .await
+        .is_ok_and(|found| found.is_some())
     }
 
     async fn record_artist(

@@ -593,3 +593,57 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
     assert_eq!(together["artists"]["accepted"], 1);
     assert_eq!(together["artists"]["credited"], 0);
 }
+
+/// The same when the library is deleted outright, which is not taking it out:
+/// nothing records that it left, and its artists are simply no longer there
+/// to be asked about.
+#[tokio::test]
+async fn a_library_deleted_during_a_pass_has_no_more_names_sent() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let records = [
+        Record {
+            title: "First Tape",
+            artist: "Alpha",
+            tagged: None,
+            titles: &["One"],
+        },
+        Record {
+            title: "Second Tape",
+            artist: "Beta",
+            tagged: None,
+            titles: &["Two"],
+        },
+    ];
+    let library = shelf.library("deleted", &records).await;
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    sqlx::query("UPDATE musicbrainz_artist_decision SET compared_at = compared_at - ?")
+        .bind(31_i64 * 24 * 60 * 60 * 1000)
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf.catalogue.artists_asked();
+    shelf.catalogue.close();
+
+    let services = shelf.state.services.clone();
+    let pass = tokio::spawn(async move { services.enrich_due_albums().await });
+    shelf.catalogue.wait_until_an_artist_is_asked().await;
+    sqlx::query("DELETE FROM library WHERE id = ?")
+        .bind(library.to_string())
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf.catalogue.open();
+    pass.await.unwrap().unwrap();
+
+    let asked = shelf.catalogue.artists_asked();
+    assert_eq!(
+        asked.len(),
+        1,
+        "a name of a deleted library was sent: {asked:?}"
+    );
+}
