@@ -129,14 +129,14 @@ test("says what became of an artist decided elsewhere", async ({ page }) => {
   await page.goto("/maintenance/musicbrainz?of=artists");
   enrichment.refuseNext = { status: 409, code: "enrichment_moved" };
   await page.getByRole("button", { name: "Accept: Nirvana" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
+  await expect(page.locator(".musicbrainz-page").getByRole("alert")).toHaveText(
     "This artist had changed meanwhile. Here it is as it is now.",
   );
   await expect(row(page, "Nirvana")).toBeVisible();
 
   await page
     .getByRole("checkbox", { name: "Compare this library with MusicBrainz" })
-    .uncheck();
+    .click();
   const nirvana = row(page, "Nirvana");
   await expect(nirvana.getByRole("button", { name: /^Refuse/ })).toBeVisible();
   await expect(nirvana.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
