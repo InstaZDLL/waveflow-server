@@ -236,9 +236,10 @@ struct EnrichmentInner {
     /// next plan puts them last.
     failed: Mutex<HashMap<String, Failure>>,
     failures: AtomicU64,
-    /// The artists whose last turn failed: asked about after the others, so
-    /// that one MusicBrainz always fails for never stands in front of them.
-    failed_artists: Mutex<HashSet<String>>,
+    /// The artists whose last turn failed, and when among all failures: asked
+    /// about after the others, the longest ago first, so that those
+    /// MusicBrainz always fails for never stand in front of the rest.
+    failed_artists: Mutex<HashMap<String, u64>>,
     /// The library that had the last turn, after when it was created. Kept from
     /// one pass to the next, so that one cut short does not start over with the
     /// same library.
@@ -359,7 +360,12 @@ impl EnrichmentRuntime {
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
-    fn failed_artists(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    fn artist_failed(&self, artist_id: &str) {
+        let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
+        self.failed_artists().insert(artist_id.to_owned(), order);
+    }
+
+    fn failed_artists(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
         self.0
             .failed_artists
             .lock()

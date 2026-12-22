@@ -740,3 +740,194 @@ async fn an_artist_vouched_for_later_is_not_accepted_with_what_a_search_answered
         .unwrap();
     assert_eq!(together, 0);
 }
+
+/// A month on: the artists nothing was found for are due again.
+async fn a_month_on(shelf: &Shelf) {
+    sqlx::query("UPDATE musicbrainz_artist_decision SET compared_at = compared_at - ?")
+        .bind(31_i64 * 24 * 60 * 60 * 1000)
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+}
+
+/// A credit split files an album under another artist without the album
+/// being compared again. What its release said, it said of the artist the
+/// album had then: it is no evidence for the one it has now, which is neither
+/// read from it nor accepted on it.
+#[tokio::test]
+async fn an_album_filed_under_another_artist_since_vouches_for_nobody() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let held = nevermind();
+    let other = Record {
+        title: "Demo Tape",
+        artist: "Somebody",
+        tagged: None,
+        titles: &["One", "Two"],
+    };
+    let library = shelf.library("split", &[nevermind(), other]).await;
+    shelf
+        .catalogue
+        .knows(release(RELEASE, held.title, held.artist, held.titles));
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+    shelf.enrol(library).await;
+    shelf.pass().await;
+    assert_eq!(nirvana(&shelf, library).await.album_evidence, 1);
+
+    // What a split does to the album's row, and no more: the decision stays.
+    let moved = sqlx::query(
+        "UPDATE album SET album_artist_id = (SELECT id FROM artist WHERE name = 'Somebody') \
+         WHERE title = 'Nevermind'",
+    )
+    .execute(shelf.state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(moved.rows_affected(), 1);
+    sqlx::query(
+        "DELETE FROM musicbrainz_artist_decision \
+         WHERE artist_id = (SELECT id FROM artist WHERE name = 'Somebody')",
+    )
+    .execute(shelf.state.db.pool())
+    .await
+    .unwrap();
+    shelf.catalogue.artists_asked();
+    shelf.pass().await;
+
+    let asked = shelf.catalogue.artists_asked();
+    assert!(
+        !asked.iter().any(|asked| asked.ends_with(&record(NIRVANA))),
+        "the record a release credited to another artist was read: {asked:?}"
+    );
+    let somebody = artists(&shelf, library)
+        .await
+        .into_iter()
+        .find(|artist| artist.name == "Somebody")
+        .unwrap();
+    assert_eq!(
+        (somebody.state, somebody.album_evidence),
+        (ArtistDecisionState::NoMatch, 0)
+    );
+    assert_eq!(nirvana(&shelf, library).await.album_evidence, 0);
+    let together = shelf
+        .state
+        .services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!(together, 0);
+}
+
+const SIX: [&str; 6] = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
+
+/// Which of the six were asked about since the last look.
+fn asked_of_six(shelf: &Shelf) -> Vec<&'static str> {
+    let asked = shelf.catalogue.artists_asked();
+    SIX.into_iter()
+        .filter(|name| asked.iter().any(|asked| asked.contains(name)))
+        .collect()
+}
+
+/// Five failures in a row end the artists of a pass. With six artists
+/// MusicBrainz fails for, the five that come first must not have every pass
+/// to themselves: the one that failed longest ago goes first among them.
+#[tokio::test]
+async fn the_artists_that_failed_take_turns() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let titles: Vec<String> = SIX.iter().map(|name| format!("{name} Tape")).collect();
+    let records: Vec<Record<'_>> = SIX
+        .iter()
+        .zip(&titles)
+        .map(|(artist, title)| Record {
+            title,
+            artist,
+            tagged: None,
+            titles: &["One"],
+        })
+        .collect();
+    let library = shelf.library("turns", &records).await;
+    shelf.enrol(library).await;
+    // The albums and the artists once, with nothing found; then only the
+    // artists are due, and MusicBrainz fails for each of them.
+    shelf.pass().await;
+    a_month_on(&shelf).await;
+    asked_of_six(&shelf);
+    for name in SIX {
+        shelf.catalogue.fail(name, 503);
+    }
+
+    shelf.pass().await;
+    let first = asked_of_six(&shelf);
+    assert_eq!(first.len(), 5, "{first:?}");
+    shelf.pass().await;
+    let second = asked_of_six(&shelf);
+    let sixth = *SIX.iter().find(|name| !first.contains(name)).unwrap();
+    assert!(second.contains(&sixth), "{second:?}");
+    let waited = *first.iter().find(|name| !second.contains(name)).unwrap();
+
+    shelf.pass().await;
+    let third = asked_of_six(&shelf);
+    assert!(
+        third.contains(&waited) && third.contains(&sixth),
+        "the same five had the pass again: {third:?}, after {first:?} and {second:?}"
+    );
+}
+
+/// What the artists tell of MusicBrainz goes where the albums' does: one
+/// artist it fails for, in a pass where nothing answered, is an outage, and
+/// its failing again is not news.
+#[tokio::test]
+async fn an_artist_musicbrainz_fails_for_is_told_as_an_album_is() {
+    let (shelf, _) = unvouched().await;
+    assert!(!shelf.pass().await.unreachable);
+    a_month_on(&shelf).await;
+    shelf.catalogue.fail("Nirvana", 503);
+
+    let failed = shelf.pass().await;
+
+    assert_eq!((failed.failed, failed.unreachable), (1, true));
+    shelf.catalogue.mend();
+    let mended = shelf.pass().await;
+    assert_eq!((mended.artists_unmatched, mended.unreachable), (1, false));
+}
+
+/// A scan that gives an artist another identifier while MusicBrainz answers
+/// has made the answer another artist's: it is not written, and the artist is
+/// asked about again with what its files now say.
+#[tokio::test]
+async fn an_answer_for_an_identifier_the_files_no_longer_carry_is_dropped() {
+    let (shelf, library) = unvouched().await;
+    shelf.pass().await;
+    a_month_on(&shelf).await;
+    shelf
+        .catalogue
+        .knows_artist(artist(NAMESAKE, "Nirvana", "60s UK band"));
+    shelf.catalogue.artists_asked();
+    shelf.catalogue.close();
+
+    let services = shelf.state.services.clone();
+    let pass = tokio::spawn(async move { services.enrich_due_albums().await });
+    shelf.catalogue.wait_until_an_artist_is_asked().await;
+    sqlx::query("UPDATE artist SET musicbrainz_id = ? WHERE name = 'Nirvana'")
+        .bind(mbid(NIRVANA))
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf.catalogue.open();
+    let pass = pass.await.unwrap().unwrap();
+
+    assert_eq!((pass.artists_proposed, pass.dropped), (0, 1));
+    assert_eq!(
+        nirvana(&shelf, library).await.state,
+        ArtistDecisionState::NoMatch
+    );
+}

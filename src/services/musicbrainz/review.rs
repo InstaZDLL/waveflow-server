@@ -42,7 +42,7 @@ impl From<sqlx::Error> for ReviewError {
 
 /// Carries `work` through whether its caller stays or not: one gone while the
 /// change is being committed would leave it written and the pass not told.
-async fn detached<T: Send + 'static>(
+pub(super) async fn detached<T: Send + 'static>(
     work: impl std::future::Future<Output = Result<T, ReviewError>> + Send + 'static,
 ) -> Result<T, ReviewError> {
     tokio::spawn(work)

@@ -7,9 +7,17 @@
 -- albums that vouch for it. NULL on every decision already there: the release
 -- was not kept, and those albums vouch for nobody until they are compared
 -- again.
+--
+-- `release_artist_for` is the library's artist that name was held against,
+-- the one the album's row pointed at then. A credit split files the album
+-- under another artist without the album being compared again, and what a
+-- release said of `Alpha & Beta` says nothing of `Alpha`: the evidence counts
+-- for the artist it was established for and for no other.
 ALTER TABLE musicbrainz_album_decision
     ADD COLUMN release_artist_id TEXT
     CHECK (release_artist_id IS NULL OR length(release_artist_id) = 36);
+ALTER TABLE musicbrainz_album_decision
+    ADD COLUMN release_artist_for TEXT;
 
 -- `musicbrainz_artist_decision` could not say "searched, and nothing found":
 -- its state was one of three and its artist was required, so an artist with no

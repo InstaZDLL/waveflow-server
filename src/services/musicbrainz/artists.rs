@@ -17,7 +17,7 @@ use sqlx::SqliteConnection;
 use waveflow_core::enrichment::resolve;
 use waveflow_core::metadata::musicbrainz::{is_mbid, ArtistSummary, MusicBrainzClient};
 
-use super::pass::{EnrichmentPass, Passing, NO_MATCH_RETRY_MS};
+use super::pass::{EnrichmentPass, Outage, Passing, NO_MATCH_RETRY_MS};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
 
@@ -60,14 +60,17 @@ impl ArtistDecisionState {
 /// The albums that vouch for an artist's candidate: those matched with a
 /// release that credits that MusicBrainz artist alone, under the name the
 /// artist has here. Counted where it is read, so that an album matched after
-/// the artist was compared counts at once. `ar` is the artist and `ad` its
-/// decision.
+/// the artist was compared counts at once. An album filed under this artist
+/// since it was compared, as a credit split does, vouches for nobody: what
+/// its release said was said of the artist it had then. `ar` is the artist
+/// and `ad` its decision.
 macro_rules! album_evidence {
     () => {
         "(SELECT COUNT(*) FROM album al \
            JOIN musicbrainz_album_decision d ON d.album_id = al.id \
-          WHERE al.album_artist_id = ar.id AND d.state IN ('applied', 'confident') \
-            AND d.release_artist_id = ad.artist_mbid)"
+          WHERE al.library_id = ar.library_id AND al.album_artist_id = ar.id \
+            AND d.state IN ('applied', 'confident') \
+            AND d.release_artist_for = ar.id AND d.release_artist_id = ad.artist_mbid)"
     };
 }
 pub(super) use album_evidence;
@@ -81,7 +84,7 @@ macro_rules! still_there {
                  WHERE tp.artist_id = ar.id) \
           OR EXISTS (SELECT 1 FROM album al \
                      JOIN track t ON t.album_id = al.id AND t.is_available = 1 \
-                    WHERE al.album_artist_id = ar.id))"
+                    WHERE al.library_id = ar.library_id AND al.album_artist_id = ar.id))"
     };
 }
 pub(super) use still_there;
@@ -165,8 +168,9 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
         "SELECT ar.id, ar.library_id, ar.name, ar.musicbrainz_id, \
                (SELECT d.release_artist_id FROM album al \
                   JOIN musicbrainz_album_decision d ON d.album_id = al.id \
-                 WHERE al.album_artist_id = ar.id AND d.state IN ('applied', 'confident') \
-                   AND d.release_artist_id IS NOT NULL \
+                 WHERE al.library_id = ar.library_id AND al.album_artist_id = ar.id \
+                   AND d.state IN ('applied', 'confident') \
+                   AND d.release_artist_for = ar.id AND d.release_artist_id IS NOT NULL \
                  GROUP BY d.release_artist_id \
                  ORDER BY COUNT(*) DESC, d.release_artist_id LIMIT 1), \
                ad.compared_at \
@@ -187,9 +191,7 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
                 id,
                 library_id,
                 name,
-                tagged: tagged
-                    .map(|id| id.trim().to_lowercase())
-                    .filter(|id| is_mbid(id)),
+                tagged: self::tagged(tagged),
                 credited,
                 compared_at,
             },
@@ -291,11 +293,21 @@ pub(super) async fn propose(
     Ok(())
 }
 
+/// The identifier an artist's files carry, as it is compared and sent.
+fn tagged(id: Option<String>) -> Option<String> {
+    id.map(|id| id.trim().to_lowercase())
+        .filter(|id| is_mbid(id))
+}
+
 /// Whether the artist is still the one that was asked about: there, in an
-/// enrolled library, and compared no later than it had been.
+/// enrolled library, under the same name and the same identifier of its
+/// files, and compared no later than it had been. A scan that gave it another
+/// identifier while MusicBrainz answered has made the answer another
+/// artist's.
 async fn unmoved(tx: &mut Transaction<'_, Sqlite>, artist: &Due) -> Result<bool, sqlx::Error> {
-    let now: Option<(String, Option<String>, Option<i64>)> = sqlx::query_as(
-        "SELECT ar.name, ad.state, ad.compared_at FROM artist ar \
+    type Now = (String, Option<String>, Option<String>, Option<i64>);
+    let now: Option<Now> = sqlx::query_as(
+        "SELECT ar.name, ar.musicbrainz_id, ad.state, ad.compared_at FROM artist ar \
          JOIN library l ON l.id = ar.library_id AND l.enrich = 1 \
          LEFT JOIN musicbrainz_artist_decision ad ON ad.artist_id = ar.id \
          WHERE ar.id = ?",
@@ -303,8 +315,9 @@ async fn unmoved(tx: &mut Transaction<'_, Sqlite>, artist: &Due) -> Result<bool,
     .bind(&artist.id)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(now.is_some_and(|(name, state, compared_at)| {
+    Ok(now.is_some_and(|(name, files, state, compared_at)| {
         name == artist.name
+            && tagged(files) == artist.tagged
             && compared_at == artist.compared_at
             && state.is_none_or(|state| state == ArtistDecisionState::NoMatch.as_str())
     }))
@@ -317,9 +330,10 @@ impl DomainServices {
     /// or a pass is asked for, since albums come first, and is taken up again
     /// by the pass that follows.
     ///
-    /// Says whether MusicBrainz is down as far as the artists tell: `true`
-    /// after five it could not answer for in a row, `false` once it answered
-    /// for one, and nothing when none was asked about.
+    /// Says whether any artist was asked about. What MusicBrainz answered or
+    /// failed goes to `outage`, as an album's does: five failures in a row
+    /// stop the artists here, which is a budget, and says nothing by itself
+    /// of whether MusicBrainz is down.
     pub(super) async fn artist_pass(
         &self,
         client: &MusicBrainzClient,
@@ -327,43 +341,49 @@ impl DomainServices {
         asked: &watch::Receiver<u64>,
         scans: &watch::Receiver<usize>,
         mut passing: Option<Passing>,
-    ) -> Option<bool> {
+        outage: &mut Outage,
+    ) -> bool {
         // Before the libraries are read: one that leaves after this is seen
         // to have left, and none of its artists' names is sent from then on.
         let listed = self.enrichment_engine.leavings();
         let artists = {
             let Ok(mut connection) = self.db.pool().acquire().await else {
-                return None;
+                return false;
             };
             match due(&mut connection, now_ms()).await {
                 Ok(artists) => artists,
                 Err(error) => {
                     tracing::warn!(%error, "the artists due were not read");
-                    return None;
+                    return false;
                 }
             }
         };
-        // Those whose last turn failed go last, as an album's does: one that
-        // always fails would otherwise have the first turn of every pass.
+        // Those whose last turn failed go last, as an album's does, and the
+        // one that failed longest ago first among them: five that always fail
+        // would otherwise stop every pass before a sixth had its turn.
         let failed = self.enrichment_engine.failed_artists().clone();
-        let (artists, failing): (Vec<Due>, Vec<Due>) = artists
+        let (artists, mut failing): (Vec<Due>, Vec<Due>) = artists
             .into_iter()
-            .partition(|artist| !failed.contains(&artist.id));
+            .partition(|artist| !failed.contains_key(&artist.id));
+        failing.sort_by_key(|artist| failed.get(&artist.id).copied());
         let mut failures = 0;
-        // Whether MusicBrainz answered the last artist asked about.
-        let mut answered = None;
+        let mut asked_any = false;
         for artist in artists.into_iter().chain(failing) {
             if *scans.borrow() > 0 {
                 // To whoever reads the status it is waiting for the scan.
                 self.enrichment_engine.pass().held = true;
-                return answered;
+                return asked_any;
             }
             if asked.has_changed().unwrap_or(true) {
-                return answered;
+                return asked_any;
             }
             // The list was read once, and a consent can be withdrawn while it
             // is gone through: the library's switch is the owner's word on
             // what may be sent, and it is asked again before each name is.
+            // `left` is read before that look, so that a library that leaves
+            // after it, and comes back before the answer does, is still seen
+            // to have left and has nothing of this answer written.
+            let left = self.enrichment_engine.leavings();
             if self
                 .enrichment_engine
                 .left_since(&artist.library_id, listed)
@@ -372,7 +392,7 @@ impl DomainServices {
                 continue;
             }
             passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
-            let left = self.enrichment_engine.leavings();
+            asked_any = true;
             let found = match ask(client, &artist).await {
                 Ok(found) => found,
                 // The name's own: a query MusicBrainz calls malformed finds
@@ -381,17 +401,17 @@ impl DomainServices {
                 Err(error) => {
                     pass.failed += 1;
                     failures += 1;
-                    self.enrichment_engine
-                        .failed_artists()
-                        .insert(artist.id.clone());
+                    // One that failed before says nothing new of MusicBrainz.
+                    outage.failed(failed.contains_key(&artist.id));
+                    self.enrichment_engine.artist_failed(&artist.id);
                     tracing::warn!(artist_id = artist.id, %error, "an artist was not compared");
                     if failures >= MAX_CONSECUTIVE_FAILURES {
-                        return Some(true);
+                        return asked_any;
                     }
                     continue;
                 }
             };
-            answered = Some(false);
+            outage.answered();
             self.enrichment_engine.failed_artists().remove(&artist.id);
             match self.record_artist(&artist, found.as_ref(), left).await {
                 Ok(written) => {
@@ -408,12 +428,12 @@ impl DomainServices {
                     failures += 1;
                     tracing::warn!(artist_id = artist.id, %error, "an artist was not recorded");
                     if failures >= MAX_CONSECUTIVE_FAILURES {
-                        return answered;
+                        return asked_any;
                     }
                 }
             }
         }
-        answered
+        asked_any
     }
 
     /// Whether the artist is still there under that name, in a library that is

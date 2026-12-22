@@ -10,7 +10,7 @@
 //! enrichment off.
 
 use super::artists::{album_evidence, propose, still_there, ArtistDecisionState, Candidate};
-use super::review::ReviewError;
+use super::review::{detached, ReviewError};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
 use crate::storage::catalog::{record_library_event, LibraryChange};
@@ -488,23 +488,30 @@ impl DomainServices {
         library_id: Uuid,
         artist_id: Uuid,
     ) -> Result<(), ReviewError> {
-        let id = artist_id.to_string();
-        {
-            let writer = self.db.writer_guard().await;
-            let mut tx = self.db.begin_write(&writer).await?;
-            curated_library(&mut tx, user_id, library_id).await?;
-            self.may_ask(&mut tx, library_id).await?;
-            let before = artist_in(&mut tx, library_id, &id).await?;
-            sqlx::query("DELETE FROM musicbrainz_artist_decision WHERE artist_id = ?")
-                .bind(&id)
-                .execute(&mut *tx)
-                .await?;
-            if before.state == ArtistDecisionState::Accepted {
-                announce(&mut tx, library_id, artist_id, now_ms()).await?;
+        // Carried through without its caller, as an album's is: a request
+        // given up while the row is being forgotten would otherwise leave an
+        // artist nothing looks at until some other pass is asked for.
+        let services = self.clone();
+        detached(async move {
+            let id = artist_id.to_string();
+            {
+                let writer = services.db.writer_guard().await;
+                let mut tx = services.db.begin_write(&writer).await?;
+                curated_library(&mut tx, user_id, library_id).await?;
+                services.may_ask(&mut tx, library_id).await?;
+                let before = artist_in(&mut tx, library_id, &id).await?;
+                sqlx::query("DELETE FROM musicbrainz_artist_decision WHERE artist_id = ?")
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+                if before.state == ArtistDecisionState::Accepted {
+                    announce(&mut tx, library_id, artist_id, now_ms()).await?;
+                }
+                tx.commit().await?;
             }
-            tx.commit().await?;
-        }
-        self.enrichment_engine.ask();
-        Ok(())
+            services.enrichment_engine.ask();
+            Ok(())
+        })
+        .await
     }
 }

@@ -255,20 +255,27 @@ pub(super) async fn record(
             credits::rename_release(tx, &album.id, &asked, &facts.release_mbid).await?;
         }
     }
-    let album_artist: Option<String> = sqlx::query_scalar(
-        "SELECT ar.name FROM album al JOIN artist ar ON ar.id = al.album_artist_id WHERE al.id = ?",
+    let album_artist: Option<(String, String)> = sqlx::query_as(
+        "SELECT ar.id, ar.name FROM album al JOIN artist ar ON ar.id = al.album_artist_id \
+         WHERE al.id = ?",
     )
     .bind(&album.id)
     .fetch_optional(&mut **tx)
     .await?;
+    // Who the release credits, and the artist here it was held against: the
+    // album can be filed under another one later without being compared again.
+    let credited = found.and_then(|(_, release)| {
+        let (id, name) = album_artist.as_ref()?;
+        Some((credited_alone(Some(name), release)?, id.as_str()))
+    });
     sqlx::query(
         "INSERT INTO musicbrainz_album_decision \
            (album_id, library_id, state, signature, release_id, release_group_id, score, \
             release_title, release_credit, release_track_count, release_date, release_country, \
             original_release_date, release_genres_json, named_by_files, pending_reason, \
             compared_at, updated_at, decided_by, decided_at, release_credited_tracks, \
-            release_artist_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+            release_artist_id, release_artist_for) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (album_id) DO UPDATE SET state = excluded.state, \
            signature = excluded.signature, release_id = excluded.release_id, \
            release_group_id = excluded.release_group_id, score = excluded.score, \
@@ -282,6 +289,7 @@ pub(super) async fn record(
            credits_settled = 0, \
            release_credited_tracks = excluded.release_credited_tracks, \
            release_artist_id = excluded.release_artist_id, \
+           release_artist_for = excluded.release_artist_for, \
            compared_at = excluded.compared_at, decided_by = excluded.decided_by, \
            decided_at = excluded.decided_at, accept_asked_by = NULL, accept_asked_at = NULL, \
            updated_at = excluded.updated_at",
@@ -318,7 +326,8 @@ pub(super) async fn record(
             .filter(|pair| !credits::rows(&pair.credits).is_empty())
             .count() as i64
     }))
-    .bind(found.and_then(|(_, release)| credited_alone(album_artist.as_deref(), release)))
+    .bind(credited.map(|(mbid, _)| mbid))
+    .bind(credited.map(|(_, artist)| artist))
     .execute(&mut **tx)
     .await?;
     sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")

@@ -1014,9 +1014,10 @@ takes the album's place of honour back from the one that was fetched.
 
 Artists are compared once the albums are done, one request each. **Nothing is
 applied to an artist on its own**, whatever `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`
-says: two bands share a name, and the candidate waits in Maintenance ›
-MusicBrainz until an owner or a manager accepts it. The artists a matched album
-vouches for can be accepted together. An accepted artist's page then shows what
+says: two bands share a name, and the candidate waits until an owner or a
+manager accepts it, through the artist routes the
+[API guide](api-v2-guide.md) lists under the enrichment. The artists a matched
+album vouches for can be accepted together. An accepted artist's page then shows what
 MusicBrainz has of it: what tells it from its namesakes, where and when it
 began, its genres.
 

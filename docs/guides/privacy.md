@@ -267,7 +267,7 @@ is asked for once more.
 | `musicbrainz.org` | `GET /ws/2/release/{mbid}` | The MusicBrainz identifier of a release found that way, or the one the files already carry, and the fields asked for with it |
 | `coverartarchive.org` | `GET /release/{mbid}/front-500`, then `GET /release-group/{mbid}/front-500` when the release has no cover | The MusicBrainz identifier of the release an applied album was matched with, or of its release group. Nothing of the library's own |
 | `archive.org` and its hosts | `GET` of the image the archive's answer redirects to | The address the archive gave, which names the release and the image |
-| `musicbrainz.org` | `GET /ws/2/artist?query=…` | The name of an artist of the library, when neither its files nor a matched album say which MusicBrainz artist it is |
+| `musicbrainz.org` | `GET /ws/2/artist?query=…` | The name of an artist of the library, when neither its files nor a matched album give a MusicBrainz artist that can be read: they name none, or MusicBrainz does not know or refuses the one they name |
 | `musicbrainz.org` | `GET /ws/2/artist/{mbid}` | The MusicBrainz identifier of an artist: the one the files carry, the one a matched album credits, or the one an owner or a manager is accepting |
 
 The cover is fetched over https only, each redirect followed by the server
@@ -296,9 +296,10 @@ identifier, where MusicBrainz gave one.
 
 For each artist, the MusicBrainz artist it was compared with — identifier, name,
 what tells it from its namesakes, kind, country, area, the years it began and
-ended, genres — with a score, and who accepted or refused it. Nothing of it
-shows until an owner or a manager accepts it; from then the artist's page shows
-those facts to every member who can read the artist. Deleted with the artist.
+ended, genres — with a score, and who accepted or refused it. Until it is
+accepted, only the library's owners and managers read it, in the review. From
+then the artist's page shows those facts to every member who can read the
+artist, without the score or who decided. Deleted with the artist.
 A library taken out during a pass has no more of its artists' names sent, from
 the next one on.
 
