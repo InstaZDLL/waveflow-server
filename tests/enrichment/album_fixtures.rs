@@ -57,6 +57,16 @@ impl Catalogue {
         self.artists.lock().unwrap().push(artist);
     }
 
+    pub(super) async fn wait_until_an_artist_is_asked(&self) {
+        for _ in 0..500 {
+            if !self.artists_asked.lock().unwrap().is_empty() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no artist was asked about");
+    }
+
     /// What was asked about artists since the last look.
     pub(super) fn artists_asked(&self) -> Vec<String> {
         std::mem::take(&mut *self.artists_asked.lock().unwrap())
@@ -161,6 +171,7 @@ async fn serve(
     // answers every artist whose name the query holds.
     if uri.path().ends_with("/artist") || uri.path().contains("/artist/") {
         catalogue.artists_asked.lock().unwrap().push(wanted.clone());
+        catalogue.gate.acquire().await.unwrap().forget();
         let failing = catalogue.failing.lock().unwrap().clone();
         if let Some((_, status)) = failing.iter().find(|(text, _)| wanted.contains(text)) {
             return StatusCode::from_u16(*status).unwrap().into_response();

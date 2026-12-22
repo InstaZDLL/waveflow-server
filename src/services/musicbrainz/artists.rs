@@ -315,6 +315,9 @@ impl DomainServices {
         scans: &watch::Receiver<usize>,
         mut passing: Option<Passing>,
     ) {
+        // Before the libraries are read: one that leaves after this is seen
+        // to have left, and none of its artists' names is sent from then on.
+        let listed = self.enrichment_engine.leavings();
         let artists = {
             let Ok(mut connection) = self.db.pool().acquire().await else {
                 return;
@@ -336,6 +339,15 @@ impl DomainServices {
             }
             if asked.has_changed().unwrap_or(true) {
                 return;
+            }
+            // The list was read once, and a consent can be withdrawn while it
+            // is gone through: the library's switch is the owner's word on
+            // what may be sent, and it is asked again before each name is.
+            if self
+                .enrichment_engine
+                .left_since(&artist.library_id, listed)
+            {
+                continue;
             }
             passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
             let left = self.enrichment_engine.leavings();

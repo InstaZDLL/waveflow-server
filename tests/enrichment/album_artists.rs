@@ -436,3 +436,60 @@ async fn an_artist_gone_from_musicbrainz_is_not_accepted() {
         ArtistDecisionState::Pending
     );
 }
+
+/// A library taken out while its artists are being gone through: the list was
+/// read before, and the name of the next artist must not be sent all the same.
+/// Taking a library out withdraws a consent, and wakes no pass.
+#[tokio::test]
+async fn a_library_taken_out_during_a_pass_has_no_more_names_sent() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let records = [
+        Record {
+            title: "First Tape",
+            artist: "Alpha",
+            tagged: None,
+            titles: &["One"],
+        },
+        Record {
+            title: "Second Tape",
+            artist: "Beta",
+            tagged: None,
+            titles: &["Two"],
+        },
+    ];
+    let library = shelf.library("leaving", &records).await;
+    shelf.enrol(library).await;
+    // The albums and the artists once, with nothing found; then only the
+    // artists are due again, a month on.
+    shelf.pass().await;
+    sqlx::query("UPDATE musicbrainz_artist_decision SET compared_at = compared_at - ?")
+        .bind(31_i64 * 24 * 60 * 60 * 1000)
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf.catalogue.artists_asked();
+    shelf.catalogue.close();
+
+    let services = shelf.state.services.clone();
+    let pass = tokio::spawn(async move { services.enrich_due_albums().await });
+    shelf.catalogue.wait_until_an_artist_is_asked().await;
+    shelf
+        .state
+        .services
+        .set_library_enrichment(shelf.owner, library, false)
+        .await
+        .unwrap();
+    shelf.catalogue.open();
+    pass.await.unwrap().unwrap();
+
+    let asked = shelf.catalogue.artists_asked();
+    assert_eq!(
+        asked.len(),
+        1,
+        "a name was sent after the consent went: {asked:?}"
+    );
+}
