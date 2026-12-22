@@ -138,6 +138,18 @@ export {
   runEnrichment,
   setEnrichment,
 } from "./enrichment";
+export type {
+  EnrichmentArtist,
+  EnrichmentArtistCounts,
+  EnrichmentArtistState,
+  MusicBrainzArtist,
+} from "./enrichment-artists";
+export {
+  acceptCreditedArtists,
+  decideEnrichmentArtist,
+  ENRICHMENT_ARTIST_STATES,
+  listEnrichmentArtists,
+} from "./enrichment-artists";
 export type { EntityKind, Favorite, Rating } from "./favorites";
 export {
   listFavorites,

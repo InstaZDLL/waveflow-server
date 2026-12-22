@@ -48,6 +48,7 @@ export const library = {
   "artists.enrichmentPending": "Looking this artist up…",
   "artists.bioSource": "Biography from {provider}, {date}.",
   "artists.similarSource": "Suggested by {provider}, {date}.",
+  "artists.onMusicBrainz": "{name} on MusicBrainz",
   "artists.portraitSource": "Portrait from {provider}, {date}.",
   "artists.bannerSource": "Banner from {provider}, {date}.",
   "artistImage.changePortrait": "Change portrait",

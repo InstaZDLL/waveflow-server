@@ -18,6 +18,10 @@ import {
   type DiscographySection,
   discographySections,
 } from "../../lib/discography";
+import {
+  artistFacts,
+  musicBrainzArtistPage,
+} from "../../lib/musicbrainz-artist";
 import { type TranslationKey, useI18n } from "../../state/i18n";
 import { mayCorrectTracks, useLibraryScope } from "../../state/library-scope";
 
@@ -52,7 +56,8 @@ function ArtistEnrichmentSection({
       new Date(source.fetched_at),
     ),
   });
-  const { bio, similar } = enrichment;
+  const { bio, similar, musicbrainz } = enrichment;
+  const facts = musicbrainz ? artistFacts(musicbrainz) : [];
   const full = bio?.full && bio.full !== bio.summary ? bio.full : null;
   return (
     <>
@@ -73,6 +78,23 @@ function ArtistEnrichmentSection({
           ) : null}
           <p className="muted artist-source">
             {t("artists.bioSource", credit(bio.source))}
+          </p>
+        </section>
+      ) : null}
+      {musicbrainz ? (
+        <section className="artist-facts">
+          {facts.length ? <p>{facts.join(" · ")}</p> : null}
+          {musicbrainz.genres.length ? (
+            <p className="muted">{musicbrainz.genres.join(" · ")}</p>
+          ) : null}
+          <p className="muted artist-source">
+            <a
+              href={musicBrainzArtistPage(musicbrainz.id)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("artists.onMusicBrainz", { name: musicbrainz.name })}
+            </a>
           </p>
         </section>
       ) : null}

@@ -80,4 +80,27 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "MusicBrainz から応答がありませんでした。しばらくしてからお試しください。",
   "mb.moved":
     "このアルバムはその間に変わっていました。現在の状態を表示しています。",
+  "mb.kinds": "照合する対象",
+  "mb.kind.albums": "アルバム",
+  "mb.kind.artists": "アーティスト",
+  "mb.state.accepted": "承認済み",
+  "mb.artists.detail":
+    "アーティストが自動で承認されることはありません。同じ名前のバンドが複数あることがあるためです。承認する前に、同名のアーティストと区別できる情報を確認してください。",
+  "mb.artists.empty": "ここにアーティストはいません。",
+  "mb.artists.more": "さらに表示",
+  "mb.artists.evidence": {
+    one: "一致した {count} 枚のアルバムにこのアーティストがクレジット",
+    other: "一致した {count} 枚のアルバムにこのアーティストがクレジット",
+  },
+  "mb.artists.byName": "名前だけで検索",
+  "mb.artists.open": "「{name}」を MusicBrainz で見る",
+  "mb.artists.acceptCredited": "アルバムで裏付けられたものを承認",
+  "mb.artists.confirmAcceptCredited": {
+    one: "確認: {count} 組のアーティストを承認",
+    other: "確認: {count} 組のアーティストを承認",
+  },
+  "mb.artists.unfit":
+    "MusicBrainz にこのアーティストがなくなりました。もう一度探すと別のアーティストが見つかるかもしれません。",
+  "mb.artists.moved":
+    "このアーティストはその間に変わっていました。現在の状態を表示しています。",
 };

@@ -130,6 +130,43 @@ test("an artist page shows what the server learned, and where each part came fro
   await expectNoWcagViolations(page);
 });
 
+/**
+ * An artist an owner or a manager accepted from MusicBrainz says what tells
+ * it from its namesakes, to every member, and links its page there.
+ */
+test("an accepted artist shows what MusicBrainz has of it", async ({
+  page,
+}) => {
+  mock.enrichmentOf = () => ({
+    state: "none",
+    bio: null,
+    image: null,
+    similar: null,
+    musicbrainz: {
+      id: "87c5dedd-371d-4a53-9f7f-80522fb7f3cb",
+      name: "Björk",
+      disambiguation: null,
+      kind: "Person",
+      country: "IS",
+      area: "Reykjavík",
+      begin_date: "1965-11-21",
+      end_date: null,
+      genres: ["Art Pop", "Electronic"],
+    },
+  });
+  await page.goto("/artists/artist-1");
+  const facts = page.locator(".artist-facts");
+  await expect(facts).toContainText("Person · Reykjavík · 1965–");
+  await expect(facts).toContainText("Art Pop · Electronic");
+  const link = facts.getByRole("link", { name: "Björk on MusicBrainz" });
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://musicbrainz.org/artist/87c5dedd-371d-4a53-9f7f-80522fb7f3cb",
+  );
+  await expect(link).toHaveAttribute("rel", /noreferrer/);
+  await expectNoWcagViolations(page);
+});
+
 /** `none` is an answer: nothing is shown, and nothing is asked again. */
 test("an artist nobody knows shows no enrichment and is not asked again", async ({
   page,

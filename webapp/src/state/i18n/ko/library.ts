@@ -51,6 +51,7 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "artists.enrichmentPending": "아티스트 정보를 찾는 중…",
   "artists.bioSource": "소개 출처: {provider}, {date}.",
   "artists.similarSource": "추천 출처: {provider}, {date}.",
+  "artists.onMusicBrainz": "MusicBrainz의 {name}",
   "artists.portraitSource": "사진 출처: {provider}, {date}.",
   "artists.bannerSource": "배너 출처: {provider}, {date}.",
   "artistImage.changePortrait": "사진 변경",

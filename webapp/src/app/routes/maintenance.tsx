@@ -11,6 +11,7 @@ import {
 } from "../../pages/maintenance/maintenance-hub";
 import { MissingPage } from "../../pages/maintenance/missing-page";
 import {
+  isEnrichmentArtistState,
   isEnrichmentState,
   MusicBrainzPage,
 } from "../../pages/maintenance/musicbrainz-page";
@@ -90,12 +91,34 @@ export const requestsRoute = createRoute({
 export const musicbrainzRoute = createRoute({
   getParentRoute: () => maintenanceRoute,
   path: "/musicbrainz",
-  validateSearch: (search: Record<string, unknown>) => ({
-    state: isEnrichmentState(search.state) ? search.state : undefined,
-  }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { of?: "artists"; state?: string } => {
+    // The artists are a list of their own, with states of their own.
+    const artists = search.of === "artists";
+    const known = artists ? isEnrichmentArtistState : isEnrichmentState;
+    return {
+      of: artists ? "artists" : undefined,
+      state: known(search.state) ? search.state : undefined,
+    };
+  },
   component: function MusicBrainzRoute() {
-    const { state } = musicbrainzRoute.useSearch();
-    return <MusicBrainzPage state={state ?? "confident"} />;
+    const { of, state } = musicbrainzRoute.useSearch();
+    return (
+      <MusicBrainzPage
+        shown={
+          of === "artists"
+            ? {
+                of,
+                state: isEnrichmentArtistState(state) ? state : "pending",
+              }
+            : {
+                of: "albums",
+                state: isEnrichmentState(state) ? state : "confident",
+              }
+        }
+      />
+    );
   },
 });
 

@@ -4,6 +4,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   ATTENTION_TRACKS_PAGE,
   ENRICHMENT_PAGE,
+  type EnrichmentArtistState,
   type EnrichmentState,
   FOLDER_TRACKS_PAGE,
   getAttentionSummary,
@@ -14,6 +15,7 @@ import {
   listCreditCandidates,
   listCreditDecisions,
   listEnrichmentAlbums,
+  listEnrichmentArtists,
   listFolders,
   listFolderTracks,
   listPurgedTracks,
@@ -89,6 +91,26 @@ export const enrichmentAlbumsQuery = (
     queryKey: ["enrichment", libraryId, "albums", state],
     queryFn: ({ pageParam, signal }) =>
       listEnrichmentAlbums(libraryId, state, pageParam, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last, _pages, lastParam) =>
+      last.length < ENRICHMENT_PAGE ? undefined : lastParam + ENRICHMENT_PAGE,
+  });
+
+/** The artists in one state, a page at a time, as the albums are. */
+export const enrichmentArtistsQuery = (
+  libraryId: string,
+  state: EnrichmentArtistState,
+) =>
+  infiniteQueryOptions({
+    queryKey: ["enrichment", libraryId, "artists", state],
+    queryFn: ({ pageParam, signal }) =>
+      listEnrichmentArtists(
+        libraryId,
+        state,
+        pageParam,
+        ENRICHMENT_PAGE,
+        signal,
+      ),
     initialPageParam: 0,
     getNextPageParam: (last, _pages, lastParam) =>
       last.length < ENRICHMENT_PAGE ? undefined : lastParam + ENRICHMENT_PAGE,

@@ -78,6 +78,7 @@ export {
   creditCandidatesQuery,
   creditDecisionsQuery,
   enrichmentAlbumsQuery,
+  enrichmentArtistsQuery,
   enrichmentStatusQuery,
   filedTreeQuery,
   folderTracksQuery,

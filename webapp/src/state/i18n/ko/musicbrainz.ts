@@ -78,4 +78,27 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.unreachable":
     "MusicBrainz가 응답하지 않았습니다. 잠시 후 다시 시도하세요.",
   "mb.moved": "그동안 이 앨범이 바뀌었습니다. 현재 상태를 표시합니다.",
+  "mb.kinds": "비교 대상",
+  "mb.kind.albums": "앨범",
+  "mb.kind.artists": "아티스트",
+  "mb.state.accepted": "수락됨",
+  "mb.artists.detail":
+    "아티스트는 자동으로 수락되지 않습니다. 이름이 같은 밴드가 둘일 수 있기 때문입니다. 수락하기 전에 동명 아티스트와 구별되는 정보를 확인하세요.",
+  "mb.artists.empty": "여기에는 아티스트가 없습니다.",
+  "mb.artists.more": "아티스트 더 보기",
+  "mb.artists.evidence": {
+    one: "일치한 앨범 {count}장이 이 아티스트를 크레딧",
+    other: "일치한 앨범 {count}장이 이 아티스트를 크레딧",
+  },
+  "mb.artists.byName": "이름만으로 찾음",
+  "mb.artists.open": "MusicBrainz에서 “{name}” 보기",
+  "mb.artists.acceptCredited": "앨범이 보증하는 아티스트 수락",
+  "mb.artists.confirmAcceptCredited": {
+    one: "확인: 아티스트 {count}명 수락",
+    other: "확인: 아티스트 {count}명 수락",
+  },
+  "mb.artists.unfit":
+    "MusicBrainz에 이 아티스트가 더 이상 없습니다. 다시 찾으면 다른 아티스트가 나올 수 있습니다.",
+  "mb.artists.moved":
+    "그동안 이 아티스트가 바뀌었습니다. 현재 상태를 표시합니다.",
 };

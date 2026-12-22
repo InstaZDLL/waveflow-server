@@ -35,6 +35,31 @@ export type MockMatch = {
   outdated: boolean;
 };
 
+type ArtistState = "pending" | "accepted" | "rejected" | "no_match";
+
+export type MockArtist = {
+  artist_id: string;
+  name: string;
+  state: ArtistState;
+  candidate: {
+    id: string;
+    name: string;
+    disambiguation: string | null;
+    kind: string | null;
+    country: string | null;
+    area: string | null;
+    begin_date: string | null;
+    end_date: string | null;
+    genres: string[];
+  } | null;
+  album_evidence: number;
+  named_by_files: boolean;
+  score: number | null;
+  compared_at: number;
+  updated_at: number;
+  decided_at: number | null;
+};
+
 /** The state, put back by `resetEnrichment` before every test. */
 export const enrichment = {
   available: true,
@@ -48,6 +73,7 @@ export const enrichment = {
   /** When the latest confident album was decided, as the status says it. */
   confidentAsOf: 1_700_000_000_000,
   albums: [] as MockMatch[],
+  artists: [] as MockArtist[],
   /** The code and status the next decision is refused with, once. */
   refuseNext: null as { status: number; code: string } | null,
   /** Every write, as `METHOD path body`, so one click can be told from two. */
@@ -65,6 +91,7 @@ export function resetEnrichment() {
   enrichment.undecided = 0;
   enrichment.confidentAsOf = 1_700_000_000_000;
   enrichment.albums = [];
+  enrichment.artists = [];
   enrichment.refuseNext = null;
   enrichment.writes = [];
 }
@@ -107,9 +134,42 @@ export function match(
   };
 }
 
+/** An artist found by name alone, with what tells it from its namesakes. */
+export function artistMatch(
+  id: string,
+  name: string,
+  over: Partial<MockArtist> = {},
+): MockArtist {
+  return {
+    artist_id: id,
+    name,
+    state: "pending",
+    candidate: {
+      id: "5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+      name,
+      disambiguation: "90s US grunge band",
+      kind: "Group",
+      country: "US",
+      area: "Aberdeen",
+      begin_date: "1987",
+      end_date: "1994-04-05",
+      genres: ["Grunge", "Alternative Rock"],
+    },
+    album_evidence: 0,
+    named_by_files: false,
+    score: 0.9,
+    compared_at: 1_700_000_000_000,
+    updated_at: 1_700_000_000_000,
+    decided_at: null,
+    ...over,
+  };
+}
+
 function status() {
   const count = (state: State) =>
     enrichment.albums.filter((album) => album.state === state).length;
+  const artists = (state: ArtistState) =>
+    enrichment.artists.filter((artist) => artist.state === state).length;
   return {
     available: enrichment.available,
     enabled: enrichment.enabled,
@@ -129,6 +189,17 @@ function status() {
       pending: count("pending"),
       rejected: count("rejected"),
       no_match: count("no_match"),
+    },
+    artists: {
+      total: enrichment.artists.length,
+      undecided: 0,
+      pending: artists("pending"),
+      credited: enrichment.artists.filter(
+        (artist) => artist.state === "pending" && artist.album_evidence > 0,
+      ).length,
+      accepted: artists("accepted"),
+      rejected: artists("rejected"),
+      no_match: artists("no_match"),
     },
   };
 }
@@ -185,6 +256,43 @@ export async function enrichmentRoutes(
         .filter((album) => state === null || album.state === state)
         .slice(from, from + limit),
     });
+    return true;
+  }
+  if (rest === "/artists") {
+    const from = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const state = url.searchParams.get("state");
+    await route.fulfill({
+      json: enrichment.artists
+        .filter((artist) => state === null || artist.state === state)
+        .slice(from, from + limit),
+    });
+    return true;
+  }
+  if (rest === "/artists/accept-credited") {
+    for (const artist of enrichment.artists) {
+      if (artist.state === "pending" && artist.album_evidence > 0) {
+        artist.state = "accepted";
+      }
+    }
+    await route.fulfill({ json: status() });
+    return true;
+  }
+  if (rest.startsWith("/artists/")) {
+    const [, , id, act] = rest.split("/");
+    const artist = enrichment.artists.find((one) => one.artist_id === id);
+    if (!artist) {
+      await route.fulfill({ status: 404, json: { code: "not_found" } });
+      return true;
+    }
+    if (act === "retry") {
+      enrichment.artists = enrichment.artists.filter((one) => one !== artist);
+      enrichment.queued = true;
+      await route.fulfill({ status: 202 });
+      return true;
+    }
+    artist.state = act === "accept" ? "accepted" : "rejected";
+    await route.fulfill({ json: artist });
     return true;
   }
   const [, , id, act] = rest.split("/");

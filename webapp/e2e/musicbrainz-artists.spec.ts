@@ -1,0 +1,159 @@
+// Maintenance › MusicBrainz › Artists (RFC-032 decision 5): what the server
+// found for a library's artists. Nothing is accepted without someone looking.
+
+import { expect, type Page, test } from "@playwright/test";
+
+import { expectNoWcagViolations } from "./fixtures/accessibility";
+import { resetAndMockApi } from "./fixtures/api";
+import { artistMatch, enrichment, match } from "./fixtures/enrichment";
+
+test.beforeEach(resetAndMockApi);
+
+const ROOT = "/api/v2/libraries/library-1/enrichment/artists";
+
+/** What names the candidate that was shown. */
+const SHOWN = '{"musicbrainz_id":"5b11f4ce-a62d-471e-81fc-a69a8278c7da"}';
+
+const row = (page: Page, name: string) =>
+  page.locator(".match-row").filter({ hasText: name });
+
+const filters = (page: Page) =>
+  page.getByRole("list", { name: "Matches" }).getByRole("link");
+
+const kinds = (page: Page) =>
+  page.getByRole("list", { name: "What is compared" }).getByRole("link");
+
+/**
+ * The artists are a list beside the albums'. A row says what tells the
+ * candidate from its namesakes and where it comes from; one click accepts
+ * it, and it is taken back in two.
+ */
+test("accepts an artist and takes it back", async ({ page }) => {
+  enrichment.albums = [match("one", "First Record")];
+  enrichment.artists = [
+    artistMatch("nirvana", "Nirvana"),
+    artistMatch("unknown", "Nobody Knows", {
+      state: "no_match",
+      candidate: null,
+      score: null,
+    }),
+  ];
+  await page.goto("/maintenance/musicbrainz");
+  await expect(kinds(page)).toHaveText([/Albums\s*1/, /Artists\s*2/]);
+  await kinds(page).filter({ hasText: "Artists" }).click();
+  await expect(page).toHaveURL(/of=artists/);
+  await expect(filters(page)).toHaveText([
+    /To check\s*1/,
+    /Accepted\s*0/,
+    /Refused\s*0/,
+    /Nothing found\s*1/,
+  ]);
+  const nirvana = row(page, "Nirvana");
+  await expect(nirvana).toContainText(
+    "90s US grunge band · Group · Aberdeen · 1987–1994",
+  );
+  await expect(nirvana).toContainText("Grunge · Alternative Rock");
+  await expect(nirvana).toContainText("found by name alone · match 90%");
+  const link = nirvana.getByRole("link", {
+    name: "See “Nirvana” on MusicBrainz",
+  });
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://musicbrainz.org/artist/5b11f4ce-a62d-471e-81fc-a69a8278c7da",
+  );
+  await expect(link).toHaveAttribute("rel", /noreferrer/);
+  await expect(row(page, "Nobody Knows")).toHaveCount(0);
+  await expectNoWcagViolations(page);
+
+  await page.getByRole("button", { name: "Accept: Nirvana" }).click();
+  await expect(page.getByText("No artist here.")).toBeVisible();
+  await filters(page).filter({ hasText: "Accepted" }).click();
+  await expect(page).toHaveURL(/state=accepted/);
+  await expect(page).toHaveURL(/of=artists/);
+  await page.getByRole("button", { name: "Undo: Nirvana" }).click();
+  expect(enrichment.writes).toHaveLength(1);
+  await page
+    .getByRole("button", { name: /Click again to confirm — Undo: Nirvana/ })
+    .click();
+  await expect(page.getByText("No artist here.")).toBeVisible();
+  await filters(page).filter({ hasText: "Refused" }).click();
+  await expect(row(page, "Nirvana")).toBeVisible();
+  expect(enrichment.writes).toEqual([
+    `POST ${ROOT}/nirvana/accept ${SHOWN}`,
+    `POST ${ROOT}/nirvana/undo ${SHOWN}`,
+  ]);
+});
+
+/**
+ * The artists a matched album vouches for, all at once, after a second click
+ * that says how many. One found by name alone is left to be read.
+ */
+test("accepts the artists the albums vouch for in two clicks", async ({
+  page,
+}) => {
+  enrichment.artists = [
+    artistMatch("vouched", "Vouched Band", { album_evidence: 2, score: 1 }),
+    artistMatch("tagged", "Tagged Band", {
+      album_evidence: 1,
+      named_by_files: true,
+      score: 1,
+    }),
+    artistMatch("named", "Named Band"),
+  ];
+  await page.goto("/maintenance/musicbrainz?of=artists");
+  await expect(row(page, "Vouched Band")).toContainText(
+    "2 matched albums credit this artist",
+  );
+  await expect(row(page, "Tagged Band")).toContainText(
+    "named by your files · 1 matched album credits this artist",
+  );
+  await page
+    .getByRole("button", { name: "Accept those your albums vouch for" })
+    .click();
+  expect(enrichment.writes).toEqual([]);
+  await page.getByRole("button", { name: "Confirm: accept 2 artists" }).click();
+  await expect(row(page, "Vouched Band")).toHaveCount(0);
+  await expect(row(page, "Named Band")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Accept those your albums vouch for" }),
+  ).toHaveCount(0);
+  expect(enrichment.writes).toEqual([`POST ${ROOT}/accept-credited`]);
+});
+
+/**
+ * A refusal names the artist, the list is read again, and a library taken
+ * out is offered nothing that asks MusicBrainz.
+ */
+test("says what became of an artist decided elsewhere", async ({ page }) => {
+  enrichment.artists = [artistMatch("nirvana", "Nirvana")];
+  await page.goto("/maintenance/musicbrainz?of=artists");
+  enrichment.refuseNext = { status: 409, code: "enrichment_moved" };
+  await page.getByRole("button", { name: "Accept: Nirvana" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "This artist had changed meanwhile. Here it is as it is now.",
+  );
+  await expect(row(page, "Nirvana")).toBeVisible();
+
+  await page
+    .getByRole("checkbox", { name: "Compare this library with MusicBrainz" })
+    .uncheck();
+  const nirvana = row(page, "Nirvana");
+  await expect(nirvana.getByRole("button", { name: /^Refuse/ })).toBeVisible();
+  await expect(nirvana.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
+  await expect(
+    nirvana.getByRole("button", { name: /^Look again/ }),
+  ).toHaveCount(0);
+});
+
+/** A state that is the albums' is not the artists': the list opens on its own. */
+test("opens the artists on what waits whatever the address says", async ({
+  page,
+}) => {
+  enrichment.artists = [artistMatch("nirvana", "Nirvana")];
+  await page.goto("/maintenance/musicbrainz?of=artists&state=confident");
+  await expect(filters(page).filter({ hasText: "To check" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(row(page, "Nirvana")).toBeVisible();
+});
