@@ -343,7 +343,13 @@ impl DomainServices {
         let unmoved = !self
             .enrichment_engine
             .left_since(&library_id.to_string(), left)
-            && artist_in(&mut tx, library_id, &id).await? == before;
+            && artist_in(&mut tx, library_id, &id).await.is_ok_and(|now| {
+                // Not the albums that vouch for it, which a pass may have
+                // added to meanwhile.
+                now.state == before.state
+                    && now.updated_at == before.updated_at
+                    && now.candidate.map(|candidate| candidate.id) == Some(own.clone())
+            });
         if !unmoved {
             return Err(ReviewError::Moved);
         }

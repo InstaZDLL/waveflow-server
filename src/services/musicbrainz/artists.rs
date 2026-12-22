@@ -198,7 +198,8 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
 }
 
 /// What MusicBrainz says of one artist: a candidate, or none. An identifier
-/// MusicBrainz does not know is no evidence, and the next kind is tried.
+/// MusicBrainz does not know, or refuses, is no evidence, and the next kind
+/// is tried.
 async fn ask(
     client: &MusicBrainzClient,
     artist: &Due,
@@ -207,10 +208,18 @@ async fn ask(
         let Some(mbid) = known else {
             continue;
         };
-        if let Some(record) = client.get_artist(mbid).await? {
-            if let Some(candidate) = Candidate::of_record(&record, 1.0) {
-                return Ok(Some((candidate, named_by_files)));
-            }
+        let record = match client
+            .get_artist(mbid)
+            .await
+            .map_err(MusicBrainzError::from)
+        {
+            Ok(record) => record,
+            // The identifier's own, as an unknown one is.
+            Err(MusicBrainzError::Refused) => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(candidate) = record.and_then(|record| Candidate::of_record(&record, 1.0)) {
+            return Ok(Some((candidate, named_by_files)));
         }
     }
     let Some(found) = resolve::resolve_artist(client, &artist.name).await? else {
@@ -307,6 +316,10 @@ impl DomainServices {
     /// artist is still the one asked about. It stops as soon as a scan starts
     /// or a pass is asked for, since albums come first, and is taken up again
     /// by the pass that follows.
+    ///
+    /// Says whether MusicBrainz is down as far as the artists tell: `true`
+    /// after five it could not answer for in a row, `false` once it answered
+    /// for one, and nothing when none was asked about.
     pub(super) async fn artist_pass(
         &self,
         client: &MusicBrainzClient,
@@ -314,31 +327,39 @@ impl DomainServices {
         asked: &watch::Receiver<u64>,
         scans: &watch::Receiver<usize>,
         mut passing: Option<Passing>,
-    ) {
+    ) -> Option<bool> {
         // Before the libraries are read: one that leaves after this is seen
         // to have left, and none of its artists' names is sent from then on.
         let listed = self.enrichment_engine.leavings();
         let artists = {
             let Ok(mut connection) = self.db.pool().acquire().await else {
-                return;
+                return None;
             };
             match due(&mut connection, now_ms()).await {
                 Ok(artists) => artists,
                 Err(error) => {
                     tracing::warn!(%error, "the artists due were not read");
-                    return;
+                    return None;
                 }
             }
         };
+        // Those whose last turn failed go last, as an album's does: one that
+        // always fails would otherwise have the first turn of every pass.
+        let failed = self.enrichment_engine.failed_artists().clone();
+        let (artists, failing): (Vec<Due>, Vec<Due>) = artists
+            .into_iter()
+            .partition(|artist| !failed.contains(&artist.id));
         let mut failures = 0;
-        for artist in artists {
+        // Whether MusicBrainz answered the last artist asked about.
+        let mut answered = None;
+        for artist in artists.into_iter().chain(failing) {
             if *scans.borrow() > 0 {
                 // To whoever reads the status it is waiting for the scan.
                 self.enrichment_engine.pass().held = true;
-                return;
+                return answered;
             }
             if asked.has_changed().unwrap_or(true) {
-                return;
+                return answered;
             }
             // The list was read once, and a consent can be withdrawn while it
             // is gone through: the library's switch is the owner's word on
@@ -360,24 +381,39 @@ impl DomainServices {
                 Err(error) => {
                     pass.failed += 1;
                     failures += 1;
+                    self.enrichment_engine
+                        .failed_artists()
+                        .insert(artist.id.clone());
                     tracing::warn!(artist_id = artist.id, %error, "an artist was not compared");
                     if failures >= MAX_CONSECUTIVE_FAILURES {
-                        return;
+                        return Some(true);
                     }
                     continue;
                 }
             };
-            failures = 0;
+            answered = Some(false);
+            self.enrichment_engine.failed_artists().remove(&artist.id);
             match self.record_artist(&artist, found.as_ref(), left).await {
-                Ok(true) if found.is_some() => pass.artists_proposed += 1,
-                Ok(true) => pass.artists_unmatched += 1,
-                Ok(false) => pass.dropped += 1,
+                Ok(written) => {
+                    failures = 0;
+                    match (written, found.is_some()) {
+                        (true, true) => pass.artists_proposed += 1,
+                        (true, false) => pass.artists_unmatched += 1,
+                        (false, _) => pass.dropped += 1,
+                    }
+                }
+                // A database that takes nothing is no reason to go on asking.
                 Err(error) => {
                     pass.failed += 1;
+                    failures += 1;
                     tracing::warn!(artist_id = artist.id, %error, "an artist was not recorded");
+                    if failures >= MAX_CONSECUTIVE_FAILURES {
+                        return answered;
+                    }
                 }
             }
         }
+        answered
     }
 
     /// Whether the artist is still there under that name, in a library that is

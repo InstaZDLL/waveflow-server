@@ -543,6 +543,38 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
+    for act in ["accept", "reject", "undo"] {
+        let (status, _) = shelf
+            .call(
+                "POST",
+                &format!("{root}/artists/{artist}/{act}"),
+                &member,
+                Some(serde_json::json!({ "musicbrainz_id": mbid(NIRVANA) })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{act}");
+    }
+    let (status, _) = shelf
+        .call(
+            "POST",
+            &format!("{root}/artists/{artist}/retry"),
+            &member,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Nor does an artist of this library answer under another library's path.
+    let other = shelf.library("other", &[]).await;
+    let (status, _) = shelf
+        .call(
+            "POST",
+            &format!("/api/v2/libraries/{other}/enrichment/artists/{artist}/reject"),
+            &token,
+            Some(serde_json::json!({ "musicbrainz_id": mbid(NIRVANA) })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     let decide = |act: &str, id: String| {
         let path = format!("{root}/artists/{artist}/{act}");
         let body = serde_json::json!({ "musicbrainz_id": id });
@@ -632,9 +664,14 @@ async fn a_library_deleted_during_a_pass_has_no_more_names_sent() {
     let services = shelf.state.services.clone();
     let pass = tokio::spawn(async move { services.enrich_due_albums().await });
     shelf.catalogue.wait_until_an_artist_is_asked().await;
-    sqlx::query("DELETE FROM library WHERE id = ?")
-        .bind(library.to_string())
-        .execute(shelf.state.db.pool())
+    shelf
+        .state
+        .services
+        .delete_library(
+            waveflow_server::services::LibraryActor::operator(shelf.owner),
+            library,
+            "deleted",
+        )
         .await
         .unwrap();
     shelf.catalogue.open();
@@ -646,4 +683,60 @@ async fn a_library_deleted_during_a_pass_has_no_more_names_sent() {
         1,
         "a name of a deleted library was sent: {asked:?}"
     );
+}
+
+/// An album matched after its artist was found by name vouches for it, but
+/// what the artist waits with is still only what a search answered: accepting
+/// together takes records a pass has read, and leaves this one to be accepted
+/// on its own, which reads it.
+#[tokio::test]
+async fn an_artist_vouched_for_later_is_not_accepted_with_what_a_search_answered() {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let record = nevermind();
+    let library = shelf.library("later", &[nevermind()]).await;
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+    shelf.enrol(library).await;
+    // MusicBrainz has no release yet: the artist is found by name.
+    shelf.pass().await;
+    assert_eq!(nirvana(&shelf, library).await.album_evidence, 0);
+
+    // Then it has, and the album is looked at again.
+    shelf
+        .catalogue
+        .knows(release(RELEASE, record.title, record.artist, record.titles));
+    let album = shelf.decision(library, "Nevermind").await.album_id;
+    shelf
+        .state
+        .services
+        .retry_enrichment_album(shelf.owner, library, album)
+        .await
+        .unwrap();
+    assert_eq!(shelf.pass().await.applied, 1);
+
+    let vouched = nirvana(&shelf, library).await;
+    assert_eq!(
+        (vouched.state, vouched.album_evidence),
+        (ArtistDecisionState::Pending, 1)
+    );
+    let status = shelf
+        .state
+        .services
+        .enrichment_status(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!((status.artists.pending, status.artists.credited), (1, 0));
+    let together = shelf
+        .state
+        .services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!(together, 0);
 }

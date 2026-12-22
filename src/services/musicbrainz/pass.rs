@@ -534,10 +534,12 @@ impl DomainServices {
             break;
         }
         // The artists, once the albums are done and while MusicBrainz answers.
-        let down = asked_any && outage.is_down();
+        let mut down = asked_any && outage.is_down();
         if in_a_row < MAX_CONSECUTIVE_FAILURES && !down {
-            self.artist_pass(client, &mut pass, asked, scans, passing)
+            let artists = self
+                .artist_pass(client, &mut pass, asked, scans, passing)
                 .await;
+            down = artists.unwrap_or(down);
         }
         // With nothing due there is nothing to say of it.
         pass.unreachable = down;

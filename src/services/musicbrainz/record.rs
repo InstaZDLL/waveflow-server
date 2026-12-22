@@ -200,13 +200,22 @@ async fn keep(
 /// the album's artist has here: the evidence an artist's proposal is drawn
 /// from (decision 5). Two artists credited together name neither, and a
 /// release crediting another spelling says nothing of this one.
-fn credited_alone<'a>(album: &Album, release: &'a Release) -> Option<&'a str> {
+///
+/// `album_artist` is the name of the artist the album's row points at, which
+/// is who the evidence is counted for, and not the album's own credit as its
+/// files write it: `AC / DC` is filed under `AC`, and a release by `AC/DC`
+/// says nothing of an artist called `AC`. A name with no letter or digit in it
+/// compares equal to any other such name, and vouches for nobody.
+pub(super) fn credited_alone<'a>(
+    album_artist: Option<&str>,
+    release: &'a Release,
+) -> Option<&'a str> {
     let [credit] = release.artist_credit.as_slice() else {
         return None;
     };
-    let local = album.local.artist.as_deref()?;
-    let same = waveflow_core::scanner::canonical_name(&credit.name)
-        == waveflow_core::scanner::canonical_name(local);
+    let local = album_artist?;
+    let credited = waveflow_core::scanner::canonical_name(&credit.name);
+    let same = !credited.is_empty() && credited == waveflow_core::scanner::canonical_name(local);
     (same && is_mbid(&credit.artist.id)).then_some(credit.artist.id.as_str())
 }
 
@@ -246,6 +255,12 @@ pub(super) async fn record(
             credits::rename_release(tx, &album.id, &asked, &facts.release_mbid).await?;
         }
     }
+    let album_artist: Option<String> = sqlx::query_scalar(
+        "SELECT ar.name FROM album al JOIN artist ar ON ar.id = al.album_artist_id WHERE al.id = ?",
+    )
+    .bind(&album.id)
+    .fetch_optional(&mut **tx)
+    .await?;
     sqlx::query(
         "INSERT INTO musicbrainz_album_decision \
            (album_id, library_id, state, signature, release_id, release_group_id, score, \
@@ -303,7 +318,7 @@ pub(super) async fn record(
             .filter(|pair| !credits::rows(&pair.credits).is_empty())
             .count() as i64
     }))
-    .bind(found.and_then(|(_, release)| credited_alone(album, release)))
+    .bind(found.and_then(|(_, release)| credited_alone(album_artist.as_deref(), release)))
     .execute(&mut **tx)
     .await?;
     sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")
