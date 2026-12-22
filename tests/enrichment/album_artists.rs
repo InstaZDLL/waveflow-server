@@ -493,3 +493,103 @@ async fn a_library_taken_out_during_a_pass_has_no_more_names_sent() {
         "a name was sent after the consent went: {asked:?}"
     );
 }
+
+/// The same, over the routes: a page by state, a decision that names the
+/// candidate it was read with, and the review closed to whoever is neither an
+/// owner nor a manager of the library.
+#[tokio::test]
+async fn the_routes_page_the_artists_and_decide_of_one() {
+    use axum::http::StatusCode;
+    use waveflow_server::storage::database::LibraryRole;
+    let (shelf, library) = held().await;
+    shelf.pass().await;
+    let root = format!("/api/v2/libraries/{library}/enrichment");
+    let token = shelf.token.clone();
+
+    let (status, pending) = shelf
+        .call(
+            "GET",
+            &format!("{root}/artists?state=pending"),
+            &token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(pending.as_array().unwrap().len(), 1);
+    assert_eq!(pending[0]["name"], "Nirvana");
+    assert_eq!(pending[0]["candidate"]["id"], mbid(NIRVANA));
+    assert_eq!(pending[0]["album_evidence"], 1);
+    let artist = pending[0]["artist_id"].as_str().unwrap().to_owned();
+    let (status, _) = shelf
+        .call("GET", &format!("{root}/artists?state=sure"), &token, None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A member reads none of it, and decides of nothing.
+    let member = shelf
+        .somebody("artist-member", library, Some(LibraryRole::Listener))
+        .await;
+    let (status, _) = shelf
+        .call("GET", &format!("{root}/artists"), &member, None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = shelf
+        .call(
+            "POST",
+            &format!("{root}/artists/accept-credited"),
+            &member,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let decide = |act: &str, id: String| {
+        let path = format!("{root}/artists/{artist}/{act}");
+        let body = serde_json::json!({ "musicbrainz_id": id });
+        let shelf = &shelf;
+        let token = token.clone();
+        async move { shelf.call("POST", &path, &token, Some(body)).await }
+    };
+    let (status, moved) = decide("accept", mbid(NAMESAKE)).await;
+    assert_eq!(
+        (status, moved["code"].as_str()),
+        (StatusCode::CONFLICT, Some("enrichment_moved"))
+    );
+    let (status, accepted) = decide("accept", mbid(NIRVANA)).await;
+    assert_eq!(
+        (status, &accepted["state"]),
+        (StatusCode::OK, &"accepted".into())
+    );
+    let (status, undone) = decide("undo", mbid(NIRVANA)).await;
+    assert_eq!(
+        (status, &undone["state"]),
+        (StatusCode::OK, &"rejected".into())
+    );
+    let (status, again) = decide("undo", mbid(NIRVANA)).await;
+    assert_eq!(
+        (status, again["code"].as_str()),
+        (StatusCode::CONFLICT, Some("enrichment_not_waiting"))
+    );
+
+    let (status, _) = shelf
+        .call(
+            "POST",
+            &format!("{root}/artists/{artist}/retry"),
+            &token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    shelf.pass().await;
+    let (status, together) = shelf
+        .call(
+            "POST",
+            &format!("{root}/artists/accept-credited"),
+            &token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(together["artists"]["accepted"], 1);
+    assert_eq!(together["artists"]["credited"], 0);
+}
