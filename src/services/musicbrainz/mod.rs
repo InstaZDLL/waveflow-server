@@ -32,6 +32,8 @@ use crate::config::{MusicBrainzFields, MusicBrainzSettings};
 use crate::remote::musicbrainz::MusicBrainz;
 
 mod album;
+mod artist_review;
+mod artists;
 mod cover;
 mod credits;
 mod pass;
@@ -40,6 +42,8 @@ mod reads;
 mod record;
 mod review;
 
+pub use artist_review::{EnrichmentArtist, EnrichmentArtistCounts, MusicBrainzArtist};
+pub use artists::ArtistDecisionState;
 pub use pass::EnrichmentPass;
 pub use review::ReviewError;
 
@@ -113,6 +117,7 @@ pub struct EnrichmentStatus {
     /// do.
     pub unreachable: bool,
     pub albums: EnrichmentAlbumCounts,
+    pub artists: EnrichmentArtistCounts,
 }
 
 /// How many of a library's albums are in each state. Only albums with a track

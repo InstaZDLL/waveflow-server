@@ -152,7 +152,7 @@ impl DomainServices {
     }
 
     /// Whether anything may be asked about the library now.
-    async fn may_ask(
+    pub(super) async fn may_ask(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         library_id: Uuid,

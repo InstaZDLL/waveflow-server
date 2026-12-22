@@ -36,6 +36,11 @@ pub(super) struct Catalogue {
     cover_agents: Arc<Mutex<Vec<String>>>,
     /// The host a cover's redirect names, when it is not the archive's own.
     cover_host: Arc<Mutex<Option<String>>>,
+    /// The artists the fake knows, and what it was asked of them: a record's
+    /// path, or the query of a search. Kept apart from `asked`, which is the
+    /// albums'.
+    artists: Arc<Mutex<Vec<serde_json::Value>>>,
+    artists_asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Catalogue {
@@ -45,6 +50,16 @@ impl Catalogue {
 
     pub(super) fn forget(&self) {
         self.releases.lock().unwrap().clear();
+    }
+
+    /// MusicBrainz has this artist, found by its identifier or by its name.
+    pub(super) fn knows_artist(&self, artist: serde_json::Value) {
+        self.artists.lock().unwrap().push(artist);
+    }
+
+    /// What was asked about artists since the last look.
+    pub(super) fn artists_asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.artists_asked.lock().unwrap())
     }
 
     /// The archive has this front cover for the release or release group.
@@ -142,6 +157,31 @@ async fn serve(
         };
         return (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, file)]).into_response();
     }
+    // The artists: a record by its identifier, or a search by name, which
+    // answers every artist whose name the query holds.
+    if uri.path().ends_with("/artist") || uri.path().contains("/artist/") {
+        catalogue.artists_asked.lock().unwrap().push(wanted.clone());
+        let failing = catalogue.failing.lock().unwrap().clone();
+        if let Some((_, status)) = failing.iter().find(|(text, _)| wanted.contains(text)) {
+            return StatusCode::from_u16(*status).unwrap().into_response();
+        }
+        let artists = catalogue.artists.lock().unwrap().clone();
+        if query.contains_key("query") {
+            let found: Vec<_> = artists
+                .iter()
+                .filter(|artist| wanted.contains(artist["name"].as_str().unwrap()))
+                .cloned()
+                .collect();
+            return axum::Json(serde_json::json!({ "artists": found })).into_response();
+        }
+        return match artists
+            .iter()
+            .find(|artist| wanted.ends_with(artist["id"].as_str().unwrap()))
+        {
+            Some(artist) => axum::Json(artist.clone()).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
     catalogue.asked.lock().unwrap().push(wanted.clone());
     catalogue.gate.acquire().await.unwrap().forget();
     let failing = catalogue.failing.lock().unwrap().clone();
@@ -172,6 +212,22 @@ async fn serve(
         Some(release) => axum::Json(release.clone()).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// An artist as MusicBrainz answers one: a group from Aberdeen, 1987 to 1994.
+/// `n` is the identifier a release of [`release`] numbered `n - 900` credits.
+pub(super) fn artist(n: u32, name: &str, disambiguation: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": mbid(n),
+        "score": 100,
+        "name": name,
+        "disambiguation": disambiguation,
+        "type": "Group",
+        "country": "US",
+        "area": {"name": "Aberdeen"},
+        "life-span": {"begin": "1987", "end": "1994-04-05"},
+        "genres": [{"name": "grunge", "count": 9}, {"name": "alternative rock", "count": 5}],
+    })
 }
 
 pub(super) fn mbid(n: u32) -> String {
@@ -256,6 +312,8 @@ pub(super) async fn instance_set(set: impl FnOnce(&mut waveflow_server::Config))
         covers_asked: Arc::default(),
         cover_agents: Arc::default(),
         cover_host: Arc::default(),
+        artists: Arc::default(),
+        artists_asked: Arc::default(),
     };
     let router = Router::new()
         .fallback(get(serve))

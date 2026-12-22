@@ -1,0 +1,438 @@
+//! The artists of an enrolled library, compared with MusicBrainz (RFC-032
+//! decision 5): what a pass proposes for each and from what, and what an owner
+//! or a manager then decides of it. An artist is never applied on its own.
+
+use super::album_fixtures::{artist, instance_set, mbid, nevermind, release, Record, Shelf};
+
+use uuid::Uuid;
+use waveflow_server::services::{
+    ArtistDecisionState, BrowsePage, EnrichmentArtist, MusicBrainzArtist, ReviewError,
+};
+
+/// The release the album is matched with, and the artist it credits.
+const RELEASE: u32 = 1;
+const NIRVANA: u32 = RELEASE + 900;
+/// Another artist of the same name, which no release here credits.
+const NAMESAKE: u32 = 7_000;
+
+/// A library holding the album, matched on its own, with MusicBrainz knowing
+/// the artist its release credits.
+async fn held() -> (Shelf, Uuid) {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+        // The covers are another file's, and would only add requests here.
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let record = nevermind();
+    let library = shelf.library("artists", &[nevermind()]).await;
+    shelf
+        .catalogue
+        .knows(release(RELEASE, record.title, record.artist, record.titles));
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+    shelf.enrol(library).await;
+    (shelf, library)
+}
+
+/// A library holding an album MusicBrainz has no release for, so that nothing
+/// vouches for its artist.
+async fn unvouched() -> (Shelf, Uuid) {
+    let shelf = instance_set(|config| {
+        config.musicbrainz.enabled = true;
+        config.musicbrainz.auto_apply = true;
+        config.musicbrainz.fields.covers = false;
+    })
+    .await;
+    let library = shelf
+        .library(
+            "unvouched",
+            &[Record {
+                title: "Demo Tape",
+                artist: "Nirvana",
+                tagged: None,
+                titles: &["One", "Two"],
+            }],
+        )
+        .await;
+    shelf.enrol(library).await;
+    (shelf, library)
+}
+
+async fn artists(shelf: &Shelf, library: Uuid) -> Vec<EnrichmentArtist> {
+    shelf
+        .state
+        .services
+        .enrichment_artists(shelf.owner, library, None, BrowsePage::default())
+        .await
+        .unwrap()
+}
+
+async fn nirvana(shelf: &Shelf, library: Uuid) -> EnrichmentArtist {
+    artists(shelf, library)
+        .await
+        .into_iter()
+        .find(|artist| artist.name == "Nirvana")
+        .expect("no decision on the artist")
+}
+
+/// What the artist's page shows of MusicBrainz.
+async fn shown(shelf: &Shelf, artist: Uuid) -> Option<MusicBrainzArtist> {
+    shelf
+        .state
+        .services
+        .artist_page(shelf.owner, artist)
+        .await
+        .unwrap()
+        .enrichment
+        .unwrap()
+        .musicbrainz
+}
+
+async fn artist_events(shelf: &Shelf) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM library_event WHERE entity_type = 'artist' AND action = 'upsert'",
+    )
+    .fetch_one(shelf.state.db.pool())
+    .await
+    .unwrap()
+}
+
+fn record(n: u32) -> String {
+    format!("/artist/{}", mbid(n))
+}
+
+#[tokio::test]
+async fn an_artist_a_matched_album_credits_is_proposed_from_its_record() {
+    let (shelf, library) = held().await;
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.applied, pass.artists_proposed), (1, 1));
+    let found = nirvana(&shelf, library).await;
+    assert_eq!(found.state, ArtistDecisionState::Pending);
+    assert_eq!((found.album_evidence, found.named_by_files), (1, false));
+    assert_eq!(
+        found.candidate,
+        Some(MusicBrainzArtist {
+            id: mbid(NIRVANA),
+            name: "Nirvana".into(),
+            disambiguation: Some("90s US grunge band".into()),
+            kind: Some("Group".into()),
+            country: Some("US".into()),
+            area: Some("Aberdeen".into()),
+            begin_date: Some("1987".into()),
+            end_date: Some("1994-04-05".into()),
+            genres: vec!["Grunge".into(), "Alternative Rock".into()],
+        })
+    );
+    // Read by its identifier, with no search: the album said which one.
+    assert_eq!(shelf.catalogue.artists_asked(), [record(NIRVANA)]);
+
+    // Whatever the operator's setting applies of albums, an artist waits.
+    assert_eq!(shown(&shelf, found.artist_id).await, None);
+    let status = shelf
+        .state
+        .services
+        .enrichment_status(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            status.artists.total,
+            status.artists.pending,
+            status.artists.credited,
+            status.artists.accepted,
+        ),
+        (1, 1, 1, 0)
+    );
+
+    // Compared: a later pass asks nothing of it.
+    let again = shelf.pass().await;
+    assert_eq!(again.artists_proposed, 0);
+    assert!(shelf.catalogue.artists_asked().is_empty());
+}
+
+#[tokio::test]
+async fn the_artists_an_album_vouches_for_are_accepted_together_without_asking() {
+    let (shelf, library) = held().await;
+    shelf.pass().await;
+    shelf.catalogue.artists_asked();
+    let before = artist_events(&shelf).await;
+    let found = nirvana(&shelf, library).await;
+
+    let accepted = shelf
+        .state
+        .services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+
+    assert_eq!(accepted, 1);
+    assert!(shelf.catalogue.artists_asked().is_empty());
+    let now = nirvana(&shelf, library).await;
+    assert_eq!(now.state, ArtistDecisionState::Accepted);
+    assert_eq!(shown(&shelf, found.artist_id).await, found.candidate);
+    assert_eq!(artist_events(&shelf).await, before + 1);
+    // Nothing left to take.
+    let again = shelf
+        .state
+        .services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!(again, 0);
+}
+
+#[tokio::test]
+async fn an_artist_found_by_name_alone_waits_and_is_read_when_accepted() {
+    let (shelf, library) = unvouched().await;
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.no_match, pass.artists_proposed), (1, 1));
+    let found = nirvana(&shelf, library).await;
+    assert_eq!(
+        (found.state, found.album_evidence),
+        (ArtistDecisionState::Pending, 0)
+    );
+    let candidate = found.candidate.clone().unwrap();
+    assert_eq!(candidate.id, mbid(NIRVANA));
+    // A search answers with less than a record does.
+    assert_eq!((candidate.area, candidate.genres.len()), (None, 0));
+    assert_eq!(shelf.catalogue.artists_asked(), ["artist:\"Nirvana\""]);
+
+    // Nothing vouches for it, so accepting together leaves it.
+    let together = shelf
+        .state
+        .services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!(together, 0);
+
+    let accepted = shelf
+        .state
+        .services
+        .accept_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await
+        .unwrap();
+
+    assert_eq!(accepted.state, ArtistDecisionState::Accepted);
+    assert_eq!(shelf.catalogue.artists_asked(), [record(NIRVANA)]);
+    let facts = shown(&shelf, found.artist_id).await.unwrap();
+    assert_eq!(
+        (facts.area.as_deref(), facts.genres.len()),
+        (Some("Aberdeen"), 2)
+    );
+}
+
+/// Two bands of one name: the search cannot tell which the library holds, so
+/// the candidate is doubted, and it waits like any other.
+#[tokio::test]
+async fn a_name_two_artists_share_is_doubted() {
+    let (shelf, library) = unvouched().await;
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+    shelf
+        .catalogue
+        .knows_artist(artist(NAMESAKE, "Nirvana", "60s UK band"));
+
+    shelf.pass().await;
+
+    let found = nirvana(&shelf, library).await;
+    assert_eq!(found.state, ArtistDecisionState::Pending);
+    let score = found.score.unwrap();
+    assert!(score < 0.7, "a namesake did not lower the score: {score}");
+}
+
+#[tokio::test]
+async fn an_artist_nothing_is_found_for_is_asked_about_again_a_month_later() {
+    let (shelf, library) = unvouched().await;
+
+    let pass = shelf.pass().await;
+
+    assert_eq!((pass.artists_proposed, pass.artists_unmatched), (0, 1));
+    let none = nirvana(&shelf, library).await;
+    assert_eq!(
+        (none.state, none.candidate),
+        (ArtistDecisionState::NoMatch, None)
+    );
+    assert_eq!(shelf.catalogue.artists_asked().len(), 1);
+
+    shelf.pass().await;
+    assert!(shelf.catalogue.artists_asked().is_empty());
+
+    // Thirty days on, MusicBrainz has it.
+    sqlx::query("UPDATE musicbrainz_artist_decision SET compared_at = compared_at - ?")
+        .bind(31_i64 * 24 * 60 * 60 * 1000)
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+    assert_eq!(shelf.pass().await.artists_proposed, 1);
+    assert_eq!(
+        nirvana(&shelf, library).await.state,
+        ArtistDecisionState::Pending
+    );
+}
+
+#[tokio::test]
+async fn the_identifier_the_files_carry_is_read_and_not_searched_for() {
+    let (shelf, library) = unvouched().await;
+    shelf
+        .catalogue
+        .knows_artist(artist(NAMESAKE, "Nirvana", "60s UK band"));
+    sqlx::query("UPDATE artist SET musicbrainz_id = ? WHERE name = 'Nirvana'")
+        .bind(mbid(NAMESAKE))
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
+
+    shelf.pass().await;
+
+    let found = nirvana(&shelf, library).await;
+    assert!(found.named_by_files);
+    assert_eq!(found.candidate.unwrap().id, mbid(NAMESAKE));
+    assert_eq!(shelf.catalogue.artists_asked(), [record(NAMESAKE)]);
+}
+
+#[tokio::test]
+async fn a_refused_artist_is_not_proposed_again_until_it_is_retried() {
+    let (shelf, library) = held().await;
+    shelf.pass().await;
+    let found = nirvana(&shelf, library).await;
+    let services = &shelf.state.services;
+
+    // Another artist than the one that was read is not decided on.
+    let moved = services
+        .reject_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NAMESAKE))
+        .await;
+    assert!(matches!(moved, Err(ReviewError::Moved)), "{moved:?}");
+
+    let refused = services
+        .reject_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await
+        .unwrap();
+    assert_eq!(refused.state, ArtistDecisionState::Rejected);
+    shelf.catalogue.artists_asked();
+    shelf.pass().await;
+    assert!(shelf.catalogue.artists_asked().is_empty());
+    // Nor taken with the others.
+    let together = services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+    assert_eq!(together, 0);
+
+    services
+        .retry_enrichment_artist(shelf.owner, library, found.artist_id)
+        .await
+        .unwrap();
+    assert_eq!(shelf.pass().await.artists_proposed, 1);
+    assert_eq!(
+        nirvana(&shelf, library).await.state,
+        ArtistDecisionState::Pending
+    );
+}
+
+#[tokio::test]
+async fn undoing_an_acceptance_takes_the_facts_off_the_artists_page() {
+    let (shelf, library) = held().await;
+    shelf.pass().await;
+    let found = nirvana(&shelf, library).await;
+    let services = &shelf.state.services;
+    services
+        .accept_credited_artists(shelf.owner, library)
+        .await
+        .unwrap();
+    assert!(shown(&shelf, found.artist_id).await.is_some());
+    let before = artist_events(&shelf).await;
+
+    // An artist that waits has nothing to undo; an accepted one has nothing
+    // to refuse.
+    let refused = services
+        .reject_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await;
+    assert!(
+        matches!(refused, Err(ReviewError::NotWaiting)),
+        "{refused:?}"
+    );
+
+    let undone = services
+        .undo_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await
+        .unwrap();
+
+    assert_eq!(undone.state, ArtistDecisionState::Rejected);
+    assert_eq!(shown(&shelf, found.artist_id).await, None);
+    assert_eq!(artist_events(&shelf).await, before + 1);
+    // And one refused can be accepted after all.
+    let after_all = services
+        .accept_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await
+        .unwrap();
+    assert_eq!(after_all.state, ArtistDecisionState::Accepted);
+}
+
+/// With the library taken out nothing is asked: accepting is refused, since it
+/// reads the record, and refusing still works, since it asks nothing.
+#[tokio::test]
+async fn a_library_taken_out_accepts_nothing_and_still_refuses() {
+    let (shelf, library) = held().await;
+    shelf.pass().await;
+    let found = nirvana(&shelf, library).await;
+    let services = &shelf.state.services;
+    services
+        .set_library_enrichment(shelf.owner, library, false)
+        .await
+        .unwrap();
+    shelf.catalogue.artists_asked();
+
+    let accepted = services
+        .accept_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await;
+    assert!(matches!(accepted, Err(ReviewError::Off)), "{accepted:?}");
+    let together = services.accept_credited_artists(shelf.owner, library).await;
+    assert!(matches!(together, Err(ReviewError::Off)), "{together:?}");
+    assert!(shelf.catalogue.artists_asked().is_empty());
+
+    let refused = services
+        .reject_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await
+        .unwrap();
+    assert_eq!(refused.state, ArtistDecisionState::Rejected);
+}
+
+/// MusicBrainz has dropped the artist since it was proposed: there is nothing
+/// to accept, and the artist is left as it was.
+#[tokio::test]
+async fn an_artist_gone_from_musicbrainz_is_not_accepted() {
+    let (shelf, library) = unvouched().await;
+    shelf
+        .catalogue
+        .knows_artist(artist(NIRVANA, "Nirvana", "90s US grunge band"));
+    shelf.pass().await;
+    let found = nirvana(&shelf, library).await;
+    shelf.catalogue.fail(&record(NIRVANA), 404);
+
+    let accepted = shelf
+        .state
+        .services
+        .accept_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
+        .await;
+
+    assert!(matches!(accepted, Err(ReviewError::Unfit)), "{accepted:?}");
+    assert_eq!(
+        nirvana(&shelf, library).await.state,
+        ArtistDecisionState::Pending
+    );
+}

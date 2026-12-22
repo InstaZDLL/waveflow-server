@@ -31,10 +31,13 @@ impl DomainServices {
         // After `artist`, whose lookup is the tenancy check: an artist this
         // account cannot see has answered 404 before anything here runs.
         detail.appears_on = Some(self.artist_appearances(user_id, artist_id).await?);
-        detail.enrichment = Some(
-            self.enrichment_of(user_id, artist_id, &detail.artist.name, ARTIST_PAGE_SIMILAR)
-                .await?,
-        );
+        let mut enrichment = self
+            .enrichment_of(user_id, artist_id, &detail.artist.name, ARTIST_PAGE_SIMILAR)
+            .await?;
+        // Not the providers': what someone accepted for this artist, there
+        // whether or not a provider is configured.
+        enrichment.musicbrainz = self.accepted_musicbrainz_artist(artist_id).await?;
+        detail.enrichment = Some(enrichment);
         Ok(detail)
     }
 
@@ -106,6 +109,7 @@ impl DomainServices {
             image,
             banner,
             similar,
+            musicbrainz: None,
         })
     }
 

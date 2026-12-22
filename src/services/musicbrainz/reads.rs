@@ -117,6 +117,7 @@ impl DomainServices {
             pass_started_at: pass.started_at,
             unreachable: pass.unreachable,
             albums,
+            artists: artist_review::artist_counts(tx, library_id).await?,
         })
     }
 

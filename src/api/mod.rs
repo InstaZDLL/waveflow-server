@@ -30,6 +30,7 @@ mod catalog;
 mod catalog_search;
 mod discovery;
 mod enrichment;
+mod enrichment_artists;
 mod error;
 mod favorites;
 mod folders;
@@ -70,6 +71,7 @@ pub use catalog::*;
 pub use catalog_search::*;
 pub use discovery::*;
 pub use enrichment::*;
+pub use enrichment_artists::*;
 pub use error::*;
 pub use favorites::*;
 pub use folders::*;
@@ -255,6 +257,26 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/retry",
             post(retry_enrichment_album),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/artists",
+            get(enrichment_artists),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/artists/accept-credited",
+            post(accept_credited_artists),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/reject",
+            post(reject_enrichment_artist),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/undo",
+            post(undo_enrichment_artist),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/retry",
+            post(retry_enrichment_artist),
         )
         .route(
             "/api/v2/tracks/{track_id}/spectrogram",

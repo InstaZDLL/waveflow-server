@@ -196,6 +196,20 @@ async fn keep(
     Ok(())
 }
 
+/// The artist a release credits, when it credits one alone and under the name
+/// the album's artist has here: the evidence an artist's proposal is drawn
+/// from (decision 5). Two artists credited together name neither, and a
+/// release crediting another spelling says nothing of this one.
+fn credited_alone<'a>(album: &Album, release: &'a Release) -> Option<&'a str> {
+    let [credit] = release.artist_credit.as_slice() else {
+        return None;
+    };
+    let local = album.local.artist.as_deref()?;
+    let same = waveflow_core::scanner::canonical_name(&credit.name)
+        == waveflow_core::scanner::canonical_name(local);
+    (same && is_mbid(&credit.artist.id)).then_some(credit.artist.id.as_str())
+}
+
 /// An empty answer is an absent one.
 fn text(value: &str) -> Option<&str> {
     Some(value).filter(|value| !value.is_empty())
@@ -237,8 +251,9 @@ pub(super) async fn record(
            (album_id, library_id, state, signature, release_id, release_group_id, score, \
             release_title, release_credit, release_track_count, release_date, release_country, \
             original_release_date, release_genres_json, named_by_files, pending_reason, \
-            compared_at, updated_at, decided_by, decided_at, release_credited_tracks) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+            compared_at, updated_at, decided_by, decided_at, release_credited_tracks, \
+            release_artist_id) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (album_id) DO UPDATE SET state = excluded.state, \
            signature = excluded.signature, release_id = excluded.release_id, \
            release_group_id = excluded.release_group_id, score = excluded.score, \
@@ -251,6 +266,7 @@ pub(super) async fn record(
            pending_reason = excluded.pending_reason, cover_state = NULL, \
            credits_settled = 0, \
            release_credited_tracks = excluded.release_credited_tracks, \
+           release_artist_id = excluded.release_artist_id, \
            compared_at = excluded.compared_at, decided_by = excluded.decided_by, \
            decided_at = excluded.decided_at, accept_asked_by = NULL, accept_asked_at = NULL, \
            updated_at = excluded.updated_at",
@@ -287,6 +303,7 @@ pub(super) async fn record(
             .filter(|pair| !credits::rows(&pair.credits).is_empty())
             .count() as i64
     }))
+    .bind(found.and_then(|(_, release)| credited_alone(album, release)))
     .execute(&mut **tx)
     .await?;
     sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")

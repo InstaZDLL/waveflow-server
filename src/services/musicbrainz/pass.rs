@@ -44,6 +44,10 @@ pub struct EnrichmentPass {
     pub credited: usize,
     /// Applied albums given a cover from the Cover Art Archive.
     pub covered: usize,
+    /// Artists a candidate was found for, which waits for someone.
+    pub artists_proposed: usize,
+    /// Artists searched for with nothing found.
+    pub artists_unmatched: usize,
     pub confident: usize,
     pub pending: usize,
     pub no_match: usize,
@@ -255,10 +259,10 @@ impl Outage {
 }
 
 /// Marks a pass as running for as long as it lives.
-struct Passing(EnrichmentRuntime);
+pub(super) struct Passing(EnrichmentRuntime);
 
 impl Passing {
-    fn begin(runtime: &EnrichmentRuntime) -> Self {
+    pub(super) fn begin(runtime: &EnrichmentRuntime) -> Self {
         runtime.pass().started_at = Some(now_ms());
         Self(runtime.clone())
     }
@@ -302,6 +306,8 @@ impl DomainServices {
                     applied = pass.applied,
                     credited = pass.credited,
                     covered = pass.covered,
+                    artists_proposed = pass.artists_proposed,
+                    artists_unmatched = pass.artists_unmatched,
                     confident = pass.confident,
                     pending = pass.pending,
                     no_match = pass.no_match,
@@ -527,8 +533,14 @@ impl DomainServices {
             }
             break;
         }
+        // The artists, once the albums are done and while MusicBrainz answers.
+        let down = asked_any && outage.is_down();
+        if in_a_row < MAX_CONSECUTIVE_FAILURES && !down {
+            self.artist_pass(client, &mut pass, asked, scans, passing)
+                .await;
+        }
         // With nothing due there is nothing to say of it.
-        pass.unreachable = asked_any && outage.is_down();
+        pass.unreachable = down;
         self.enrichment_engine.pass().unreachable = pass.unreachable;
         Ok(pass)
     }
