@@ -521,12 +521,6 @@ impl Engine {
         if let Some(chart) = kept.as_ref().filter(|chart| chart.settled(&self.limits)) {
             return Ok(Arc::clone(&chart.listing));
         }
-        // A lookup tried again keeps the moment each picture was said.
-        let drawn: HashMap<u64, Instant> = kept
-            .iter()
-            .flat_map(|chart| &chart.listing.shows)
-            .map(|listed| (listed.show.id, listed.drawn))
-            .collect();
         let (stored, mut shows) = match kept {
             Some(chart) => (
                 chart.stored,
@@ -565,7 +559,9 @@ impl Engine {
         let listed: Vec<Listed> = shows
             .drain(..)
             .map(|show| {
-                let drawn = drawn.get(&show.id).copied().unwrap_or(stored);
+                // Its picture is the chart's own, said when it was fetched:
+                // only a chart no lookup answered for is ever asked again.
+                let drawn = stored;
                 let looked_up = found.get(&show.id);
                 detailed(show, drawn, looked_up, Instant::now())
             })
