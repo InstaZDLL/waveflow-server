@@ -78,6 +78,13 @@ nobody new and the content security policy does not change.
   fetcher uses, under a ten-second timeout.
 - **What the directory sees**: the server's address, the term searched, the
   country. Never an account, never a library, never what is listened to.
+- **A route's deadline is the sum of what it may wait for.** A chart is two
+  requests, each of which may wait for a slot, and a subscription is a wait, a
+  lookup and a feed, whose own timeout is twenty seconds by default: 35
+  seconds, past the thirty of an ordinary request. So these routes sit outside
+  the ordinary timeout, as the radio directory's do, under one that adds the
+  waits, the requests and `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS` to it. No step
+  is cut by the layer before its own bound has answered.
 
 ## Decision 3 — no switch of its own
 
@@ -117,6 +124,16 @@ any other bad setting does.
   a restart forgets it all.
 - **A failure is kept too, for a minute**, so that a directory that is down is
   not asked again by every keystroke.
+- **The same question asked twice at once is asked once.** Two accounts opening
+  the same chart, or typing the same term, wait on one request and spend one
+  slot.
+- **A chart whose lookup failed is still a chart.** The shows are answered
+  without the feeds the lookup would have given, as the desktop does, and a
+  show is still subscribed by its id. That answer is kept for a minute, not six
+  hours, so the lookup is tried again.
+- **Whether a show is followed is never kept.** `channel_id` is read from the
+  database for each answer, so a listing from memory does not go on saying
+  *Subscribe* for a show somebody followed since.
 
 ## Decision 6 — every account browses and subscribes; managing stays the managers'
 
@@ -134,10 +151,26 @@ where the instance's list of channels was managed by administrators alone.
   one of a public catalogue, and its feed is held to the public internet
   either way.
 - **The bounds that make this safe to open.** The instance holds at most 500
-  channels, as today. An account subscribes to at most twenty shows an hour.
-  Subscribing fetches one feed under the bounds every feed already has, and
-  downloads no episode: an episode is downloaded when a manager asks, so an
-  account that subscribes spends none of the disk quota.
+  channels, as today, and a channel costs its rows, a cover and a refresh at
+  every interval for as long as it stays. So, for an account that is not a
+  manager:
+  - **twenty attempts an hour**, counted when the server contacts anybody for
+    it, a lookup or a feed, whether or not a channel comes of it;
+  - **at most fifty channels standing** that it added (`created_by`), so one
+    account cannot take the instance's list: it can add, and only a manager
+    removes;
+  - **sixty channels an hour for the instance** from such accounts together;
+  - **two feeds fetched at a time** for these subscriptions, the others
+    waiting inside the route's deadline.
+
+  A manager is held to the 500 alone, as today.
+- **Subscribing downloads nothing, and that is a limit of this RFC.** An
+  episode is played from the server's copy, and a copy is made when a manager
+  asks (RFC-025). So an account that subscribes spends none of the disk quota,
+  and **cannot listen to what it just followed until a manager downloads
+  episodes**. The web client says so where it subscribes (decision 10).
+  Downloading on demand, under a quota of its own, is left to an issue of its
+  own: it is a question of disk, not of a directory.
 - **Subsonic is unchanged.** `podcastRole` stays what RFC-025 made it, the
   administrators' predicate, and `createPodcastChannel` still takes a feed
   address from a manager. A Subsonic client gains no directory.
@@ -159,6 +192,20 @@ A subscription names a show by its id, never by an address the client sends.
   search or a chart carries `channel_id` when its show is followed, matched by
   that id or by its feed address. That is what lets a chart, which has no feed
   addresses, say which of its shows are followed.
+- **Held by the schema, not by the order of two requests.** `feed_url` stays
+  unique, and `directory_id` is unique where it is not null. The show is looked
+  for before anything is counted, by its id and then by its feed, so a show
+  already followed answers its channel **even when the list is full or the
+  account's hour is spent**. It is looked for again inside the write, under the
+  writer gate: of two accounts subscribing to the same show at once, one stores
+  the channel and the other is answered that same channel, never a `409`. A
+  test holds exactly that.
+- **A channel a manager pasted is recognised.** When the show's feed is one the
+  instance already follows without a directory id, the route answers that
+  channel and writes the id onto it, so the chart knows it from then on. A
+  channel that already carries another id is left as it is.
+- The managers' route for a pasted address keeps its `409` for a feed already
+  followed, on both surfaces.
 
 ## Decision 8 — the routes
 
@@ -178,14 +225,19 @@ Under `/api/v2/podcasts/directory`, documented in the OpenAPI document:
   what RFC-025 shows to managers only.
 - **The reads take a reading credential, the subscription a writing one**
   (`Caller<Reads>`, `Caller<Writes>`).
-- **While podcasts are off** every one of them refuses without contacting
-  anybody, with the answer subscribing gives today.
-- **Errors**: `429` with `Retry-After` when the budget is spent, `502` when the
-  directory failed or answered something unreadable, `404` for a show the
-  directory does not know, `409` when the instance's list is full, `422` for a
-  term or a genre that is not one.
-- The term travels in the query string. Traces record the path only, as
-  everywhere, so a search is not logged.
+- **While podcasts are off** the first route still answers, and says the
+  directory is not available: it is how a client learns it without reading an
+  error. The four others refuse without contacting anybody, with the answer
+  subscribing gives today.
+- **Errors**: `429` with `Retry-After` when a budget or one of decision 6's
+  bounds is spent, `502` when the directory failed or answered something
+  unreadable, `404` for a show the directory does not know, `409` when the
+  instance's list is full, `422` for a term or a genre that is not one.
+- The term travels in the query string. The server's traces record the path
+  only, as everywhere, so the server does not log a search. **A reverse proxy
+  in front of it logs what it is set to log**, and an access log that keeps
+  query strings keeps the terms; the privacy guide says so rather than promise
+  for a machine the server does not run.
 
 ## Decision 9 — pictures come through the server
 
@@ -198,6 +250,11 @@ server has just listed and for no other.
 - **Held to what a podcast cover is held to**: https, the public internet,
   the remote artwork fetcher's bounds, and a body that is an image. It follows
   `WAVEFLOW_REMOTE_ARTWORK`: off, a show has no picture.
+- **One family of hosts**: a name under `mzstatic.com`, the directory's image
+  host, with redirects refused. The core keeps any https address a listing
+  names and only resizes that host's; the server fetches that host's and no
+  other, so a listing cannot name a third party for the server to call. A show
+  whose picture is elsewhere has none until it is subscribed.
 - **Kept in memory**, bounded in bytes, the least recently shown leaving
   first, and served with a private cache lifetime so a browser asks once.
   Never written to the artwork store: a show nobody subscribed to leaves
@@ -218,7 +275,10 @@ The Podcasts page gains a **Discover** tab beside the channels:
   button: **Subscribe**, or **Open** for a show already followed;
 - drawn with the virtual list the other long lists use;
 - shown to every account while podcasts are on. What stays managers-only on
-  the page (the feed field, refresh, remove, download) stays where it is.
+  the page (the feed field, refresh, remove, download) stays where it is;
+- **it says what subscribing does**, before and after: the show is added for
+  everybody on this server, and, to an account that is not a manager, that its
+  episodes can be played once an administrator has downloaded them.
 
 ## Decision 11 — what the documentation says
 
@@ -244,15 +304,22 @@ The Podcasts page gains a **Discover** tab beside the channels:
 1. **The core pin**, v2.4.0 to v2.5.0, alone: what else the new tag brings
    into the build is weighed there.
 2. **The server**: the setting, the client and its budget, the memory, the
-   routes, the `directory_id` column, the opened subscription, and the guides.
+   routes, the `directory_id` column and its index, the opened subscription
+   with its bounds, and the guides.
 3. **The web client**: the Discover tab and its strings.
 
 ## What is still open
 
 - **The terms of the iTunes directory** for a server that queries it on behalf
-  of several people have not been read against this use. The desktop makes the
-  same requests for one person.
+  of several people have not been read against this use: the requests
+  themselves, and what showing its pictures asks in return. The desktop makes
+  the same requests for one person. To be read before the server's pull
+  request, not after.
+- **Listening after subscribing.** Decision 6 leaves an account that is not a
+  manager with a show it cannot play until a manager downloads. Whether such
+  an account may download, and under which quota, is not decided here.
 - **The explicit flag** is carried and shown; whether an instance may hide
   explicit shows is not decided.
-- **Twenty subscriptions an hour and six requests a minute per account** are
-  figures chosen here, not measured.
+- **The figures of decisions 5 and 6** — six requests a minute and twenty
+  attempts an hour per account, fifty channels standing, sixty an hour for the
+  instance, two feeds at a time — are chosen here, not measured.
