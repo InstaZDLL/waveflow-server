@@ -147,7 +147,7 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../Cargo.lock;
     outputHashes = {
-      "waveflow-core-2.4.0" = "sha256-7T2JZFpuhwVN8ZkWIg+z6OfiH6jKmlhuN2Mu08i/LkQ=";
+      "waveflow-core-2.5.0" = "sha256-7T2JZFpuhwVN8ZkWIg+z6OfiH6jKmlhuN2Mu08i/LkQ=";
     };
   };
 

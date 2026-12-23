@@ -360,6 +360,15 @@ guide the routes.
   playlists by name, count and length, and the server resolved every track of
   every playlist to answer them. It counts them in one query now; the answer
   is unchanged.
+- **waveflow-core is pinned to its `v2.5.0` tag**, from `v2.4.0`, for the
+  podcast directory it carries (RFC-034, #498); nothing asks it yet. What the
+  server reads of the core is as it was: the scanner, the tag and cover
+  readers, the text decoder, the MusicBrainz client and the matching are
+  unchanged between the two tags, and the DSD reader changed in its comments
+  only. The build gains `symphonia-format-mkv`, which the core registers for
+  the sound of a music video alone and never for a track, and moves `resvg`
+  to 0.51, `rusty_aac` to 2.3.0 and `wavicle` to 0.2.0. The core's LAN
+  listener is behind a feature the server leaves off.
 
 ### Fixed
 
