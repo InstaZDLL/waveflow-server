@@ -48,6 +48,7 @@ mod album_routes;
 mod album_turns;
 mod artist_evidence;
 mod artist_info;
+mod artist_moves;
 mod banners;
 mod image_search;
 mod lastfm;

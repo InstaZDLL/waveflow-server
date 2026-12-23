@@ -30,7 +30,11 @@ ALTER TABLE musicbrainz_album_decision
 -- album is. `named_by_files` says the files carried the artist's identifier,
 -- which is read and never searched for. `looked_up` says the facts are those
 -- of the artist's own record, and not the few a search answers with: only
--- such a row can be accepted without asking MusicBrainz again.
+-- such a row can be accepted without asking MusicBrainz again. `files_id` is
+-- the identifier the artist's row carried when it was compared, as the row had
+-- it: a scan that gives the artist another one leaves a waiting proposal where
+-- it is, and what was proposed for the files as they were is not accepted for
+-- the files as they are.
 CREATE TABLE musicbrainz_artist_decision_rebuilt (
     artist_id TEXT PRIMARY KEY NOT NULL,
     library_id TEXT NOT NULL,
@@ -48,6 +52,7 @@ CREATE TABLE musicbrainz_artist_decision_rebuilt (
     album_evidence INTEGER NOT NULL DEFAULT 0 CHECK (album_evidence >= 0),
     named_by_files INTEGER NOT NULL DEFAULT 0 CHECK (named_by_files IN (0, 1)),
     looked_up INTEGER NOT NULL DEFAULT 0 CHECK (looked_up IN (0, 1)),
+    files_id TEXT,
     compared_at INTEGER NOT NULL,
     decided_by TEXT,
     decided_at INTEGER,

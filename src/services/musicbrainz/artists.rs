@@ -100,7 +100,9 @@ struct Due {
     id: String,
     library_id: String,
     name: String,
-    /// The identifier its files carry.
+    /// The identifier its files carry, as the artist's row has it.
+    files: Option<String>,
+    /// The same, as it is compared and sent.
     tagged: Option<String>,
     /// The artist its matched albums credit, the one most of them do.
     credited: Option<String>,
@@ -198,6 +200,7 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
                 id,
                 library_id,
                 name,
+                files: tagged.clone(),
                 tagged: self::tagged(tagged),
                 credited,
                 compared_at,
@@ -206,17 +209,33 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
         .collect())
 }
 
-/// What MusicBrainz says of one artist: a candidate, or none. An identifier
-/// MusicBrainz does not know, or refuses, is no evidence, and the next kind
-/// is tried.
+/// What MusicBrainz says of an artist: a candidate, and whether the files
+/// named it, or none.
+type Found = Option<(Candidate, bool)>;
+
+/// What MusicBrainz says of one artist, or `None` when the library's consent
+/// went between two requests: the next was not sent, and what the first
+/// answered is nobody's to keep. An identifier MusicBrainz does not
+/// know, or refuses, is no evidence, and the next kind is tried: up to three
+/// requests, and the library's consent is asked for again before each one
+/// after the first, which the caller has just asked for. A consent withdrawn
+/// while an identifier was read sends no name after it. `listed` is when the
+/// artists were listed, as the pass counts leavings.
 async fn ask(
+    services: &DomainServices,
     client: &MusicBrainzClient,
     artist: &Due,
-) -> Result<Option<(Candidate, bool)>, MusicBrainzError> {
+    listed: u64,
+) -> Result<Option<Found>, MusicBrainzError> {
+    let mut sent = false;
     for (known, named_by_files) in [(&artist.tagged, true), (&artist.credited, false)] {
         let Some(mbid) = known else {
             continue;
         };
+        if sent && !services.may_send(artist, listed).await {
+            return Ok(None);
+        }
+        sent = true;
         let record = match client
             .get_artist(mbid)
             .await
@@ -228,11 +247,14 @@ async fn ask(
             Err(error) => return Err(error),
         };
         if let Some(candidate) = record.and_then(|record| Candidate::of_record(&record, 1.0)) {
-            return Ok(Some((candidate, named_by_files)));
+            return Ok(Some(Some((candidate, named_by_files))));
         }
     }
-    let Some(found) = resolve::resolve_artist(client, &artist.name).await? else {
+    if sent && !services.may_send(artist, listed).await {
         return Ok(None);
+    }
+    let Some(found) = resolve::resolve_artist(client, &artist.name).await? else {
+        return Ok(Some(None));
     };
     let candidate = Candidate {
         mbid: found.mbid,
@@ -247,14 +269,16 @@ async fn ask(
         score: found.score.clamp(0.0, 1.0),
         looked_up: false,
     };
-    Ok(is_mbid(&candidate.mbid).then_some((candidate, false)))
+    Ok(Some(is_mbid(&candidate.mbid).then_some((candidate, false))))
 }
 
 /// Writes what was found of an artist: a candidate that waits, or nothing.
+/// `files` is the identifier the artist's row carried when it was asked about.
 pub(super) async fn propose(
     tx: &mut Transaction<'_, Sqlite>,
     artist_id: &str,
     library_id: &str,
+    files: Option<&str>,
     found: Option<&(Candidate, bool)>,
     now: i64,
 ) -> Result<(), sqlx::Error> {
@@ -263,8 +287,8 @@ pub(super) async fn propose(
         "INSERT INTO musicbrainz_artist_decision \
            (artist_id, library_id, state, artist_mbid, name, disambiguation, kind, country, \
             area, begin_date, end_date, genres_json, score, named_by_files, looked_up, \
-            compared_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+            files_id, compared_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (artist_id) DO UPDATE SET state = excluded.state, \
            artist_mbid = excluded.artist_mbid, name = excluded.name, \
            disambiguation = excluded.disambiguation, kind = excluded.kind, \
@@ -272,6 +296,7 @@ pub(super) async fn propose(
            begin_date = excluded.begin_date, end_date = excluded.end_date, \
            genres_json = excluded.genres_json, score = excluded.score, \
            named_by_files = excluded.named_by_files, looked_up = excluded.looked_up, \
+           files_id = excluded.files_id, \
            compared_at = excluded.compared_at, decided_by = NULL, decided_at = NULL, \
            updated_at = excluded.updated_at",
     )
@@ -293,6 +318,7 @@ pub(super) async fn propose(
     .bind(candidate.map(|candidate| candidate.score))
     .bind(found.is_some_and(|(_, named_by_files)| *named_by_files))
     .bind(candidate.is_some_and(|candidate| candidate.looked_up))
+    .bind(files)
     .bind(now)
     .bind(now)
     .execute(&mut **tx)
@@ -400,17 +426,18 @@ impl DomainServices {
             // after it, and comes back before the answer does, is still seen
             // to have left and has nothing of this answer written.
             let left = self.enrichment_engine.leavings();
-            if self
-                .enrichment_engine
-                .left_since(&artist.library_id, listed)
-                || !self.still_enrolled(&artist).await
-            {
+            if !self.may_send(&artist, listed).await {
                 continue;
             }
             passing.get_or_insert_with(|| Passing::begin(&self.enrichment_engine));
             asked_any = true;
-            let found = match ask(client, &artist).await {
-                Ok(found) => found,
+            let found = match ask(self, client, &artist, listed).await {
+                Ok(Some(found)) => found,
+                // Nothing more was sent, and nothing is kept of what came.
+                Ok(None) => {
+                    pass.dropped += 1;
+                    continue;
+                }
                 // The name's own: a query MusicBrainz calls malformed finds
                 // nothing, as an album's does.
                 Err(MusicBrainzError::Refused) => None,
@@ -452,6 +479,15 @@ impl DomainServices {
         asked_any
     }
 
+    /// Whether anything of the artist may be sent: its library has not left
+    /// since the artists were listed, and is enrolled now.
+    async fn may_send(&self, artist: &Due, listed: u64) -> bool {
+        !self
+            .enrichment_engine
+            .left_since(&artist.library_id, listed)
+            && self.still_enrolled(artist).await
+    }
+
     /// Whether the artist is still there under that name, in a library that is
     /// still enrolled, read at the moment its name is about to be sent. A
     /// library deleted since the list was read has left no other trace, and a
@@ -481,7 +517,15 @@ impl DomainServices {
         {
             return Ok(false);
         }
-        propose(&mut tx, &artist.id, &artist.library_id, found, now_ms()).await?;
+        propose(
+            &mut tx,
+            &artist.id,
+            &artist.library_id,
+            artist.files.as_deref(),
+            found,
+            now_ms(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(true)
     }

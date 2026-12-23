@@ -9,9 +9,7 @@
 //! it read. Refusing and taking back ask nothing, and work with the
 //! enrichment off.
 
-use super::artists::{
-    album_evidence, propose, still_there, tagged, ArtistDecisionState, Candidate,
-};
+use super::artists::{album_evidence, propose, still_there, ArtistDecisionState, Candidate};
 use super::review::{detached, ReviewError};
 use super::*;
 use crate::remote::musicbrainz::MusicBrainzError;
@@ -246,17 +244,23 @@ async fn decide(
     Ok(())
 }
 
-/// The identifier an artist's files carry now, as a pass compares it.
-async fn tagged_now(
+/// The identifier an artist's files carry now, as its row has it, and the
+/// one they carried when it was last compared. A scan writes the first and
+/// leaves the decision alone, so the two differ for a proposal made for the
+/// files as they were.
+async fn files_now_and_then(
     tx: &mut Transaction<'_, Sqlite>,
     artist_id: &str,
-) -> Result<Option<String>, sqlx::Error> {
-    let files: Option<Option<String>> =
-        sqlx::query_scalar("SELECT musicbrainz_id FROM artist WHERE id = ?")
-            .bind(artist_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    Ok(tagged(files.flatten()))
+) -> Result<(Option<String>, Option<String>), sqlx::Error> {
+    let files: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT ar.musicbrainz_id, ad.files_id FROM artist ar \
+         LEFT JOIN musicbrainz_artist_decision ad ON ad.artist_id = ar.id \
+         WHERE ar.id = ?",
+    )
+    .bind(artist_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(files.unwrap_or_default())
 }
 
 impl DomainServices {
@@ -309,12 +313,13 @@ impl DomainServices {
     ) -> Result<EnrichmentArtist, ReviewError> {
         let id = artist_id.to_string();
         let left = self.enrichment_engine.leavings();
-        let (before, tagged) = {
+        let (before, files, compared_with) = {
             let mut tx = self.db.pool().begin().await?;
             curated_library(&mut tx, user_id, library_id).await?;
             self.may_ask(&mut tx, library_id).await?;
             let before = artist_in(&mut tx, library_id, &id).await?;
-            (before, tagged_now(&mut tx, &id).await?)
+            let (files, compared_with) = files_now_and_then(&mut tx, &id).await?;
+            (before, files, compared_with)
         };
         let own = before
             .candidate
@@ -329,6 +334,12 @@ impl DomainServices {
             .ok_or(ReviewError::NotWaiting)?;
         // A pass has proposed another since they looked.
         if own != musicbrainz_id {
+            return Err(ReviewError::Moved);
+        }
+        // A scan has given the artist another identifier since: the candidate
+        // was proposed for files that said something else, and is asked about
+        // again before it is accepted.
+        if files != compared_with {
             return Err(ReviewError::Moved);
         }
         let wanted = own.clone();
@@ -369,7 +380,7 @@ impl DomainServices {
         // A scan gave the artist another identifier while MusicBrainz was
         // answering: what was looked at is no longer what the files say, as
         // a pass would find, and the decision is not touched by a scan.
-        if !unmoved || tagged_now(&mut tx, &id).await? != tagged {
+        if !unmoved || files_now_and_then(&mut tx, &id).await?.0 != files {
             return Err(ReviewError::Moved);
         }
         let now = now_ms();
@@ -377,6 +388,7 @@ impl DomainServices {
             &mut tx,
             &id,
             &library_id.to_string(),
+            files.as_deref(),
             Some(&(candidate, before.named_by_files)),
             now,
         )
@@ -409,7 +421,7 @@ impl DomainServices {
                decided_at = ?2, updated_at = ?2 \
              FROM artist ar \
              WHERE ar.id = ad.artist_id AND ad.library_id = ?3 AND ad.state = 'pending' \
-               AND ad.looked_up = 1 AND ",
+               AND ad.looked_up = 1 AND ar.musicbrainz_id IS ad.files_id AND ",
             album_evidence!(),
             " > 0 AND ",
             still_there!(),

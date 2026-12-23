@@ -13,11 +13,11 @@ use waveflow_server::services::{
 pub(super) const RELEASE: u32 = 1;
 pub(super) const NIRVANA: u32 = RELEASE + 900;
 /// Another artist of the same name, which no release here credits.
-const NAMESAKE: u32 = 7_000;
+pub(super) const NAMESAKE: u32 = 7_000;
 
 /// A library holding the album, matched on its own, with MusicBrainz knowing
 /// the artist its release credits.
-async fn held() -> (Shelf, Uuid) {
+pub(super) async fn held() -> (Shelf, Uuid) {
     let shelf = instance_set(|config| {
         config.musicbrainz.enabled = true;
         config.musicbrainz.auto_apply = true;
@@ -39,7 +39,7 @@ async fn held() -> (Shelf, Uuid) {
 
 /// A library holding an album MusicBrainz has no release for, so that nothing
 /// vouches for its artist.
-async fn unvouched() -> (Shelf, Uuid) {
+pub(super) async fn unvouched() -> (Shelf, Uuid) {
     let shelf = instance_set(|config| {
         config.musicbrainz.enabled = true;
         config.musicbrainz.auto_apply = true;
@@ -747,7 +747,7 @@ async fn an_artist_vouched_for_later_is_not_accepted_with_what_a_search_answered
 }
 
 /// A month on: the artists nothing was found for are due again.
-async fn a_month_on(shelf: &Shelf) {
+pub(super) async fn a_month_on(shelf: &Shelf) {
     sqlx::query("UPDATE musicbrainz_artist_decision SET compared_at = compared_at - ?")
         .bind(31_i64 * 24 * 60 * 60 * 1000)
         .execute(shelf.state.db.pool())

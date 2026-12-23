@@ -1970,7 +1970,7 @@ takes.
 | `POST …/enrichment/artists/{artist_id}/reject` | `{"musicbrainz_id": "…"}`, the one that was read: refuses it, and no pass proposes it again |
 | `POST …/enrichment/artists/{artist_id}/undo` | `{"musicbrainz_id": "…"}`, the one it was accepted as: takes the acceptance back, and refuses the artist |
 | `POST …/enrichment/artists/{artist_id}/retry` | forgets the decision and asks for a pass to look again, **202** |
-| `POST …/enrichment/artists/accept-credited` | accepts every pending artist a matched album vouches for and whose record a pass read, asking nothing of MusicBrainz; answers the status after. An artist none of whose tracks is there any longer is left out, as it is of the list and of the counts |
+| `POST …/enrichment/artists/accept-credited` | accepts every pending artist a matched album vouches for and whose record a pass read, asking nothing of MusicBrainz; answers the status after. An artist none of whose tracks is there any longer is left out, as it is of the list and of the counts; so is one whose files have changed identifier since it was compared, which accepting it alone answers `enrichment_moved` for, until it is retried |
 
 The refusals are the albums': `enrichment_off`, `enrichment_not_waiting`,
 `enrichment_moved` when the artist waits with another candidate than the one
