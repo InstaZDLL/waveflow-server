@@ -1364,7 +1364,7 @@ asks for an administrator.
   is a `422`.
 - `GET /api/v2/podcasts/directory/chart` answers the chart of the instance's
   country, and `?genre=` narrows it to one of the status route's genres; any
-  other value is a `422`. The country is the instance's and no parameter names
+  other value, a number or not, is a `422`. The country is the instance's and no parameter names
   another.
 - `GET /api/v2/podcasts/directory/shows/{id}/artwork` answers the show's
   picture, fetched by the server and kept in memory. `404` for a show the
@@ -1401,7 +1401,11 @@ Every `429` carries `Retry-After`. A `409` carries none: only an administrator
 removing a channel makes room. The bounds apply to an account that is not an
 administrator; an administrator is held to the 500 alone. What the server
 already holds is answered without counting: the same search within ten
-minutes, the same chart within six hours. **Subscribing downloads no
+minutes, the same chart within six hours. A chart whose lookup failed is the
+exception: it is kept as long, but reading it again a minute later tries the
+lookup again, which is a question like any other. A question refused for want
+of a slot (`podcast_directory_busy`) is not counted against the account.
+**Subscribing downloads no
 episode**, and downloading stays an administrator's, so a client should say
 that a show an account just followed plays once an administrator has had its
 episodes downloaded.
