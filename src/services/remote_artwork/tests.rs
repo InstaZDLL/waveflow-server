@@ -49,7 +49,15 @@ fn the_request_given_back_is_the_one_named_not_the_last_one_taken() {
     // The one that went out is still counted from its own moment: at 61 s
     // it has not aged out, as it would have had the newer been taken away.
     assert!(!budget.take(account, 61_000));
-    // One whose window is over is given back as nothing.
+}
+
+#[test]
+fn a_request_whose_window_is_over_is_given_back_as_nothing() {
+    let budget = FetchBudget::per_minute(1);
+    let account = Uuid::new_v4();
+    assert!(budget.take(account, 0));
+    // The first has aged out, and this one takes its place.
+    assert!(budget.take(account, 61_000));
     budget.give_back(account, 0);
-    assert!(!budget.take(account, 61_000));
+    assert!(!budget.take(account, 61_500));
 }

@@ -47,10 +47,16 @@ fn bounds(bytes: usize, entries: usize) -> PictureBounds {
 fn a_show_listed_again_without_a_feed_keeps_the_feed_it_had() {
     let mut remembered = Remembered::default();
     let now = Instant::now();
-    remembered.put(&show(7, Some("https://feeds.example/7"), None), now, 10);
+    remembered.put(
+        &show(7, Some("https://feeds.example/7"), None),
+        now,
+        now,
+        10,
+    );
     // A chart lists it next, and a chart names no feed.
     remembered.put(
         &show(7, None, Some("https://is1-ssl.mzstatic.com/7.jpg")),
+        now,
         now,
         10,
     );
@@ -79,10 +85,10 @@ fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
         Some("https://feeds.example/new"),
         Some("https://is1-ssl.mzstatic.com/new.jpg"),
     );
-    remembered.put(&old, earlier, 10);
-    remembered.put(&new, later, 10);
+    remembered.put(&old, earlier, earlier, 10);
+    remembered.put(&new, later, later, 10);
     // The chart that said the old feed is still kept, and is read again.
-    remembered.put(&old, earlier, 10);
+    remembered.put(&old, earlier, earlier, 10);
     assert_eq!(
         remembered.feed(7).as_deref(),
         Some("https://feeds.example/new")
@@ -91,8 +97,21 @@ fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
         remembered.picture(7).as_deref(),
         Some("https://is1-ssl.mzstatic.com/new.jpg")
     );
+    // A chart's lookup, later still, gives its feed; its picture is the
+    // one the chart named before either, and takes nothing back.
+    let latest = later + Duration::from_secs(60);
+    remembered.put(&old, latest, earlier, 10);
+    assert_eq!(
+        remembered.feed(7).as_deref(),
+        Some("https://feeds.example/old")
+    );
+    assert_eq!(
+        remembered.picture(7).as_deref(),
+        Some("https://is1-ssl.mzstatic.com/new.jpg")
+    );
+    remembered.put(&new, latest, latest, 10);
     // An answer as late as the one held does replace it.
-    remembered.put(&old, later, 10);
+    remembered.put(&old, latest, latest, 10);
     assert_eq!(
         remembered.feed(7).as_deref(),
         Some("https://feeds.example/old")
@@ -103,11 +122,11 @@ fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
 fn the_least_recently_listed_show_leaves_first() {
     let mut remembered = Remembered::default();
     let now = Instant::now();
-    remembered.put(&show(1, Some("https://feeds.example/1"), None), now, 2);
-    remembered.put(&show(2, Some("https://feeds.example/2"), None), now, 2);
+    remembered.put(&show(1, Some("https://feeds.example/1"), None), now, now, 2);
+    remembered.put(&show(2, Some("https://feeds.example/2"), None), now, now, 2);
     // 1 is listed again, so 2 is now the oldest.
-    remembered.put(&show(1, None, None), now, 2);
-    remembered.put(&show(3, Some("https://feeds.example/3"), None), now, 2);
+    remembered.put(&show(1, None, None), now, now, 2);
+    remembered.put(&show(3, Some("https://feeds.example/3"), None), now, now, 2);
     assert!(remembered.feed(1).is_some());
     assert!(remembered.feed(2).is_none());
     assert!(remembered.feed(3).is_some());

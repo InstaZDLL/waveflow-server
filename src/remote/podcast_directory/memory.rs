@@ -85,13 +85,21 @@ fn newer(held: &mut Option<(Instant, String)>, said: Option<&String>, learned: I
 }
 
 impl Remembered {
-    /// Remembers `show` as the directory described it at `learned`.
+    /// Remembers `show`: its feed as the directory said it at `learned`, its
+    /// picture as it did at `drawn`. The two differ for a chart, whose
+    /// pictures are the chart's own and whose feeds a later lookup gave.
     ///
     /// An answer kept for hours is read again long after it was given, and a
     /// show's feed can move meanwhile: what a later answer said is never
     /// replaced by what an earlier one did, or a subscription would store
     /// the feed the show has left.
-    pub(super) fn put(&mut self, show: &DirectoryShow, learned: Instant, most: usize) {
+    pub(super) fn put(
+        &mut self,
+        show: &DirectoryShow,
+        learned: Instant,
+        drawn: Instant,
+        most: usize,
+    ) {
         self.tick += 1;
         let tick = self.tick;
         if !self.shows.contains_key(&show.id) && self.shows.len() >= most.max(1) {
@@ -112,7 +120,7 @@ impl Remembered {
         entry.tick = tick;
         // A chart names no feed: it must not forget the one a search gave.
         newer(&mut entry.feed, show.feed_url.as_ref(), learned);
-        newer(&mut entry.picture, show.artwork_url.as_ref(), learned);
+        newer(&mut entry.picture, show.artwork_url.as_ref(), drawn);
     }
 
     pub(super) fn feed(&self, id: u64) -> Option<String> {

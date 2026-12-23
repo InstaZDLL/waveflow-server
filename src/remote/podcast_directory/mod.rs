@@ -130,6 +130,9 @@ pub struct Listing {
     /// When the directory said it: what a show is remembered by is never
     /// taken from an answer older than the one that last described it.
     learned: Instant,
+    /// The same for its pictures, which a chart names itself, before the
+    /// lookup that gives its feeds.
+    drawn: Instant,
 }
 
 /// Whether pictures are fetched, and under which rules: the remote artwork
@@ -331,7 +334,8 @@ impl PodcastDirectory {
         let shows = parse_search(&bytes).map_err(|_| DirectoryError::Unreached)?;
         let show = shows.into_iter().find(|show| show.id == id);
         if let Some(show) = &show {
-            engine.remember(std::slice::from_ref(show), Instant::now());
+            let now = Instant::now();
+            engine.remember(std::slice::from_ref(show), now, now);
         }
         Ok(show)
     }
@@ -421,7 +425,12 @@ impl Engine {
     fn remember_listing(&self, listing: &Listing) {
         let mut remembered = lock(&self.shows);
         for listed in &listing.shows {
-            remembered.put(&listed.show, listing.learned, self.limits.shows_remembered);
+            remembered.put(
+                &listed.show,
+                listing.learned,
+                listing.drawn,
+                self.limits.shows_remembered,
+            );
         }
     }
 
@@ -461,9 +470,10 @@ impl Engine {
         let bytes = self.ask(search_url(term, &self.country)).await?;
         let shows = parse_search(&bytes).map_err(|_| unreadable("search"))?;
         let learned = Instant::now();
-        self.remember(&shows, learned);
+        self.remember(&shows, learned, learned);
         let listing = Arc::new(Listing {
             learned,
+            drawn: learned,
             shows: shows
                 .into_iter()
                 .map(|show| Listed {
@@ -569,13 +579,14 @@ impl Engine {
             })
             .collect();
         let shows: Vec<DirectoryShow> = listed.iter().map(|listed| listed.show.clone()).collect();
-        // What a lookup added was said now; a chart alone was said when it
-        // was fetched.
+        // The feeds a lookup gave were said now; the pictures are the
+        // chart's, said when it was fetched.
         let learned = if complete { Instant::now() } else { stored };
-        self.remember(&shows, learned);
+        self.remember(&shows, learned, stored);
         let listing = Arc::new(Listing {
             shows: listed,
             learned,
+            drawn: stored,
         });
         lock(&self.charts).insert(
             key,
@@ -627,10 +638,10 @@ impl Engine {
     /// Remembers each show's feed and picture, apart from the answer that
     /// listed it: a list still on screen after its search left the memory
     /// keeps its pictures, and subscribing from it costs no lookup.
-    fn remember(&self, shows: &[DirectoryShow], learned: Instant) {
+    fn remember(&self, shows: &[DirectoryShow], learned: Instant, drawn: Instant) {
         let mut remembered = lock(&self.shows);
         for show in shows {
-            remembered.put(show, learned, self.limits.shows_remembered);
+            remembered.put(show, learned, drawn, self.limits.shows_remembered);
         }
     }
 
@@ -654,22 +665,26 @@ impl Engine {
         if let Some(kept) = lock(&self.kept_pictures).get(id, named.as_deref(), absence) {
             return kept.ok_or(PictureError::Missing);
         }
-        let source = named.ok_or(PictureError::Missing)?;
-        let named = source.as_str();
         // Judged on the address the listing named, before any test listener
-        // takes its place.
-        let named = url::Url::parse(named).map_err(|_| PictureError::Missing)?;
-        if named.scheme() != "https" || !on_image_host(named.as_str()) {
+        // takes its place, and before a permit is waited for.
+        if !named.as_deref().is_some_and(on_image_host) {
             return Err(PictureError::Missing);
         }
         let _permit = tokio::time::timeout(self.limits.slot_wait, self.picture_permits.acquire())
             .await
             .map_err(|_| PictureError::Busy)?
             .map_err(|_| PictureError::Busy)?;
-        // Another request may have fetched it while this one waited.
-        if let Some(kept) = lock(&self.kept_pictures).get(id, Some(&source), absence) {
+        // Read again: while this one waited, another request may have
+        // fetched it, and a listing may have named the show another picture,
+        // which is then the one to fetch and the one to judge.
+        let source = lock(&self.shows).picture(id).or(named);
+        if let Some(kept) = lock(&self.kept_pictures).get(id, source.as_deref(), absence) {
             return kept.ok_or(PictureError::Missing);
         }
+        let source = source
+            .filter(|source| on_image_host(source))
+            .ok_or(PictureError::Missing)?;
+        let named = url::Url::parse(&source).map_err(|_| PictureError::Missing)?;
         let target = match &self.host {
             None => named,
             Some(host) => moved_to(host, &named).ok_or(PictureError::Missing)?,
