@@ -5,10 +5,7 @@ import { call } from "./client";
 import type { EnrichmentAct, EnrichmentStatus } from "./enrichment";
 
 export type EnrichmentArtistState =
-  | "pending"
-  | "accepted"
-  | "rejected"
-  | "no_match";
+  "pending" | "accepted" | "rejected" | "no_match";
 
 /** In the order a manager reads them: what waits first. */
 export const ENRICHMENT_ARTIST_STATES: EnrichmentArtistState[] = [

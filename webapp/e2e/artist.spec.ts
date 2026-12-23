@@ -600,7 +600,6 @@ for (const { theme, banner, portrait } of [
       if (!(await button.isVisible())) continue;
       expect(
         await lowestContrast(page, button, true),
-        // biome-ignore lint/performance/useDomNodeTextContent: a Playwright locator, not a DOM node.
         `the button “${await button.innerText()}”`,
       ).toBeGreaterThanOrEqual(4.5);
     }
@@ -618,7 +617,6 @@ for (const { theme, banner, portrait } of [
     for (const entry of await menu.getByRole("menuitem").all()) {
       expect(
         await lowestContrast(page, entry.locator("span")),
-        // biome-ignore lint/performance/useDomNodeTextContent: a Playwright locator, not a DOM node.
         `the menu entry “${await entry.innerText()}”`,
       ).toBeGreaterThanOrEqual(4.5);
     }
