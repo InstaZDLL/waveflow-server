@@ -1398,8 +1398,11 @@ What a route refuses with says whether waiting helps:
 | `502` | `podcast_directory_unreached` | The directory did not answer, or answered something unreadable |
 
 Every `429` carries `Retry-After`. A `409` carries none: only an administrator
-removing a channel makes room. The bounds apply to an account that is not an
-administrator; an administrator is held to the 500 alone. What the server
+removing a channel makes room. The bounds on subscribing apply to an account
+that is not an administrator: an administrator's subscription is held to the
+500 alone, and waits for no feed slot. The bounds on asking apply to every
+account, administrators included: the instance's fifteen requests, the
+account's six questions, the pictures fetched at once. What the server
 already holds is answered without counting: the same search within ten
 minutes, the same chart within six hours. A chart whose lookup failed is the
 exception: it is kept as long, but reading it again a minute later tries the

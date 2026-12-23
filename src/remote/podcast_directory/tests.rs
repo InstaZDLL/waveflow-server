@@ -33,13 +33,25 @@ async fn a_slot_past_the_budget_waits_for_the_window_and_gives_up_past_its_wait(
     assert!(before.elapsed() >= Duration::from_millis(100));
 }
 
+const SOURCE: &str = "https://is1-ssl.mzstatic.com/image/thumb/a/300x300bb.jpg";
+
+fn bounds(bytes: usize, entries: usize) -> PictureBounds {
+    PictureBounds {
+        absence: Duration::from_secs(60),
+        bytes,
+        entries,
+    }
+}
+
 #[test]
 fn a_show_listed_again_without_a_feed_keeps_the_feed_it_had() {
     let mut remembered = Remembered::default();
-    remembered.put(&show(7, Some("https://feeds.example/7"), None), 10);
+    let now = Instant::now();
+    remembered.put(&show(7, Some("https://feeds.example/7"), None), now, 10);
     // A chart lists it next, and a chart names no feed.
     remembered.put(
         &show(7, None, Some("https://is1-ssl.mzstatic.com/7.jpg")),
+        now,
         10,
     );
     assert_eq!(
@@ -53,13 +65,49 @@ fn a_show_listed_again_without_a_feed_keeps_the_feed_it_had() {
 }
 
 #[test]
+fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
+    let mut remembered = Remembered::default();
+    let earlier = Instant::now();
+    let later = earlier + Duration::from_secs(60);
+    let old = show(
+        7,
+        Some("https://feeds.example/old"),
+        Some("https://is1-ssl.mzstatic.com/old.jpg"),
+    );
+    let new = show(
+        7,
+        Some("https://feeds.example/new"),
+        Some("https://is1-ssl.mzstatic.com/new.jpg"),
+    );
+    remembered.put(&old, earlier, 10);
+    remembered.put(&new, later, 10);
+    // The chart that said the old feed is still kept, and is read again.
+    remembered.put(&old, earlier, 10);
+    assert_eq!(
+        remembered.feed(7).as_deref(),
+        Some("https://feeds.example/new")
+    );
+    assert_eq!(
+        remembered.picture(7).as_deref(),
+        Some("https://is1-ssl.mzstatic.com/new.jpg")
+    );
+    // An answer as late as the one held does replace it.
+    remembered.put(&old, later, 10);
+    assert_eq!(
+        remembered.feed(7).as_deref(),
+        Some("https://feeds.example/old")
+    );
+}
+
+#[test]
 fn the_least_recently_listed_show_leaves_first() {
     let mut remembered = Remembered::default();
-    remembered.put(&show(1, Some("https://feeds.example/1"), None), 2);
-    remembered.put(&show(2, Some("https://feeds.example/2"), None), 2);
+    let now = Instant::now();
+    remembered.put(&show(1, Some("https://feeds.example/1"), None), now, 2);
+    remembered.put(&show(2, Some("https://feeds.example/2"), None), now, 2);
     // 1 is listed again, so 2 is now the oldest.
-    remembered.put(&show(1, None, None), 2);
-    remembered.put(&show(3, Some("https://feeds.example/3"), None), 2);
+    remembered.put(&show(1, None, None), now, 2);
+    remembered.put(&show(3, Some("https://feeds.example/3"), None), now, 2);
     assert!(remembered.feed(1).is_some());
     assert!(remembered.feed(2).is_none());
     assert!(remembered.feed(3).is_some());
@@ -68,27 +116,97 @@ fn the_least_recently_listed_show_leaves_first() {
 #[test]
 fn pictures_leave_by_weight_and_the_one_just_shown_stays() {
     let mut pictures = Pictures::default();
-    pictures.put(1, picture(40), 100);
-    pictures.put(2, picture(40), 100);
+    let absence = Duration::from_secs(60);
+    pictures.put(1, SOURCE, picture(40), bounds(100, 10));
+    pictures.put(2, SOURCE, picture(40), bounds(100, 10));
     // 1 is shown again; 3 does not fit beside both.
-    assert!(pictures.get(1, Duration::from_secs(60)).is_some());
-    pictures.put(3, picture(40), 100);
-    assert!(pictures.get(1, Duration::from_secs(60)).is_some());
-    assert!(pictures.get(2, Duration::from_secs(60)).is_none());
-    assert!(pictures.get(3, Duration::from_secs(60)).is_some());
+    assert!(pictures.get(1, None, absence).is_some());
+    pictures.put(3, SOURCE, picture(40), bounds(100, 10));
+    assert!(pictures.get(1, None, absence).is_some());
+    assert!(pictures.get(2, None, absence).is_none());
+    assert!(pictures.get(3, None, absence).is_some());
     assert_eq!(pictures.bytes, 80);
 }
 
 #[test]
 fn an_absent_picture_is_remembered_absent_only_for_a_while() {
     let mut pictures = Pictures::default();
-    pictures.put(1, None, 100);
+    pictures.put(1, SOURCE, None, bounds(100, 10));
     assert!(matches!(
-        pictures.get(1, Duration::from_secs(60)),
+        pictures.get(1, None, Duration::from_secs(60)),
         Some(None)
     ));
     // Its while is over: nothing is held, so it is fetched again.
-    assert!(pictures.get(1, Duration::ZERO).is_none());
+    assert!(pictures.get(1, None, Duration::ZERO).is_none());
+}
+
+#[test]
+fn absences_nobody_asks_for_again_leave_when_another_picture_is_kept() {
+    let mut pictures = Pictures::default();
+    let expired = PictureBounds {
+        absence: Duration::ZERO,
+        ..bounds(100, 10)
+    };
+    for id in 1..=5 {
+        pictures.put(id, SOURCE, None, bounds(100, 10));
+    }
+    assert_eq!(pictures.len(), 5);
+    // None of the five is asked for again; their while is over.
+    pictures.put(6, SOURCE, picture(10), expired);
+    assert_eq!(pictures.len(), 1);
+    assert!(pictures.get(6, None, Duration::from_secs(60)).is_some());
+}
+
+#[test]
+fn absences_still_in_their_while_are_bounded_in_number() {
+    let mut pictures = Pictures::default();
+    for id in 1..=8 {
+        pictures.put(id, SOURCE, None, bounds(100, 3));
+    }
+    assert_eq!(pictures.len(), 3);
+    // The last three, the oldest having left first.
+    assert!(pictures.get(5, None, Duration::from_secs(60)).is_none());
+    assert!(pictures.get(6, None, Duration::from_secs(60)).is_some());
+    assert!(pictures.get(8, None, Duration::from_secs(60)).is_some());
+}
+
+#[test]
+fn a_fetch_that_failed_last_leaves_the_picture_another_brought() {
+    let mut pictures = Pictures::default();
+    pictures.put(1, SOURCE, picture(40), bounds(100, 10));
+    // A second fetch of the same picture ends after it, having failed.
+    let held = pictures.put(1, SOURCE, None, bounds(100, 10));
+    assert!(held.is_some());
+    assert!(matches!(
+        pictures.get(1, Some(SOURCE), Duration::from_secs(60)),
+        Some(Some(_))
+    ));
+    assert_eq!(pictures.bytes, 40);
+    // A failure for another address is the show's picture now.
+    let held = pictures.put(
+        1,
+        "https://is1-ssl.mzstatic.com/b.jpg",
+        None,
+        bounds(100, 10),
+    );
+    assert!(held.is_none());
+    assert_eq!(pictures.bytes, 0);
+}
+
+#[test]
+fn a_picture_fetched_from_an_address_the_show_left_is_not_served() {
+    let mut pictures = Pictures::default();
+    let absence = Duration::from_secs(60);
+    pictures.put(1, SOURCE, picture(40), bounds(100, 10));
+    // The show is no longer remembered: what is held is served.
+    assert!(pictures.get(1, None, absence).is_some());
+    assert!(pictures.get(1, Some(SOURCE), absence).is_some());
+    // A later listing names another cover.
+    assert!(pictures
+        .get(1, Some("https://is1-ssl.mzstatic.com/b.jpg"), absence)
+        .is_none());
+    assert_eq!(pictures.bytes, 0);
+    assert_eq!(pictures.len(), 0);
 }
 
 #[test]

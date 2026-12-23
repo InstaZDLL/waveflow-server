@@ -87,11 +87,19 @@ impl FetchBudget {
         true
     }
 
-    /// Gives back the request `account` last took: it was refused further on
-    /// before anybody was contacted, so it is not one to count.
-    pub(super) fn give_back(&self, account: Uuid) {
+    /// Gives back the request `account` took at `at`: it was refused further
+    /// on before anybody was contacted, so it is not one to count.
+    ///
+    /// The one taken at `at`, not the last one taken: of two requests of one
+    /// account that overlap, the older may be the one refused, and taking
+    /// the newer away would leave the request that did go out counted from
+    /// the older's moment, and the window open again too soon. One whose
+    /// window is over has left already, and nothing is taken away for it.
+    pub(super) fn give_back(&self, account: Uuid, at: i64) {
         if let Some(mut spent) = self.spent.get_mut(&account) {
-            spent.pop_back();
+            if let Some(index) = spent.iter().position(|taken| *taken == at) {
+                spent.remove(index);
+            }
         }
     }
 }

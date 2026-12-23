@@ -150,6 +150,9 @@ any other bad setting does.
   feed address and the address of its picture, for at most 2,000 shows, the
   least recently listed leaving first. A list still on screen after its search
   left the memory keeps its pictures, and subscribing from it costs no lookup.
+  Each is remembered as of the moment the directory said it: a chart kept six
+  hours and read again does not put back the feed a show had before a later
+  answer named another.
 - **Whether a show is followed is never kept.** `channel_id` is read from the
   database for each answer, so a listing from memory does not go on saying
   *Subscribe* for a show somebody followed since.
@@ -300,6 +303,11 @@ server has just listed and for no other.
   whose picture is elsewhere has none until it is subscribed.
 - **Kept in memory**, at most 1 MiB a picture and 32 MiB together, the least
   recently shown leaving first, and served with a private cache lifetime so a browser asks once.
+  A picture that could not be fetched is kept as its absence for a minute;
+  pictures and absences together number at most 2,000, and an absence whose
+  minute is over leaves when another picture is kept. A picture is kept with
+  the address it came from: once a later listing names another for the show,
+  it is fetched again.
   Never written to the artwork store: a show nobody subscribed to leaves
   nothing behind.
 - **Four at a time**, on a budget apart from decision 5's, since the image

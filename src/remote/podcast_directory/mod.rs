@@ -71,7 +71,8 @@ pub struct Limits {
     pub failure_ttl: Duration,
     /// How many searches are kept, the oldest leaving first.
     pub searches_kept: usize,
-    /// How many shows are remembered apart from the answers that listed them.
+    /// How many shows are remembered apart from the answers that listed
+    /// them; and how many pictures are held, absences included.
     pub shows_remembered: usize,
     /// How many pictures are fetched at once.
     pub pictures_at_once: usize,
@@ -123,9 +124,12 @@ pub struct Listed {
 }
 
 /// A search's or a chart's shows, in the directory's order.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Listing {
     pub shows: Vec<Listed>,
+    /// When the directory said it: what a show is remembered by is never
+    /// taken from an answer older than the one that last described it.
+    learned: Instant,
 }
 
 /// Whether pictures are fetched, and under which rules: the remote artwork
@@ -327,7 +331,7 @@ impl PodcastDirectory {
         let shows = parse_search(&bytes).map_err(|_| DirectoryError::Unreached)?;
         let show = shows.into_iter().find(|show| show.id == id);
         if let Some(show) = &show {
-            engine.remember(std::slice::from_ref(show));
+            engine.remember(std::slice::from_ref(show), Instant::now());
         }
         Ok(show)
     }
@@ -411,11 +415,13 @@ impl Engine {
 
     /// Keeps the shows of a listing answered from memory remembered for as
     /// long as it is answered: a chart is kept six hours, and its shows must
-    /// not leave the record while it is still being read.
+    /// not leave the record while it is still being read. They are
+    /// remembered as of the moment the listing was given, so reading an old
+    /// one again takes nothing from what a later answer said.
     fn remember_listing(&self, listing: &Listing) {
         let mut remembered = lock(&self.shows);
         for listed in &listing.shows {
-            remembered.put(&listed.show, self.limits.shows_remembered);
+            remembered.put(&listed.show, listing.learned, self.limits.shows_remembered);
         }
     }
 
@@ -454,8 +460,10 @@ impl Engine {
         }
         let bytes = self.ask(search_url(term, &self.country)).await?;
         let shows = parse_search(&bytes).map_err(|_| unreadable("search"))?;
-        self.remember(&shows);
+        let learned = Instant::now();
+        self.remember(&shows, learned);
         let listing = Arc::new(Listing {
+            learned,
             shows: shows
                 .into_iter()
                 .map(|show| Listed {
@@ -561,8 +569,14 @@ impl Engine {
             })
             .collect();
         let shows: Vec<DirectoryShow> = listed.iter().map(|listed| listed.show.clone()).collect();
-        self.remember(&shows);
-        let listing = Arc::new(Listing { shows: listed });
+        // What a lookup added was said now; a chart alone was said when it
+        // was fetched.
+        let learned = if complete { Instant::now() } else { stored };
+        self.remember(&shows, learned);
+        let listing = Arc::new(Listing {
+            shows: listed,
+            learned,
+        });
         lock(&self.charts).insert(
             key,
             Chart {
@@ -613,10 +627,18 @@ impl Engine {
     /// Remembers each show's feed and picture, apart from the answer that
     /// listed it: a list still on screen after its search left the memory
     /// keeps its pictures, and subscribing from it costs no lookup.
-    fn remember(&self, shows: &[DirectoryShow]) {
+    fn remember(&self, shows: &[DirectoryShow], learned: Instant) {
         let mut remembered = lock(&self.shows);
         for show in shows {
-            remembered.put(show, self.limits.shows_remembered);
+            remembered.put(show, learned, self.limits.shows_remembered);
+        }
+    }
+
+    fn picture_bounds(&self) -> PictureBounds {
+        PictureBounds {
+            absence: self.limits.failure_ttl,
+            bytes: self.limits.pictures_bytes,
+            entries: self.limits.shows_remembered,
         }
     }
 
@@ -625,14 +647,18 @@ impl Engine {
             return Err(PictureError::Missing);
         }
         // The picture first: one already held is served whether or not the
-        // show that named it is still remembered.
-        if let Some(kept) = lock(&self.kept_pictures).get(id, self.limits.failure_ttl) {
+        // show that named it is still remembered, unless the show now names
+        // another.
+        let named = lock(&self.shows).picture(id);
+        let absence = self.limits.failure_ttl;
+        if let Some(kept) = lock(&self.kept_pictures).get(id, named.as_deref(), absence) {
             return kept.ok_or(PictureError::Missing);
         }
-        let named = lock(&self.shows).picture(id).ok_or(PictureError::Missing)?;
+        let source = named.ok_or(PictureError::Missing)?;
+        let named = source.as_str();
         // Judged on the address the listing named, before any test listener
         // takes its place.
-        let named = url::Url::parse(&named).map_err(|_| PictureError::Missing)?;
+        let named = url::Url::parse(named).map_err(|_| PictureError::Missing)?;
         if named.scheme() != "https" || !on_image_host(named.as_str()) {
             return Err(PictureError::Missing);
         }
@@ -641,7 +667,7 @@ impl Engine {
             .map_err(|_| PictureError::Busy)?
             .map_err(|_| PictureError::Busy)?;
         // Another request may have fetched it while this one waited.
-        if let Some(kept) = lock(&self.kept_pictures).get(id, self.limits.failure_ttl) {
+        if let Some(kept) = lock(&self.kept_pictures).get(id, Some(&source), absence) {
             return kept.ok_or(PictureError::Missing);
         }
         let target = match &self.host {
@@ -674,8 +700,11 @@ impl Engine {
                 None
             }
         };
-        lock(&self.kept_pictures).put(id, picture.clone(), self.limits.pictures_bytes);
-        picture.ok_or(PictureError::Missing)
+        // What is held afterwards, which a fetch that failed beside one that
+        // did not leaves as it was.
+        lock(&self.kept_pictures)
+            .put(id, &source, picture, self.picture_bounds())
+            .ok_or(PictureError::Missing)
     }
 }
 
@@ -720,7 +749,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 mod memory;
-use memory::{Pictures, Remembered, Slots};
+use memory::{PictureBounds, Pictures, Remembered, Slots};
 
 #[cfg(test)]
 mod tests;

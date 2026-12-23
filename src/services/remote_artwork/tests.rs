@@ -33,6 +33,23 @@ fn a_request_given_back_is_not_counted() {
     let account = Uuid::new_v4();
     assert!(budget.take(account, 0));
     assert!(!budget.take(account, 1));
-    budget.give_back(account);
+    budget.give_back(account, 0);
     assert!(budget.take(account, 2));
+}
+
+#[test]
+fn the_request_given_back_is_the_one_named_not_the_last_one_taken() {
+    let budget = FetchBudget::per_minute(2);
+    let account = Uuid::new_v4();
+    // Two overlap; the older is refused further on, the newer went out.
+    assert!(budget.take(account, 0));
+    assert!(budget.take(account, 30_000));
+    budget.give_back(account, 0);
+    assert!(budget.take(account, 40_000));
+    // The one that went out is still counted from its own moment: at 61 s
+    // it has not aged out, as it would have had the newer been taken away.
+    assert!(!budget.take(account, 61_000));
+    // One whose window is over is given back as nothing.
+    budget.give_back(account, 0);
+    assert!(!budget.take(account, 61_000));
 }

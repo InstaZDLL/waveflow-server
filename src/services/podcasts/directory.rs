@@ -56,9 +56,11 @@ pub(super) const FEEDS_AT_ONCE: usize = 2;
 const FEED_SLOT_WAIT: Duration = Duration::from_secs(5);
 
 /// What a directory route may wait for beyond an ordinary request, the feed's
-/// own timeout apart: a slot, the lookup, and a feed slot. A chart's two
-/// waits and two requests fit under an ordinary request with it.
-pub const DIRECTORY_ROUTE_BUDGET: Duration = Duration::from_secs(5 + 10 + 5);
+/// own timeout apart: a chart's two requests, each after its wait for a slot.
+/// A subscription's slot, lookup and feed slot are shorter than that. It
+/// leans on no other setting: an ordinary request and a feed may each be
+/// given a second, and a chart whose lookup fails must still be answered.
+pub const DIRECTORY_ROUTE_BUDGET: Duration = Duration::from_secs(5 + 10 + 5 + 10);
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 
@@ -230,25 +232,28 @@ impl DomainServices {
         Ok(account.role == AccountRole::Admin)
     }
 
-    /// Counts one question to the directory against `user_id`'s minute.
-    fn spend_podcast_directory_ask(&self, user_id: Uuid) -> Result<(), DirectoryFailure> {
-        if self.podcasts.directory_asks.take(user_id, now_ms()) {
-            Ok(())
+    /// Counts one question to the directory against `user_id`'s minute, and
+    /// answers the moment it was counted at, which is what gives it back.
+    fn spend_podcast_directory_ask(&self, user_id: Uuid) -> Result<i64, DirectoryFailure> {
+        let at = now_ms();
+        if self.podcasts.directory_asks.take(user_id, at) {
+            Ok(at)
         } else {
             Err(DirectoryFailure::Rate(DirectoryRate::AccountAsks))
         }
     }
 
-    /// The answer to a question `user_id` was just counted for. One refused
-    /// for want of a slot contacted nobody, so it is given back: an account's
-    /// minute counts what reached the directory.
+    /// The answer to the question `user_id` was counted for at `at`. One
+    /// refused for want of a slot contacted nobody, so it is given back: an
+    /// account's minute counts what reached the directory.
     fn asked<T>(
         &self,
         user_id: Uuid,
+        at: i64,
         answer: Result<T, DirectoryError>,
     ) -> Result<T, DirectoryError> {
         if matches!(answer, Err(DirectoryError::Busy)) {
-            self.podcasts.directory_asks.give_back(user_id);
+            self.podcasts.directory_asks.give_back(user_id, at);
         }
         answer
     }
@@ -265,8 +270,8 @@ impl DomainServices {
         let listing = match directory.kept_search(&term) {
             Some(kept) => kept?,
             None => {
-                self.spend_podcast_directory_ask(user_id)?;
-                self.asked(user_id, directory.search(&term).await)?
+                let at = self.spend_podcast_directory_ask(user_id)?;
+                self.asked(user_id, at, directory.search(&term).await)?
             }
         };
         self.directory_list(&directory, &listing).await
@@ -293,8 +298,8 @@ impl DomainServices {
         let listing = match directory.kept_chart(genre) {
             Some(kept) => kept?,
             None => {
-                self.spend_podcast_directory_ask(user_id)?;
-                self.asked(user_id, directory.chart(genre).await)?
+                let at = self.spend_podcast_directory_ask(user_id)?;
+                self.asked(user_id, at, directory.chart(genre).await)?
             }
         };
         self.directory_list(&directory, &listing).await
@@ -408,22 +413,24 @@ impl DomainServices {
             return Ok((self.podcast_channel(user_id, channel).await?, false));
         }
         let directory = self.podcast_directory();
-        let mut attempted = false;
+        let mut attempted = None;
         let feed = match directory.remembered_feed(show_id) {
             Some(feed) => feed,
             None => {
-                self.spend_podcast_directory_ask(user_id)?;
+                let asked_at = self.spend_podcast_directory_ask(user_id)?;
                 if let Err(refusal) = self.spend_directory_attempt(user_id, manager, &mut attempted)
                 {
-                    self.podcasts.directory_asks.give_back(user_id);
+                    self.podcasts.directory_asks.give_back(user_id, asked_at);
                     return Err(refusal);
                 }
                 let looked_up = directory.look_up(show_id).await;
-                if matches!(looked_up, Err(DirectoryError::Busy)) && attempted {
+                if matches!(looked_up, Err(DirectoryError::Busy)) {
                     // No slot: nobody was contacted, so neither is counted.
-                    self.podcasts.directory_attempts.give_back(user_id);
+                    if let Some(at) = attempted.take() {
+                        self.podcasts.directory_attempts.give_back(user_id, at);
+                    }
                 }
-                self.asked(user_id, looked_up)?
+                self.asked(user_id, asked_at, looked_up)?
                     .and_then(|show| show.feed_url)
                     .ok_or(ServiceError::NotFound)?
             }
@@ -442,9 +449,25 @@ impl DomainServices {
         // Asked before the feed is fetched as well as under the gate below,
         // so a full list contacts nobody; the answer that counts is the one
         // the insert is made under.
-        {
+        let room = {
             let mut connection = self.db.pool().acquire().await?;
-            directory_room(&mut connection, user_id, manager, now_ms()).await?;
+            directory_room(&mut connection, user_id, manager, now_ms()).await
+        };
+        if let Err(refusal) = room {
+            // The channel that filled the list may be this very show's,
+            // stored by a request that ran beside this one since the two
+            // looks above: it is answered, as it would have been a moment
+            // later, and never refused for the room it took itself.
+            if let Some(channel) = self.channel_of_show(stored_show).await? {
+                return Ok((self.podcast_channel(user_id, channel).await?, false));
+            }
+            if let Some(channel) = self
+                .adopt_channel_of_feed(url.as_str(), stored_show)
+                .await?
+            {
+                return Ok((self.podcast_channel(user_id, channel).await?, false));
+            }
+            return Err(refusal);
         }
         // The slot first, the attempt after: a subscription told to come back
         // in five seconds for want of a slot contacted nobody, and must not
@@ -531,20 +554,22 @@ impl DomainServices {
 
     /// Counts this subscription against the account's hour, once, the first
     /// time the server is about to contact anybody for it. A manager's is not
-    /// counted.
+    /// counted. `attempted` holds the moment it was counted at, which is what
+    /// gives it back.
     fn spend_directory_attempt(
         &self,
         user_id: Uuid,
         manager: bool,
-        attempted: &mut bool,
+        attempted: &mut Option<i64>,
     ) -> Result<(), DirectoryFailure> {
-        if manager || *attempted {
+        if manager || attempted.is_some() {
             return Ok(());
         }
-        if !self.podcasts.directory_attempts.take(user_id, now_ms()) {
+        let at = now_ms();
+        if !self.podcasts.directory_attempts.take(user_id, at) {
             return Err(DirectoryFailure::Rate(DirectoryRate::Attempts));
         }
-        *attempted = true;
+        *attempted = Some(at);
         Ok(())
     }
 

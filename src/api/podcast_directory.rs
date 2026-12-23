@@ -248,8 +248,9 @@ impl IntoResponse for DirectoryRejection {
 }
 
 /// The directory routes that ask another host and may wait on it past an
-/// ordinary request: `ordinary`, plus what a subscription waits for at most —
-/// a slot, the lookup, a feed slot (`directory_budget`) and the feed's own
+/// ordinary request: `ordinary`, plus what a chart waits for at most — two
+/// requests, each after its wait for a slot (`directory_budget`), which a
+/// subscription's slot, lookup and feed slot stay under — and the feed's own
 /// timeout. Every one of those has a bound of its own that answers first, so
 /// this layer cuts none of them; and it would cut only the wait, since the
 /// work runs in a task of its own.
