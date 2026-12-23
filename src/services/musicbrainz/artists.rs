@@ -486,13 +486,16 @@ impl DomainServices {
         asked_any
     }
 
-    /// Whether anything of the artist may be sent: its library has not left
-    /// since the artists were listed, and is enrolled now.
+    /// Whether anything of the artist may be sent: its library is enrolled
+    /// now, and has not left since the artists were listed. The leavings are
+    /// read after the enrolment and not before: a library taken out and put
+    /// back while that read waited is enrolled, and is still seen to have
+    /// left.
     async fn may_send(&self, artist: &Due, listed: u64) -> bool {
-        !self
-            .enrichment_engine
-            .left_since(&artist.library_id, listed)
-            && self.still_enrolled(artist).await
+        self.still_enrolled(artist).await
+            && !self
+                .enrichment_engine
+                .left_since(&artist.library_id, listed)
     }
 
     /// Whether the artist is still there under that name, in a library that is
