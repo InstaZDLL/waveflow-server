@@ -348,7 +348,8 @@ The Podcasts page gains a **Discover** tab beside the channels:
   request, not after.
 - **Listening after subscribing.** Decision 6 leaves an account that is not a
   manager with a show it cannot play until a manager downloads. Whether such
-  an account may download, and under which quota, is not decided here.
+  an account may download, and under which quota, is not decided here: it is
+  [#571](https://github.com/InstaZDLL/waveflow-server/issues/571).
 - **The explicit flag** is carried and shown; whether an instance may hide
   explicit shows is not decided.
 - **The figures of decisions 5 and 6** — six requests a minute and twenty
