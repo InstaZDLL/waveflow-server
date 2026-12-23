@@ -196,6 +196,29 @@ async fn keep(
     Ok(())
 }
 
+/// The artist a release credits, when it credits one alone and under the name
+/// the album's artist has here: the evidence an artist's proposal is drawn
+/// from (decision 5). Two artists credited together name neither, and a
+/// release crediting another spelling says nothing of this one.
+///
+/// `album_artist` is the name of the artist the album's row points at, which
+/// is who the evidence is counted for, and not the album's own credit as its
+/// files write it: `AC / DC` is filed under `AC`, and a release by `AC/DC`
+/// says nothing of an artist called `AC`. A name with no letter or digit in it
+/// compares equal to any other such name, and vouches for nobody.
+pub(super) fn credited_alone<'a>(
+    album_artist: Option<&str>,
+    release: &'a Release,
+) -> Option<&'a str> {
+    let [credit] = release.artist_credit.as_slice() else {
+        return None;
+    };
+    let local = album_artist?;
+    let credited = waveflow_core::scanner::canonical_name(&credit.name);
+    let same = !credited.is_empty() && credited == waveflow_core::scanner::canonical_name(local);
+    (same && is_mbid(&credit.artist.id)).then_some(credit.artist.id.as_str())
+}
+
 /// An empty answer is an absent one.
 fn text(value: &str) -> Option<&str> {
     Some(value).filter(|value| !value.is_empty())
@@ -232,13 +255,27 @@ pub(super) async fn record(
             credits::rename_release(tx, &album.id, &asked, &facts.release_mbid).await?;
         }
     }
+    let album_artist: Option<(String, String)> = sqlx::query_as(
+        "SELECT ar.id, ar.name FROM album al JOIN artist ar ON ar.id = al.album_artist_id \
+         WHERE al.id = ?",
+    )
+    .bind(&album.id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    // Who the release credits, and the artist here it was held against: the
+    // album can be filed under another one later without being compared again.
+    let credited = found.and_then(|(_, release)| {
+        let (id, name) = album_artist.as_ref()?;
+        Some((credited_alone(Some(name), release)?, id.as_str()))
+    });
     sqlx::query(
         "INSERT INTO musicbrainz_album_decision \
            (album_id, library_id, state, signature, release_id, release_group_id, score, \
             release_title, release_credit, release_track_count, release_date, release_country, \
             original_release_date, release_genres_json, named_by_files, pending_reason, \
-            compared_at, updated_at, decided_by, decided_at, release_credited_tracks) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+            compared_at, updated_at, decided_by, decided_at, release_credited_tracks, \
+            release_artist_id, release_artist_for) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (album_id) DO UPDATE SET state = excluded.state, \
            signature = excluded.signature, release_id = excluded.release_id, \
            release_group_id = excluded.release_group_id, score = excluded.score, \
@@ -251,6 +288,8 @@ pub(super) async fn record(
            pending_reason = excluded.pending_reason, cover_state = NULL, \
            credits_settled = 0, \
            release_credited_tracks = excluded.release_credited_tracks, \
+           release_artist_id = excluded.release_artist_id, \
+           release_artist_for = excluded.release_artist_for, \
            compared_at = excluded.compared_at, decided_by = excluded.decided_by, \
            decided_at = excluded.decided_at, accept_asked_by = NULL, accept_asked_at = NULL, \
            updated_at = excluded.updated_at",
@@ -287,6 +326,8 @@ pub(super) async fn record(
             .filter(|pair| !credits::rows(&pair.credits).is_empty())
             .count() as i64
     }))
+    .bind(credited.map(|(mbid, _)| mbid))
+    .bind(credited.map(|(_, artist)| artist))
     .execute(&mut **tx)
     .await?;
     sqlx::query("DELETE FROM musicbrainz_track_match WHERE album_id = ?")

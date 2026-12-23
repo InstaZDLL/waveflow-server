@@ -18,16 +18,27 @@ use crate::{api, services};
         api::reject_enrichment_album,
         api::undo_enrichment_album,
         api::retry_enrichment_album,
+        api::enrichment_artists,
+        api::accept_credited_artists,
+        api::accept_enrichment_artist,
+        api::reject_enrichment_artist,
+        api::undo_enrichment_artist,
+        api::retry_enrichment_artist,
     ),
     components(schemas(
         api::SetEnrichmentRequest,
         api::DecideEnrichmentRequest,
         api::AcceptConfidentRequest,
+        api::DecideEnrichmentArtistRequest,
         services::EnrichmentStatus,
         services::EnrichmentAlbumCounts,
         services::AlbumDecisionState,
         services::EnrichmentAlbum,
         services::EnrichmentRelease,
+        services::EnrichmentArtistCounts,
+        services::ArtistDecisionState,
+        services::EnrichmentArtist,
+        services::MusicBrainzArtist,
     ))
 )]
 struct EnrichmentApi;

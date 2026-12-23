@@ -42,7 +42,7 @@ impl From<sqlx::Error> for ReviewError {
 
 /// Carries `work` through whether its caller stays or not: one gone while the
 /// change is being committed would leave it written and the pass not told.
-async fn detached<T: Send + 'static>(
+pub(super) async fn detached<T: Send + 'static>(
     work: impl std::future::Future<Output = Result<T, ReviewError>> + Send + 'static,
 ) -> Result<T, ReviewError> {
     tokio::spawn(work)
@@ -152,7 +152,7 @@ impl DomainServices {
     }
 
     /// Whether anything may be asked about the library now.
-    async fn may_ask(
+    pub(super) async fn may_ask(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         library_id: Uuid,

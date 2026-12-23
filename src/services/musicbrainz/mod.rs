@@ -32,6 +32,8 @@ use crate::config::{MusicBrainzFields, MusicBrainzSettings};
 use crate::remote::musicbrainz::MusicBrainz;
 
 mod album;
+mod artist_review;
+mod artists;
 mod cover;
 mod credits;
 mod pass;
@@ -40,6 +42,8 @@ mod reads;
 mod record;
 mod review;
 
+pub use artist_review::{EnrichmentArtist, EnrichmentArtistCounts, MusicBrainzArtist};
+pub use artists::ArtistDecisionState;
 pub use pass::EnrichmentPass;
 pub use review::ReviewError;
 
@@ -113,6 +117,7 @@ pub struct EnrichmentStatus {
     /// do.
     pub unreachable: bool,
     pub albums: EnrichmentAlbumCounts,
+    pub artists: EnrichmentArtistCounts,
 }
 
 /// How many of a library's albums are in each state. Only albums with a track
@@ -231,6 +236,10 @@ struct EnrichmentInner {
     /// next plan puts them last.
     failed: Mutex<HashMap<String, Failure>>,
     failures: AtomicU64,
+    /// The artists whose last turn failed, and when among all failures: asked
+    /// about after the others, the longest ago first, so that those
+    /// MusicBrainz always fails for never stand in front of the rest.
+    failed_artists: Mutex<HashMap<String, u64>>,
     /// The library that had the last turn, after when it was created. Kept from
     /// one pass to the next, so that one cut short does not start over with the
     /// same library.
@@ -278,6 +287,7 @@ impl EnrichmentRuntime {
             pass: Mutex::new(PassState::default()),
             failed: Mutex::default(),
             failures: AtomicU64::new(0),
+            failed_artists: Mutex::default(),
             served: Mutex::default(),
             leavings: AtomicU64::new(0),
             left: Mutex::default(),
@@ -346,6 +356,18 @@ impl EnrichmentRuntime {
     fn served(&self) -> std::sync::MutexGuard<'_, Option<(i64, String)>> {
         self.0
             .served
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn artist_failed(&self, artist_id: &str) {
+        let order = self.0.failures.fetch_add(1, Ordering::Relaxed);
+        self.failed_artists().insert(artist_id.to_owned(), order);
+    }
+
+    fn failed_artists(&self) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+        self.0
+            .failed_artists
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
     }

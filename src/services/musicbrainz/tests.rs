@@ -600,3 +600,53 @@ fn only_an_applied_album_is_owed_its_credits() {
     }
     assert_eq!(credits::credits_owed(None, true), None);
 }
+
+/// What vouches for an artist is a release crediting it alone under the name
+/// its row has here, and nothing looser: the album's own credit as its files
+/// write it may be another artist's row.
+#[test]
+fn a_release_vouches_only_for_the_artist_it_credits_alone_under_its_name() {
+    let release = |credits: &[&str]| -> waveflow_core::metadata::musicbrainz::Release {
+        let credits: Vec<_> = credits
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                serde_json::json!({
+                    "name": name,
+                    "artist": {
+                        "id": format!("00000000-0000-4000-8000-{:012}", index + 1),
+                        "name": name,
+                    },
+                })
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-4000-8000-000000000099",
+            "title": "Back in Black",
+            "artist-credit": credits,
+            "media": [],
+        }))
+        .expect("a release")
+    };
+    let first = "00000000-0000-4000-8000-000000000001";
+    let alone = release(&["AC/DC"]);
+    assert_eq!(
+        super::record::credited_alone(Some("AC/DC"), &alone),
+        Some(first)
+    );
+    assert_eq!(
+        super::record::credited_alone(Some("ac/dc"), &alone),
+        Some(first)
+    );
+    // Filed under the first half of a credit the tag mapper split.
+    assert_eq!(super::record::credited_alone(Some("AC"), &alone), None);
+    assert_eq!(super::record::credited_alone(None, &alone), None);
+    // Two artists credited together name neither.
+    let together = release(&["Zedd", "Alessia Cara"]);
+    assert_eq!(super::record::credited_alone(Some("Zedd"), &together), None);
+    // Names with no letter in them all read alike, and vouch for nobody.
+    assert_eq!(
+        super::record::credited_alone(Some("???"), &release(&["!!!"])),
+        None
+    );
+}

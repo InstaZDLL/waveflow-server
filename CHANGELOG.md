@@ -136,6 +136,21 @@ default, mounts the routes a worker calls; the registry is kept either way.
 `WAVEFLOW_MUSICBRAINZ_REQUEST_TIMEOUT_SECS` govern the MusicBrainz enrichment,
 off by default.
 
+**A library's artists are compared with MusicBrainz** (RFC-032, its sixth
+step). Once the albums are done, a pass asks about each artist: by the
+identifier its files carry, else by the artist a matched album credits alone
+under this very name, else by a search. What is found waits, and an artist is
+never applied on its own, whatever `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` says. Six
+routes under `/api/v2/libraries/{library_id}/enrichment/artists` page them and
+accept, refuse, undo and retry one, and accept together those an album vouches
+for. The status of a library gains `artists`, its counts by state.
+`GET /api/v2/artists/{artist_id}` answers an accepted artist's facts as
+`enrichment.musicbrainz`, `null` otherwise. The schema gains
+`release_artist_id` on `musicbrainz_album_decision`, and
+`musicbrainz_artist_decision` is built again to hold an artist nothing was
+found for. An artist's name is sent to `musicbrainz.org` when nothing says
+which MusicBrainz artist it is; the privacy guide has the detail.
+
 **A matched album with no cover is given one** (RFC-032, its fourth step). The
 front cover of the release an applied album is matched with, or of its release
 group when the pressing has none, from the Cover Art Archive: over https only,

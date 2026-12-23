@@ -36,14 +36,14 @@ pub struct EnrichmentAlbumsQuery {
 }
 
 /// The one conflict these routes have: a switch that is off.
-fn enrichment_error(error: crate::services::ServiceError) -> ApiError {
+pub(super) fn enrichment_error(error: crate::services::ServiceError) -> ApiError {
     match error {
         crate::services::ServiceError::Conflict => ApiError::EnrichmentOff,
         error => service_error(error),
     }
 }
 
-fn review_error(error: crate::services::ReviewError) -> ApiError {
+pub(super) fn review_error(error: crate::services::ReviewError) -> ApiError {
     use crate::services::ReviewError;
     match error {
         ReviewError::Off => ApiError::EnrichmentOff,
@@ -240,7 +240,7 @@ pub async fn accept_confident_albums(
         .map_err(review_error)
 }
 
-/// The accept route, mounted apart as a job's approval is: it waits on
+/// The accept routes, mounted apart as a job's approval is: each waits on
 /// MusicBrainz for up to the same budget, which the ordinary timeout would cut
 /// short.
 pub fn enrichment_accept_router(state: AppState, ordinary: std::time::Duration) -> axum::Router {
@@ -248,6 +248,10 @@ pub fn enrichment_accept_router(state: AppState, ordinary: std::time::Duration) 
         .route(
             "/api/v2/libraries/{library_id}/enrichment/albums/{album_id}/accept",
             axum::routing::post(accept_enrichment_album),
+        )
+        .route(
+            "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/accept",
+            axum::routing::post(super::accept_enrichment_artist),
         )
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

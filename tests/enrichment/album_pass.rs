@@ -54,6 +54,8 @@ async fn a_pass_records_the_cores_verdict_and_fills_nothing() {
             confident: 2,
             pending: 1,
             no_match: 1,
+            // Their two artists, which this MusicBrainz has no record of.
+            artists_unmatched: 2,
             ..EnrichmentPass::default()
         }
     );

@@ -1950,6 +1950,38 @@ MusicBrainz or has none of the album's tracks any more. Accepting answers **503*
 when MusicBrainz does not. Turning the library's switch off forgets the albums
 accepted together whose turn had not come.
 
+**Artists are compared too, and never applied on their own**: two bands are
+called Nirvana, and nothing in a name says which one a library holds. Once the
+albums are done a pass asks about each artist a track that is there names, and
+what it finds waits as `pending` until an owner or a manager accepts it. The
+candidate comes from the best evidence there is: the identifier the files carry
+(`named_by_files`), else the artist a matched album credits alone under this
+very name, else a search by name. `album_evidence` counts the albums that vouch
+for it that way, zero for a candidate a search found alone; `score` is the
+search's own, lowered when several artists share the name. The status counts
+them under `artists`: `total`, `undecided`, `pending`, `accepted`, `rejected`,
+`no_match`, and `credited`, those of the pending ones that accepting together
+takes.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v2/libraries/{library_id}/enrichment/artists` | the artists compared, the most recent first: `state` narrows to one of `pending`, `accepted`, `rejected` and `no_match`, with `offset` and `limit`. Each has its `candidate`, the MusicBrainz artist with its `disambiguation`, `kind`, `country`, `area`, `begin_date`, `end_date` and `genres`; `null` when nothing was found |
+| `POST …/enrichment/artists/{artist_id}/accept` | `{"musicbrainz_id": "…"}`, the `candidate.id` that was read: reads the artist's record again and accepts it. One refused before can be accepted after all |
+| `POST …/enrichment/artists/{artist_id}/reject` | `{"musicbrainz_id": "…"}`, the one that was read: refuses it, and no pass proposes it again |
+| `POST …/enrichment/artists/{artist_id}/undo` | `{"musicbrainz_id": "…"}`, the one it was accepted as: takes the acceptance back, and refuses the artist |
+| `POST …/enrichment/artists/{artist_id}/retry` | forgets the decision and asks for a pass to look again, **202** |
+| `POST …/enrichment/artists/accept-credited` | accepts every pending artist a matched album vouches for and whose record a pass read, asking nothing of MusicBrainz; answers the status after. An artist none of whose tracks is there any longer is left out, as it is of the list and of the counts; so is one whose files have changed identifier since it was compared, which accepting it alone answers `enrichment_moved` for, until it is retried |
+
+The refusals are the albums': `enrichment_off`, `enrichment_not_waiting`,
+`enrichment_moved` when the artist waits with another candidate than the one
+named, and `enrichment_unfit` when MusicBrainz no longer has that artist.
+Accepting one, accepting together and retrying need both switches on; refusing
+and undoing do not. An accepted artist's facts are answered with its page, as
+`enrichment.musicbrainz` on `GET /api/v2/artists/{artist_id}`, to every member
+who can read the artist: the same object as `candidate`, `null` until someone
+accepts one, and there whether or not a metadata provider is configured. The
+artist is announced as an `upsert` on the library's feed when they come and go.
+
 **A fill never replaces a value.** What shows is the correction, else the file's
 tag, else the fill. A tag that appears later takes the field, a correction that
 is removed gives the fill back, and undoing leaves both alone: it empties only

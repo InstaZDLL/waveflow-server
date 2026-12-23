@@ -45,6 +45,12 @@ pub struct ArtistEnrichment {
     /// The first configured provider whose neighbours include artists the
     /// caller can see supplies the list — those artists only, best first.
     pub similar: Option<EnrichedSimilar>,
+    /// The MusicBrainz artist an owner or a manager of the library accepted
+    /// for this one (RFC-032 decision 5): what tells it from its namesakes,
+    /// where and when it began, its genres. `null` until someone accepts
+    /// one. It does not depend on `state`, which is the providers': it is
+    /// there with the providers off.
+    pub musicbrainz: Option<crate::services::MusicBrainzArtist>,
 }
 
 impl ArtistEnrichment {
@@ -55,6 +61,7 @@ impl ArtistEnrichment {
             image: None,
             banner: None,
             similar: None,
+            musicbrainz: None,
         }
     }
 }
