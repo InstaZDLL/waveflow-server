@@ -438,8 +438,10 @@ impl DomainServices {
             asked_any = true;
             let found = match ask(self, client, &artist, listed).await {
                 Ok(Some(found)) => found,
-                // Nothing more was sent, and nothing is kept of what came.
+                // Nothing more was sent, and nothing is kept of what came:
+                // but MusicBrainz did answer the request before it.
                 Ok(None) => {
+                    outage.answered();
                     pass.dropped += 1;
                     continue;
                 }
