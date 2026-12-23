@@ -100,9 +100,7 @@ struct Due {
     id: String,
     library_id: String,
     name: String,
-    /// The identifier its files carry, as the artist's row has it.
-    files: Option<String>,
-    /// The same, as it is compared and sent.
+    /// The identifier its files carry.
     tagged: Option<String>,
     /// The artist its matched albums credit, the one most of them do.
     credited: Option<String>,
@@ -200,7 +198,6 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
                 id,
                 library_id,
                 name,
-                files: tagged.clone(),
                 tagged: self::tagged(tagged),
                 credited,
                 compared_at,
@@ -337,7 +334,14 @@ pub(super) fn tagged(id: Option<String>) -> Option<String> {
 /// files, and compared no later than it had been. A scan that gave it another
 /// identifier while MusicBrainz answered has made the answer another
 /// artist's.
-async fn unmoved(tx: &mut Transaction<'_, Sqlite>, artist: &Due) -> Result<bool, sqlx::Error> {
+///
+/// Answers the identifier the artist's row carries now, as the row has it,
+/// which is what the proposal is written with: it is compared again, to the
+/// letter, when the proposal is accepted.
+async fn unmoved(
+    tx: &mut Transaction<'_, Sqlite>,
+    artist: &Due,
+) -> Result<Option<Option<String>>, sqlx::Error> {
     type Now = (String, Option<String>, Option<String>, Option<i64>);
     let now: Option<Now> = sqlx::query_as(
         "SELECT ar.name, ar.musicbrainz_id, ad.state, ad.compared_at FROM artist ar \
@@ -348,11 +352,12 @@ async fn unmoved(tx: &mut Transaction<'_, Sqlite>, artist: &Due) -> Result<bool,
     .bind(&artist.id)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(now.is_some_and(|(name, files, state, compared_at)| {
-        name == artist.name
-            && tagged(files) == artist.tagged
+    Ok(now.and_then(|(name, files, state, compared_at)| {
+        (name == artist.name
+            && tagged(files.clone()) == artist.tagged
             && compared_at == artist.compared_at
-            && state.is_none_or(|state| state == ArtistDecisionState::NoMatch.as_str())
+            && state.is_none_or(|state| state == ArtistDecisionState::NoMatch.as_str()))
+        .then_some(files)
     }))
 }
 
@@ -512,16 +517,17 @@ impl DomainServices {
     ) -> Result<bool, sqlx::Error> {
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
-        if self.enrichment_engine.left_since(&artist.library_id, left)
-            || !unmoved(&mut tx, artist).await?
-        {
+        if self.enrichment_engine.left_since(&artist.library_id, left) {
             return Ok(false);
         }
+        let Some(files) = unmoved(&mut tx, artist).await? else {
+            return Ok(false);
+        };
         propose(
             &mut tx,
             &artist.id,
             &artist.library_id,
-            artist.files.as_deref(),
+            files.as_deref(),
             found,
             now_ms(),
         )

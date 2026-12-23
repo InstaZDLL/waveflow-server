@@ -173,7 +173,8 @@ pub(super) async fn artist_counts(
 ) -> Result<EnrichmentArtistCounts, ServiceError> {
     let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(concat!(
         "SELECT ad.state, COUNT(*), \
-           COALESCE(SUM(ad.state = 'pending' AND ad.looked_up = 1 AND ",
+           COALESCE(SUM(ad.state = 'pending' AND ad.looked_up = 1 \
+                        AND ar.musicbrainz_id IS ad.files_id AND ",
         album_evidence!(),
         " > 0), 0) \
          FROM artist ar LEFT JOIN musicbrainz_artist_decision ad ON ad.artist_id = ar.id \

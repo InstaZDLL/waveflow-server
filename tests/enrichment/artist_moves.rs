@@ -63,15 +63,15 @@ async fn a_proposal_the_files_have_moved_from_is_left_out_of_the_batch() {
     assert_eq!(nirvana(&shelf, library).await.album_evidence, 1);
     retag(&shelf, Some(mbid(NAMESAKE))).await;
 
-    let together = shelf
+    let (together, status) = shelf
         .state
         .services
         .accept_credited_artists(shelf.owner, library)
         .await
-        .unwrap()
-        .0;
+        .unwrap();
 
-    assert_eq!(together, 0);
+    // The count says what the batch takes, and it takes nothing.
+    assert_eq!((together, status.artists.credited), (0, 0));
     assert_eq!(
         nirvana(&shelf, library).await.state,
         ArtistDecisionState::Pending
