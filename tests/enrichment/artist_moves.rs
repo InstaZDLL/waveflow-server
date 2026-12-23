@@ -4,6 +4,7 @@
 
 use super::album_artists::{a_month_on, held, nirvana, unvouched, NAMESAKE, NIRVANA};
 use super::album_fixtures::{mbid, Shelf};
+use super::artist_preconditions::together;
 
 use waveflow_server::services::{ArtistDecisionState, ReviewError};
 
@@ -63,29 +64,18 @@ async fn a_proposal_the_files_have_moved_from_is_left_out_of_the_batch() {
     assert_eq!(nirvana(&shelf, library).await.album_evidence, 1);
     retag(&shelf, Some(mbid(NAMESAKE))).await;
 
-    let (together, status) = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap();
+    let (taken, status) = together(&shelf, library).await;
 
     // The count says what the batch takes, and it takes nothing.
-    assert_eq!((together, status.artists.credited), (0, 0));
+    assert_eq!((taken, status.artists.credited), (0, 0));
     assert_eq!(
         nirvana(&shelf, library).await.state,
         ArtistDecisionState::Pending
     );
     // Back as they were, it is the proposal it was.
     retag(&shelf, None).await;
-    let together = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(together, 1);
+    let taken = together(&shelf, library).await.0;
+    assert_eq!(taken, 1);
 }
 
 /// The same for whoever accepts one: files that changed before the click,

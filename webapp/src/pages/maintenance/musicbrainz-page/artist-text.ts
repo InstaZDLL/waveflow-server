@@ -56,3 +56,14 @@ export function artistRefusal(cause: unknown): TranslationKey {
   if (cause.status === 409 || cause.status === 404) return "mb.artists.moved";
   return "mb.failed";
 }
+
+/**
+ * The same for the artists accepted together: refused as moved, they are no
+ * longer the ones that were counted, and none was accepted.
+ */
+export function batchRefusal(cause: unknown): TranslationKey {
+  if (cause instanceof ApiError && cause.code === "enrichment_moved") {
+    return "mb.artists.batchMoved";
+  }
+  return artistRefusal(cause);
+}

@@ -98,4 +98,6 @@ export const musicbrainz = {
     "MusicBrainz no longer has this artist. Look again to find another.",
   "mb.artists.moved":
     "This artist had changed meanwhile. Here it is as it is now. If its files have changed, look again.",
+  "mb.artists.batchMoved":
+    "The artists your albums vouch for have changed meanwhile. Check the number, then confirm again.",
 } as const;

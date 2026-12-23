@@ -3,6 +3,7 @@
 
 use super::album_artists::{artists, nirvana, record, NIRVANA, RELEASE};
 use super::album_fixtures::{artist, instance_set, nevermind, release, Record};
+use super::artist_preconditions::together;
 
 use waveflow_server::services::ArtistDecisionState;
 
@@ -51,14 +52,8 @@ async fn an_album_with_no_track_left_vouches_for_nobody() {
         (now.state, now.album_evidence),
         (ArtistDecisionState::Pending, 0)
     );
-    let together = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(together, 0);
+    let taken = together(&shelf, library).await.0;
+    assert_eq!(taken, 0);
     assert_eq!(
         nirvana(&shelf, library).await.state,
         ArtistDecisionState::Pending

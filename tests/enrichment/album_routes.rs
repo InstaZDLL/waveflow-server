@@ -176,7 +176,8 @@ async fn the_status_counts_and_the_albums_page_by_state() {
             },
             // One artist, which this MusicBrainz has no record of.
             "artists": {
-                "total": 1, "undecided": 0, "pending": 0, "credited": 0, "accepted": 0,
+                "total": 1, "undecided": 0, "pending": 0, "credited": 0, "credited_token": null,
+                "accepted": 0,
                 "rejected": 0, "no_match": 1,
             },
         })

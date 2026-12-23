@@ -22,6 +22,20 @@ pub struct DecideEnrichmentArtistRequest {
     pub musicbrainz_id: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RetryEnrichmentArtistRequest {
+    /// The `updated_at` of the artist as it was read: a decision taken since
+    /// is not forgotten in the place of the one that was looked at.
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AcceptCreditedArtistsRequest {
+    /// `artists.credited_token` of the status the artists were counted in:
+    /// it names them, and others are not accepted in their place.
+    pub token: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EnrichmentArtistsQuery {
     pub state: Option<String>,
@@ -119,19 +133,21 @@ pub async fn undo_enrichment_artist(
 }
 
 /// Forgets what was decided of the artist, and asks for a pass to compare it
-/// afresh. **409** `enrichment_off` while a switch is off,
-/// `enrichment_not_waiting` when it was not compared yet. Owners and managers
-/// only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/retry", tag = "enrichment", params(("library_id" = Uuid, Path), ("artist_id" = Uuid, Path)), responses((status = 202), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
+/// afresh. `updated_at` is the artist's, as it was read: **409**
+/// `enrichment_moved` when it was decided of since, so that an acceptance
+/// made meanwhile is not taken back unseen. **409** `enrichment_off` while a
+/// switch is off, `enrichment_not_waiting` when it was not compared yet.
+/// Owners and managers only.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/retry", tag = "enrichment", params(("library_id" = Uuid, Path), ("artist_id" = Uuid, Path)), request_body = RetryEnrichmentArtistRequest, responses((status = 202), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn retry_enrichment_artist(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path((library_id, artist_id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    Json(request): Json<RetryEnrichmentArtistRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .retry_enrichment_artist(user.id, library_id, artist_id)
+        .retry_enrichment_artist(user.id, library_id, artist_id, request.updated_at)
         .await
         .map(|()| StatusCode::ACCEPTED)
         .map_err(review_error)
@@ -142,19 +158,22 @@ pub async fn retry_enrichment_artist(
 /// alone, under the very name the artist has here. Nothing is asked of
 /// MusicBrainz; what is accepted is the record a pass read, so an artist whose
 /// candidate came from a search by name alone is left to be accepted one at a
-/// time. `artists.credited` in the status says how many this takes, and the
-/// status answered is the one after. **409** `enrichment_off` while a switch
-/// is off. Owners and managers only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/artists/accept-credited", tag = "enrichment", params(("library_id" = Uuid, Path)), responses((status = 200, body = crate::services::EnrichmentStatus), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
+/// time. `artists.credited` in the status says how many this takes and
+/// `artists.credited_token`, sent back as `token`, which ones: **409**
+/// `enrichment_moved`, and nothing accepted, when they are no longer those,
+/// by one artist more, one less or another candidate. The status answered is
+/// the one after. **409** `enrichment_off` while a switch is off. Owners and
+/// managers only.
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/artists/accept-credited", tag = "enrichment", params(("library_id" = Uuid, Path)), request_body = AcceptCreditedArtistsRequest, responses((status = 200, body = crate::services::EnrichmentStatus), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
 pub async fn accept_credited_artists(
     State(state): State<AppState>,
+    Caller { user, .. }: Caller<Writes>,
     Path(library_id): Path<Uuid>,
-    headers: HeaderMap,
+    Json(request): Json<AcceptCreditedArtistsRequest>,
 ) -> Result<Json<crate::services::EnrichmentStatus>, ApiError> {
-    let user = authenticated(&state, &headers, Access::Write).await?;
     state
         .services
-        .accept_credited_artists(user.id, library_id)
+        .accept_credited_artists(user.id, library_id, &request.token)
         .await
         .map(|(_, status)| Json(status))
         .map_err(review_error)

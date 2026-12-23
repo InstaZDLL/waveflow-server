@@ -117,7 +117,73 @@ test("accepts the artists the albums vouch for in two clicks", async ({
   await expect(
     page.getByRole("button", { name: "Accept those your albums vouch for" }),
   ).toHaveCount(0);
-  expect(enrichment.writes).toEqual([`POST ${ROOT}/accept-credited`]);
+  // It names the two that were counted.
+  expect(enrichment.writes).toEqual([
+    `POST ${ROOT}/accept-credited {"token":"vouched@1700000000000,tagged@1700000000000"}`,
+  ]);
+});
+
+/**
+ * The page disarms when it sees the count move, and the server holds the
+ * line for what the page has not seen yet: one artist swapped for another
+ * under the same number, between a look at the status and the second click,
+ * and nobody is accepted.
+ */
+test("accepts nobody when the artists are no longer the ones counted", async ({
+  page,
+}) => {
+  enrichment.artists = [
+    artistMatch("vouched", "Vouched Band", { album_evidence: 2, score: 1 }),
+    artistMatch("tagged", "Tagged Band", { album_evidence: 1, score: 1 }),
+  ];
+  await page.goto("/maintenance/musicbrainz?of=artists");
+  await page
+    .getByRole("button", { name: "Accept those your albums vouch for" })
+    .click();
+  // Still two, and not the same two.
+  enrichment.artists[1] = artistMatch("late", "Late Band", {
+    album_evidence: 1,
+    score: 1,
+  });
+  await page.getByRole("button", { name: "Confirm: accept 2 artists" }).click();
+
+  await expect(page.locator(".musicbrainz-page").getByRole("alert")).toHaveText(
+    "The artists your albums vouch for have changed meanwhile. Check the number, then confirm again.",
+  );
+  expect(enrichment.artists.map((artist) => artist.state)).toEqual([
+    "pending",
+    "pending",
+  ]);
+  await expect(row(page, "Late Band")).toBeVisible();
+});
+
+/**
+ * Looking again names the row that was read. Decided of by someone else
+ * since, the artist is not forgotten: the page says it moved, and shows it
+ * as it is.
+ */
+test("looks again for the row that was read, and for no other", async ({
+  page,
+}) => {
+  enrichment.artists = [artistMatch("nirvana", "Nirvana")];
+  await page.goto("/maintenance/musicbrainz?of=artists");
+  await expect(row(page, "Nirvana")).toBeVisible();
+  // Someone accepts it elsewhere, after this page read it.
+  const [nirvana] = enrichment.artists;
+  nirvana.state = "accepted";
+  nirvana.updated_at += 1;
+
+  await page.getByRole("button", { name: "Look again: Nirvana" }).click();
+
+  await expect(page.locator(".musicbrainz-page").getByRole("alert")).toHaveText(
+    "This artist had changed meanwhile. Here it is as it is now. If its files have changed, look again.",
+  );
+  expect(enrichment.writes).toEqual([
+    `POST ${ROOT}/nirvana/retry {"updated_at":1700000000000}`,
+  ]);
+  expect(enrichment.artists).toHaveLength(1);
+  await page.goto("/maintenance/musicbrainz?of=artists&state=accepted");
+  await expect(row(page, "Nirvana")).toBeVisible();
 });
 
 /**

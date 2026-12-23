@@ -97,4 +97,6 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.artists.unfit": "MusicBrainz 已没有此艺人。重新查找可能会找到另一位。",
   "mb.artists.moved":
     "此艺人在此期间已更改，现在显示的是最新状态。如果其文件已更改，请重新查找。",
+  "mb.artists.batchMoved":
+    "专辑可佐证的艺人在此期间已发生变化。请核对数量后再次确认。",
 };

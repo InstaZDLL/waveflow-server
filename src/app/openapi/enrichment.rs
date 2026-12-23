@@ -30,6 +30,8 @@ use crate::{api, services};
         api::DecideEnrichmentRequest,
         api::AcceptConfidentRequest,
         api::DecideEnrichmentArtistRequest,
+        api::RetryEnrichmentArtistRequest,
+        api::AcceptCreditedArtistsRequest,
         services::EnrichmentStatus,
         services::EnrichmentAlbumCounts,
         services::AlbumDecisionState,

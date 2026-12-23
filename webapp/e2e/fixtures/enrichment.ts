@@ -165,6 +165,20 @@ export function artistMatch(
   };
 }
 
+/** The artists accepting together takes: waiting, and vouched for. */
+const credited = () =>
+  enrichment.artists.filter(
+    (artist) => artist.state === "pending" && artist.album_evidence > 0,
+  );
+
+/** What names them: the server's is a digest, and this is as good here. */
+const creditedToken = () =>
+  credited().length
+    ? credited()
+        .map((artist) => `${artist.artist_id}@${artist.updated_at}`)
+        .join(",")
+    : null;
+
 function status() {
   const count = (state: State) =>
     enrichment.albums.filter((album) => album.state === state).length;
@@ -194,9 +208,8 @@ function status() {
       total: enrichment.artists.length,
       undecided: 0,
       pending: artists("pending"),
-      credited: enrichment.artists.filter(
-        (artist) => artist.state === "pending" && artist.album_evidence > 0,
-      ).length,
+      credited: credited().length,
+      credited_token: creditedToken(),
       accepted: artists("accepted"),
       rejected: artists("rejected"),
       no_match: artists("no_match"),
@@ -270,11 +283,12 @@ export async function enrichmentRoutes(
     return true;
   }
   if (rest === "/artists/accept-credited") {
-    for (const artist of enrichment.artists) {
-      if (artist.state === "pending" && artist.album_evidence > 0) {
-        artist.state = "accepted";
-      }
+    // Those that were counted, as the server does, or nobody.
+    if (route.request().postDataJSON().token !== creditedToken()) {
+      await route.fulfill({ status: 409, json: { code: "enrichment_moved" } });
+      return true;
     }
+    for (const artist of credited()) artist.state = "accepted";
     await route.fulfill({ json: status() });
     return true;
   }
@@ -286,6 +300,14 @@ export async function enrichmentRoutes(
       return true;
     }
     if (act === "retry") {
+      // The row that was read, or nothing: a decision taken since stands.
+      if (route.request().postDataJSON().updated_at !== artist.updated_at) {
+        await route.fulfill({
+          status: 409,
+          json: { code: "enrichment_moved" },
+        });
+        return true;
+      }
       enrichment.artists = enrichment.artists.filter((one) => one !== artist);
       enrichment.queued = true;
       await route.fulfill({ status: 202 });
