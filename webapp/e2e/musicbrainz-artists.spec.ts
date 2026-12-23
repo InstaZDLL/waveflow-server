@@ -130,7 +130,7 @@ test("says what became of an artist decided elsewhere", async ({ page }) => {
   enrichment.refuseNext = { status: 409, code: "enrichment_moved" };
   await page.getByRole("button", { name: "Accept: Nirvana" }).click();
   await expect(page.locator(".musicbrainz-page").getByRole("alert")).toHaveText(
-    "This artist had changed meanwhile. Here it is as it is now.",
+    "This artist had changed meanwhile. Here it is as it is now. If its files have changed, look again.",
   );
   await expect(row(page, "Nirvana")).toBeVisible();
 
