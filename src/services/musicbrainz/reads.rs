@@ -47,6 +47,33 @@ impl DomainServices {
             .collect())
     }
 
+    /// The release an applied decision gave an album, for an account that is
+    /// a member of the album's library; none for any other, and none of an
+    /// album whose files are all away, as nothing else of it is read.
+    ///
+    /// Only an applied decision speaks: a release that waits for a manager, or
+    /// one that was refused or undone, is nobody's answer yet. Like the
+    /// credits, it is read whatever the switch or the library's enrolment say
+    /// now.
+    pub async fn album_applied_release(
+        &self,
+        user_id: Uuid,
+        album_id: Uuid,
+    ) -> Result<Option<String>, ServiceError> {
+        Ok(sqlx::query_scalar(
+            "SELECT d.release_id FROM musicbrainz_album_decision d \
+             JOIN library_member m ON m.library_id = d.library_id \
+             WHERE m.user_id = ? AND d.album_id = ? AND d.state = 'applied' \
+               AND EXISTS (SELECT 1 FROM track t \
+                 WHERE t.album_id = d.album_id AND t.is_available = 1)",
+        )
+        .bind(user_id.to_string())
+        .bind(album_id.to_string())
+        .fetch_optional(self.db.pool())
+        .await?
+        .flatten())
+    }
+
     /// Where the enrichment stands for a library.
     pub async fn enrichment_status(
         &self,

@@ -158,6 +158,14 @@ it comes from, and an accepted artist's page shows those facts.
 found for. An artist's name is sent to `musicbrainz.org` when nothing says
 which MusicBrainz artist it is; the privacy guide has the detail.
 
+**`getAlbumInfo` and `getAlbumInfo2` answer an applied release** (RFC-032, its
+seventh step). For an album whose files name no release, their `musicBrainzId`
+element is the release of the album's applied MusicBrainz match; the files
+still come first, and a match that waits or was undone answers nothing. No
+element or attribute is added to the Subsonic façade, `album`'s own
+`musicBrainzId` stays what the files say, and an instance that never
+applied a match answers as before.
+
 **A matched album with no cover is given one** (RFC-032, its fourth step). The
 front cover of the release an applied album is matched with, or of its release
 group when the pressing has none, from the Cover Art Archive: over https only,

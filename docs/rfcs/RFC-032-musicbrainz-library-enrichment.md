@@ -17,8 +17,10 @@
   review in the web client in
   [#564](https://github.com/InstaZDLL/waveflow-server/pull/564), with what
   a batch and a retry are held to in
-  [#565](https://github.com/InstaZDLL/waveflow-server/pull/565). The Subsonic
-  identifier is not built yet. The pull requests are listed
+  [#565](https://github.com/InstaZDLL/waveflow-server/pull/565); step 7 (the
+  release identifier `getAlbumInfo` answers) in
+  [#566](https://github.com/InstaZDLL/waveflow-server/pull/566), whose client
+  campaign is still to run. The pull requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.

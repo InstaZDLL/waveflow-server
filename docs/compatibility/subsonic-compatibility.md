@@ -351,6 +351,40 @@ no podcast screen over Subsonic, so neither exercised the methods. Not
 recorded: whether a channel's and an episode's `coverArt` show through
 `getCoverArt`.
 
+## Addition for RFC-032: `getAlbumInfo` answers an applied release
+
+One value changes, and no shape
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md) decision 10).
+`getAlbumInfo` and `getAlbumInfo2` answered a `musicBrainzId` element only for
+an album whose files name a release, and an empty container for any other. For
+an album whose files name none, in a library enriched from MusicBrainz, they
+now answer the release of the album's applied match. The files still come
+first, and a match that waits, was refused or was undone answers nothing, so
+the container is empty exactly as before.
+
+Nothing else moves. The `musicBrainzId` attribute of `album` stays what the
+files say, empty included, in `getAlbum` and in the album lists; an album
+standing as a `child` of `getMusicDirectory` still carries none, whatever the
+files or a match name, and a client answered without the OpenSubsonic fields
+([DSub](#correction-dsub-is-answered-without-the-opensubsonic-fields)) still
+gets the attribute on no album. No element or attribute is added anywhere: the genres, years and covers a
+match fills go into fields the façade already emitted. On an instance that
+never applied a match, which is the default, no answer differs at all. The
+release is read whatever the switch says now: one that applied matches and
+then turned the enrichment off keeps answering them, as it keeps their genres
+and covers.
+
+An applied album that a later pass no longer finds sure waits again, keeping
+what it was given until a manager decides. While it waits it answers no
+release: the genres and years stay, the identity in doubt is not asserted.
+
+**Not yet run with a client.** An automated test holds the value on both
+methods, in JSON, for an owner, a listener and a stranger. No client of the
+matrix has been taken to an album page of an enriched library since; the
+campaign RFC-032 asks for on these two methods is still to do before the tag
+that ships it. What to look at: Feishin and Symfonium call them when an album
+page opens, and should render that page as they do for a tagged album.
+
 ## Deviation for RFC-027: a silent request may be transcoded
 
 An account may now set a transcoding profile

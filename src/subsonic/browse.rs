@@ -164,10 +164,14 @@ pub(super) async fn artist_info(
 /// `getAlbumInfo` and `getAlbumInfo2`.
 ///
 /// Album notes are not enriched — RFC-011 leaves `metadata_album` to an open
-/// question — so notes and images stay absent. The release identifier is the one part of the answer the catalogue
-/// actually holds, and it is emitted when the album has one. `AlbumInfo`
-/// predates the OpenSubsonic presence rule, so an album without a release id
-/// omits the element rather than sending it empty.
+/// question — so notes and images stay absent. The release identifier is the
+/// one part of the answer the catalogue actually holds, and it is emitted when
+/// the album has one: the one its files name, else the release of an applied
+/// MusicBrainz decision (RFC-032 decision 10). The files come first, as they
+/// do everywhere a match fills a gap. Only here: on `album` and `AlbumID3`
+/// the attribute stays what the files say. `AlbumInfo` predates the
+/// OpenSubsonic presence rule, so an album without a release id omits the
+/// element rather than sending it empty.
 ///
 /// The lookup runs first and for its refusal: it is what turns an album the
 /// caller cannot reach into the same answer as one that does not exist.
@@ -182,12 +186,15 @@ pub(super) async fn album_info(
         .album(principal.id, params.uuid("id")?)
         .await
         .map_err(service_protocol)?;
-    Ok(Node::new(container).children(
-        album
-            .album
-            .musicbrainz_id
-            .map(|id| Node::new("musicBrainzId").text(id)),
-    ))
+    let release = match album.album.musicbrainz_id {
+        Some(named) => Some(named),
+        None => state
+            .services
+            .album_applied_release(principal.id, album.album.id)
+            .await
+            .map_err(service_protocol)?,
+    };
+    Ok(Node::new(container).children(release.map(|id| Node::new("musicBrainzId").text(id))))
 }
 
 pub(super) async fn get_album(
