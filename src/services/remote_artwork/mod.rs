@@ -33,11 +33,16 @@ const BUDGET_WINDOW_MS: i64 = 60 * 60 * 1000;
 /// A budget of requests to another host, per account, over an hour or a
 /// minute. In memory: a restart refills it, which costs at most one more
 /// window's worth.
+///
+/// **The window slides.** Each request is counted for a window from its own
+/// moment, so no stretch of that length ever holds more than the budget. A
+/// window that started at the first request and emptied whole let twice the
+/// budget through around its end.
 #[derive(Clone)]
 pub(super) struct FetchBudget {
     per_window: u32,
     window_ms: i64,
-    spent: Arc<dashmap::DashMap<Uuid, (i64, u32)>>,
+    spent: Arc<dashmap::DashMap<Uuid, std::collections::VecDeque<i64>>>,
 }
 
 impl Default for FetchBudget {
@@ -68,15 +73,26 @@ impl FetchBudget {
 
     /// Whether `account` may start one more fetch at `now`, counting it if so.
     pub(super) fn take(&self, account: Uuid, now: i64) -> bool {
-        let mut entry = self.spent.entry(account).or_insert((now, 0));
-        if now.saturating_sub(entry.0) >= self.window_ms {
-            *entry = (now, 0);
+        let mut spent = self.spent.entry(account).or_default();
+        while spent
+            .front()
+            .is_some_and(|at| now.saturating_sub(*at) >= self.window_ms)
+        {
+            spent.pop_front();
         }
-        if entry.1 >= self.per_window {
+        if spent.len() >= self.per_window as usize {
             return false;
         }
-        entry.1 += 1;
+        spent.push_back(now);
         true
+    }
+
+    /// Gives back the request `account` last took: it was refused further on
+    /// before anybody was contacted, so it is not one to count.
+    pub(super) fn give_back(&self, account: Uuid) {
+        if let Some(mut spent) = self.spent.get_mut(&account) {
+            spent.pop_back();
+        }
     }
 }
 

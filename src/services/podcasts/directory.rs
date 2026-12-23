@@ -239,6 +239,20 @@ impl DomainServices {
         }
     }
 
+    /// The answer to a question `user_id` was just counted for. One refused
+    /// for want of a slot contacted nobody, so it is given back: an account's
+    /// minute counts what reached the directory.
+    fn asked<T>(
+        &self,
+        user_id: Uuid,
+        answer: Result<T, DirectoryError>,
+    ) -> Result<T, DirectoryError> {
+        if matches!(answer, Err(DirectoryError::Busy)) {
+            self.podcasts.directory_asks.give_back(user_id);
+        }
+        answer
+    }
+
     /// The shows `term` finds in the instance's storefront.
     pub async fn podcast_directory_search(
         &self,
@@ -252,7 +266,7 @@ impl DomainServices {
             Some(kept) => kept?,
             None => {
                 self.spend_podcast_directory_ask(user_id)?;
-                directory.search(&term).await?
+                self.asked(user_id, directory.search(&term).await)?
             }
         };
         self.directory_list(&directory, &listing).await
@@ -262,18 +276,25 @@ impl DomainServices {
     pub async fn podcast_directory_chart(
         &self,
         user_id: Uuid,
-        genre: Option<u32>,
+        genre: Option<&str>,
     ) -> Result<DirectoryShowList, DirectoryFailure> {
         self.directory_caller(user_id).await?;
-        if genre.is_some_and(|genre| !core_directory::GENRES.contains(&genre)) {
-            return Err(ServiceError::Invalid.into());
-        }
+        let genre = match genre.map(str::trim).filter(|genre| !genre.is_empty()) {
+            None => None,
+            Some(genre) => Some(
+                genre
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|genre| core_directory::GENRES.contains(genre))
+                    .ok_or(ServiceError::Invalid)?,
+            ),
+        };
         let directory = self.podcast_directory();
         let listing = match directory.kept_chart(genre) {
             Some(kept) => kept?,
             None => {
                 self.spend_podcast_directory_ask(user_id)?;
-                directory.chart(genre).await?
+                self.asked(user_id, directory.chart(genre).await)?
             }
         };
         self.directory_list(&directory, &listing).await
@@ -391,11 +412,18 @@ impl DomainServices {
         let feed = match directory.remembered_feed(show_id) {
             Some(feed) => feed,
             None => {
-                self.spend_directory_attempt(user_id, manager, &mut attempted)?;
                 self.spend_podcast_directory_ask(user_id)?;
-                directory
-                    .look_up(show_id)
-                    .await?
+                if let Err(refusal) = self.spend_directory_attempt(user_id, manager, &mut attempted)
+                {
+                    self.podcasts.directory_asks.give_back(user_id);
+                    return Err(refusal);
+                }
+                let looked_up = directory.look_up(show_id).await;
+                if matches!(looked_up, Err(DirectoryError::Busy)) && attempted {
+                    // No slot: nobody was contacted, so neither is counted.
+                    self.podcasts.directory_attempts.give_back(user_id);
+                }
+                self.asked(user_id, looked_up)?
                     .and_then(|show| show.feed_url)
                     .ok_or(ServiceError::NotFound)?
             }
@@ -418,7 +446,9 @@ impl DomainServices {
             let mut connection = self.db.pool().acquire().await?;
             directory_room(&mut connection, user_id, manager, now_ms()).await?;
         }
-        self.spend_directory_attempt(user_id, manager, &mut attempted)?;
+        // The slot first, the attempt after: a subscription told to come back
+        // in five seconds for want of a slot contacted nobody, and must not
+        // spend the account's hour by coming back.
         let _feed_slot = if manager {
             None
         } else {
@@ -429,6 +459,7 @@ impl DomainServices {
                     .map_err(|_| DirectoryFailure::Rate(DirectoryRate::FeedSlot))?,
             )
         };
+        self.spend_directory_attempt(user_id, manager, &mut attempted)?;
         let feed = self
             .fetch_feed(&url)
             .await

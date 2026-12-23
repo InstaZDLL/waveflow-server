@@ -11,22 +11,22 @@ use waveflow_server::remote::podcast_directory::{Limits, PodcastDirectory};
 
 /// The suite's directory: a search, a chart, a lookup, and the image host.
 #[derive(Clone)]
-struct FakeDirectory {
-    base: Arc<String>,
+pub(super) struct FakeDirectory {
+    pub(super) base: Arc<String>,
     /// Where the shows' feeds are: the suite's feed host.
-    feeds: Arc<String>,
-    hits: Arc<DashMap<String, usize>>,
-    searches_failing: Arc<AtomicBool>,
-    lookups_failing: Arc<AtomicBool>,
+    pub(super) feeds: Arc<String>,
+    pub(super) hits: Arc<DashMap<String, usize>>,
+    pub(super) searches_failing: Arc<AtomicBool>,
+    pub(super) lookups_failing: Arc<AtomicBool>,
 }
 
 impl FakeDirectory {
-    fn count(&self, path: &str) -> usize {
+    pub(super) fn count(&self, path: &str) -> usize {
         self.hits.get(path).map_or(0, |hits| *hits)
     }
 
     /// Every request the directory itself got, pictures apart.
-    fn asked(&self) -> usize {
+    pub(super) fn asked(&self) -> usize {
         self.hits
             .iter()
             .filter(|entry| !entry.key().starts_with("/image/") && entry.key() != "/slow-feed.xml")
@@ -35,17 +35,20 @@ impl FakeDirectory {
     }
 }
 
-const CHART: &str = "/us/rss/toppodcasts/limit=200/json";
+pub(super) const CHART: &str = "/us/rss/toppodcasts/limit=200/json";
 
 /// A show as a search or a lookup gives it. 103's picture is on a host that
 /// is not the directory's, 105's feed answers 404, 106's is on a private
-/// network, and 107's takes its time, on the directory's own listener.
+/// network, and 107's and 108's take their time, on the directory's own
+/// listener.
 fn show(directory: &FakeDirectory, id: u64) -> serde_json::Value {
     let feeds = directory.feeds.as_str();
     let feed = match id {
         105 => format!("{feeds}/missing.xml"),
-        106 => "http://10.255.255.1/feed.xml".to_owned(),
-        107 => format!("{}/slow-feed.xml", directory.base),
+        // Over https, so that the address is what refuses it and not the
+        // scheme.
+        106 => "https://10.255.255.1/feed.xml".to_owned(),
+        107 | 108 => format!("{}/slow-feed.xml?show={id}", directory.base),
         _ => format!("{feeds}/feed.xml?show={id}"),
     };
     let artwork = match id {
@@ -97,7 +100,11 @@ async fn serve_directory(
             StatusCode::FORBIDDEN.into_response()
         }
         "/search" => {
-            let results: Vec<serde_json::Value> = [101u64, 102, 103, 105, 106, 107]
+            // One term takes its time, so that two requests for it overlap.
+            if query.contains("term=slow") {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            let results: Vec<serde_json::Value> = [101u64, 102, 103, 105, 106, 107, 108]
                 .iter()
                 .map(|id| show(&directory, *id))
                 .collect();
@@ -117,7 +124,7 @@ async fn serve_directory(
             answer(json!({
                 "results": ids
                     .into_iter()
-                    .filter(|id| (101..=107).contains(id))
+                    .filter(|id| (101..=108).contains(id))
                     .map(|id| show(&directory, id))
                     .collect::<Vec<_>>(),
             }))
@@ -159,20 +166,23 @@ async fn fake_directory(feeds: &Host) -> FakeDirectory {
     directory
 }
 
-struct Suite {
+pub(super) struct Suite {
     _temp: tempfile::TempDir,
-    state: waveflow_server::AppState,
-    router: Router,
-    feeds: Host,
-    directory: FakeDirectory,
-    admin: String,
-    listener: String,
-    listener_id: Uuid,
+    pub(super) state: waveflow_server::AppState,
+    pub(super) router: Router,
+    pub(super) feeds: Host,
+    pub(super) directory: FakeDirectory,
+    pub(super) admin: String,
+    pub(super) listener: String,
+    pub(super) listener_id: Uuid,
 }
 
 /// A server with podcasts on, its directory aimed at the suite's, an
 /// administrator and an account that is not one.
-async fn suite(adjust: impl FnOnce(&mut waveflow_server::Config), limits: Limits) -> Suite {
+pub(super) async fn suite(
+    adjust: impl FnOnce(&mut waveflow_server::Config),
+    limits: Limits,
+) -> Suite {
     let feeds = fake_host().await;
     let directory = fake_directory(&feeds).await;
     let (temp, config, state) = podcast_app(adjust).await;
@@ -203,13 +213,17 @@ async fn suite(adjust: impl FnOnce(&mut waveflow_server::Config), limits: Limits
     }
 }
 
-async fn get(suite: &Suite, token: &str, path: &str) -> (StatusCode, serde_json::Value) {
+pub(super) async fn get(suite: &Suite, token: &str, path: &str) -> (StatusCode, serde_json::Value) {
     let response = send_json(&suite.router, "GET", path, token, None).await;
     let status = response.status();
     (status, json_body(response).await)
 }
 
-async fn follow(suite: &Suite, token: &str, show: u64) -> (StatusCode, serde_json::Value) {
+pub(super) async fn follow(
+    suite: &Suite,
+    token: &str,
+    show: u64,
+) -> (StatusCode, serde_json::Value) {
     let response = send_json(
         &suite.router,
         "POST",
@@ -222,7 +236,7 @@ async fn follow(suite: &Suite, token: &str, show: u64) -> (StatusCode, serde_jso
     (status, json_body(response).await)
 }
 
-fn listed(list: &serde_json::Value, id: u64) -> &serde_json::Value {
+pub(super) fn listed(list: &serde_json::Value, id: u64) -> &serde_json::Value {
     list["shows"]
         .as_array()
         .unwrap()
@@ -233,7 +247,7 @@ fn listed(list: &serde_json::Value, id: u64) -> &serde_json::Value {
 
 /// `count` channels as if they had been subscribed already, by a manager or
 /// by accounts that are not.
-async fn seed_channels(
+pub(super) async fn seed_channels(
     suite: &Suite,
     count: usize,
     added_by: &str,
@@ -259,7 +273,7 @@ async fn seed_channels(
     tx.commit().await.unwrap();
 }
 
-async fn forget_channels(suite: &Suite) {
+pub(super) async fn forget_channels(suite: &Suite) {
     sqlx::query("DELETE FROM podcast_channel")
         .execute(suite.state.db.pool())
         .await
@@ -313,7 +327,7 @@ async fn a_search_lists_shows_without_their_feeds_and_is_asked_once() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{list}");
-    assert_eq!(list["shows"].as_array().unwrap().len(), 6);
+    assert_eq!(list["shows"].as_array().unwrap().len(), 7);
     let first = listed(&list, 101);
     assert_eq!(first["title"], "Show 101");
     assert_eq!(first["author"], "The Suite");
@@ -339,7 +353,7 @@ async fn a_search_lists_shows_without_their_feeds_and_is_asked_once() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(again["shows"].as_array().unwrap().len(), 6);
+    assert_eq!(again["shows"].as_array().unwrap().len(), 7);
     assert_eq!(suite.directory.count("/search"), 1);
 
     // Nothing to search for is the request's fault, and asks nobody.
@@ -399,6 +413,17 @@ async fn a_chart_whose_lookup_failed_is_answered_with_what_it_knows() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // One that is no number at all is this API's 422 too, not the
+    // extractor's refusal.
+    for genre in ["abc", "-1", "99999999999999999999"] {
+        let (status, body) = get(
+            &suite,
+            &suite.listener,
+            &format!("/api/v2/podcasts/directory/chart?genre={genre}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{genre}: {body}");
+    }
     assert_eq!(suite.directory.count(CHART), 1);
 }
 
@@ -594,193 +619,6 @@ async fn a_pasted_channel_is_recognised_and_learns_its_directory_id() {
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
-/// Decision 6: what an account that is not a manager may add is bounded per
-/// account, for such accounts together, by the hour and by the list; a
-/// manager is held to the list alone; and a show already followed answers its
-/// channel whatever is full.
-#[tokio::test]
-async fn the_bounds_of_an_opened_subscription_each_refuse_with_their_own_answer() {
-    let suite = suite(|_| {}, Limits::default()).await;
-    get(
-        &suite,
-        &suite.listener,
-        "/api/v2/podcasts/directory/search?term=night",
-    )
-    .await;
-    let long_ago = now_ms() - 3 * 60 * 60 * 1000;
-
-    // The account's fifty: counted on the channels it added while it was not
-    // a manager, and no feed is fetched to learn it.
-    seed_channels(&suite, 50, "account", Some(suite.listener_id), long_ago).await;
-    let (status, body) = follow(&suite, &suite.listener, 101).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["code"], "podcast_account_full");
-    assert_eq!(suite.feeds.count("/feed.xml"), 0);
-    // Channels a manager added in its name do not count against it.
-    forget_channels(&suite).await;
-    seed_channels(&suite, 50, "manager", Some(suite.listener_id), long_ago).await;
-    let (status, body) = follow(&suite, &suite.listener, 101).await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
-
-    // The accounts' half: channels whose account is gone still count in it,
-    // and a manager is not held to it.
-    forget_channels(&suite).await;
-    seed_channels(&suite, 250, "account", None, long_ago).await;
-    let (status, body) = follow(&suite, &suite.listener, 101).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["code"], "podcast_accounts_share_full");
-    let (status, channel) = follow(&suite, &suite.admin, 101).await;
-    assert_eq!(status, StatusCode::CREATED, "{channel}");
-    let added_by: String =
-        sqlx::query_scalar("SELECT added_by FROM podcast_channel WHERE directory_id=101")
-            .fetch_one(suite.state.db.pool())
-            .await
-            .unwrap();
-    assert_eq!(added_by, "manager");
-    // Already followed: its channel, though the accounts' half is still full.
-    let (status, again) = follow(&suite, &suite.listener, 101).await;
-    assert_eq!(status, StatusCode::OK, "{again}");
-    assert_eq!(again["id"], channel["id"]);
-
-    // The instance's hour: what time gives back, and it says how long.
-    forget_channels(&suite).await;
-    seed_channels(&suite, 60, "account", None, now_ms()).await;
-    let response = send_json(
-        &suite.router,
-        "POST",
-        "/api/v2/podcasts/directory/shows/101/subscription",
-        &suite.listener,
-        None,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(response.headers()[header::RETRY_AFTER], "3600");
-    assert_eq!(
-        json_body(response).await["code"],
-        "podcast_subscriptions_hour_spent"
-    );
-
-    // The list itself, which holds a manager too.
-    forget_channels(&suite).await;
-    seed_channels(&suite, 500, "manager", None, long_ago).await;
-    let fetched = suite.feeds.count("/feed.xml");
-    for token in [&suite.listener, &suite.admin] {
-        let (status, body) = follow(&suite, token, 102).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert_eq!(body["code"], "podcast_list_full");
-    }
-    assert_eq!(suite.feeds.count("/feed.xml"), fetched);
-}
-
-/// Decisions 5 and 6: an account's minute of questions and its hour of
-/// subscriptions each run out with a `429` that says when to ask again, and
-/// what was refused contacted nobody.
-#[tokio::test]
-async fn an_accounts_questions_and_subscriptions_run_out() {
-    let suite = suite(|_| {}, Limits::default()).await;
-
-    // Six questions reach the directory in a minute; the seventh does not.
-    for index in 0..6 {
-        let (status, _) = get(
-            &suite,
-            &suite.listener,
-            &format!("/api/v2/podcasts/directory/search?term=term{index}"),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-    }
-    let response = send_json(
-        &suite.router,
-        "GET",
-        "/api/v2/podcasts/directory/search?term=one-more",
-        &suite.listener,
-        None,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(response.headers()[header::RETRY_AFTER], "60");
-    assert_eq!(
-        json_body(response).await["code"],
-        "podcast_directory_budget_spent"
-    );
-    assert_eq!(suite.directory.count("/search"), 6);
-    // One it already asked costs nothing, and another account has its own.
-    let (status, _) = get(
-        &suite,
-        &suite.listener,
-        "/api/v2/podcasts/directory/search?term=term0",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, _) = get(
-        &suite,
-        &suite.admin,
-        "/api/v2/podcasts/directory/search?term=one-more",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-
-    // Twenty subscriptions an hour that contact anybody, failed ones
-    // included: 105's feed answers 404 every time.
-    for _ in 0..20 {
-        let (status, body) = follow(&suite, &suite.listener, 105).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-        assert_eq!(body["code"], "feed_rejected");
-    }
-    assert_eq!(suite.feeds.count("/missing.xml"), 20);
-    let response = send_json(
-        &suite.router,
-        "POST",
-        "/api/v2/podcasts/directory/shows/105/subscription",
-        &suite.listener,
-        None,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(response.headers()[header::RETRY_AFTER], "3600");
-    assert_eq!(
-        json_body(response).await["code"],
-        "podcast_subscriptions_spent"
-    );
-    assert_eq!(suite.feeds.count("/missing.xml"), 20);
-    // A manager's are not counted.
-    let (status, _) = follow(&suite, &suite.admin, 105).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-}
-
-/// Decision 5: the instance has one budget whoever asks, and a question that
-/// finds no slot in time is refused without contacting the directory.
-#[tokio::test]
-async fn the_instances_budget_refuses_past_its_slots() {
-    let limits = Limits {
-        requests_per_minute: 2,
-        slot_wait: Duration::from_millis(50),
-        ..Limits::default()
-    };
-    let suite = suite(|_| {}, limits).await;
-    for (token, term) in [(&suite.listener, "one"), (&suite.admin, "two")] {
-        let (status, _) = get(
-            &suite,
-            token,
-            &format!("/api/v2/podcasts/directory/search?term={term}"),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-    }
-    let response = send_json(
-        &suite.router,
-        "GET",
-        "/api/v2/podcasts/directory/search?term=three",
-        &suite.listener,
-        None,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(response.headers()[header::RETRY_AFTER], "60");
-    assert_eq!(json_body(response).await["code"], "podcast_directory_busy");
-    assert_eq!(suite.directory.count("/search"), 2);
-}
-
 /// Decision 5: a directory that fails is said as such, and is not asked again
 /// by the next request for the same thing.
 #[tokio::test]
@@ -814,9 +652,17 @@ async fn a_show_that_cannot_be_subscribed_is_refused_and_stores_nothing() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(suite.directory.count("/lookup"), 1);
     // Not an id the directory gives: refused unasked.
-    for show in [0u64, 1 << 53] {
-        let (status, _) = follow(&suite, &suite.listener, show).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+    for show in ["0", "9007199254740992", "abc", "-4", "99999999999999999999"] {
+        let response = send_json(
+            &suite.router,
+            "POST",
+            &format!("/api/v2/podcasts/directory/shows/{show}/subscription"),
+            &suite.listener,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{show}");
+        assert_eq!(json_body(response).await["code"], "not_found", "{show}");
     }
     assert_eq!(suite.directory.count("/lookup"), 1);
 
@@ -830,6 +676,7 @@ async fn a_show_that_cannot_be_subscribed_is_refused_and_stores_nothing() {
     let (status, body) = follow(&suite, &suite.listener, 106).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["code"], "feed_rejected");
+    assert_eq!(body["reason"], "address_refused", "{body}");
     let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
         .fetch_one(suite.state.db.pool())
         .await

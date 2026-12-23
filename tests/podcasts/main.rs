@@ -40,6 +40,7 @@ use support::*;
 mod channels;
 mod covers;
 mod directory;
+mod directory_limits;
 
 /// The episode the fake host serves: an ID3 header, then bytes.
 fn audio() -> Vec<u8> {

@@ -257,11 +257,13 @@ impl PodcastDirectory {
             Ok(engine) => engine,
             Err(error) => return Some(Err(error)),
         };
-        engine.kept_search(term).map(Ok).or_else(|| {
-            engine
-                .failed(&search_key(term))
-                .then_some(Err(DirectoryError::Unreached))
-        })
+        if let Some(listing) = engine.kept_search(term) {
+            engine.remember_listing(&listing);
+            return Some(Ok(listing));
+        }
+        engine
+            .failed(&search_key(term))
+            .then_some(Err(DirectoryError::Unreached))
     }
 
     /// The shows `term` finds. `term` is one the core's `search_term` made.
@@ -287,7 +289,10 @@ impl PodcastDirectory {
         };
         let key = chart_key(genre);
         match engine.live_chart(&key) {
-            Some(chart) if chart.settled(&engine.limits) => Some(Ok(chart.listing)),
+            Some(chart) if chart.settled(&engine.limits) => {
+                engine.remember_listing(&chart.listing);
+                Some(Ok(chart.listing))
+            }
             Some(_) => None,
             None => engine
                 .failed(&key)
@@ -369,16 +374,49 @@ impl Engine {
         let task = tokio::spawn(async move {
             let result = work.await;
             if matches!(result, Err(DirectoryError::Unreached)) {
-                lock(&engine.failures).insert(landed.clone(), Instant::now());
+                engine.fail(landed.clone());
             }
             lock(&engine.flights).remove(&landed);
             result
         });
-        let flight = async move { task.await.unwrap_or(Err(DirectoryError::Unreached)) }
-            .boxed()
-            .shared();
+        let engine = Arc::clone(self);
+        let aborted = key.clone();
+        let flight = async move {
+            match task.await {
+                Ok(result) => result,
+                // The task ended without landing: its entry is still listed,
+                // and would answer every later request with this failure.
+                Err(_) => {
+                    lock(&engine.flights).remove(&aborted);
+                    engine.fail(aborted);
+                    Err(DirectoryError::Unreached)
+                }
+            }
+        }
+        .boxed()
+        .shared();
         flights.insert(key, flight.clone());
         flight
+    }
+
+    /// Remembers that `key` failed, and forgets the failures whose minute is
+    /// over: a directory that is down while accounts search for different
+    /// things would otherwise leave one entry a term for good.
+    fn fail(&self, key: String) {
+        let mut failures = lock(&self.failures);
+        let ttl = self.limits.failure_ttl;
+        failures.retain(|_, at| at.elapsed() < ttl);
+        failures.insert(key, Instant::now());
+    }
+
+    /// Keeps the shows of a listing answered from memory remembered for as
+    /// long as it is answered: a chart is kept six hours, and its shows must
+    /// not leave the record while it is still being read.
+    fn remember_listing(&self, listing: &Listing) {
+        let mut remembered = lock(&self.shows);
+        for listed in &listing.shows {
+            remembered.put(&listed.show, self.limits.shows_remembered);
+        }
     }
 
     /// Whether `key` failed less than [`Limits::failure_ttl`] ago.
@@ -409,6 +447,11 @@ impl Engine {
     }
 
     async fn search(&self, term: &str) -> Result<Arc<Listing>, DirectoryError> {
+        // A flight that landed between a caller's look and its own start has
+        // already stored the answer.
+        if let Some(kept) = self.kept_search(term) {
+            return Ok(kept);
+        }
         let bytes = self.ask(search_url(term, &self.country)).await?;
         let shows = parse_search(&bytes).map_err(|_| unreadable("search"))?;
         self.remember(&shows);
@@ -581,10 +624,12 @@ impl Engine {
         if !self.pictures.enabled {
             return Err(PictureError::Missing);
         }
-        let named = lock(&self.shows).picture(id).ok_or(PictureError::Missing)?;
+        // The picture first: one already held is served whether or not the
+        // show that named it is still remembered.
         if let Some(kept) = lock(&self.kept_pictures).get(id, self.limits.failure_ttl) {
             return kept.ok_or(PictureError::Missing);
         }
+        let named = lock(&self.shows).picture(id).ok_or(PictureError::Missing)?;
         // Judged on the address the listing named, before any test listener
         // takes its place.
         let named = url::Url::parse(&named).map_err(|_| PictureError::Missing)?;

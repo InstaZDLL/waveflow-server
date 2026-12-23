@@ -20,7 +20,17 @@ pub struct DirectorySearchQuery {
 
 #[derive(Debug, Deserialize)]
 pub struct DirectoryChartQuery {
-    pub genre: Option<u32>,
+    /// Read as text, so that a value that is no number is this route's `422`
+    /// rather than the extractor's own refusal.
+    pub genre: Option<String>,
+}
+
+/// The directory's id a path names, or the 404 an id that names no show
+/// answers: read here rather than by the extractor, whose refusal of a path
+/// that is no number would not be this API's.
+fn show_id(raw: &str) -> Result<u64, DirectoryRejection> {
+    raw.parse()
+        .map_err(|_| DirectoryRejection::Api(ApiError::NotFound))
 }
 
 /// Whether the directory can be browsed here, the country it is asked about
@@ -73,7 +83,7 @@ pub async fn podcast_directory_chart(
     Ok(Json(
         state
             .services
-            .podcast_directory_chart(user.id, query.genre)
+            .podcast_directory_chart(user.id, query.genre.as_deref())
             .await?,
     ))
 }
@@ -85,13 +95,13 @@ pub async fn podcast_directory_chart(
 #[utoipa::path(get, path = "/api/v2/podcasts/directory/shows/{show_id}/artwork", tag = "podcasts", params(("show_id" = u64, Path, description = "The directory's id for the show")), responses((status = 200, description = "A JPEG, PNG or WebP image", content_type = "image/*"), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 429, description = "Too many pictures are being fetched; `Retry-After` says when to ask again", body = ErrorResponse)))]
 pub async fn podcast_directory_artwork(
     State(state): State<AppState>,
-    Path(show_id): Path<u64>,
+    Path(show): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, DirectoryRejection> {
     let user = authenticated(&state, &headers, Access::Read).await?;
     let picture = state
         .services
-        .podcast_directory_picture(user.id, show_id)
+        .podcast_directory_picture(user.id, show_id(&show)?)
         .await?;
     let content_type = match picture.format {
         "png" => "image/png",
@@ -122,11 +132,11 @@ pub async fn podcast_directory_artwork(
 pub async fn subscribe_from_podcast_directory(
     State(state): State<AppState>,
     Caller { user, .. }: Caller<Writes>,
-    Path(show_id): Path<u64>,
+    Path(show): Path<String>,
 ) -> Result<(StatusCode, Json<crate::services::PodcastChannelItem>), DirectoryRejection> {
     let (channel, created) = state
         .services
-        .subscribe_from_directory(user.id, show_id)
+        .subscribe_from_directory(user.id, show_id(&show)?)
         .await?;
     let status = if created {
         StatusCode::CREATED
