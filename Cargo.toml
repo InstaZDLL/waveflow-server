@@ -113,7 +113,7 @@ walkdir = "3"
 # `musicbrainz` brings the core's MusicBrainz client and the parts of its
 # enrichment engine that decide (RFC-032 decision 1). It adds a timer to the
 # core and nothing this binary does not already link.
-waveflow-core = { git = "https://github.com/InstaZDLL/WaveFlow", tag = "v2.4.0", default-features = false, features = ["musicbrainz"] }
+waveflow-core = { git = "https://github.com/InstaZDLL/WaveFlow", tag = "v2.5.0", default-features = false, features = ["musicbrainz"] }
 openidconnect = { version = "4.1", default-features = false, features = ["reqwest", "timing-resistant-secret-traits"] }
 
 [dev-dependencies]
