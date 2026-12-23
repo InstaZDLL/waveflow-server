@@ -407,8 +407,9 @@ These two methods are also the one place where the façade answers a release the
 files do not name. When a library is enriched from MusicBrainz (RFC-032) and an
 album's match has been applied, they answer that release for an album whose
 files name none. The files come first: an album they identify answers their
-identifier whatever was applied. A match that waits for a manager, or one that
-was refused or undone, answers nothing. The `musicBrainzId` attribute of
+identifier whatever was applied. A match that waits for a manager, one applied
+once and waiting again included, or one that was refused or undone, answers
+nothing. The `musicBrainzId` attribute of
 `album` is not touched and stays what the files say, empty included.
 
 Browsing entries are the exception. `getMusicDirectory` renders artists and

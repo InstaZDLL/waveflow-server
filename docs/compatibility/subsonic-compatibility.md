@@ -365,8 +365,15 @@ the container is empty exactly as before.
 Nothing else moves. The `musicBrainzId` attribute of `album` (`AlbumID3`, and
 `Child` where it stands for an album) stays what the files say, empty included,
 and no element or attribute is added anywhere: the genres, years and covers a
-match fills go into fields the façade already emitted. On an instance where
-the enrichment is off, which is the default, no answer differs at all.
+match fills go into fields the façade already emitted. On an instance that
+never applied a match, which is the default, no answer differs at all. The
+release is read whatever the switch says now: one that applied matches and
+then turned the enrichment off keeps answering them, as it keeps their genres
+and covers.
+
+An applied album that a later pass no longer finds sure waits again, keeping
+what it was given until a manager decides. While it waits it answers no
+release: the genres and years stay, the identity in doubt is not asserted.
 
 **Not yet run with a client.** An automated test holds the value on both
 methods, in JSON, for an owner, a listener and a stranger. No client of the

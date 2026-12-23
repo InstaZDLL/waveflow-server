@@ -64,6 +64,24 @@ async fn an_applied_release_is_answered_and_no_other() {
     assert_eq!(release(&held, &key).await, None);
 }
 
+/// An applied album its release no longer fits waits again with what it was
+/// given, and while it waits the release in doubt is not answered.
+#[tokio::test]
+async fn an_applied_album_that_waits_again_answers_no_release() {
+    let held = Crate::filling(MusicBrainzFields::ALL, true).await;
+    let key = subsonic_key(&held.shelf.state, held.shelf.owner).await;
+    held.shelf.pass().await;
+    assert_eq!(release(&held, &key).await, Some(mbid(1)));
+
+    let polly = held.shelf.track("Polly").await;
+    held.shelf.retitle(polly, "Something else entirely").await;
+    held.shelf.pass().await;
+    let album = held.shelf.decision(held.library, "Nevermind").await;
+    assert_eq!(album.state, AlbumDecisionState::Pending);
+    assert!(album.filled && album.release.is_some());
+    assert_eq!(release(&held, &key).await, None);
+}
+
 /// The files come first, here as wherever a match fills a gap.
 #[tokio::test]
 async fn the_release_the_files_name_is_answered_before_the_applied_one() {
