@@ -9,29 +9,21 @@ use uuid::Uuid;
 use waveflow_server::services::{ArtistDecisionState, ReviewError};
 
 /// Accepts together the artists the status counts, as a client does: with
-/// the token that names them.
+/// the token that names them. With nobody counted the status gives none, and
+/// what names nobody is sent in its place, so that the batch runs all the
+/// same and is seen to take nothing: a count of zero is not proof of it.
 pub(super) async fn together(
     shelf: &Shelf,
     library: Uuid,
 ) -> (u64, waveflow_server::services::EnrichmentStatus) {
     let services = &shelf.state.services;
     let counted = services.enrichment_status(shelf.owner, library).await;
-    let token = counted.unwrap().artists.credited_token.unwrap_or_default();
-    match services
-        .accept_credited_artists(shelf.owner, library, &token)
+    let token = counted.unwrap().artists.credited_token;
+    let nobody = blake3::Hasher::new().finalize().to_hex()[..32].to_owned();
+    services
+        .accept_credited_artists(shelf.owner, library, &token.unwrap_or(nobody))
         .await
-    {
-        Ok(accepted) => accepted,
-        // Nobody was counted, and nobody is there to take.
-        Err(ReviewError::Moved) if token.is_empty() => (
-            0,
-            services
-                .enrichment_status(shelf.owner, library)
-                .await
-                .unwrap(),
-        ),
-        Err(error) => panic!("{error:?}"),
-    }
+        .unwrap()
 }
 
 /// The token the status names its credited artists with.
