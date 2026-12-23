@@ -13,9 +13,10 @@
   from the Cover Art Archive) in
   [#556](https://github.com/InstaZDLL/waveflow-server/pull/556); step 6
   (artists compared and decided of one by one, on the server) in
-  [#563](https://github.com/InstaZDLL/waveflow-server/pull/563). The web
-  client's review of artists and the Subsonic identifier are not built yet. The pull
-  requests are listed
+  [#563](https://github.com/InstaZDLL/waveflow-server/pull/563), and their
+  review in the web client in
+  [#564](https://github.com/InstaZDLL/waveflow-server/pull/564). The Subsonic
+  identifier is not built yet. The pull requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
   says what is running.
