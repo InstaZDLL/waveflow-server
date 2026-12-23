@@ -29,7 +29,7 @@ impl FakeDirectory {
     fn asked(&self) -> usize {
         self.hits
             .iter()
-            .filter(|entry| !entry.key().starts_with("/image/"))
+            .filter(|entry| !entry.key().starts_with("/image/") && entry.key() != "/slow-feed.xml")
             .map(|entry| *entry.value())
             .sum()
     }
@@ -39,11 +39,13 @@ const CHART: &str = "/us/rss/toppodcasts/limit=200/json";
 
 /// A show as a search or a lookup gives it. 103's picture is on a host that
 /// is not the directory's, 105's feed answers 404, 106's is on a private
-/// network.
-fn show(feeds: &str, id: u64) -> serde_json::Value {
+/// network, and 107's takes its time, on the directory's own listener.
+fn show(directory: &FakeDirectory, id: u64) -> serde_json::Value {
+    let feeds = directory.feeds.as_str();
     let feed = match id {
         105 => format!("{feeds}/missing.xml"),
         106 => "http://10.255.255.1/feed.xml".to_owned(),
+        107 => format!("{}/slow-feed.xml", directory.base),
         _ => format!("{feeds}/feed.xml?show={id}"),
     };
     let artwork = match id {
@@ -81,13 +83,23 @@ async fn serve_directory(
         return ([(header::CONTENT_TYPE, "image/jpeg")], jpeg(9)).into_response();
     }
     match path.as_str() {
+        // Slow enough that two subscriptions sent together are both past
+        // their checks, feed in hand, before either writes.
+        "/slow-feed.xml" => {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            (
+                [(header::CONTENT_TYPE, "application/rss+xml")],
+                feed(&directory.feeds, "/cover.jpg"),
+            )
+                .into_response()
+        }
         "/search" if directory.searches_failing.load(Ordering::SeqCst) => {
             StatusCode::FORBIDDEN.into_response()
         }
         "/search" => {
-            let results: Vec<serde_json::Value> = [101u64, 102, 103, 105, 106]
+            let results: Vec<serde_json::Value> = [101u64, 102, 103, 105, 106, 107]
                 .iter()
-                .map(|id| show(&directory.feeds, *id))
+                .map(|id| show(&directory, *id))
                 .collect();
             answer(json!({ "results": results }))
         }
@@ -105,8 +117,8 @@ async fn serve_directory(
             answer(json!({
                 "results": ids
                     .into_iter()
-                    .filter(|id| (101..=106).contains(id))
-                    .map(|id| show(&directory.feeds, id))
+                    .filter(|id| (101..=107).contains(id))
+                    .map(|id| show(&directory, id))
                     .collect::<Vec<_>>(),
             }))
         }
@@ -301,7 +313,7 @@ async fn a_search_lists_shows_without_their_feeds_and_is_asked_once() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{list}");
-    assert_eq!(list["shows"].as_array().unwrap().len(), 5);
+    assert_eq!(list["shows"].as_array().unwrap().len(), 6);
     let first = listed(&list, 101);
     assert_eq!(first["title"], "Show 101");
     assert_eq!(first["author"], "The Suite");
@@ -327,7 +339,7 @@ async fn a_search_lists_shows_without_their_feeds_and_is_asked_once() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(again["shows"].as_array().unwrap().len(), 5);
+    assert_eq!(again["shows"].as_array().unwrap().len(), 6);
     assert_eq!(suite.directory.count("/search"), 1);
 
     // Nothing to search for is the request's fault, and asks nobody.
@@ -517,9 +529,12 @@ async fn two_accounts_subscribing_at_once_are_answered_the_same_channel() {
     .await;
 
     let ((first_status, first), (second_status, second)) = tokio::join!(
-        follow(&suite, &suite.listener, 102),
-        follow(&suite, &suite.admin, 102),
+        follow(&suite, &suite.listener, 107),
+        follow(&suite, &suite.admin, 107),
     );
+    // Both fetched the feed: neither found the other's channel before it
+    // wrote, so it is the write that told the second.
+    assert_eq!(suite.directory.count("/slow-feed.xml"), 2);
     let mut statuses = [first_status, second_status];
     statuses.sort();
     assert_eq!(
