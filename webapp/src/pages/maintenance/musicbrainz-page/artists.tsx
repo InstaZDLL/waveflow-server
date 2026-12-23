@@ -196,7 +196,10 @@ function ArtistList({
           />
         ))}
       </ul>
-      {listing.isFetchNextPageError ? (
+      {/* A page that did not come, or pages that could not be read again:
+          asking for more then reads them again first, and says so when
+          that fails too. */}
+      {listing.isFetchNextPageError || listing.isRefetchError ? (
         <p className="error" role="alert">
           {t("common.loadError")}
         </p>
