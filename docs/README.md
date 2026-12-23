@@ -61,6 +61,7 @@ The design decisions, one per document. A `Status` line never changes; the
 | [RFC-031](rfcs/RFC-031-oidc-sign-in.md) | Signing in through an OpenID Connect provider: Authorization Code + PKCE, accounts linked by issuer and subject, groups, a provider-only mode |
 | [RFC-032](rfcs/RFC-032-musicbrainz-library-enrichment.md) | Completing the library from MusicBrainz: the desktop's engine on the server, filling gaps only, applied on its own only when sure, surviving the scan |
 | [RFC-033](rfcs/RFC-033-external-workers.md) | External workers: one contract for the work the server does not do itself — registered workers that only call the server, grants by the people concerned, one typed job queue, files through RFC-008 |
+| [RFC-034](rfcs/RFC-034-podcast-directory.md) | A podcast directory: finding a show without its feed, asked by the server under one budget, the server's country, open to every account while podcasts are on |
 
 ## Plans and analyses
 
