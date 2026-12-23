@@ -309,7 +309,9 @@ server has just listed and for no other.
   pictures and absences together number at most 2,000, and an absence whose
   minute is over leaves when another picture is kept. A picture is kept with
   the address it came from: once a later listing names another for the show,
-  it is fetched again.
+  it is fetched again, the next time the server is asked for it. A browser
+  that holds the earlier one keeps it for its private lifetime, a day, since
+  the route is named by the show and carries no validator.
   Never written to the artwork store: a show nobody subscribed to leaves
   nothing behind.
 - **Four at a time**, on a budget apart from decision 5's, since the image

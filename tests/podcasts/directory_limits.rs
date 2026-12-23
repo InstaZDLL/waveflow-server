@@ -238,6 +238,75 @@ async fn two_subscriptions_sent_together_do_not_both_take_the_last_place() {
     assert_eq!(stored, 50);
 }
 
+/// Waits until the slow feed has been asked for, so that what follows
+/// happens while a subscription holds its feed and has not written.
+async fn feed_in_flight(suite: &Suite) {
+    for _ in 0..200 {
+        if suite.directory.count("/slow-feed.xml") > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the feed was never asked for");
+}
+
+/// Decision 6: the account is read again inside the write. One disabled
+/// while its feed was fetched adds nothing.
+#[tokio::test]
+async fn an_account_disabled_while_its_feed_is_fetched_adds_nothing() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    get(
+        &suite,
+        &suite.listener,
+        "/api/v2/podcasts/directory/search?term=night",
+    )
+    .await;
+    let ((status, body), ()) = tokio::join!(follow(&suite, &suite.listener, 107), async {
+        feed_in_flight(&suite).await;
+        sqlx::query("UPDATE account SET disabled=1 WHERE id=?")
+            .bind(suite.listener_id.to_string())
+            .execute(suite.state.db.pool())
+            .await
+            .unwrap();
+    });
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
+        .fetch_one(suite.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+}
+
+/// And one that stopped being an administrator meanwhile is held to the
+/// bounds, and recorded, as the account it now is.
+#[tokio::test]
+async fn an_administrator_demoted_while_its_feed_is_fetched_adds_as_an_account() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    get(
+        &suite,
+        &suite.admin,
+        "/api/v2/podcasts/directory/search?term=night",
+    )
+    .await;
+    // The accounts' half is full: only a manager may still add.
+    let long_ago = now_ms() - 3 * 60 * 60 * 1000;
+    seed_channels(&suite, 250, "account", None, long_ago).await;
+    let ((status, body), ()) = tokio::join!(follow(&suite, &suite.admin, 107), async {
+        feed_in_flight(&suite).await;
+        sqlx::query("UPDATE account SET role='user' WHERE username='dir-admin'")
+            .execute(suite.state.db.pool())
+            .await
+            .unwrap();
+    });
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "podcast_accounts_share_full");
+    let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
+        .fetch_one(suite.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, 250);
+}
+
 /// Decision 5: the same question asked twice at once is asked once, and a
 /// question refused for want of a slot is not counted against the account.
 #[tokio::test]

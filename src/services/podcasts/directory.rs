@@ -492,6 +492,20 @@ impl DomainServices {
         {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // The account is read again, where it is written for: the feed
+            // took its time, and one disabled meanwhile adds nothing, as one
+            // that is no longer a manager is counted, and recorded, as the
+            // account it now is.
+            let role: Option<String> =
+                sqlx::query_scalar("SELECT role FROM account WHERE id=? AND disabled=0")
+                    .bind(user_id.to_string())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let Some(role) = role else {
+                tx.rollback().await?;
+                return Err(ServiceError::Forbidden.into());
+            };
+            let manager = role.parse::<AccountRole>().ok() == Some(AccountRole::Admin);
             // Looked for again here: of two accounts subscribing to the same
             // show at once, one stores the channel and the other is answered
             // that same channel.
