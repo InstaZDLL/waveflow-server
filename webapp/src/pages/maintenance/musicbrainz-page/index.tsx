@@ -459,7 +459,10 @@ function AlbumList({
           <button
             type="button"
             onClick={() => listing.fetchNextPage()}
-            disabled={listing.isFetchingNextPage}
+            // Any read, not only the next page's: asking for more while the
+            // list is read again after a decision would drop that read and
+            // add a page to the old ones.
+            disabled={listing.isFetching}
           >
             {t("mb.more")}
           </button>

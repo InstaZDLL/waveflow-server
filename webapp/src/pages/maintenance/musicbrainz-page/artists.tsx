@@ -94,6 +94,10 @@ export function ArtistReview({
  * Accepts every artist a matched album vouches for, not only the ones drawn:
  * the first click says how many, and the second, within four seconds, does
  * it. The others, found by name alone, are left to be read one by one.
+ *
+ * The server accepts those that are vouched for when it is asked, and takes
+ * no count: a number that moves under the confirmation takes it back, so that
+ * what is confirmed is the number that was read.
  */
 function AcceptCredited({
   count,
@@ -112,20 +116,22 @@ function AcceptCredited({
     return () => window.clearTimeout(timer);
   }, [armed]);
   if (count <= 0) return null;
+  // Armed for this number and no other.
+  const confirming = armed === count;
   return (
     <div className="section-actions">
       <button
         type="button"
-        className={armed === null ? undefined : "action-primary"}
+        className={confirming ? "action-primary" : undefined}
         disabled={busy}
         onClick={() => {
-          setArmed(armed === null ? count : null);
-          if (armed !== null) onConfirm();
+          setArmed(confirming ? null : count);
+          if (confirming) onConfirm();
         }}
       >
-        {armed === null
-          ? t("mb.artists.acceptCredited")
-          : t("mb.artists.confirmAcceptCredited", { count: armed })}
+        {confirming
+          ? t("mb.artists.confirmAcceptCredited", { count })
+          : t("mb.artists.acceptCredited")}
       </button>
     </div>
   );
@@ -192,7 +198,10 @@ function ArtistList({
           <button
             type="button"
             onClick={() => listing.fetchNextPage()}
-            disabled={listing.isFetchingNextPage}
+            // Any read, not only the next page's: asking for more while the
+            // list is read again after a decision would drop that read and
+            // add a page to the old ones.
+            disabled={listing.isFetching}
           >
             {t("mb.artists.more")}
           </button>

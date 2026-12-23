@@ -121,6 +121,43 @@ test("accepts the artists the albums vouch for in two clicks", async ({
 });
 
 /**
+ * The server accepts whoever is vouched for when it is asked. A pass that
+ * vouches for one more between the two clicks takes the confirmation back:
+ * nobody accepts three on a button that said two.
+ */
+test("takes the confirmation back when the number moves under it", async ({
+  page,
+}) => {
+  enrichment.artists = [
+    artistMatch("vouched", "Vouched Band", { album_evidence: 2, score: 1 }),
+    artistMatch("tagged", "Tagged Band", { album_evidence: 1, score: 1 }),
+    artistMatch("named", "Named Band"),
+  ];
+  await page.goto("/maintenance/musicbrainz?of=artists");
+  await page
+    .getByRole("button", { name: "Accept those your albums vouch for" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Confirm: accept 2 artists" }),
+  ).toBeVisible();
+
+  // A pass vouches for a third, and the page reads the status again.
+  enrichment.artists.push(
+    artistMatch("late", "Late Band", { album_evidence: 1, score: 1 }),
+  );
+  await page.getByRole("button", { name: "Refuse: Named Band" }).click();
+
+  await expect(
+    page.getByRole("button", { name: "Accept those your albums vouch for" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Confirm: accept/ }),
+  ).toHaveCount(0);
+  expect(enrichment.writes).toHaveLength(1);
+  expect(enrichment.writes[0]).not.toContain("accept-credited");
+});
+
+/**
  * A refusal names the artist, the list is read again, and a library taken
  * out is offered nothing that asks MusicBrainz.
  */
