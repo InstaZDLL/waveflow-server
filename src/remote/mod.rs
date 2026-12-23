@@ -8,6 +8,7 @@ pub mod lrclib;
 pub mod musicbrainz;
 pub mod outbound;
 pub mod podcast;
+pub mod podcast_directory;
 pub mod portrait;
 pub mod radio_browser;
 pub mod scrobblers;

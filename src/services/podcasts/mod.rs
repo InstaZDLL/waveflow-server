@@ -27,6 +27,12 @@ use std::path::Path;
 
 use super::*;
 use crate::remote::podcast::{self, FetchPolicy};
+use crate::remote::podcast_directory::PodcastDirectory;
+
+pub use directory::{
+    DirectoryFailure, DirectoryFull, DirectoryRate, DirectoryShowItem, DirectoryShowList,
+    PodcastDirectoryStatus, DIRECTORY_ROUTE_BUDGET,
+};
 
 /// How many episodes `getNewestPodcasts` answers when it is not told, as the
 /// specification has it, and the most it answers.
@@ -165,15 +171,48 @@ pub(super) struct PodcastRuntime {
     /// Held for reading by every cover fetch a subscription starts in the
     /// background, so that taking it for writing waits for all of them.
     covers: Arc<tokio::sync::RwLock<()>>,
+    /// The podcast directory (RFC-034): off while podcasts are, replaced by
+    /// [`DomainServices::use_podcast_directory`] in the test suite.
+    directory: Arc<std::sync::RwLock<PodcastDirectory>>,
+    /// Each account's share of the questions that reach the directory.
+    directory_asks: remote_artwork::FetchBudget,
+    /// Each account's subscriptions from the directory that contacted anybody.
+    directory_attempts: remote_artwork::FetchBudget,
+    /// The feeds fetched at once for accounts that are not managers.
+    directory_feeds: Arc<tokio::sync::Semaphore>,
 }
 
 impl PodcastRuntime {
-    pub(super) fn new(settings: crate::config::PodcastSettings) -> Self {
+    pub(super) fn new(
+        settings: crate::config::PodcastSettings,
+        artwork: crate::config::RemoteArtworkSettings,
+    ) -> Self {
+        let directory = if settings.enabled {
+            PodcastDirectory::new(
+                &settings.directory_country,
+                crate::remote::podcast_directory::Limits::default(),
+                directory::picture_rules(artwork),
+            )
+            .unwrap_or_else(|error| {
+                tracing::error!(%error, "the podcast directory could not be built");
+                PodcastDirectory::disabled()
+            })
+        } else {
+            PodcastDirectory::disabled()
+        };
         Self {
             settings,
             downloads: Arc::new(tokio::sync::Semaphore::new(1)),
             refreshing: Arc::new(tokio::sync::Mutex::new(())),
             covers: Arc::new(tokio::sync::RwLock::new(())),
+            directory: Arc::new(std::sync::RwLock::new(directory)),
+            directory_asks: remote_artwork::FetchBudget::per_minute(
+                directory::DIRECTORY_ASKS_PER_MINUTE,
+            ),
+            directory_attempts: remote_artwork::FetchBudget::per_hour(
+                directory::DIRECTORY_ATTEMPTS_PER_HOUR,
+            ),
+            directory_feeds: Arc::new(tokio::sync::Semaphore::new(directory::FEEDS_AT_ONCE)),
         }
     }
 }
@@ -201,6 +240,7 @@ macro_rules! channel_columns {
 
 mod channels;
 mod covers;
+mod directory;
 mod episodes;
 
 impl DomainServices {

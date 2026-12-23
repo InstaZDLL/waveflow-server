@@ -1,0 +1,600 @@
+//! Shows found in the podcast directory rather than by a pasted feed
+//! (RFC-034).
+//!
+//! The directory is reached through [`crate::remote::podcast_directory`]; who
+//! may ask it, how often each account may, and what an account that is not a
+//! manager may add to the instance's list are decided here.
+//!
+//! **Browsing and subscribing are every enabled account's.** That amends
+//! RFC-025 decision 8 for this one way in: a channel subscribed from the
+//! directory joins the instance's one list, as one a manager pasted does.
+//! Pasting a feed, removing a channel, refreshing and downloading stay the
+//! managers', and so does everything Subsonic offers.
+//!
+//! **A listing never carries a feed address.** The server holds it; a listing
+//! that gave it out would hand every account what RFC-025 shows to managers.
+//!
+//! **Whether a show is followed is read for each answer**, never kept with a
+//! listing: one from memory must not go on offering a show somebody followed
+//! since.
+
+use std::time::Duration;
+
+use waveflow_core::podcast::directory as core_directory;
+
+use super::channels::upsert_episodes;
+use super::*;
+use crate::remote::podcast_directory::{
+    DirectoryError, Listing, Picture, PictureError, PictureRules,
+};
+
+/// How many questions one account may have the server send to the directory
+/// in a minute. One answered from memory costs nothing, and a chart counts
+/// once though it is two requests.
+pub const DIRECTORY_ASKS_PER_MINUTE: u32 = 6;
+
+/// How many subscriptions from the directory one account that is not a
+/// manager may have had the server contact anybody for in an hour, whether or
+/// not a channel came of it.
+pub const DIRECTORY_ATTEMPTS_PER_HOUR: u32 = 20;
+
+/// How many channels may stand that one account added while it was not a
+/// manager: it can add, and only a manager removes.
+const MAX_ACCOUNT_CHANNELS: i64 = 50;
+
+/// How many channels may stand that such accounts added, together: half the
+/// list, so that they cannot between them leave a manager no room.
+const MAX_ACCOUNTS_CHANNELS: i64 = 250;
+
+/// How many channels such accounts may add in an hour, together.
+const MAX_ACCOUNTS_CHANNELS_PER_HOUR: i64 = 60;
+
+/// How many feeds are fetched at once for accounts that are not managers.
+pub(super) const FEEDS_AT_ONCE: usize = 2;
+
+/// How long such a subscription waits for one of [`FEEDS_AT_ONCE`].
+const FEED_SLOT_WAIT: Duration = Duration::from_secs(5);
+
+/// What a directory route may wait for beyond an ordinary request, the feed's
+/// own timeout apart: a slot, the lookup, and a feed slot. A chart's two
+/// waits and two requests fit under an ordinary request with it.
+pub const DIRECTORY_ROUTE_BUDGET: Duration = Duration::from_secs(5 + 10 + 5);
+
+const HOUR_MS: i64 = 60 * 60 * 1000;
+
+/// The largest id the directory gives a show, as the core reads one.
+const MAX_SHOW_ID: u64 = (1 << 53) - 1;
+
+/// Whether the directory can be browsed here, and what it is asked about.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PodcastDirectoryStatus {
+    /// Whether podcasts are on. The other directory routes refuse while this
+    /// is `false`.
+    pub available: bool,
+    /// The storefront every chart and search is about, two letters. The
+    /// instance's; no request names another.
+    pub country: String,
+    /// The genres a chart may be narrowed to, as the directory numbers them.
+    pub genres: Vec<u32>,
+}
+
+/// One show of the directory.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DirectoryShowItem {
+    /// The directory's own id: what the artwork and subscription routes take.
+    pub id: u64,
+    pub title: String,
+    pub author: Option<String>,
+    pub genre_id: Option<u32>,
+    /// `None` when the directory did not say: a chart whose lookup failed.
+    pub episode_count: Option<u32>,
+    /// `None` when the directory did not say, never a `false` nobody read.
+    pub explicit: Option<bool>,
+    /// Whether `GET …/shows/{id}/artwork` has a picture to try.
+    pub has_artwork: bool,
+    /// The channel, when the instance already follows this show.
+    pub channel_id: Option<Uuid>,
+}
+
+/// A search's or a chart's shows, in the directory's order.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DirectoryShowList {
+    pub shows: Vec<DirectoryShowItem>,
+}
+
+/// What time gives back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryRate {
+    /// No slot of the instance's budget came free in time.
+    Budget,
+    /// The account spent its share of this minute's questions.
+    AccountAsks,
+    /// The account spent its hour's subscriptions.
+    Attempts,
+    /// Accounts that are not managers added as many channels as an hour allows.
+    InstanceHour,
+    /// Two feeds are being fetched for such accounts and neither finished.
+    FeedSlot,
+    /// Four pictures are being fetched and none finished.
+    Pictures,
+}
+
+/// What only a removal gives back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryFull {
+    /// The instance holds as many channels as it may.
+    List,
+    /// Accounts that are not managers hold their half of the list.
+    Accounts,
+    /// This account holds as many as one may.
+    Account,
+}
+
+/// Why a directory route did not answer what was asked.
+#[derive(Debug)]
+pub enum DirectoryFailure {
+    Service(ServiceError),
+    /// The directory did not answer, or answered something unreadable.
+    Unreached,
+    Rate(DirectoryRate),
+    Full(DirectoryFull),
+    /// The show's feed could not be fetched or read, or its address is one
+    /// the policy refuses: the word a pasted feed is refused with.
+    Feed(String),
+}
+
+impl From<ServiceError> for DirectoryFailure {
+    fn from(error: ServiceError) -> Self {
+        Self::Service(error)
+    }
+}
+
+impl From<sqlx::Error> for DirectoryFailure {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Service(ServiceError::Database(error))
+    }
+}
+
+impl From<DirectoryError> for DirectoryFailure {
+    fn from(error: DirectoryError) -> Self {
+        match error {
+            DirectoryError::Off => Self::Service(ServiceError::Forbidden),
+            DirectoryError::Busy => Self::Rate(DirectoryRate::Budget),
+            DirectoryError::Unreached => Self::Unreached,
+        }
+    }
+}
+
+/// The rules a show's picture is fetched under: remote artwork's, over https
+/// only whatever a feed may be.
+pub(super) fn picture_rules(artwork: crate::config::RemoteArtworkSettings) -> PictureRules {
+    PictureRules {
+        enabled: artwork.enabled,
+        policy: FetchPolicy {
+            addresses: artwork.addresses,
+            allow_http: false,
+            timeout: artwork.timeout,
+        },
+    }
+}
+
+impl DomainServices {
+    /// Places the podcast directory every directory read goes through: the
+    /// test suite's, aimed at its own listener.
+    pub fn use_podcast_directory(&self, directory: PodcastDirectory) {
+        *self
+            .podcasts
+            .directory
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner()) = directory;
+    }
+
+    /// The rules [`Self::use_podcast_directory`]'s directory should be built
+    /// with to fetch pictures as this instance does.
+    pub fn podcast_directory_picture_rules(&self) -> PictureRules {
+        picture_rules(self.remote_artwork)
+    }
+
+    fn podcast_directory(&self) -> PodcastDirectory {
+        self.podcasts
+            .directory
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+    }
+
+    /// Whether the directory is on, and its country. Asks nothing of it, and
+    /// answers while podcasts are off: it is how a client learns that without
+    /// reading an error.
+    pub fn podcast_directory_status(&self) -> PodcastDirectoryStatus {
+        PodcastDirectoryStatus {
+            available: self.podcasts.settings.enabled && self.podcast_directory().is_enabled(),
+            country: self.podcasts.settings.directory_country.clone(),
+            genres: core_directory::GENRES.to_vec(),
+        }
+    }
+
+    /// Whether `user_id` may use the directory, and whether it is a manager.
+    /// `Forbidden`, which every surface blurs, while podcasts are off or for
+    /// an account that is disabled.
+    async fn directory_caller(&self, user_id: Uuid) -> Result<bool, ServiceError> {
+        if !self.podcasts.settings.enabled {
+            return Err(ServiceError::Forbidden);
+        }
+        let account = self
+            .db
+            .account_by_id(user_id)
+            .await?
+            .filter(|account| !account.disabled)
+            .ok_or(ServiceError::Forbidden)?;
+        Ok(account.role == AccountRole::Admin)
+    }
+
+    /// Counts one question to the directory against `user_id`'s minute.
+    fn spend_podcast_directory_ask(&self, user_id: Uuid) -> Result<(), DirectoryFailure> {
+        if self.podcasts.directory_asks.take(user_id, now_ms()) {
+            Ok(())
+        } else {
+            Err(DirectoryFailure::Rate(DirectoryRate::AccountAsks))
+        }
+    }
+
+    /// The shows `term` finds in the instance's storefront.
+    pub async fn podcast_directory_search(
+        &self,
+        user_id: Uuid,
+        term: &str,
+    ) -> Result<DirectoryShowList, DirectoryFailure> {
+        self.directory_caller(user_id).await?;
+        let term = core_directory::search_term(term).ok_or(ServiceError::Invalid)?;
+        let directory = self.podcast_directory();
+        let listing = match directory.kept_search(&term) {
+            Some(kept) => kept?,
+            None => {
+                self.spend_podcast_directory_ask(user_id)?;
+                directory.search(&term).await?
+            }
+        };
+        self.directory_list(&directory, &listing).await
+    }
+
+    /// The country's chart, or the chart of one of the directory's genres.
+    pub async fn podcast_directory_chart(
+        &self,
+        user_id: Uuid,
+        genre: Option<u32>,
+    ) -> Result<DirectoryShowList, DirectoryFailure> {
+        self.directory_caller(user_id).await?;
+        if genre.is_some_and(|genre| !core_directory::GENRES.contains(&genre)) {
+            return Err(ServiceError::Invalid.into());
+        }
+        let directory = self.podcast_directory();
+        let listing = match directory.kept_chart(genre) {
+            Some(kept) => kept?,
+            None => {
+                self.spend_podcast_directory_ask(user_id)?;
+                directory.chart(genre).await?
+            }
+        };
+        self.directory_list(&directory, &listing).await
+    }
+
+    /// The picture of a show this server listed. `NotFound` for any other id,
+    /// so the route cannot be aimed at an address.
+    pub async fn podcast_directory_picture(
+        &self,
+        user_id: Uuid,
+        show_id: u64,
+    ) -> Result<Arc<Picture>, DirectoryFailure> {
+        self.directory_caller(user_id).await?;
+        match self.podcast_directory().picture(show_id).await {
+            Ok(picture) => Ok(picture),
+            Err(PictureError::Missing) => Err(ServiceError::NotFound.into()),
+            Err(PictureError::Busy) => Err(DirectoryFailure::Rate(DirectoryRate::Pictures)),
+        }
+    }
+
+    /// A listing as it is answered: no feed address, and each show's channel
+    /// read now.
+    async fn directory_list(
+        &self,
+        directory: &PodcastDirectory,
+        listing: &Listing,
+    ) -> Result<DirectoryShowList, DirectoryFailure> {
+        let rows: Vec<(String, Option<i64>, String)> =
+            sqlx::query_as("SELECT id, directory_id, feed_url FROM podcast_channel")
+                .fetch_all(self.db.pool())
+                .await?;
+        let mut by_show: HashMap<u64, Uuid> = HashMap::new();
+        let mut by_feed: HashMap<String, Uuid> = HashMap::new();
+        for (id, directory_id, feed_url) in rows {
+            let id = parse_uuid(id)?;
+            if let Some(show) = directory_id.and_then(|show| u64::try_from(show).ok()) {
+                by_show.insert(show, id);
+            }
+            by_feed.insert(feed_url, id);
+        }
+        let shows = listing
+            .shows
+            .iter()
+            .map(|listed| {
+                let show = &listed.show;
+                let channel_id = by_show.get(&show.id).copied().or_else(|| {
+                    show.feed_url
+                        .as_deref()
+                        .and_then(|feed| self.stored_feed(feed))
+                        .and_then(|feed| by_feed.get(feed.as_str()).copied())
+                });
+                DirectoryShowItem {
+                    id: show.id,
+                    title: show.title.clone(),
+                    author: show.author.clone(),
+                    genre_id: show.genre_id,
+                    episode_count: show.episode_count.filter(|_| listed.detailed),
+                    explicit: listed.detailed.then_some(show.explicit),
+                    has_artwork: directory.pictured(show),
+                    channel_id,
+                }
+            })
+            .collect();
+        Ok(DirectoryShowList { shows })
+    }
+
+    /// A feed address in the form a channel is stored in, or `None` when it
+    /// is not one a feed may be subscribed at. Both sides of every comparison
+    /// go through here, so the same feed written two ways is one channel.
+    fn stored_feed(&self, feed: &str) -> Option<url::Url> {
+        podcast::validate_feed_url(
+            feed,
+            self.podcasts.settings.allow_http,
+            self.podcasts.settings.addresses,
+        )
+    }
+
+    /// Subscribes to the directory's show `show_id`: the channel, and whether
+    /// this call made it. A show the instance already follows answers its
+    /// channel, never an error.
+    ///
+    /// Runs in a task of its own, from its lookup to its write, and this only
+    /// awaits it: a caller that goes away, or a deadline that fires, cancels
+    /// nothing, and asking again answers the channel that was stored.
+    pub async fn subscribe_from_directory(
+        &self,
+        user_id: Uuid,
+        show_id: u64,
+    ) -> Result<(PodcastChannelItem, bool), DirectoryFailure> {
+        let this = self.clone();
+        tokio::spawn(async move { this.subscribe_from_directory_now(user_id, show_id).await })
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn subscribe_from_directory_now(
+        &self,
+        user_id: Uuid,
+        show_id: u64,
+    ) -> Result<(PodcastChannelItem, bool), DirectoryFailure> {
+        let manager = self.directory_caller(user_id).await?;
+        // The directory's ids are positive and fit a JSON number, as the core
+        // reads them: any other names no show, and is not worth a lookup.
+        if !(1..=MAX_SHOW_ID).contains(&show_id) {
+            return Err(ServiceError::NotFound.into());
+        }
+        let stored_show = i64::try_from(show_id).map_err(|_| ServiceError::NotFound)?;
+        // Before anything is counted: a show followed from the directory
+        // answers its channel even when the list is full or the hour spent.
+        if let Some(channel) = self.channel_of_show(stored_show).await? {
+            return Ok((self.podcast_channel(user_id, channel).await?, false));
+        }
+        let directory = self.podcast_directory();
+        let mut attempted = false;
+        let feed = match directory.remembered_feed(show_id) {
+            Some(feed) => feed,
+            None => {
+                self.spend_directory_attempt(user_id, manager, &mut attempted)?;
+                self.spend_podcast_directory_ask(user_id)?;
+                directory
+                    .look_up(show_id)
+                    .await?
+                    .and_then(|show| show.feed_url)
+                    .ok_or(ServiceError::NotFound)?
+            }
+        };
+        let url = self
+            .stored_feed(&feed)
+            .ok_or_else(|| DirectoryFailure::Feed("destination_refused".to_owned()))?;
+        // A channel a manager pasted is recognised by its feed, and learns
+        // the id it has in the directory.
+        if let Some(channel) = self
+            .adopt_channel_of_feed(url.as_str(), stored_show)
+            .await?
+        {
+            return Ok((self.podcast_channel(user_id, channel).await?, false));
+        }
+        // Asked before the feed is fetched as well as under the gate below,
+        // so a full list contacts nobody; the answer that counts is the one
+        // the insert is made under.
+        {
+            let mut connection = self.db.pool().acquire().await?;
+            directory_room(&mut connection, user_id, manager, now_ms()).await?;
+        }
+        self.spend_directory_attempt(user_id, manager, &mut attempted)?;
+        let _feed_slot = if manager {
+            None
+        } else {
+            Some(
+                tokio::time::timeout(FEED_SLOT_WAIT, self.podcasts.directory_feeds.acquire())
+                    .await
+                    .map_err(|_| DirectoryFailure::Rate(DirectoryRate::FeedSlot))?
+                    .map_err(|_| DirectoryFailure::Rate(DirectoryRate::FeedSlot))?,
+            )
+        };
+        let feed = self
+            .fetch_feed(&url)
+            .await
+            .map_err(DirectoryFailure::Feed)?;
+        let id = Uuid::new_v4();
+        let now = now_ms();
+        {
+            let _writer = self.db.writer_guard().await;
+            let mut tx = self.db.begin_write(&_writer).await?;
+            // Looked for again here: of two accounts subscribing to the same
+            // show at once, one stores the channel and the other is answered
+            // that same channel.
+            let existing: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM podcast_channel WHERE directory_id=? OR feed_url=? \
+                 ORDER BY directory_id IS NULL LIMIT 1",
+            )
+            .bind(stored_show)
+            .bind(url.as_str())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(existing) = existing {
+                sqlx::query(
+                    "UPDATE OR IGNORE podcast_channel SET directory_id=? \
+                     WHERE id=? AND directory_id IS NULL",
+                )
+                .bind(stored_show)
+                .bind(&existing)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                let channel = parse_uuid(existing)?;
+                return Ok((self.podcast_channel(user_id, channel).await?, false));
+            }
+            if let Err(refusal) = directory_room(&mut tx, user_id, manager, now).await {
+                tx.rollback().await?;
+                return Err(refusal);
+            }
+            let inserted = sqlx::query(
+                "INSERT INTO podcast_channel \
+                   (id, feed_url, title, description, site_url, image_url, status, error_code, \
+                    created_by, created_at, updated_at, refreshed_at, directory_id, added_by) \
+                 VALUES (?, ?, ?, ?, ?, ?, 'completed', NULL, ?, ?, ?, ?, ?, ?) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(id.to_string())
+            .bind(url.as_str())
+            .bind(&feed.title)
+            .bind(feed.description.as_deref())
+            .bind(feed.site_url.as_deref())
+            .bind(feed.image_url.as_deref())
+            .bind(user_id.to_string())
+            .bind(now)
+            .bind(now)
+            .bind(now)
+            .bind(stored_show)
+            .bind(if manager { "manager" } else { "account" })
+            .execute(&mut *tx)
+            .await?;
+            if inserted.rows_affected() == 0 {
+                tx.rollback().await?;
+                return Err(ServiceError::Conflict.into());
+            }
+            upsert_episodes(&mut tx, id, &feed.episodes, now).await?;
+            tx.commit().await?;
+        }
+        self.start_first_cover(id, feed.image_url).await;
+        Ok((self.podcast_channel(user_id, id).await?, true))
+    }
+
+    /// Counts this subscription against the account's hour, once, the first
+    /// time the server is about to contact anybody for it. A manager's is not
+    /// counted.
+    fn spend_directory_attempt(
+        &self,
+        user_id: Uuid,
+        manager: bool,
+        attempted: &mut bool,
+    ) -> Result<(), DirectoryFailure> {
+        if manager || *attempted {
+            return Ok(());
+        }
+        if !self.podcasts.directory_attempts.take(user_id, now_ms()) {
+            return Err(DirectoryFailure::Rate(DirectoryRate::Attempts));
+        }
+        *attempted = true;
+        Ok(())
+    }
+
+    async fn channel_of_show(&self, show: i64) -> Result<Option<Uuid>, ServiceError> {
+        let id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM podcast_channel WHERE directory_id=?")
+                .bind(show)
+                .fetch_optional(self.db.pool())
+                .await?;
+        Ok(id.map(parse_uuid).transpose()?)
+    }
+
+    /// The channel that follows `feed`, when there is one, having written
+    /// `show` onto it if it carried no directory id. One that already carries
+    /// another is left as it is.
+    async fn adopt_channel_of_feed(
+        &self,
+        feed: &str,
+        show: i64,
+    ) -> Result<Option<Uuid>, ServiceError> {
+        let found: Option<(String, Option<i64>)> =
+            sqlx::query_as("SELECT id, directory_id FROM podcast_channel WHERE feed_url=?")
+                .bind(feed)
+                .fetch_optional(self.db.pool())
+                .await?;
+        let Some((id, directory_id)) = found else {
+            return Ok(None);
+        };
+        if directory_id.is_none() {
+            let _writer = self.db.writer_guard().await;
+            let mut connection = self.db.pool().acquire().await?;
+            sqlx::query(
+                "UPDATE OR IGNORE podcast_channel SET directory_id=? \
+                 WHERE id=? AND directory_id IS NULL",
+            )
+            .bind(show)
+            .bind(&id)
+            .execute(&mut *connection)
+            .await?;
+        }
+        Ok(Some(parse_uuid(id)?))
+    }
+}
+
+/// Whether one more channel may be stored for this account, or why not.
+///
+/// Counted on `added_by`, which says how each channel came and is never
+/// worked out again: a channel whose account was deleted counts against no
+/// account's fifty and still against the accounts' half, and a role changed
+/// since moves no channel from one side to the other.
+async fn directory_room(
+    connection: &mut sqlx::SqliteConnection,
+    user_id: Uuid,
+    manager: bool,
+    now: i64,
+) -> Result<(), DirectoryFailure> {
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
+        .fetch_one(&mut *connection)
+        .await?;
+    if total >= MAX_PODCAST_CHANNELS {
+        return Err(DirectoryFailure::Full(DirectoryFull::List));
+    }
+    if manager {
+        return Ok(());
+    }
+    let (own, all, hour): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(created_by=?), 0), COUNT(*), COALESCE(SUM(created_at>?), 0) \
+         FROM podcast_channel WHERE added_by='account'",
+    )
+    .bind(user_id.to_string())
+    .bind(now.saturating_sub(HOUR_MS))
+    .fetch_one(&mut *connection)
+    .await?;
+    if own >= MAX_ACCOUNT_CHANNELS {
+        return Err(DirectoryFailure::Full(DirectoryFull::Account));
+    }
+    if all >= MAX_ACCOUNTS_CHANNELS {
+        return Err(DirectoryFailure::Full(DirectoryFull::Accounts));
+    }
+    if hour >= MAX_ACCOUNTS_CHANNELS_PER_HOUR {
+        return Err(DirectoryFailure::Rate(DirectoryRate::InstanceHour));
+    }
+    Ok(())
+}

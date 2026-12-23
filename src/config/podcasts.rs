@@ -40,6 +40,13 @@ pub struct PodcastSettings {
     /// `WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS`: one episode download, 30
     /// minutes.
     pub download_timeout: Duration,
+    /// `WAVEFLOW_PODCAST_DIRECTORY_COUNTRY`: the storefront the podcast
+    /// directory is asked about (RFC-034 decision 4), two letters, `us` by
+    /// default. The instance's, not an account's: a chart and a search are
+    /// always this country's, so no request can make the server ask for
+    /// another. The directory has no switch of its own; it is on while
+    /// `enabled` is.
+    pub directory_country: String,
     /// Where episodes are stored: `<data dir>/podcasts`, derived and not set.
     pub dir: PathBuf,
     /// Which addresses a fetch may reach. Public ones in production, always;
@@ -83,8 +90,13 @@ pub(super) fn parse_podcast_settings(
             "WAVEFLOW_PODCAST_MAX_EPISODE_BYTES cannot exceed WAVEFLOW_PODCAST_QUOTA_BYTES"
         );
     }
+    let country = parse_env::<String>("WAVEFLOW_PODCAST_DIRECTORY_COUNTRY", "us")?;
+    let Some(directory_country) = waveflow_core::podcast::directory::country_code(&country) else {
+        anyhow::bail!("invalid WAVEFLOW_PODCAST_DIRECTORY_COUNTRY: two letters, such as us or fr");
+    };
     Ok(PodcastSettings {
         enabled: parse_bool_env("WAVEFLOW_PODCASTS", false)?,
+        directory_country,
         // Never more often than every five minutes: a refresh fetches every
         // channel, and an interval of one second would be a crawler.
         refresh_interval: (refresh_secs > 0).then(|| Duration::from_secs(refresh_secs.max(300))),

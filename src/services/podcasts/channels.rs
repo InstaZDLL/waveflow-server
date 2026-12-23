@@ -169,18 +169,25 @@ impl DomainServices {
         // in the background, under its own deadline. A cover that cannot be
         // fetched leaves the channel without one; the next refresh tries
         // again.
-        if let Some(named) = feed.image_url {
-            // Taken before the task is spawned, so a caller of
-            // `podcast_covers_settled` that returns after this answer cannot
-            // miss it.
-            let pending = Arc::clone(&self.podcasts.covers).read_owned().await;
-            let this = self.clone();
-            tokio::spawn(async move {
-                let _pending = pending;
-                this.fill_first_cover(id, &named).await;
-            });
-        }
+        self.start_first_cover(id, feed.image_url).await;
         Ok(self.podcast_channel(user_id, id).await?)
+    }
+
+    /// Starts the fetch of a new channel's cover in the background, when its
+    /// feed names one.
+    pub(super) async fn start_first_cover(&self, id: Uuid, named: Option<String>) {
+        let Some(named) = named else {
+            return;
+        };
+        // Taken before the task is spawned, so a caller of
+        // `podcast_covers_settled` that returns after this answer cannot
+        // miss it.
+        let pending = Arc::clone(&self.podcasts.covers).read_owned().await;
+        let this = self.clone();
+        tokio::spawn(async move {
+            let _pending = pending;
+            this.fill_first_cover(id, &named).await;
+        });
     }
 
     /// Unsubscribes: the channel, its episodes, the bookmarks on them, and the
@@ -330,7 +337,7 @@ impl DomainServices {
     }
 
     /// The feed at `url`, read, or the code saying why not.
-    async fn fetch_feed(&self, url: &url::Url) -> Result<podcast::Feed, String> {
+    pub(super) async fn fetch_feed(&self, url: &url::Url) -> Result<podcast::Feed, String> {
         let policy = self.podcast_policy(self.podcasts.settings.feed_timeout);
         let bytes = podcast::fetch_bounded(url, policy, self.podcasts.settings.max_feed_bytes)
             .await
@@ -392,7 +399,7 @@ impl DomainServices {
 /// Writes a feed's episodes onto a channel. A known episode is updated —
 /// title, description, dates and enclosure — and keeps its status, so one that
 /// was deleted stays deleted and one that is stored keeps its file.
-async fn upsert_episodes(
+pub(super) async fn upsert_episodes(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     channel_id: Uuid,
     episodes: &[podcast::FeedEpisode],
