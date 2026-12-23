@@ -75,4 +75,26 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "MusicBrainz 已沒有此發行版本，或此專輯中沒有它的任何曲目。重新尋找可能會找到另一個。",
   "mb.unreachable": "MusicBrainz 沒有回應，請稍後再試。",
   "mb.moved": "此專輯在此期間已變更，現在顯示的是最新狀態。",
+  "mb.kinds": "比對的對象",
+  "mb.kind.albums": "專輯",
+  "mb.kind.artists": "演出者",
+  "mb.state.accepted": "已接受",
+  "mb.artists.detail":
+    "演出者不會被自動接受：兩個樂團可能同名。接受之前，請先查看用來區分同名演出者的資訊。",
+  "mb.artists.empty": "這裡沒有演出者。",
+  "mb.artists.more": "更多演出者",
+  "mb.artists.evidence": {
+    one: "{count} 張已比對的專輯署名此演出者",
+    other: "{count} 張已比對的專輯署名此演出者",
+  },
+  "mb.artists.byName": "僅憑名稱找到",
+  "mb.artists.open": "在 MusicBrainz 上查看「{name}」",
+  "mb.artists.acceptCredited": "接受有專輯佐證的演出者",
+  "mb.artists.confirmAcceptCredited": {
+    one: "確認：接受 {count} 位演出者",
+    other: "確認：接受 {count} 位演出者",
+  },
+  "mb.artists.unfit": "MusicBrainz 已沒有此演出者。重新尋找可能會找到另一位。",
+  "mb.artists.moved":
+    "此演出者在此期間已變更，現在顯示的是最新狀態。如果其檔案已變更，請重新尋找。",
 };

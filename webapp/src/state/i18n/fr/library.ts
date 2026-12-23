@@ -51,6 +51,7 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "artists.enrichmentPending": "Recherche d’informations sur cet artiste…",
   "artists.bioSource": "Biographie fournie par {provider}, le {date}.",
   "artists.similarSource": "Suggérés par {provider}, le {date}.",
+  "artists.onMusicBrainz": "{name} sur MusicBrainz",
   "artists.portraitSource": "Portrait fourni par {provider}, le {date}.",
   "artists.bannerSource": "Bannière fournie par {provider}, le {date}.",
   "artistImage.changePortrait": "Changer le portrait",

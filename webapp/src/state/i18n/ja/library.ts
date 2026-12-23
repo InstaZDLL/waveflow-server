@@ -52,6 +52,7 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "artists.enrichmentPending": "このアーティストの情報を調べています…",
   "artists.bioSource": "経歴の出典：{provider}（{date}）。",
   "artists.similarSource": "{provider}による提案（{date}）。",
+  "artists.onMusicBrainz": "MusicBrainz の{name}",
   "artists.portraitSource": "写真の出典：{provider}（{date}）。",
   "artists.bannerSource": "バナーの出典：{provider}（{date}）。",
   "artistImage.changePortrait": "写真を変更",

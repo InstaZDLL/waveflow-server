@@ -1,6 +1,7 @@
 import type { ReleaseGroup } from "../lib/discography";
 import { call, collect, request, scoped } from "./client";
 import type { ClipSummary } from "./clip";
+import type { MusicBrainzArtist } from "./enrichment-artists";
 
 export type Album = {
   id: string;
@@ -117,6 +118,11 @@ export type ArtistEnrichment = {
    */
   banner?: { artwork_hash: string; source: EnrichmentSource } | null;
   similar: { artists: Artist[]; source: EnrichmentSource } | null;
+  /**
+   * The MusicBrainz artist an owner or a manager of the library accepted for
+   * this one (RFC-032). Optional so an older server parses.
+   */
+  musicbrainz?: MusicBrainzArtist | null;
 };
 
 /** Which of an artist's two hand-chosen images (RFC-013). */

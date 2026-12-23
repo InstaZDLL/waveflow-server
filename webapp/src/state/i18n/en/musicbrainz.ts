@@ -75,4 +75,27 @@ export const musicbrainz = {
     "MusicBrainz no longer has this release, or none of its tracks is in this album. Look again to find another.",
   "mb.unreachable": "MusicBrainz did not answer. Try again in a moment.",
   "mb.moved": "This album had changed meanwhile. Here it is as it is now.",
+  "mb.kinds": "What is compared",
+  "mb.kind.albums": "Albums",
+  "mb.kind.artists": "Artists",
+  "mb.state.accepted": "Accepted",
+  "mb.artists.detail":
+    "An artist is never accepted on its own: two bands can share a name. Read what tells this one from its namesakes before you accept it.",
+  "mb.artists.empty": "No artist here.",
+  "mb.artists.more": "More artists",
+  "mb.artists.evidence": {
+    one: "{count} matched album credits this artist",
+    other: "{count} matched albums credit this artist",
+  },
+  "mb.artists.byName": "found by name alone",
+  "mb.artists.open": "See “{name}” on MusicBrainz",
+  "mb.artists.acceptCredited": "Accept those your albums vouch for",
+  "mb.artists.confirmAcceptCredited": {
+    one: "Confirm: accept {count} artist",
+    other: "Confirm: accept {count} artists",
+  },
+  "mb.artists.unfit":
+    "MusicBrainz no longer has this artist. Look again to find another.",
+  "mb.artists.moved":
+    "This artist had changed meanwhile. Here it is as it is now. If its files have changed, look again.",
 } as const;

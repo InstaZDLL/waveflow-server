@@ -3,6 +3,7 @@
 // library's owners and managers; anyone else is answered the `404` of a
 // foreign library.
 import { call } from "./client";
+import type { EnrichmentArtistCounts } from "./enrichment-artists";
 
 export type EnrichmentState =
   | "applied"
@@ -42,6 +43,11 @@ export type EnrichmentStatus = {
     /** Of the confident ones, those accepted whose turn has not come. */
     accepting: number;
   };
+  /**
+   * The artists, compared once the albums are done. Optional as every field
+   * a server of before them does not send.
+   */
+  artists?: EnrichmentArtistCounts;
 };
 
 export type EnrichmentRelease = {

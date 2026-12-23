@@ -79,4 +79,27 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "MusicBrainz non ha più questa pubblicazione, o nessuno dei suoi brani è in questo album. Cerca di nuovo per trovarne un’altra.",
   "mb.unreachable": "MusicBrainz non ha risposto. Riprova tra un momento.",
   "mb.moved": "Questo album era cambiato nel frattempo. Eccolo com’è ora.",
+  "mb.kinds": "Che cosa si confronta",
+  "mb.kind.albums": "Album",
+  "mb.kind.artists": "Artisti",
+  "mb.state.accepted": "Accettati",
+  "mb.artists.detail":
+    "Un artista non viene mai accettato da solo: due gruppi possono avere lo stesso nome. Leggi che cosa distingue questo dai suoi omonimi prima di accettarlo.",
+  "mb.artists.empty": "Nessun artista qui.",
+  "mb.artists.more": "Altri artisti",
+  "mb.artists.evidence": {
+    one: "{count} album associato accredita questo artista",
+    other: "{count} album associati accreditano questo artista",
+  },
+  "mb.artists.byName": "trovato solo per nome",
+  "mb.artists.open": "Vedi «{name}» su MusicBrainz",
+  "mb.artists.acceptCredited": "Accetta quelli garantiti dai tuoi album",
+  "mb.artists.confirmAcceptCredited": {
+    one: "Conferma: accetta {count} artista",
+    other: "Conferma: accetta {count} artisti",
+  },
+  "mb.artists.unfit":
+    "MusicBrainz non ha più questo artista. Cerca di nuovo per trovarne un altro.",
+  "mb.artists.moved":
+    "Questo artista era cambiato nel frattempo. Eccolo com’è ora. Se i suoi file sono cambiati, cercalo di nuovo.",
 };

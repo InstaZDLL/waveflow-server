@@ -10,6 +10,7 @@ import {
   acceptConfidentAlbums,
   decideEnrichmentAlbum,
   ENRICHMENT_STATES,
+  type EnrichmentArtistState,
   type EnrichmentState,
   type EnrichmentStatus,
   runEnrichment,
@@ -27,6 +28,15 @@ import {
 } from "../../../state/library-scope";
 import { AlbumRow } from "./album-row";
 import { refusal, STATE_LABEL } from "./album-text";
+import { ArtistReview } from "./artists";
+import { readMore } from "./more";
+
+export { isEnrichmentArtistState } from "./artists";
+
+/** What the page shows the decisions of: the albums, or the artists. */
+export type Reviewed =
+  | { of: "albums"; state: EnrichmentState }
+  | { of: "artists"; state: EnrichmentArtistState };
 
 /** How often the counts are asked again while the server compares albums. */
 const REFRESH_MS = 5_000;
@@ -47,9 +57,10 @@ export function isEnrichmentState(value: unknown): value is EnrichmentState {
  * accept, refuse or take back.
  *
  * It opens on what is sure, which is what can be accepted at a glance, all of
- * it at once if the reader is satisfied with what they see.
+ * it at once if the reader is satisfied with what they see. The artists are a
+ * list of their own beside the albums' (decision 5).
  */
-export function MusicBrainzPage({ state }: { state: EnrichmentState }) {
+export function MusicBrainzPage({ shown }: { shown: Reviewed }) {
   const { t } = useI18n();
   const { active, ready } = useLibraryScope();
   const may = mayCorrectTracks(active ?? undefined);
@@ -76,18 +87,12 @@ export function MusicBrainzPage({ state }: { state: EnrichmentState }) {
     // Keyed by the library: an error shown belongs to the one it was about.
     <section className="musicbrainz-page" key={active.id}>
       {header}
-      <Review libraryId={active.id} state={state} />
+      <Review libraryId={active.id} shown={shown} />
     </section>
   );
 }
 
-function Review({
-  libraryId,
-  state,
-}: {
-  libraryId: string;
-  state: EnrichmentState;
-}) {
+function Review({ libraryId, shown }: { libraryId: string; shown: Reviewed }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const status = useQuery({
@@ -114,21 +119,26 @@ function Review({
       // While a pass runs, one under way goes on: many pages take longer to
       // read than the next status to come, and starting over each time would
       // never end. Once it is over the list is read whole.
-      void client.invalidateQueries(
-        { queryKey: ["enrichment", libraryId, "albums"] },
-        { cancelRefetch: !working },
-      );
+      for (const list of ["albums", "artists"]) {
+        void client.invalidateQueries(
+          { queryKey: ["enrichment", libraryId, list] },
+          { cancelRefetch: !working },
+        );
+      }
     }
   }, [readAt, working, libraryId, client]);
 
   /** Does one thing at a time, says what came of it, and reads again. */
-  async function act(work: () => Promise<unknown>) {
+  async function act(
+    work: () => Promise<unknown>,
+    explain: (cause: unknown) => TranslationKey = refusal,
+  ) {
     setBusy(true);
     setProblem(null);
     try {
       await work();
     } catch (cause) {
-      setProblem(refusal(cause));
+      setProblem(explain(cause));
     } finally {
       setBusy(false);
       // Whatever was answered: a refusal means the page is out of date. Every
@@ -184,6 +194,76 @@ function Review({
         <p className="muted">{t("mb.givesCredits")}</p>
       ) : null}
       {now.auto_apply ? <p className="muted">{t("mb.autoApply")}</p> : null}
+      {now.artists ? (
+        <ul className="quality-verdicts" aria-label={t("mb.kinds")}>
+          <li>
+            <Link
+              to="/maintenance/musicbrainz"
+              search={{}}
+              className="attention-category"
+              aria-current={shown.of === "albums" ? "page" : undefined}
+            >
+              <span>{t("mb.kind.albums")}</span>
+              <small className="attention-count">
+                {number.format(now.albums.total)}
+              </small>
+            </Link>
+          </li>
+          <li>
+            <Link
+              to="/maintenance/musicbrainz"
+              search={{ of: "artists" }}
+              className="attention-category"
+              aria-current={shown.of === "artists" ? "page" : undefined}
+            >
+              <span>{t("mb.kind.artists")}</span>
+              <small className="attention-count">
+                {number.format(now.artists.total)}
+              </small>
+            </Link>
+          </li>
+        </ul>
+      ) : null}
+      {shown.of === "artists" && now.artists ? (
+        <ArtistReview
+          libraryId={libraryId}
+          state={shown.state}
+          counts={now.artists}
+          mayAsk={now.available && now.enabled}
+          busy={busy}
+          act={act}
+        />
+      ) : (
+        <AlbumReview
+          libraryId={libraryId}
+          state={shown.of === "albums" ? shown.state : "confident"}
+          status={now}
+          busy={busy}
+          act={act}
+        />
+      )}
+    </>
+  );
+}
+
+/** The albums: the lists by state, and all the sure ones at once. */
+function AlbumReview({
+  libraryId,
+  state,
+  status: now,
+  busy,
+  act,
+}: {
+  libraryId: string;
+  state: EnrichmentState;
+  status: EnrichmentStatus;
+  busy: boolean;
+  act: (work: () => Promise<unknown>) => Promise<void>;
+}) {
+  const { t, locale } = useI18n();
+  const number = new Intl.NumberFormat(locale);
+  return (
+    <>
       <ul className="quality-verdicts" aria-label={t("mb.filters")}>
         {ENRICHMENT_STATES.map((key) => (
           <li key={key}>
@@ -212,6 +292,9 @@ function Review({
         />
       ) : null}
       <AlbumList
+        // One list per state: a read asked of this one is not finished on
+        // another once the filter has moved.
+        key={state}
         libraryId={libraryId}
         state={state}
         fields={now.fields}
@@ -370,7 +453,10 @@ function AlbumList({
           />
         ))}
       </ul>
-      {listing.isFetchNextPageError ? (
+      {/* A page that did not come, or pages that could not be read again:
+          asking for more then reads them again first, and says so when
+          that fails too. */}
+      {listing.isFetchNextPageError || listing.isRefetchError ? (
         <p className="error" role="alert">
           {t("common.loadError")}
         </p>
@@ -379,7 +465,7 @@ function AlbumList({
         <div className="actions list-more">
           <button
             type="button"
-            onClick={() => listing.fetchNextPage()}
+            onClick={() => void readMore(listing)}
             disabled={listing.isFetchingNextPage}
           >
             {t("mb.more")}

@@ -144,6 +144,9 @@ never applied on its own, whatever `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY` says. Six
 routes under `/api/v2/libraries/{library_id}/enrichment/artists` page them and
 accept, refuse, undo and retry one, and accept together those an album vouches
 for. The status of a library gains `artists`, its counts by state.
+In the web client, Maintenance › MusicBrainz gains an Artists list beside the
+albums', each row with what tells the candidate from its namesakes and where
+it comes from, and an accepted artist's page shows those facts.
 `GET /api/v2/artists/{artist_id}` answers an accepted artist's facts as
 `enrichment.musicbrainz`, `null` otherwise. The schema gains
 `release_artist_id` on `musicbrainz_album_decision`, and

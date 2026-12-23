@@ -51,6 +51,7 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "artists.enrichmentPending": "正在查找该艺人的资料…",
   "artists.bioSource": "简介来自 {provider}，{date}。",
   "artists.similarSource": "由 {provider} 推荐，{date}。",
+  "artists.onMusicBrainz": "MusicBrainz 上的 {name}",
   "artists.portraitSource": "艺人照片来自 {provider}，{date}。",
   "artists.bannerSource": "横幅来自 {provider}，{date}。",
   "artistImage.changePortrait": "更换艺人照片",
