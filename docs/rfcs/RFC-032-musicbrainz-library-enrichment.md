@@ -15,7 +15,9 @@
   (artists compared and decided of one by one, on the server) in
   [#563](https://github.com/InstaZDLL/waveflow-server/pull/563), and their
   review in the web client in
-  [#564](https://github.com/InstaZDLL/waveflow-server/pull/564). The Subsonic
+  [#564](https://github.com/InstaZDLL/waveflow-server/pull/564), with what
+  a batch and a retry are held to in
+  [#565](https://github.com/InstaZDLL/waveflow-server/pull/565). The Subsonic
   identifier is not built yet. The pull requests are listed
   here as they land, in [the order of the work](#the-order-of-the-work). The
   *Status* field above never flips in this project; this line is the one that
