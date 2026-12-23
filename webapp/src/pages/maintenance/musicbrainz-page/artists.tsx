@@ -81,6 +81,9 @@ export function ArtistReview({
         />
       ) : null}
       <ArtistList
+        // One list per state: a read asked of this one is not finished on
+        // another once the filter has moved.
+        key={state}
         libraryId={libraryId}
         state={state}
         mayAsk={mayAsk}
@@ -202,9 +205,7 @@ function ArtistList({
         <div className="actions list-more">
           <button
             type="button"
-            onClick={() =>
-              void readMore(listing.fetchNextPage, listing.isFetching)
-            }
+            onClick={() => void readMore(listing)}
             disabled={listing.isFetchingNextPage}
           >
             {t("mb.artists.more")}
