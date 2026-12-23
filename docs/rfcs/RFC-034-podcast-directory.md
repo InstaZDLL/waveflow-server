@@ -76,21 +76,31 @@ nobody new and the content security policy does not change.
   answer that points elsewhere is a failure, not a place to follow.
 - **Bounded** at the core's 4 MiB, read with the bounded reader the feed
   fetcher uses, under a ten-second timeout.
-- **What the directory sees**: the server's address, the term searched, the
-  country. Never an account, never a library, never what is listened to.
+- **What the directory sees**: the server's address, its product name and
+  version, the term searched, the country, and the ids of the shows looked up,
+  the one being subscribed to among them. Never an account, never a library,
+  never what is listened to.
 - **A route's deadline is the sum of what it may wait for.** A chart is two
-  requests, each of which may wait for a slot, and a subscription is a wait, a
-  lookup and a feed, whose own timeout is twenty seconds by default: 35
-  seconds, past the thirty of an ordinary request. So these routes sit outside
-  the ordinary timeout, as the radio directory's do, under one that adds the
-  waits, the requests and `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS` to it. No step
-  is cut by the layer before its own bound has answered.
+  requests, each of which may wait five seconds for a slot. A subscription is
+  that wait, a lookup, a wait of at most five seconds for one of decision 6's
+  two feed slots, and a feed, whose own timeout is twenty seconds by default:
+  forty seconds, past the thirty of an ordinary request. So the search, the
+  chart and the subscription sit outside the ordinary timeout, as the radio
+  directory's routes do, under one that adds those waits, the requests and
+  `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS` to it. Every wait has a bound of its
+  own and answers `429` when it is spent, so no step is cut by the layer
+  first. The status route and the artwork route stay under the ordinary one:
+  a picture waits at most five seconds for a slot and is fetched in twenty.
+- **A question outlives who asked it.** A request to the directory, and a
+  subscription from its lookup to its write, run in a task of their own, and
+  the route awaits what the task did. A tab that closes, or a deadline that
+  fires, cancels nothing: the slot was spent, so the answer is kept.
 
 ## Decision 3 — no switch of its own
 
 The directory is available exactly while `WAVEFLOW_PODCASTS` is on. With it
-off, the routes of decision 8 contact nobody and refuse, as subscribing does
-today. There is no setting to turn the directory off while podcasts are on.
+off, the routes of decision 8 contact nobody, and all but the status route
+refuse, as subscribing does today. There is no setting to turn the directory off while podcasts are on.
 
 The reason a second switch was considered is that the directory is one more
 host contacted. It is one the operator accepts by turning podcasts on, and the
@@ -112,12 +122,13 @@ any other bad setting does.
 
 - **Fifteen requests a minute**, for the whole process, as on the desktop: the
   directory counts by address and the server has one. A request waits for a
-  slot for at most five seconds and then answers `429` with `Retry-After`,
-  without having contacted anybody.
+  slot for at most five seconds, and a route that could not ask at all then
+  answers `429` with `Retry-After`, without having contacted anybody.
 - **Each account has its own share.** Now that every account may search
   (decision 6), one of them must not spend the instance's budget: an account
   gets at most six requests a minute that reach the directory, counted where
-  the instance's are. A request answered from memory costs nothing.
+  the instance's are. A request answered from memory costs nothing, and a chart
+  counts once, though it is two requests.
 - **Kept in memory only**: a chart for six hours, a search for ten minutes, a
   lookup for as long as the chart or search that needed it. At most 64
   searches, the oldest leaving first. Nothing is written to the database, and
@@ -125,12 +136,18 @@ any other bad setting does.
 - **A failure is kept too, for a minute**, so that a directory that is down is
   not asked again by every keystroke.
 - **The same question asked twice at once is asked once.** Two accounts opening
-  the same chart, or typing the same term, wait on one request and spend one
+  the same chart, or typing the same term, wait on one task and spend one
   slot.
 - **A chart whose lookup failed is still a chart.** The shows are answered
-  without the feeds the lookup would have given, as the desktop does, and a
-  show is still subscribed by its id. That answer is kept for a minute, not six
-  hours, so the lookup is tried again.
+  without what the lookup would have given, as the desktop does, and a show is
+  still subscribed by its id. The chart is kept its six hours either way; only
+  the lookup is tried again, no sooner than a minute later. A lookup is what
+  says whether a show is explicit and how many episodes it has, so without one
+  both are `null`, never a `false` that nobody read.
+- **The shows listed are remembered apart from the answers**: for each, its
+  feed address and the address of its picture, for at most 2,000 shows, the
+  least recently listed leaving first. A list still on screen after its search
+  left the memory keeps its pictures, and subscribing from it costs no lookup.
 - **Whether a show is followed is never kept.** `channel_id` is read from the
   database for each answer, so a listing from memory does not go on saying
   *Subscribe* for a show somebody followed since.
@@ -159,11 +176,16 @@ where the instance's list of channels was managed by administrators alone.
   - **at most fifty channels standing** that it added (`created_by`), so one
     account cannot take the instance's list: it can add, and only a manager
     removes;
+  - **at most 250 standing for such accounts together**, half the list, so
+    that they cannot between them leave a manager no room;
   - **sixty channels an hour for the instance** from such accounts together;
-  - **two feeds fetched at a time** for these subscriptions, the others
-    waiting inside the route's deadline.
+  - **two feeds fetched at a time** for these subscriptions, another waiting
+    at most five seconds for its turn.
 
-  A manager is held to the 500 alone, as today.
+  A manager is held to the 500 alone, as today. The fifty, the 250 and the
+  sixty are counted again inside the write, as the 500 already is, so two
+  subscriptions sent at once do not both pass a count made before either
+  wrote. A channel whose account was deleted counts against no account.
 - **Subscribing downloads nothing, and that is a limit of this RFC.** An
   episode is played from the server's copy, and a copy is made when a manager
   asks (RFC-025). So an account that subscribes spends none of the disk quota,
@@ -180,7 +202,7 @@ where the instance's list of channels was managed by administrators alone.
 A subscription names a show by its id, never by an address the client sends.
 
 - The server asks a **lookup** for the id unless it already holds the show's
-  feed from a search, takes the feed address the directory gives, and passes it
+  feed, from a search or a chart's lookup, takes the feed address the directory gives, and passes it
   through `validate_feed_url` under the address policy every feed is held to.
   A feed on a private network is refused: a third party must not make the
   server reach into the operator's network.
@@ -194,18 +216,22 @@ A subscription names a show by its id, never by an address the client sends.
   addresses, say which of its shows are followed.
 - **Held by the schema, not by the order of two requests.** `feed_url` stays
   unique, and `directory_id` is unique where it is not null. The show is looked
-  for before anything is counted, by its id and then by its feed, so a show
-  already followed answers its channel **even when the list is full or the
-  account's hour is spent**. It is looked for again inside the write, under the
-  writer gate: of two accounts subscribing to the same show at once, one stores
+  for by its id before anything is counted, so a show followed from the
+  directory answers its channel **even when the list is full or the account's
+  hour is spent**. It is looked for by its feed once the feed is known, which
+  costs a lookup when the server does not hold it, counted as any other. The
+  directory's address is passed through `validate_feed_url` first and compared
+  in the form a channel is stored in, so the same feed written two ways is not
+  two channels. Both are looked for again inside the write, under the writer
+  gate: of two accounts subscribing to the same show at once, one stores
   the channel and the other is answered that same channel, never a `409`. A
   test holds exactly that.
 - **A channel a manager pasted is recognised.** When the show's feed is one the
   instance already follows without a directory id, the route answers that
   channel and writes the id onto it, so the chart knows it from then on. A
   channel that already carries another id is left as it is.
-- The managers' route for a pasted address keeps its `409` for a feed already
-  followed, on both surfaces.
+- The managers' route for a pasted address still refuses a feed already
+  followed, as it does today.
 
 ## Decision 8 — the routes
 
@@ -229,10 +255,14 @@ Under `/api/v2/podcasts/directory`, documented in the OpenAPI document:
   directory is not available: it is how a client learns it without reading an
   error. The four others refuse without contacting anybody, with the answer
   subscribing gives today.
-- **Errors**: `429` with `Retry-After` when a budget or one of decision 6's
-  bounds is spent, `502` when the directory failed or answered something
-  unreadable, `404` for a show the directory does not know, `409` when the
-  instance's list is full, `422` for a term or a genre that is not one.
+- **Errors**: `429` with `Retry-After` for what time gives back: a budget, an
+  account's attempts, the instance's hour, a wait for a slot. `409`, with a
+  code that says which, for what only a removal gives back: the instance's
+  list, the accounts' half of it, or the account's fifty. `502` when the
+  directory failed or answered something unreadable, `404` for a show the
+  directory does not know, `422` for a term or a genre that is not one. A feed
+  that cannot be fetched or read, or an address the policy refuses, answers
+  what a pasted feed answers today, `422 feed_rejected` with its reason.
 - The term travels in the query string. The server's traces record the path
   only, as everywhere, so the server does not log a search. **A reverse proxy
   in front of it logs what it is set to log**, and an access log that keeps
@@ -245,8 +275,8 @@ A show's picture is on the directory's own image host. The browser never asks
 it: the artwork route fetches the picture the listing named, for a show the
 server has just listed and for no other.
 
-- **Only an id the server holds in memory** has a picture to fetch, so the
-  route cannot be aimed at an address.
+- **Only an id the server remembers** (decision 5) has a picture to fetch, so
+  the route cannot be aimed at an address.
 - **Held to what a podcast cover is held to**: https, the public internet,
   the remote artwork fetcher's bounds, and a body that is an image. It follows
   `WAVEFLOW_REMOTE_ARTWORK`: off, a show has no picture.
@@ -255,12 +285,13 @@ server has just listed and for no other.
   names and only resizes that host's; the server fetches that host's and no
   other, so a listing cannot name a third party for the server to call. A show
   whose picture is elsewhere has none until it is subscribed.
-- **Kept in memory**, bounded in bytes, the least recently shown leaving
-  first, and served with a private cache lifetime so a browser asks once.
+- **Kept in memory**, at most 1 MiB a picture and 32 MiB together, the least
+  recently shown leaving first, and served with a private cache lifetime so a browser asks once.
   Never written to the artwork store: a show nobody subscribed to leaves
   nothing behind.
 - **Four at a time**, on a budget apart from decision 5's, since the image
-  host is not the one that counts requests.
+  host is not the one that counts requests. The image host sees the server's
+  address and which pictures it asked for.
 
 Once a show is subscribed, its cover is the feed's own, fetched and stored as
 every channel's is.
@@ -321,5 +352,6 @@ The Podcasts page gains a **Discover** tab beside the channels:
 - **The explicit flag** is carried and shown; whether an instance may hide
   explicit shows is not decided.
 - **The figures of decisions 5 and 6** — six requests a minute and twenty
-  attempts an hour per account, fifty channels standing, sixty an hour for the
-  instance, two feeds at a time — are chosen here, not measured.
+  attempts an hour per account, fifty channels standing and 250 together,
+  sixty an hour for the instance, two feeds at a time, 2,000 shows remembered
+  — are chosen here, not measured.
