@@ -122,8 +122,8 @@ test("accepts the artists the albums vouch for in two clicks", async ({
 
 /**
  * The server accepts whoever is vouched for when it is asked. A pass that
- * vouches for one more between the two clicks takes the confirmation back:
- * nobody accepts three on a button that said two.
+ * vouches for more between the two clicks takes the confirmation back:
+ * nobody accepts four on a button that said two.
  */
 test("takes the confirmation back when the number moves under it", async ({
   page,
@@ -141,18 +141,23 @@ test("takes the confirmation back when the number moves under it", async ({
     page.getByRole("button", { name: "Confirm: accept 2 artists" }),
   ).toBeVisible();
 
-  // A pass vouches for a third, and the page reads the status again.
+  // A pass vouches for two more, and the page reads the status again: four
+  // wait now, where three did.
   enrichment.artists.push(
     artistMatch("late", "Late Band", { album_evidence: 1, score: 1 }),
+    artistMatch("later", "Later Band", { album_evidence: 1, score: 1 }),
   );
   await page.getByRole("button", { name: "Refuse: Named Band" }).click();
+  await expect(filters(page).filter({ hasText: "To check" })).toContainText(
+    "4",
+  );
 
+  // Clicked at once, well inside the four seconds the first click gave: it
+  // asks again, for the number there is now, and accepts nobody.
+  await page.locator(".section-actions button").click();
   await expect(
-    page.getByRole("button", { name: "Accept those your albums vouch for" }),
+    page.getByRole("button", { name: "Confirm: accept 4 artists" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /^Confirm: accept/ }),
-  ).toHaveCount(0);
   expect(enrichment.writes).toHaveLength(1);
   expect(enrichment.writes[0]).not.toContain("accept-credited");
 });
