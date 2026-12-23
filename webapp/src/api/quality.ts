@@ -31,11 +31,7 @@ export const QUALITY_VERDICTS: QualityVerdict[] = [
 
 /** What the analyser is doing about one library's files. */
 export type AnalysisState =
-  | "off"
-  | "idle"
-  | "queued"
-  | "waiting_for_scan"
-  | "running";
+  "off" | "idle" | "queued" | "waiting_for_scan" | "running";
 
 export type QualityAnalysis = {
   state: AnalysisState;

@@ -17,12 +17,7 @@ import type {
 
 /** The kind of value a field holds, which decides its operators. */
 export type FieldKind =
-  | "text"
-  | "number"
-  | "date"
-  | "flag"
-  | "extension"
-  | "identifier";
+  "text" | "number" | "date" | "flag" | "extension" | "identifier";
 
 /** The field, its kind, and — for a number — the range the server accepts. */
 export const SMART_FIELDS: ReadonlyArray<{

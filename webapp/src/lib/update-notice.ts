@@ -5,9 +5,7 @@ import type { UpdateStatus } from "../api/server-update";
 
 /** The two things the dialog can say, or nothing. */
 export type UpdateNotice =
-  | { kind: "ask" }
-  | { kind: "update"; version: string; page: string }
-  | null;
+  { kind: "ask" } | { kind: "update"; version: string; page: string } | null;
 
 /**
  * The question first, while nobody has answered it: no version can be known
