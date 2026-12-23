@@ -66,6 +66,11 @@ impl Slots {
 pub(super) struct Remembered {
     tick: u64,
     shows: HashMap<u64, Show>,
+    /// The latest moment a feed that has since left this record was said
+    /// at. A show that left took the date of its feed with it: an answer
+    /// older than this may be older than the feed it had, so it gives a
+    /// show that has none no feed, and a subscription asks the directory.
+    forgotten: Option<Instant>,
 }
 
 /// A remembered show: its feed and its picture's address, each with the
@@ -109,7 +114,9 @@ impl Remembered {
                 .min_by_key(|(_, entry)| entry.tick)
                 .map(|(id, _)| *id)
             {
-                self.shows.remove(&oldest);
+                if let Some((at, _)) = self.shows.remove(&oldest).and_then(|left| left.feed) {
+                    self.forgotten = Some(self.forgotten.map_or(at, |before| before.max(at)));
+                }
             }
         }
         let entry = self.shows.entry(show.id).or_insert(Show {
@@ -119,7 +126,10 @@ impl Remembered {
         });
         entry.tick = tick;
         // A chart names no feed: it must not forget the one a search gave.
-        newer(&mut entry.feed, show.feed_url.as_ref(), learned);
+        let doubtful = entry.feed.is_none() && self.forgotten.is_some_and(|at| learned < at);
+        if !doubtful {
+            newer(&mut entry.feed, show.feed_url.as_ref(), learned);
+        }
         newer(&mut entry.picture, show.artwork_url.as_ref(), drawn);
     }
 
@@ -193,14 +203,20 @@ impl Pictures {
     ///
     /// That is not always what was given: of two fetches of one picture, the
     /// one that failed may end last, and it does not take away the picture
-    /// the other brought.
+    /// the other brought. And a fetch may end after its show was named
+    /// another picture (`named`, as for [`Self::get`]): what it brought is
+    /// the cover the show had, and is neither kept nor answered.
     pub(super) fn put(
         &mut self,
         id: u64,
         source: &str,
+        named: Option<&str>,
         picture: Option<Arc<Picture>>,
         bounds: PictureBounds,
     ) -> Option<Arc<Picture>> {
+        if named.is_some_and(|named| named != source) {
+            return self.get(id, named, bounds.absence).flatten();
+        }
         self.tick += 1;
         if picture.is_none() {
             if let Some(entry) = self.kept.get_mut(&id) {

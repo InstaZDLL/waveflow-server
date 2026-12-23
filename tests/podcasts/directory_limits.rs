@@ -291,9 +291,13 @@ async fn a_question_refused_for_want_of_a_slot_is_not_counted_against_the_accoun
 }
 
 /// Decision 5: the shows of a listing answered from memory stay remembered
-/// while it is answered. With room for six shows and seven listed since, the
-/// chart's own are still there when it is read again, and subscribing from it
-/// costs no lookup.
+/// while it is answered. With room for seven shows and seven listed since,
+/// the chart's own are there again when it is read again, pictures included.
+///
+/// Not the feed of the one that left, though: a show that leaves takes the
+/// date of its feed with it, and the chart, older than the search that
+/// pushed it out, may be older than a feed that left. Subscribing to it asks
+/// the directory once, rather than store a feed the show may have moved from.
 #[tokio::test]
 async fn a_chart_read_from_memory_keeps_its_shows_remembered() {
     let limits = Limits {
@@ -317,7 +321,11 @@ async fn a_chart_read_from_memory_keeps_its_shows_remembered() {
 
     let (status, channel) = follow(&suite, &suite.listener, 104).await;
     assert_eq!(status, StatusCode::CREATED, "{channel}");
-    assert_eq!(suite.directory.count("/lookup"), lookups);
+    assert_eq!(suite.directory.count("/lookup"), lookups + 1);
+    // 101 never left, and the search named its feed: no lookup for it.
+    let (status, channel) = follow(&suite, &suite.listener, 101).await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    assert_eq!(suite.directory.count("/lookup"), lookups + 1);
     let response = send_json(
         &suite.router,
         "GET",

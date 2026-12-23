@@ -705,46 +705,20 @@ impl Engine {
                 None
             }
         };
-        // What is held afterwards, which a fetch that failed beside one that
-        // did not leaves as it was.
+        // What is held afterwards: a fetch that failed beside one that did
+        // not, or that ended after the show was named another picture,
+        // leaves it as it was. Read and written under the one lock.
+        let shows = lock(&self.shows);
+        let named = shows.picture(id);
         lock(&self.kept_pictures)
-            .put(id, &source, picture, self.picture_bounds())
+            .put(
+                id,
+                &source,
+                named.as_deref(),
+                picture,
+                self.picture_bounds(),
+            )
             .ok_or(PictureError::Missing)
-    }
-}
-
-/// A chart's show with what a lookup said `now` of it, when it said anything.
-/// `drawn` is when the chart named its picture.
-fn detailed(
-    mut show: DirectoryShow,
-    mut drawn: Instant,
-    looked_up: Option<&DirectoryShow>,
-    now: Instant,
-) -> Listed {
-    let Some(looked_up) = looked_up else {
-        return Listed {
-            show,
-            detailed: false,
-            drawn,
-        };
-    };
-    show.feed_url.clone_from(&looked_up.feed_url);
-    show.episode_count = looked_up.episode_count;
-    show.explicit = looked_up.explicit;
-    // A chart names a sub-genre; a lookup its parent too.
-    if show.genre_id.is_none() {
-        show.genre_id = looked_up.genre_id;
-    }
-    if show.artwork_url.is_none() && looked_up.artwork_url.is_some() {
-        show.artwork_url.clone_from(&looked_up.artwork_url);
-        // This one the lookup said, and said now: dated from the chart, it
-        // would give way to a picture a search named in between.
-        drawn = now;
-    }
-    Listed {
-        show,
-        detailed: true,
-        drawn,
     }
 }
 
@@ -788,7 +762,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
+mod listing;
 mod memory;
+use listing::detailed;
 use memory::{PictureBounds, Pictures, Remembered, Slots};
 
 #[cfg(test)]

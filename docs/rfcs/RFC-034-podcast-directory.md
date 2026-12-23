@@ -152,7 +152,9 @@ any other bad setting does.
   left the memory keeps its pictures, and subscribing from it costs no lookup.
   Each is remembered as of the moment the directory said it: a chart kept six
   hours and read again does not put back the feed a show had before a later
-  answer named another.
+  answer named another. A show that left the 2,000 took that date with it,
+  so an answer older than a feed that left gives such a show no feed, and
+  subscribing to it asks the directory.
 - **Whether a show is followed is never kept.** `channel_id` is read from the
   database for each answer, so a listing from memory does not go on saying
   *Subscribe* for a show somebody followed since.
