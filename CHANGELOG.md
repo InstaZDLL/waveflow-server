@@ -146,7 +146,7 @@ accept, refuse, undo and retry one, and accept together those an album vouches
 for. The status of a library gains `artists`, its counts by state.
 Accepting together names the artists it was confirmed on (`token`, the
 status's `artists.credited_token`) and accepts those or nobody; looking
-again names the row that was read (`updated_at`) and takes back no decision
+again names the row that was read (its `state`, candidate and `updated_at`) and takes back no decision
 made since.
 In the web client, Maintenance › MusicBrainz gains an Artists list beside the
 albums', each row with what tells the candidate from its namesakes and where

@@ -158,6 +158,48 @@ test("accepts nobody when the artists are no longer the ones counted", async ({
 });
 
 /**
+ * The same swap, seen this time: the status is read again between the two
+ * clicks, with the same number and other artists, and the confirmation is
+ * taken back on that alone. Nothing is sent that was not confirmed.
+ */
+test("takes the confirmation back when the artists change under the same number", async ({
+  page,
+}) => {
+  enrichment.artists = [
+    artistMatch("vouched", "Vouched Band", { album_evidence: 2, score: 1 }),
+    artistMatch("tagged", "Tagged Band", { album_evidence: 1, score: 1 }),
+    artistMatch("named", "Named Band"),
+  ];
+  await page.goto("/maintenance/musicbrainz?of=artists");
+  await page
+    .getByRole("button", { name: "Accept those your albums vouch for" })
+    .click();
+  const armedAt = Date.now();
+  await expect(
+    page.getByRole("button", { name: "Confirm: accept 2 artists" }),
+  ).toBeVisible();
+
+  // Still two vouched for, and not the same two; refusing the third makes
+  // the page read the status again, where two wait instead of three.
+  enrichment.artists[1] = artistMatch("late", "Late Band", {
+    album_evidence: 1,
+    score: 1,
+  });
+  await page.getByRole("button", { name: "Refuse: Named Band" }).click();
+  await expect(filters(page).filter({ hasText: "To check" })).toContainText(
+    "2",
+  );
+
+  // Taken back by who is counted, not by the four seconds.
+  await expect(
+    page.getByRole("button", { name: "Accept those your albums vouch for" }),
+  ).toBeVisible();
+  expect(Date.now() - armedAt).toBeLessThan(3_500);
+  expect(enrichment.writes).toHaveLength(1);
+  expect(enrichment.writes[0]).not.toContain("accept-credited");
+});
+
+/**
  * Looking again names the row that was read. Decided of by someone else
  * since, the artist is not forgotten: the page says it moved, and shows it
  * as it is.
@@ -168,10 +210,10 @@ test("looks again for the row that was read, and for no other", async ({
   enrichment.artists = [artistMatch("nirvana", "Nirvana")];
   await page.goto("/maintenance/musicbrainz?of=artists");
   await expect(row(page, "Nirvana")).toBeVisible();
-  // Someone accepts it elsewhere, after this page read it.
+  // Someone accepts it elsewhere, after this page read it, and within the
+  // millisecond: the moment alone would not tell.
   const [nirvana] = enrichment.artists;
   nirvana.state = "accepted";
-  nirvana.updated_at += 1;
 
   await page.getByRole("button", { name: "Look again: Nirvana" }).click();
 
@@ -179,7 +221,7 @@ test("looks again for the row that was read, and for no other", async ({
     "This artist had changed meanwhile. Here it is as it is now. If its files have changed, look again.",
   );
   expect(enrichment.writes).toEqual([
-    `POST ${ROOT}/nirvana/retry {"updated_at":1700000000000}`,
+    `POST ${ROOT}/nirvana/retry {"state":"pending","musicbrainz_id":"5b11f4ce-a62d-471e-81fc-a69a8278c7da","updated_at":1700000000000}`,
   ]);
   expect(enrichment.artists).toHaveLength(1);
   await page.goto("/maintenance/musicbrainz?of=artists&state=accepted");

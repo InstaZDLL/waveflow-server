@@ -7,7 +7,7 @@ use super::artist_preconditions::together;
 
 use uuid::Uuid;
 use waveflow_server::services::{
-    ArtistDecisionState, BrowsePage, EnrichmentArtist, MusicBrainzArtist, ReviewError,
+    ArtistDecisionState, ArtistRead, BrowsePage, EnrichmentArtist, MusicBrainzArtist, ReviewError,
 };
 
 /// The release the album is matched with, and the artist it credits.
@@ -315,7 +315,7 @@ async fn a_refused_artist_is_not_proposed_again_until_it_is_retried() {
     // Nor taken with the others.
     assert_eq!(together(&shelf, library).await.0, 0);
 
-    let refused = nirvana(&shelf, library).await.updated_at;
+    let refused = ArtistRead::of(&nirvana(&shelf, library).await);
     services
         .retry_enrichment_artist(shelf.owner, library, found.artist_id, refused)
         .await
@@ -541,7 +541,7 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
             "POST",
             &format!("{root}/artists/{artist}/retry"),
             &member,
-            Some(serde_json::json!({ "updated_at": 0 })),
+            Some(serde_json::json!({ "state": "pending", "updated_at": 0 })),
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -585,13 +585,17 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
         (StatusCode::CONFLICT, Some("enrichment_not_waiting"))
     );
 
-    let read = nirvana(&shelf, library).await.updated_at;
+    let read = nirvana(&shelf, library).await;
+    let read = serde_json::json!({
+        "state": read.state, "musicbrainz_id": read.candidate.map(|candidate| candidate.id),
+        "updated_at": read.updated_at,
+    });
     let (status, _) = shelf
         .call(
             "POST",
             &format!("{root}/artists/{artist}/retry"),
             &token,
-            Some(serde_json::json!({ "updated_at": read })),
+            Some(read),
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);

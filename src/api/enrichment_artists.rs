@@ -24,8 +24,11 @@ pub struct DecideEnrichmentArtistRequest {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RetryEnrichmentArtistRequest {
-    /// The `updated_at` of the artist as it was read: a decision taken since
-    /// is not forgotten in the place of the one that was looked at.
+    /// The artist as it was read: its `state`, its `candidate.id` if it had
+    /// one, and its `updated_at`. A decision taken since is not forgotten in
+    /// the place of the one that was looked at, be it within the millisecond.
+    pub state: String,
+    pub musicbrainz_id: Option<String>,
     pub updated_at: i64,
 }
 
@@ -133,21 +136,28 @@ pub async fn undo_enrichment_artist(
 }
 
 /// Forgets what was decided of the artist, and asks for a pass to compare it
-/// afresh. `updated_at` is the artist's, as it was read: **409**
-/// `enrichment_moved` when it was decided of since, so that an acceptance
-/// made meanwhile is not taken back unseen. **409** `enrichment_off` while a
+/// afresh. The body is the artist as it was read, by its `state`, its
+/// candidate and its `updated_at`: **409** `enrichment_moved` when it was
+/// decided of since, so that an acceptance made meanwhile is not taken back
+/// unseen, and **422** for a state the server does not know. **409** `enrichment_off` while a
 /// switch is off, `enrichment_not_waiting` when it was not compared yet.
 /// Owners and managers only.
-#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/retry", tag = "enrichment", params(("library_id" = Uuid, Path), ("artist_id" = Uuid, Path)), request_body = RetryEnrichmentArtistRequest, responses((status = 202), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v2/libraries/{library_id}/enrichment/artists/{artist_id}/retry", tag = "enrichment", params(("library_id" = Uuid, Path), ("artist_id" = Uuid, Path)), request_body = RetryEnrichmentArtistRequest, responses((status = 202), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn retry_enrichment_artist(
     State(state): State<AppState>,
     Caller { user, .. }: Caller<Writes>,
     Path((library_id, artist_id)): Path<(Uuid, Uuid)>,
     Json(request): Json<RetryEnrichmentArtistRequest>,
 ) -> Result<StatusCode, ApiError> {
+    let read = crate::services::ArtistRead {
+        state: crate::services::ArtistDecisionState::parse(&request.state)
+            .ok_or(ApiError::Validation)?,
+        musicbrainz_id: request.musicbrainz_id,
+        updated_at: request.updated_at,
+    };
     state
         .services
-        .retry_enrichment_artist(user.id, library_id, artist_id, request.updated_at)
+        .retry_enrichment_artist(user.id, library_id, artist_id, read)
         .await
         .map(|()| StatusCode::ACCEPTED)
         .map_err(review_error)

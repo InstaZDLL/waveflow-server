@@ -198,6 +198,7 @@ function ArtistList({
                     artist.artist_id,
                     decision,
                     {
+                      state: artist.state,
                       musicbrainzId: artist.candidate?.id,
                       updatedAt: artist.updated_at,
                     },

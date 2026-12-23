@@ -6,7 +6,7 @@ use super::album_artists::{held, nirvana, NAMESAKE, NIRVANA};
 use super::album_fixtures::{mbid, Shelf};
 
 use uuid::Uuid;
-use waveflow_server::services::{ArtistDecisionState, ReviewError};
+use waveflow_server::services::{ArtistDecisionState, ArtistRead, ReviewError};
 
 /// Accepts together the artists the status counts, as a client does: with
 /// the token that names them. With nobody counted the status gives none, and
@@ -106,33 +106,38 @@ async fn a_batch_counted_before_a_scan_changed_who_is_vouched_for_accepts_nobody
 
 /// Looking again forgets the decision that was read. One somebody accepted
 /// since is not that one: it stands, and whoever asked is told the artist
-/// moved.
+/// moved. The clock is no help here, and the test gives it none: the
+/// acceptance is written in the very millisecond the row was read at, which
+/// a moment compared alone would take for the same decision.
 #[tokio::test]
 async fn looking_again_from_a_row_read_earlier_takes_no_acceptance_back() {
     let (shelf, library) = held().await;
     shelf.pass().await;
     let services = shelf.state.services.clone();
-    // Read a moment before it is accepted.
-    sqlx::query("UPDATE musicbrainz_artist_decision SET updated_at = updated_at - 1000")
-        .execute(shelf.state.db.pool())
-        .await
-        .unwrap();
     let read = nirvana(&shelf, library).await;
     services
         .accept_enrichment_artist(shelf.owner, library, read.artist_id, &mbid(NIRVANA))
         .await
         .unwrap();
+    sqlx::query("UPDATE musicbrainz_artist_decision SET updated_at = ?")
+        .bind(read.updated_at)
+        .execute(shelf.state.db.pool())
+        .await
+        .unwrap();
 
     let retried = services
-        .retry_enrichment_artist(shelf.owner, library, read.artist_id, read.updated_at)
+        .retry_enrichment_artist(shelf.owner, library, read.artist_id, ArtistRead::of(&read))
         .await;
 
     assert!(matches!(retried, Err(ReviewError::Moved)), "{retried:?}");
     let now = nirvana(&shelf, library).await;
-    assert_eq!(now.state, ArtistDecisionState::Accepted);
+    assert_eq!(
+        (now.state, now.updated_at),
+        (ArtistDecisionState::Accepted, read.updated_at)
+    );
     // From the row as it is now, it is forgotten.
     services
-        .retry_enrichment_artist(shelf.owner, library, read.artist_id, now.updated_at)
+        .retry_enrichment_artist(shelf.owner, library, read.artist_id, ArtistRead::of(&now))
         .await
         .unwrap();
     assert_eq!(shelf.pass().await.artists_proposed, 1);

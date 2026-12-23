@@ -82,17 +82,25 @@ export const decideEnrichmentArtist = (
   artistId: string,
   act: EnrichmentAct,
   /**
-   * The row that was shown: the MusicBrainz artist being decided on, and when
-   * the artist's decision last changed. Looking again names the second, so
-   * that a decision taken since is not forgotten in its place.
+   * The row that was shown. A decision names the MusicBrainz artist it is
+   * about; looking again names the whole row, its state and its moment too,
+   * so that a decision taken since is not forgotten in its place.
    */
-  shown: { musicbrainzId?: string; updatedAt: number },
+  shown: {
+    state: EnrichmentArtistState;
+    musicbrainzId?: string;
+    updatedAt: number;
+  },
 ) =>
   call<unknown>(`${root(libraryId)}/${encodeURIComponent(artistId)}/${act}`, {
     method: "POST",
     body: JSON.stringify(
       act === "retry"
-        ? { updated_at: shown.updatedAt }
+        ? {
+            state: shown.state,
+            musicbrainz_id: shown.musicbrainzId ?? null,
+            updated_at: shown.updatedAt,
+          }
         : { musicbrainz_id: shown.musicbrainzId },
     ),
   });

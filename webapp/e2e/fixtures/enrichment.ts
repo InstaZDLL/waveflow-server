@@ -301,7 +301,11 @@ export async function enrichmentRoutes(
     }
     if (act === "retry") {
       // The row that was read, or nothing: a decision taken since stands.
-      if (route.request().postDataJSON().updated_at !== artist.updated_at) {
+      const read = route.request().postDataJSON();
+      if (
+        read.state !== artist.state ||
+        read.updated_at !== artist.updated_at
+      ) {
         await route.fulfill({
           status: 409,
           json: { code: "enrichment_moved" },

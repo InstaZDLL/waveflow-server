@@ -42,7 +42,7 @@ mod reads;
 mod record;
 mod review;
 
-pub use artist_review::{EnrichmentArtist, EnrichmentArtistCounts, MusicBrainzArtist};
+pub use artist_review::{ArtistRead, EnrichmentArtist, EnrichmentArtistCounts, MusicBrainzArtist};
 pub use artists::ArtistDecisionState;
 pub use pass::EnrichmentPass;
 pub use review::ReviewError;

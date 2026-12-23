@@ -58,6 +58,32 @@ pub struct EnrichmentArtist {
     pub decided_at: Option<i64>,
 }
 
+/// An artist of the review as someone read it: what looking again names, so
+/// that the decision forgotten is the one that was looked at. A moment alone
+/// would not tell two decisions written in the same millisecond apart, and
+/// those are the ones that matter: a row read as waiting, and accepted by
+/// someone else within the millisecond.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistRead {
+    pub state: ArtistDecisionState,
+    /// The `candidate.id` the row showed, `None` when it showed none.
+    pub musicbrainz_id: Option<String>,
+    pub updated_at: i64,
+}
+
+impl ArtistRead {
+    pub fn of(artist: &EnrichmentArtist) -> Self {
+        Self {
+            state: artist.state,
+            musicbrainz_id: artist
+                .candidate
+                .as_ref()
+                .map(|candidate| candidate.id.clone()),
+            updated_at: artist.updated_at,
+        }
+    }
+}
+
 /// How many of a library's artists are in each state. Only artists a track
 /// still there names are counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
@@ -573,16 +599,16 @@ impl DomainServices {
     }
 
     /// Forgets what was decided of an artist, and asks for a pass to look at
-    /// it as if for the first time. `updated_at` is the decision's, as it was
-    /// read: one somebody has decided of since is not the one that was looked
-    /// at, and an acceptance made meanwhile is not taken back by a row that
-    /// did not show it.
+    /// it as if for the first time. `read` is the artist as it was read: one
+    /// somebody has decided of since is not the one that was looked at, and
+    /// an acceptance made meanwhile is not taken back by a row that did not
+    /// show it.
     pub async fn retry_enrichment_artist(
         &self,
         user_id: Uuid,
         library_id: Uuid,
         artist_id: Uuid,
-        updated_at: i64,
+        read: ArtistRead,
     ) -> Result<(), ReviewError> {
         // Carried through without its caller, as an album's is: a request
         // given up while the row is being forgotten would otherwise leave an
@@ -596,7 +622,7 @@ impl DomainServices {
                 curated_library(&mut tx, user_id, library_id).await?;
                 services.may_ask(&mut tx, library_id).await?;
                 let before = artist_in(&mut tx, library_id, &id).await?;
-                if before.updated_at != updated_at {
+                if ArtistRead::of(&before) != read {
                     return Err(ReviewError::Moved);
                 }
                 sqlx::query("DELETE FROM musicbrainz_artist_decision WHERE artist_id = ?")
