@@ -14,7 +14,8 @@ The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
 `expires_at` on `now_playing`, `enrich` on `library`, `revision` on
 `play_queue`, and `publication_blocked` and `publication_blocked_at` on
-`worker_job`; and fifteen tables, `library_folder_disk_source`, `worker`,
+`worker_job`, and `directory_id` and `added_by` on `podcast_channel`; and
+fifteen tables, `library_folder_disk_source`, `worker`,
 `library_worker_grant`,
 `library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`,
 `worker_upload_session`, `worker_publication_file`, and
@@ -261,6 +262,27 @@ guide the routes.
   of the provider's flow — and the Subsonic API are unchanged.
 
 ### Added
+
+- **A podcast is found in a directory, and any account may subscribe to it**
+  (RFC-034, #498; the server's half, the web client's Discover tab follows).
+  With `WAVEFLOW_PODCASTS` on, `GET /api/v2/podcasts/directory/search` and
+  `…/chart` list shows from the iTunes podcast directory, asked by the server
+  and never by the browser, in the country
+  `WAVEFLOW_PODCAST_DIRECTORY_COUNTRY` names (`us` by default); and
+  `POST /api/v2/podcasts/directory/shows/{id}/subscription` subscribes to one
+  by the directory's id, for everybody on the server. **That route is every
+  enabled account's, which amends RFC-025**: until now only an administrator
+  could add a channel. An account that is not one is held to twenty
+  subscriptions an hour, fifty channels standing, 250 of the instance's 500
+  for such accounts together and sixty an hour, and a show already followed
+  answers its channel rather than an error. Pasting a feed, removing,
+  refreshing and downloading stay an administrator's, and nothing changes
+  over Subsonic. **Subscribing downloads no episode**, so an account that
+  subscribes cannot listen until an administrator has had episodes
+  downloaded (#571). The directory has no switch of its own: turning podcasts
+  on now also means the server may contact `itunes.apple.com` and, for
+  pictures, the directory's image host under `mzstatic.com`; the privacy guide
+  says what each is sent. A listing never carries a feed address.
 
 - **A library's requests are decided in the web client** (RFC-033, the first
   half of its fourth step). Maintenance gains a section, Requests, for a

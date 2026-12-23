@@ -1,10 +1,10 @@
 # RFC-034 — A podcast directory: finding a show without its feed
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The pull requests are listed here as they
-  land, in [the order of the work](#the-order-of-the-work). The *Status* field
-  above never flips in this project; this line is the one that says what is
-  running.
+- **Implemented by**: [#573](https://github.com/InstaZDLL/waveflow-server/pull/573)
+  (the core pin) and SERVER_PR (the server: decisions 1 to 9 and 11). The web
+  client of decision 10 is not written yet. The *Status* field above never
+  flips in this project; this line is the one that says what is running.
 - **Date**: 2026-12-23
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-002](RFC-002-waveflow-server-v2.md),
@@ -291,7 +291,9 @@ server has just listed and for no other.
   the remote artwork fetcher's bounds, and a body that is an image. It follows
   `WAVEFLOW_REMOTE_ARTWORK`: off, a show has no picture.
 - **One family of hosts**: a name under `mzstatic.com`, the directory's image
-  host, with redirects refused. The core keeps any https address a listing
+  host. A redirect is followed only to another name under it, each hop put
+  through the same rules before it is contacted, as the fetcher every image
+  from another host goes through already does. The core keeps any https address a listing
   names and only resizes that host's; the server fetches that host's and no
   other, so a listing cannot name a third party for the server to call. A show
   whose picture is elsewhere has none until it is subscribed.
@@ -352,11 +354,29 @@ The Podcasts page gains a **Discover** tab beside the channels:
 
 ## What is still open
 
-- **The terms of the iTunes directory** for a server that queries it on behalf
-  of several people have not been read against this use: the requests
-  themselves, and what showing its pictures asks in return. The desktop makes
-  the same requests for one person. To be read before the server's pull
-  request, not after.
+- **The terms of the iTunes directory**, read on 2026-12-23 before the
+  server's pull request, on Apple's Search API page
+  (`performance-partners.apple.com/search-api`), its archived developer
+  documentation and its page for podcast creators. What they say:
+  - the Search API is limited to "approximately 20 calls per minute (subject
+    to change)", and large sites are asked to cache: decision 5's fifteen and
+    its memory are inside both;
+  - Apple tells creators that "developers of third-party podcasting services
+    can add support for the Apple Podcasts catalog using the iTunes Search
+    API", which is this use;
+  - "promotional content", artwork included, may be used "only to promote
+    store content", beside a badge linking to the store. The clause is written
+    for music, video and apps; whether a podcast's cover in a podcast client is
+    such content is **not said**, and no page read speaks of a server relaying
+    or keeping a picture. An operator who would rather not show them turns
+    `WAVEFLOW_REMOTE_ARTWORK` off, and the directory then lists shows without
+    pictures;
+  - nothing read speaks of a server asking on behalf of several people, nor
+    documents the chart feed (`/{country}/rss/toppodcasts`), which the desktop
+    reads too and Apple may withdraw without notice.
+
+  None of it forbids what is built here; the picture clause is the one an
+  operator may read differently.
 - **Listening after subscribing.** Decision 6 leaves an account that is not a
   manager with a show it cannot play until a manager downloads. Whether such
   an account may download, and under which quota, is not decided here: it is

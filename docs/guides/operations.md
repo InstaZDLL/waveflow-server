@@ -925,10 +925,36 @@ WAVEFLOW_PODCASTS=on
 | `WAVEFLOW_PODCAST_QUOTA_BYTES` | 21474836480 | What every stored episode may occupy together |
 | `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS` | 20 | One feed fetch, redirects included |
 | `WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS` | 1800 | One episode download |
+| `WAVEFLOW_PODCAST_DIRECTORY_COUNTRY` | us | The storefront the podcast directory is asked about, two letters. Anything else stops the boot |
 
-**Who manages them.** Administrators: they subscribe, refresh, download and
-delete, on the podcasts page or from any Subsonic client, where `podcastRole`
-is true for them. Every account reads the channels and plays what is stored.
+**Who manages them.** Administrators: they subscribe to a feed they paste,
+refresh, download and delete, on the podcasts page or from any Subsonic
+client, where `podcastRole` is true for them. Every account reads the channels
+and plays what is stored.
+
+**The directory, and who may add from it.** With podcasts on, every account
+can find a show by name or on the chart of
+`WAVEFLOW_PODCAST_DIRECTORY_COUNTRY`, and **subscribe to it**
+([RFC-034](../rfcs/RFC-034-podcast-directory.md)): the channel joins the
+instance's one list, for everybody. There is no switch for the directory
+alone. An account that is not an administrator is held to bounds an
+administrator is not:
+
+| Bound | Figure |
+| --- | --- |
+| Subscriptions an hour that contact anybody, failed ones included | 20 per account |
+| Channels standing that one such account added | 50 |
+| Channels standing that such accounts added, together | 250 of the 500 |
+| Channels such accounts add in an hour, together | 60 |
+| Feeds fetched at once for them | 2 |
+
+Only an administrator removes a channel, so the 250 are what such accounts can
+ever hold: the other half of the list stays an administrator's to fill.
+**Subscribing downloads nothing.** An account that subscribes cannot listen to
+the show until an administrator has had episodes downloaded; the web client
+says so where it subscribes. The directory is asked at most fifteen times a
+minute for the whole instance, and at most six times a minute by one account;
+past either, a search answers `429` with `Retry-After`.
 
 **What is downloaded, and where.** Nothing on its own: an episode is fetched
 when an administrator asks for it, one at a time, into `podcasts/` in the data

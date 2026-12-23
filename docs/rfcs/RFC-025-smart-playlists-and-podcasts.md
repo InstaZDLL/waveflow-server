@@ -296,6 +296,12 @@ so.
 
 ## Decision 8 — one list per instance, managed by `podcastRole`
 
+> **Amended by [RFC-034](RFC-034-podcast-directory.md), decision 6.** A show
+> found in the podcast directory may be subscribed by any enabled account,
+> under bounds of its own; the channel joins the same list. Subscribing to a
+> pasted feed, removing, refreshing and downloading stay as written below,
+> and so does `podcastRole`.
+
 As in the reference server: an account that may manage podcasts subscribes,
 and every account reads the channels and plays what is stored. A channel is
 fetched once however many accounts listen to it, which keeps the outbound
