@@ -55,7 +55,7 @@ pub async fn restore(config: &crate::Config, args: RestoreArgs) -> anyhow::Resul
     }
     let recovery = config.data_dir.join(format!(
         "pre-restore-{}",
-        chrono::Utc::now().timestamp_millis()
+        crate::auth::authentication::now_ms()
     ));
     tokio::fs::create_dir_all(&recovery).await?;
     if config.database_path.exists() {

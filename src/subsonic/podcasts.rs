@@ -152,8 +152,8 @@ pub(super) fn episode_node(episode: &PodcastEpisodeItem) -> Node {
             "year",
             episode
                 .published_at
-                .and_then(chrono::DateTime::from_timestamp_millis)
-                .map(|date| i64::from(chrono::Datelike::year(&date))),
+                .and_then(|at| jiff::Timestamp::from_millisecond(at).ok())
+                .map(|at| i64::from(at.to_zoned_datetime(jiff::tz::TimeZone::UTC).year())),
         )
         .attr("genre", "Podcast")
         .attr("status", episode.status.clone())

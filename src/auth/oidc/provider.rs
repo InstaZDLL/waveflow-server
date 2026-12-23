@@ -2,7 +2,7 @@
 //! decision 10).
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use openidconnect::core::{
     CoreIdToken, CoreIdTokenVerifier, CoreJsonWebKeySet, CoreJwsSigningAlgorithm,
@@ -22,7 +22,7 @@ const DISCOVERY_TTL: Duration = Duration::from_secs(60 * 60);
 const KEYS_REFETCH_FLOOR: Duration = Duration::from_secs(60);
 
 /// How far the provider's clock and this server's may disagree.
-const CLOCK_LEEWAY: chrono::TimeDelta = chrono::TimeDelta::seconds(60);
+const CLOCK_LEEWAY: Duration = Duration::from_secs(60);
 
 /// The asymmetric algorithms an ID token may be signed with. `none` and the
 /// HMAC family are never among them: a symmetric token is keyed with the
@@ -434,9 +434,12 @@ impl Provider {
             )
             .set_allowed_algs(discovery.algorithms.clone())
             // `exp` must be ahead of the clock less a minute.
-            .set_time_fn(|| chrono::Utc::now() - CLOCK_LEEWAY)
+            // The library's instants are `chrono`'s, which this crate no
+            // longer names: they are made from the system clock and read back
+            // as it, through the conversions `chrono` gives both ways.
+            .set_time_fn(|| (SystemTime::now() - CLOCK_LEEWAY).into())
             .set_issue_time_verifier_fn(|issued| {
-                if issued <= chrono::Utc::now() + CLOCK_LEEWAY {
+                if SystemTime::from(issued) <= SystemTime::now() + CLOCK_LEEWAY {
                     Ok(())
                 } else {
                     Err("issued in the future".to_owned())

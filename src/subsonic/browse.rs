@@ -84,7 +84,7 @@ pub(super) async fn indexes(
     let root_name = if id3 { "artists" } else { "indexes" };
     Ok(Node::new(root_name)
         .attr("ignoredArticles", "The El La Les Le L'")
-        .attr("lastModified", chrono::Utc::now().timestamp_millis())
+        .attr("lastModified", crate::auth::authentication::now_ms())
         .children(groups.into_iter().map(|(letter, artists)| {
             Node::new("index")
                 .attr("name", letter.to_string())

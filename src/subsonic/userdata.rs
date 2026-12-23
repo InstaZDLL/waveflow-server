@@ -197,7 +197,7 @@ pub(super) async fn now_playing(
                 .attr("username", username.clone())
                 .attr(
                     "minutesAgo",
-                    ((chrono::Utc::now().timestamp_millis() - started) / 60_000).max(0),
+                    ((crate::auth::authentication::now_ms() - started) / 60_000).max(0),
                 )
         })),
     )

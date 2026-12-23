@@ -578,13 +578,16 @@ fn parse_atom(root: roxmltree::Node<'_, '_>, base: &url::Url) -> Feed {
     }
 }
 
+static RFC_2822: jiff::fmt::rfc2822::DateTimeParser = jiff::fmt::rfc2822::DateTimeParser::new();
+
 /// RFC 2822 (RSS), then RFC 3339 (Atom), in epoch milliseconds.
 fn parse_date(value: &str) -> Option<i64> {
     let value = value.trim();
-    chrono::DateTime::parse_from_rfc2822(value)
-        .or_else(|_| chrono::DateTime::parse_from_rfc3339(value))
+    RFC_2822
+        .parse_timestamp(value)
+        .or_else(|_| value.parse::<jiff::Timestamp>())
         .ok()
-        .map(|date| date.timestamp_millis())
+        .map(jiff::Timestamp::as_millisecond)
 }
 
 /// `itunes:duration`: seconds, `MM:SS` or `HH:MM:SS`.

@@ -368,17 +368,23 @@ pub(super) fn content_type(suffix: &str) -> &'static str {
 }
 
 pub(super) fn iso_time(millis: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(millis)
-        .unwrap_or_default()
-        .to_rfc3339()
+    let at = jiff::Timestamp::from_millisecond(millis).unwrap_or_default();
+    let head = at.strftime("%Y-%m-%dT%H:%M:%S");
+    // The shape clients were always sent: a numeric offset, never `Z`, and
+    // the milliseconds as three digits or not at all.
+    match at.as_millisecond().rem_euclid(1000) {
+        0 => format!("{head}+00:00"),
+        fraction => format!("{head}.{fraction:03}+00:00"),
+    }
 }
 
 pub(super) fn parse_time(value: &str) -> Result<i64, ProtocolError> {
     if let Ok(millis) = value.parse::<i64>() {
         return Ok(millis);
     }
-    chrono::DateTime::parse_from_rfc3339(value)
-        .map(|value| value.timestamp_millis())
+    value
+        .parse::<jiff::Timestamp>()
+        .map(jiff::Timestamp::as_millisecond)
         .map_err(|_| invalid("Invalid date"))
 }
 
@@ -409,3 +415,6 @@ pub(super) fn xml_escape(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
+
+#[cfg(test)]
+mod tests;

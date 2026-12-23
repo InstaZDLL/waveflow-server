@@ -271,7 +271,7 @@ async fn copy_the_pair_aside(
 ) -> anyhow::Result<PathBuf> {
     let recovery = config
         .data_dir
-        .join(format!("pre-key-{}", chrono::Utc::now().timestamp_millis()));
+        .join(format!("pre-key-{}", crate::auth::authentication::now_ms()));
     tokio::fs::create_dir_all(&recovery).await?;
     let saved = recovery.join("waveflow.db");
     let saved = crate::storage::database::plain_name(&saved);

@@ -9,7 +9,7 @@
 //! requires `pe.user_id = m.user_id`: a user sees only their own listens, and
 //! only on available tracks in libraries they are still a member of.
 
-use chrono::{Datelike, NaiveDate};
+use jiff::{civil::Date, ToSpan};
 
 use super::*;
 
@@ -492,19 +492,26 @@ impl DomainServices {
 }
 
 /// The listener's calendar date at `ms`.
-fn local_date(ms: i64, offset_ms: i64) -> NaiveDate {
-    chrono::DateTime::from_timestamp_millis(ms.saturating_add(offset_ms))
-        .unwrap_or_default()
-        .date_naive()
+fn local_date(ms: i64, offset_ms: i64) -> Date {
+    utc_date(jiff::Timestamp::from_millisecond(ms.saturating_add(offset_ms)).unwrap_or_default())
+}
+
+/// The calendar date of an instant, read as UTC: the listener's offset is
+/// already in the instant.
+fn utc_date(at: jiff::Timestamp) -> Date {
+    at.to_zoned_datetime(jiff::tz::TimeZone::UTC).date()
+}
+
+/// `date` moved back by `span`, or left where it is at the edge of the
+/// calendar, which no listen reaches.
+fn back(date: Date, span: jiff::Span) -> Date {
+    date.checked_sub(span).unwrap_or(date)
 }
 
 /// The instant the listener's `date` begins, in epoch milliseconds.
-fn local_midnight(date: NaiveDate, offset_ms: i64) -> i64 {
-    date.and_hms_opt(0, 0, 0)
-        .expect("midnight exists")
-        .and_utc()
-        .timestamp_millis()
-        - offset_ms
+fn local_midnight(date: Date, offset_ms: i64) -> i64 {
+    let since = date.duration_since(Date::constant(1970, 1, 1));
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX) - offset_ms
 }
 
 /// Where a period starts: today's midnight minus six or twenty-nine days, the
@@ -512,16 +519,12 @@ fn local_midnight(date: NaiveDate, offset_ms: i64) -> i64 {
 fn period_start(period: StatsPeriod, now: i64, offset_ms: i64) -> Option<i64> {
     let today = local_date(now, offset_ms);
     let start = match period {
-        StatsPeriod::Week => today - chrono::Days::new(6),
-        StatsPeriod::Month => today - chrono::Days::new(29),
-        StatsPeriod::Year => first_of_month(today) - chrono::Months::new(11),
+        StatsPeriod::Week => back(today, 6.days()),
+        StatsPeriod::Month => back(today, 29.days()),
+        StatsPeriod::Year => back(today.first_of_month(), 11.months()),
         StatsPeriod::All => return None,
     };
     Some(local_midnight(start, offset_ms))
-}
-
-fn first_of_month(date: NaiveDate) -> NaiveDate {
-    date.with_day(1).expect("every month has a first")
 }
 
 /// Days counted in SQL — the listener's day number, plays, listening time, in
@@ -529,12 +532,11 @@ fn first_of_month(date: NaiveDate) -> NaiveDate {
 fn buckets_of(size: StatsBucketSize, days: &[(i64, i64, i64)]) -> Vec<StatsBucket> {
     let mut buckets: Vec<StatsBucket> = Vec::new();
     for &(day, plays, listening_ms) in days {
-        let date = chrono::DateTime::from_timestamp(day.saturating_mul(86_400), 0)
-            .unwrap_or_default()
-            .date_naive();
+        let date =
+            utc_date(jiff::Timestamp::from_second(day.saturating_mul(86_400)).unwrap_or_default());
         let label = match size {
-            StatsBucketSize::Day => date.format("%Y-%m-%d"),
-            StatsBucketSize::Month => date.format("%Y-%m"),
+            StatsBucketSize::Day => date.strftime("%Y-%m-%d"),
+            StatsBucketSize::Month => date.strftime("%Y-%m"),
         }
         .to_string();
         match buckets.last_mut() {
@@ -565,18 +567,18 @@ fn fill_timeline(
             let days = if period == StatsPeriod::Week { 7 } else { 30 };
             (0..days)
                 .rev()
-                .map(|back| {
-                    (today - chrono::Days::new(back))
-                        .format("%Y-%m-%d")
+                .map(|days_back: i64| {
+                    back(today, days_back.days())
+                        .strftime("%Y-%m-%d")
                         .to_string()
                 })
                 .collect()
         }
         StatsPeriod::Year => (0..12)
             .rev()
-            .map(|back| {
-                (first_of_month(today) - chrono::Months::new(back))
-                    .format("%Y-%m")
+            .map(|months_back: i64| {
+                back(today.first_of_month(), months_back.months())
+                    .strftime("%Y-%m")
                     .to_string()
             })
             .collect(),

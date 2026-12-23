@@ -550,8 +550,15 @@ struct SessionGrant<'a> {
     authorizing_token_id: Option<Uuid>,
 }
 
+/// The clock, in Unix epoch milliseconds. A clock set before 1970 reads as
+/// the epoch rather than failing: nothing here can act on such a machine, and
+/// nothing should stop for it either.
 pub fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 fn duration_millis(duration: std::time::Duration) -> i64 {

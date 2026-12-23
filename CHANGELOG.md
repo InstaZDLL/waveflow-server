@@ -334,6 +334,14 @@ guide the routes.
 
 ### Changed
 
+- **The server's dates are read and written by `jiff`, no longer by
+  `chrono`**, which is unmaintained (RUSTSEC-2026-0543, #543). Nothing a
+  client is sent changes: the dates of the Subsonic API keep their exact
+  text. A few dates that were refused are now read: a podcast feed's or a
+  `Retry-After`'s in the zone `UTC` or an unknown one, and RFC 3339 without
+  its seconds or without the colon of its offset. `chrono` stays in the lock
+  file through `waveflow-core`, `oauth2` and `openidconnect`;
+  `docs/analyses/chrono-to-jiff.md` has what was measured.
 - **Long lists no longer freeze the web player.** The albums, tracks, artists
   and playlists of a large library were all drawn at once, and the two buttons
   of every album card blurred what lay behind them whether or not they showed.

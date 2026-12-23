@@ -28,7 +28,6 @@ base64 = "0.23"
 blake3 = "1"
 bytes = "1"
 chacha20poly1305 = "0.11"
-chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 dashmap = "6"
 dotenvy = "0.15"
@@ -45,6 +44,10 @@ flate2 = "1"
 futures-util = "0.3"
 hex = "0.4"
 ipnet = "2"
+# Dates and instants, in place of `chrono`, which is unmaintained
+# (RUSTSEC-2026-0543, issue #543). Without its time zone database: every
+# instant here is UTC, and a listener's offset arrives as a number.
+jiff = { version = "1.1", default-features = false, features = ["std"] }
 # `.waveflowignore` (RFC-021 decision 1): gitignore rules through the matcher
 # ripgrep uses. Only its `gitignore` module is used, beside the `walkdir` walk
 # the scanner already has; `globset` and `walkdir` it builds on are in the
