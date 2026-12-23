@@ -46,6 +46,7 @@ mod album_pass;
 mod album_review;
 mod album_routes;
 mod album_turns;
+mod artist_evidence;
 mod artist_info;
 mod banners;
 mod image_search;

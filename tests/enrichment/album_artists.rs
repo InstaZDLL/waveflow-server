@@ -10,8 +10,8 @@ use waveflow_server::services::{
 };
 
 /// The release the album is matched with, and the artist it credits.
-const RELEASE: u32 = 1;
-const NIRVANA: u32 = RELEASE + 900;
+pub(super) const RELEASE: u32 = 1;
+pub(super) const NIRVANA: u32 = RELEASE + 900;
 /// Another artist of the same name, which no release here credits.
 const NAMESAKE: u32 = 7_000;
 
@@ -61,7 +61,7 @@ async fn unvouched() -> (Shelf, Uuid) {
     (shelf, library)
 }
 
-async fn artists(shelf: &Shelf, library: Uuid) -> Vec<EnrichmentArtist> {
+pub(super) async fn artists(shelf: &Shelf, library: Uuid) -> Vec<EnrichmentArtist> {
     shelf
         .state
         .services
@@ -70,7 +70,7 @@ async fn artists(shelf: &Shelf, library: Uuid) -> Vec<EnrichmentArtist> {
         .unwrap()
 }
 
-async fn nirvana(shelf: &Shelf, library: Uuid) -> EnrichmentArtist {
+pub(super) async fn nirvana(shelf: &Shelf, library: Uuid) -> EnrichmentArtist {
     artists(shelf, library)
         .await
         .into_iter()
@@ -100,7 +100,7 @@ async fn artist_events(shelf: &Shelf) -> i64 {
     .unwrap()
 }
 
-fn record(n: u32) -> String {
+pub(super) fn record(n: u32) -> String {
     format!("/artist/{}", mbid(n))
 }
 

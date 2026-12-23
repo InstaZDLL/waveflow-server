@@ -60,7 +60,10 @@ impl ArtistDecisionState {
 /// The albums that vouch for an artist's candidate: those matched with a
 /// release that credits that MusicBrainz artist alone, under the name the
 /// artist has here. Counted where it is read, so that an album matched after
-/// the artist was compared counts at once. An album filed under this artist
+/// the artist was compared counts at once. An album none of whose tracks is
+/// there any more vouches for nobody either: the artist may be kept by another
+/// album, and files the library no longer has are no evidence of who that
+/// one is. An album filed under this artist
 /// since it was compared, as a credit split does, vouches for nobody: what
 /// its release said was said of the artist it had then. `ar` is the artist
 /// and `ad` its decision.
@@ -70,7 +73,9 @@ macro_rules! album_evidence {
            JOIN musicbrainz_album_decision d ON d.album_id = al.id \
           WHERE al.library_id = ar.library_id AND al.album_artist_id = ar.id \
             AND d.state IN ('applied', 'confident') \
-            AND d.release_artist_for = ar.id AND d.release_artist_id = ad.artist_mbid)"
+            AND d.release_artist_for = ar.id AND d.release_artist_id = ad.artist_mbid \
+            AND EXISTS (SELECT 1 FROM track t \
+                         WHERE t.album_id = al.id AND t.is_available = 1))"
     };
 }
 pub(super) use album_evidence;
@@ -171,6 +176,8 @@ async fn due(connection: &mut SqliteConnection, now: i64) -> Result<Vec<Due>, sq
                  WHERE al.library_id = ar.library_id AND al.album_artist_id = ar.id \
                    AND d.state IN ('applied', 'confident') \
                    AND d.release_artist_for = ar.id AND d.release_artist_id IS NOT NULL \
+                   AND EXISTS (SELECT 1 FROM track t \
+                                WHERE t.album_id = al.id AND t.is_available = 1) \
                  GROUP BY d.release_artist_id \
                  ORDER BY COUNT(*) DESC, d.release_artist_id LIMIT 1), \
                ad.compared_at \
@@ -380,7 +387,10 @@ impl DomainServices {
                 self.enrichment_engine.pass().held = true;
                 return asked_any;
             }
-            if asked.has_changed().unwrap_or(true) {
+            // A scan that came and went while an artist was asked about leaves
+            // the count where it was: its albums are compared before the rest
+            // of this list, which a fresh pass does.
+            if scans.has_changed().unwrap_or(false) || asked.has_changed().unwrap_or(true) {
                 return asked_any;
             }
             // The list was read once, and a consent can be withdrawn while it
