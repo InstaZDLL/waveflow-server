@@ -339,7 +339,9 @@ guide the routes.
   client is sent changes: the dates of the Subsonic API keep their exact
   text. A few dates that were refused are now read: a podcast feed's or a
   `Retry-After`'s in the zone `UTC` or an unknown one, and RFC 3339 without
-  its seconds or without the colon of its offset. `chrono` stays in the lock
+  its seconds or without the colon of its offset. Two are refused that were
+  read: one with more than nine digits of a second, and one past the year
+  9999. `chrono` stays in the lock
   file through `waveflow-core`, `oauth2` and `openidconnect`;
   `docs/analyses/chrono-to-jiff.md` has what was measured.
 - **Long lists no longer freeze the web player.** The albums, tracks, artists

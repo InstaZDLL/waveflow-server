@@ -237,6 +237,10 @@ fn a_rule_s_date_is_its_midnight() {
         ("2024-01-01T00:00:00", None),
         ("2024/01/01", None),
         ("10000-01-01", None),
+        // A year past four digits was a date when it carried its sign.
+        ("+10000-01-01", None),
+        ("+2024-01-01", Some(1_704_067_200_000)),
+        (" 2024-01-01", Some(1_704_067_200_000)),
         ("", None),
     ] {
         assert_eq!(date_ms(written), read, "{written:?}");

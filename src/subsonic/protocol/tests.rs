@@ -38,10 +38,14 @@ fn a_time_is_read_as_milliseconds_or_as_rfc_3339() {
         assert_eq!(parse_time(sent).ok(), Some(read), "{sent}");
     }
     // An instant needs its offset, and a date that does not exist is none.
+    // Neither is one finer than a nanosecond, or past the last the calendar
+    // holds, which both read as dates before (#543).
     for sent in [
         "2024-01-01T00:00:00",
         "2024-01-01",
         "2024-02-30T00:00:00Z",
+        "2024-01-01T00:00:00.1234567890Z",
+        "9999-12-31T00:00:00Z",
         "",
         "soon",
     ] {

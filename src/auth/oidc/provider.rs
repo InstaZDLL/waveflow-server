@@ -21,6 +21,14 @@ const DISCOVERY_TTL: Duration = Duration::from_secs(60 * 60);
 /// forged `kid`s is not a stream of requests to the provider.
 const KEYS_REFETCH_FLOOR: Duration = Duration::from_secs(60);
 
+/// Whether `instant` is at or before `limit`, compared as the library's own
+/// instants. The clock is brought to the claim's type and never the claim to
+/// the clock's: a provider may sign an `iat` further out than a system clock
+/// can hold, and that must read as too late, not fail the conversion.
+fn no_later_than<T: PartialOrd + From<SystemTime>>(instant: &T, limit: SystemTime) -> bool {
+    *instant <= T::from(limit)
+}
+
 /// How far the provider's clock and this server's may disagree.
 const CLOCK_LEEWAY: Duration = Duration::from_secs(60);
 
@@ -435,11 +443,11 @@ impl Provider {
             .set_allowed_algs(discovery.algorithms.clone())
             // `exp` must be ahead of the clock less a minute.
             // The library's instants are `chrono`'s, which this crate no
-            // longer names: they are made from the system clock and read back
-            // as it, through the conversions `chrono` gives both ways.
+            // longer names: they are made from the system clock, through the
+            // conversion `chrono` gives.
             .set_time_fn(|| (SystemTime::now() - CLOCK_LEEWAY).into())
             .set_issue_time_verifier_fn(|issued| {
-                if SystemTime::from(issued) <= SystemTime::now() + CLOCK_LEEWAY {
+                if no_later_than(&issued, SystemTime::now() + CLOCK_LEEWAY) {
                     Ok(())
                 } else {
                     Err("issued in the future".to_owned())

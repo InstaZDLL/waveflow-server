@@ -36,8 +36,12 @@ One more site is a boundary the server does not own: `openidconnect` takes its
 clock as a function returning a `chrono` instant and hands the `iat` claim back
 as one. Those two lines no longer name the crate: the instant is made from
 `std::time::SystemTime` and read back as one, through the conversions `chrono`
-gives both ways. Nothing had to be converted to or from `jiff` there, and
-`waveflow-core` hands the server no `chrono` type at all.
+gives both ways. The comparison brings the clock to the claim's type, never the claim to the
+clock's: a provider may sign an `iat` further out than a system clock holds,
+on Windows notably, and that has to read as too late rather than fail a
+conversion. Nothing had to be converted to or from `jiff` there, and no
+function of `waveflow-core` the server calls takes or returns a `chrono`
+type.
 
 ## What was measured
 
@@ -62,15 +66,25 @@ Thirty-six comparisons differed, all at an edge:
   was an error and is now a date.
 - **A leap second** (`:60`) is the second before it, where it was the second
   after.
-- **The year 9999.** `jiff` holds no instant after the morning of
-  9999-12-31, and none before the year −9999; `chrono` went to ±262,000
-  years. An instant out there now reads as the epoch, as an instant past
-  `chrono`'s own range already did. One case mattered: a smart playlist rule
+- **The year 9999.** `jiff` holds no instant after 9999-12-30T22:00:00Z,
+  and none before the year −9999; `chrono` went to ±262,000 years. An
+  instant out there now reads as the epoch, as an instant past `chrono`'s own
+  range already did, and a date written past that limit is refused where it
+  was read. One case mattered: a smart playlist rule
   dated `9999-12-31` would have become no date at all, so a rule's midnight is
   counted from the calendar rather than through an instant, and that date
   reads as before.
 - **The spelling of a year before 1** (`-0001` against `-001`), in output no
   request can produce.
+
+Reading the two parsers' sources, after the harness, found two more that its
+corpus had not held, and both narrow what is read:
+
+- **More than nine digits of a second.** `chrono` skipped the digits past the
+  ninth, `jiff` refuses the date: `2024-01-01T00:00:00.1234567890Z` was read
+  and is an error, in a feed and in `parse_time`.
+- **A signed year of five digits** in a smart playlist rule, `+10000-01-01`,
+  was a date and is none.
 
 **One thing had to be written by hand.** `chrono` prints UTC as `+00:00` and
 `jiff` as `Z`, and `chrono` prints milliseconds as three digits or none while
@@ -84,10 +98,13 @@ needs `chrono`, which is what left.
 
 ## What stays
 
-- **`waveflow-core`** uses `chrono` at about a dozen sites, the clock and
-  RFC 3339 parsing, and declares it with the `serde` feature. It is the
-  desktop repository's to move. Neither order blocks the other, since no
-  `chrono` type crosses between the two; the server gains nothing from the
+- **`waveflow-core`** uses `chrono` at about a dozen sites: the clock, and
+  the RFC 2822 and RFC 3339 dates of a feed, which the server reads with its
+  own parser and not the core's. It declares the crate with the `serde`
+  feature, and one public function, `release_radar::cutoff_date`, takes a
+  `chrono` instant; the server does not call it. It is the desktop
+  repository's to move. Neither order blocks the other, since no `chrono`
+  type crosses between the two in what the server uses; the server gains nothing from the
   core's move until the two crates below move too.
 - **`oauth2` 5.0 and `openidconnect` 4.1** carry `chrono` in their public
   types. Both have an open request to leave it
