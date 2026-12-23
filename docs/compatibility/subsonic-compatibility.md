@@ -351,6 +351,30 @@ no podcast screen over Subsonic, so neither exercised the methods. Not
 recorded: whether a channel's and an episode's `coverArt` show through
 `getCoverArt`.
 
+## Addition for RFC-032: `getAlbumInfo` answers an applied release
+
+One value changes, and no shape
+([RFC-032](../rfcs/RFC-032-musicbrainz-library-enrichment.md) decision 10).
+`getAlbumInfo` and `getAlbumInfo2` answered a `musicBrainzId` element only for
+an album whose files name a release, and an empty container for any other. For
+an album whose files name none, in a library enriched from MusicBrainz, they
+now answer the release of the album's applied match. The files still come
+first, and a match that waits, was refused or was undone answers nothing, so
+the container is empty exactly as before.
+
+Nothing else moves. The `musicBrainzId` attribute of `album` (`AlbumID3`, and
+`Child` where it stands for an album) stays what the files say, empty included,
+and no element or attribute is added anywhere: the genres, years and covers a
+match fills go into fields the façade already emitted. On an instance where
+the enrichment is off, which is the default, no answer differs at all.
+
+**Not yet run with a client.** An automated test holds the value on both
+methods, in JSON, for an owner, a listener and a stranger. No client of the
+matrix has been taken to an album page of an enriched library since; the
+campaign RFC-032 asks for on these two methods is still to do before the tag
+that ships it. What to look at: Feishin and Symfonium call them when an album
+page opens, and should render that page as they do for a tagged album.
+
 ## Deviation for RFC-027: a silent request may be transcoded
 
 An account may now set a transcoding profile

@@ -238,7 +238,7 @@ with Subsonic error code `0`, like every other protocol failure.
 | System | `ping`, `getLicense`, `getOpenSubsonicExtensions`, `tokenInfo` | Extensions are listed below. `tokenInfo` returns the username the presented credential resolves to. |
 | Catalogue roots | `getMusicFolders`, `getIndexes`, `getArtists`, `getArtist`, `getAlbum`, `getSong`, `getGenres`, `getMusicDirectory` | IDs and `musicFolderId` values are UUIDs. |
 | Artist information | `getArtistInfo`, `getArtistInfo2` | Validate tenant access, then answer from the metadata cache: `biography` and the `similarArtist` entries the caller can see (at most `count`, default 20). The empty container when no provider is configured, which is the default, and on the first visit to an artist, which schedules the lookup. No image URLs; `includeNotPresent` is not honoured. |
-| Album information | `getAlbumInfo`, `getAlbumInfo2` | Validate tenant access and return the release identifier when the album has one; notes are not enriched. |
+| Album information | `getAlbumInfo`, `getAlbumInfo2` | Validate tenant access and return the release identifier when the album has one, from its files or else from an applied MusicBrainz match; notes are not enriched. |
 | Album discovery | `getAlbumList`, `getAlbumList2`, `getRandomSongs`, `getSongsByGenre` | Both legacy and ID3 album-list containers are supported. |
 | Search | `search3`, `search2` | Independent artist, album and song pagination. `search2` is the same payload in the `searchResult2` container. |
 | Playlists | `getPlaylists`, `getPlaylist`, `createPlaylist`, `updatePlaylist`, `deletePlaylist` | Shared with native/web user data. A playlist may hold a track more than once. `getPlaylists` lists the caller's playlists, then every other account's public ones under their real `owner`, read through the caller's libraries; only the owner may change one (RFC-020). Smart playlists are listed after them, read-only, with `readonly` true and, once evaluated for the caller, `validUntil`; naming one in a write answers error 70. |
@@ -402,6 +402,14 @@ of, because the tag is one value on a file that may credit several artists.
 enriched, so there are no notes and no images. Being a classic Subsonic
 response rather than an OpenSubsonic one, the element is omitted when the album
 has no identifier instead of being sent empty.
+
+These two methods are also the one place where the façade answers a release the
+files do not name. When a library is enriched from MusicBrainz (RFC-032) and an
+album's match has been applied, they answer that release for an album whose
+files name none. The files come first: an album they identify answers their
+identifier whatever was applied. A match that waits for a manager, or one that
+was refused or undone, answers nothing. The `musicBrainzId` attribute of
+`album` is not touched and stays what the files say, empty included.
 
 Browsing entries are the exception. `getMusicDirectory` renders artists and
 albums as `child` elements, and on a `child` the specification defines

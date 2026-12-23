@@ -148,6 +148,14 @@ Accepting together names the artists it was confirmed on (`token`, the
 status's `artists.credited_token`) and accepts those or nobody; looking
 again names the row that was read (its `state`, candidate and `updated_at`) and takes back no decision
 made since.
+
+**`getAlbumInfo` and `getAlbumInfo2` answer an applied release** (RFC-032, its
+seventh step). For an album whose files name no release, their `musicBrainzId`
+element is the release of the album's applied MusicBrainz match; the files
+still come first, and a match that waits or was undone answers nothing. No
+element or attribute is added to the Subsonic façade, `album`'s own
+`musicBrainzId` stays what the files say, and an instance with the enrichment
+off answers as before.
 In the web client, Maintenance › MusicBrainz gains an Artists list beside the
 albums', each row with what tells the candidate from its namesakes and where
 it comes from, and an accepted artist's page shows those facts.
