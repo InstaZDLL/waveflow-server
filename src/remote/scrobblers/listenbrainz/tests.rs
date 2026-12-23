@@ -98,8 +98,13 @@ fn a_rate_limit_may_ask_in_seconds_or_in_a_date() {
     // And as an HTTP date, which is the form a proxy answers with. Read as
     // a distance from now, so it is asserted as a window rather than a
     // value: the clock moves between building the header and reading it.
-    let soon = chrono::Utc::now() + chrono::Duration::seconds(120);
-    let asked = answered("retry-after", &soon.to_rfc2822()).expect("a future date is a wait");
+    let http_date = |from_now: i64| {
+        let at = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(from_now);
+        jiff::fmt::rfc2822::DateTimePrinter::new()
+            .timestamp_to_rfc9110_string(&at)
+            .unwrap()
+    };
+    let asked = answered("retry-after", &http_date(120)).expect("a future date is a wait");
     assert!(
         asked > Duration::from_secs(110) && asked <= Duration::from_secs(120),
         "a date two minutes out must read as about two minutes, got {asked:?}"
@@ -108,8 +113,7 @@ fn a_rate_limit_may_ask_in_seconds_or_in_a_date() {
     // A moment already gone is not a request to wait, and neither is a
     // header nobody can parse. Both read as absent — which sends the entry
     // to the queue's own backoff, not to an immediate retry.
-    let past = chrono::Utc::now() - chrono::Duration::seconds(120);
-    assert_eq!(answered("retry-after", &past.to_rfc2822()), None);
+    assert_eq!(answered("retry-after", &http_date(-120)), None);
     assert_eq!(answered("retry-after", "in a little while"), None);
     // RFC 9110's delta-seconds is `1*DIGIT`, so a signed number is not one.
     // `u64::from_str` accepts a leading `+`, which read `+30` as a wait

@@ -308,10 +308,10 @@ pub(super) fn retry_after(response: &reqwest::Response) -> Option<Duration> {
     if let Some(seconds) = plain_digits.then(|| raw.parse::<u64>().ok()).flatten() {
         return Some(Duration::from_secs(seconds));
     }
-    let until = chrono::DateTime::parse_from_rfc2822(&raw).ok()?;
-    let seconds = until
-        .signed_duration_since(chrono::Utc::now())
-        .num_seconds();
+    static HTTP_DATE: jiff::fmt::rfc2822::DateTimeParser =
+        jiff::fmt::rfc2822::DateTimeParser::new();
+    let until = HTTP_DATE.parse_timestamp(&raw).ok()?;
+    let seconds = until.duration_since(jiff::Timestamp::now()).as_secs();
     (seconds > 0).then(|| Duration::from_secs(seconds.unsigned_abs()))
 }
 

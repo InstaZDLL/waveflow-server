@@ -523,9 +523,13 @@ fn parse_condition(index: usize, item: &serde_json::Value) -> Result<SmartCondit
 }
 
 /// Midnight UTC of a `YYYY-MM-DD` date, in epoch milliseconds.
-fn date_ms(value: &str) -> Option<i64> {
-    let date = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-    Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis())
+pub(super) fn date_ms(value: &str) -> Option<i64> {
+    let date = jiff::civil::Date::strptime("%Y-%m-%d", value).ok()?;
+    // Counted from the epoch's date rather than through an instant: every
+    // date has a midnight, the last day of year 9999 included, which is past
+    // the last instant the library holds.
+    let since = date.duration_since(jiff::civil::Date::constant(1970, 1, 1));
+    i64::try_from(since.as_millis()).ok()
 }
 
 /// One condition as [`EVALUATE`](crate::services::smart_playlists::statement::EVALUATE) binds it.

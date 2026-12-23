@@ -213,3 +213,50 @@ fn durations_take_the_three_spellings() {
     assert_eq!(parse_duration("x"), None);
     assert_eq!(parse_duration("1:2:3:4"), None);
 }
+
+/// The dates feeds really carry, and what each is read as. Held here since
+/// the library that reads them changed (#543): the first group reads as it
+/// always did, the second is what the new one reads more of, or differently.
+#[test]
+fn a_feed_s_dates_are_read_in_the_forms_feeds_use() {
+    const NEW_YEAR: i64 = 1_704_067_200_000;
+    for (written, read) in [
+        ("Mon, 01 Jan 2024 00:00:00 GMT", Some(NEW_YEAR)),
+        ("Mon, 01 Jan 2024 00:00:00 +0000", Some(NEW_YEAR)),
+        ("Mon, 1 Jan 2024 00:00:00 +0000", Some(NEW_YEAR)),
+        ("01 Jan 2024 00:00:00 +0000", Some(NEW_YEAR)),
+        ("Mon, 01 Jan 2024 00:00 +0000", Some(NEW_YEAR)),
+        ("  Mon, 01 Jan 2024 00:00:00 GMT\n", Some(NEW_YEAR)),
+        ("Sun, 31 Dec 2023 16:00:00 PST", Some(NEW_YEAR)),
+        ("Sun, 31 Dec 2023 19:00:00 EST", Some(NEW_YEAR)),
+        ("Mon, 01 Jan 2024 05:30:00 +0530", Some(NEW_YEAR)),
+        ("Sun, 31 Dec 2023 16:00:00 -0800 (PST)", Some(NEW_YEAR)),
+        ("Mon, 01 Jan 24 00:00:00 GMT", Some(NEW_YEAR)),
+        ("2024-01-01T00:00:00Z", Some(NEW_YEAR)),
+        ("2024-01-01T02:00:00.5+02:00", Some(NEW_YEAR + 500)),
+        // The weekday is checked against the date, and a date must exist.
+        ("Tue, 01 Jan 2024 00:00:00 GMT", None),
+        ("Fri, 30 Feb 2024 05:34:00 -0500", None),
+        ("Mon, 01 January 2024 00:00:00 GMT", None),
+        ("Mon, 01 Jan 2024 00:00:00", None),
+        ("2024-01-01", None),
+        ("1704067200", None),
+        ("", None),
+    ] {
+        assert_eq!(parse_date(written), read, "{written:?}");
+    }
+
+    for (written, read) in [
+        // `UTC` is not a zone RFC 2822 names; it used to read as no date.
+        ("Mon, 01 Jan 2024 00:00:00 UTC", Some(NEW_YEAR)),
+        // A zone the RFC does not know says nothing of the offset, and the
+        // date is read as UTC: an hour off for this one, where it was none.
+        ("Mon, 01 Jan 2024 00:00:00 CET", Some(NEW_YEAR)),
+        // A leap second is the second before it, where it was the one after.
+        ("Mon, 01 Jan 2024 00:00:60 GMT", Some(NEW_YEAR + 59_000)),
+        ("2024-01-01T00:00Z", Some(NEW_YEAR)),
+        ("2024-01-01T00:00:00+0000", Some(NEW_YEAR)),
+    ] {
+        assert_eq!(parse_date(written), read, "{written:?}");
+    }
+}

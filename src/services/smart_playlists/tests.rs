@@ -1,4 +1,4 @@
-use super::rules::{DAY_MS, SORT_RANDOM};
+use super::rules::{date_ms, DAY_MS, SORT_RANDOM};
 use super::statement::EVALUATE;
 use super::*;
 use serde_json::json;
@@ -215,4 +215,34 @@ fn the_bound_form_holds_only_what_this_code_wrote() {
         serde_json::from_str(&within.bound_conditions(10 * DAY_MS)).unwrap();
     assert_eq!(bound[0]["o"], "ge");
     assert_eq!(bound[0]["n"], 8 * DAY_MS);
+}
+
+/// A rule's date is a calendar day, and its instant the day's midnight in
+/// UTC. Held here since the library that reads it changed (#543).
+#[test]
+fn a_rule_s_date_is_its_midnight() {
+    for (written, read) in [
+        ("1970-01-01", Some(0)),
+        ("1969-12-31", Some(-DAY_MS)),
+        ("2024-01-01", Some(1_704_067_200_000)),
+        ("2024-02-29", Some(1_709_164_800_000)),
+        ("2024-1-5", Some(1_704_412_800_000)),
+        // The last day there is, which is past the last instant the library
+        // holds and must still be a date somebody may write.
+        ("9999-12-31", Some(253_402_214_400_000)),
+        ("0001-01-01", Some(-62_135_596_800_000)),
+        ("2023-02-29", None),
+        ("2024-13-01", None),
+        ("2024-01-32", None),
+        ("2024-01-01T00:00:00", None),
+        ("2024/01/01", None),
+        ("10000-01-01", None),
+        // A year past four digits was a date when it carried its sign.
+        ("+10000-01-01", None),
+        ("+2024-01-01", Some(1_704_067_200_000)),
+        (" 2024-01-01", Some(1_704_067_200_000)),
+        ("", None),
+    ] {
+        assert_eq!(date_ms(written), read, "{written:?}");
+    }
 }

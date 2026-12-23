@@ -34,16 +34,18 @@ ignore = [
   # encrypted ID tokens; anything else comes to depend on rsa.
   "RUSTSEC-2023-0071",
 
-  # chrono is unmaintained since 2026-09-14 and no fixed version exists. It
-  # is a direct dependency and one of waveflow-core, oauth2 and
-  # openidconnect. Unmaintained is a risk to schedule, not a defect to
-  # patch: a vulnerability found in chrono gets an advisory of its own,
-  # which this entry does not cover and the watch would report.
-  # Tracking: https://github.com/InstaZDLL/waveflow-server/issues/543, the
-  # move of the server's own uses to jiff.
-  # Reviewed: 2026-12-17
-  # Review again when: that issue concludes; chrono gets a maintainer or a
-  # successor release; oauth2 or openidconnect leave it.
+  # chrono is unmaintained since 2026-09-14 and no fixed version exists. The
+  # server's own code left it for jiff (issue #543,
+  # docs/analyses/chrono-to-jiff.md); it stays a dependency of waveflow-core,
+  # oauth2 and openidconnect, whose public types carry it. What still runs
+  # through it here is the clock and an identity provider's timestamps, not
+  # the dates strangers write. Unmaintained is a risk to schedule, not a
+  # defect to patch: a vulnerability found in chrono gets an advisory of its
+  # own, which this entry does not cover and the watch would report.
+  # Tracking: oauth2-rs#351 and openidconnect-rs#256, both open.
+  # Reviewed: 2026-12-23
+  # Review again when: oauth2 or openidconnect release without chrono;
+  # waveflow-core leaves it; chrono gets a maintainer or a successor release.
   "RUSTSEC-2026-0543",
 
   # paste is unmaintained since 2024-10-07, its repository archived, and no
