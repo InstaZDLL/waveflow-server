@@ -119,6 +119,33 @@ fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
 }
 
 #[test]
+fn a_picture_a_charts_lookup_gave_is_dated_from_the_lookup() {
+    let chart = Instant::now();
+    let lookup = chart + Duration::from_secs(120);
+    let found = show(
+        7,
+        Some("https://feeds.example/7"),
+        Some("https://is1-ssl.mzstatic.com/lookup.jpg"),
+    );
+    // The chart named no picture: the lookup's is said when the lookup is.
+    let listed = detailed(show(7, None, None), chart, Some(&found), lookup);
+    assert!(listed.detailed);
+    assert_eq!(listed.drawn, lookup);
+    assert_eq!(listed.show.artwork_url, found.artwork_url);
+    assert_eq!(listed.show.feed_url, found.feed_url);
+    // The chart named one: it stays, and stays dated from the chart.
+    let named = show(7, None, Some("https://is1-ssl.mzstatic.com/chart.jpg"));
+    let listed = detailed(named.clone(), chart, Some(&found), lookup);
+    assert_eq!(listed.drawn, chart);
+    assert_eq!(listed.show.artwork_url, named.artwork_url);
+    // No lookup: nothing is added, and nothing is dated again.
+    let listed = detailed(named, chart, None, lookup);
+    assert!(!listed.detailed);
+    assert_eq!(listed.drawn, chart);
+    assert!(listed.show.feed_url.is_none());
+}
+
+#[test]
 fn the_least_recently_listed_show_leaves_first() {
     let mut remembered = Remembered::default();
     let now = Instant::now();

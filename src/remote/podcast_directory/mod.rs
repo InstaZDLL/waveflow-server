@@ -121,6 +121,9 @@ pub struct Listed {
     /// the core reads both as `false` and none: without this, a chart whose
     /// lookup failed would call every show clean.
     pub detailed: bool,
+    /// When the directory said its picture: for a chart's show, when the
+    /// chart was fetched, or when a later lookup gave the one it lacked.
+    drawn: Instant,
 }
 
 /// A search's or a chart's shows, in the directory's order.
@@ -130,9 +133,6 @@ pub struct Listing {
     /// When the directory said it: what a show is remembered by is never
     /// taken from an answer older than the one that last described it.
     learned: Instant,
-    /// The same for its pictures, which a chart names itself, before the
-    /// lookup that gives its feeds.
-    drawn: Instant,
 }
 
 /// Whether pictures are fetched, and under which rules: the remote artwork
@@ -428,7 +428,7 @@ impl Engine {
             remembered.put(
                 &listed.show,
                 listing.learned,
-                listing.drawn,
+                listed.drawn,
                 self.limits.shows_remembered,
             );
         }
@@ -473,12 +473,12 @@ impl Engine {
         self.remember(&shows, learned, learned);
         let listing = Arc::new(Listing {
             learned,
-            drawn: learned,
             shows: shows
                 .into_iter()
                 .map(|show| Listed {
                     show,
                     detailed: true,
+                    drawn: learned,
                 })
                 .collect(),
         });
@@ -521,6 +521,12 @@ impl Engine {
         if let Some(chart) = kept.as_ref().filter(|chart| chart.settled(&self.limits)) {
             return Ok(Arc::clone(&chart.listing));
         }
+        // A lookup tried again keeps the moment each picture was said.
+        let drawn: HashMap<u64, Instant> = kept
+            .iter()
+            .flat_map(|chart| &chart.listing.shows)
+            .map(|listed| (listed.show.id, listed.drawn))
+            .collect();
         let (stored, mut shows) = match kept {
             Some(chart) => (
                 chart.stored,
@@ -558,36 +564,20 @@ impl Engine {
         let found = found.unwrap_or_default();
         let listed: Vec<Listed> = shows
             .drain(..)
-            .map(|mut show| {
-                let detailed = match found.get(&show.id) {
-                    Some(looked_up) => {
-                        show.feed_url.clone_from(&looked_up.feed_url);
-                        show.episode_count = looked_up.episode_count;
-                        show.explicit = looked_up.explicit;
-                        // A chart names a sub-genre; a lookup its parent too.
-                        if show.genre_id.is_none() {
-                            show.genre_id = looked_up.genre_id;
-                        }
-                        if show.artwork_url.is_none() {
-                            show.artwork_url.clone_from(&looked_up.artwork_url);
-                        }
-                        true
-                    }
-                    None => false,
-                };
-                Listed { show, detailed }
+            .map(|show| {
+                let drawn = drawn.get(&show.id).copied().unwrap_or(stored);
+                let looked_up = found.get(&show.id);
+                detailed(show, drawn, looked_up, Instant::now())
             })
             .collect();
-        let shows: Vec<DirectoryShow> = listed.iter().map(|listed| listed.show.clone()).collect();
-        // The feeds a lookup gave were said now; the pictures are the
-        // chart's, said when it was fetched.
+        // The feeds a lookup gave were said now; each picture when the
+        // chart, or the lookup that gave it, did.
         let learned = if complete { Instant::now() } else { stored };
-        self.remember(&shows, learned, stored);
         let listing = Arc::new(Listing {
             shows: listed,
             learned,
-            drawn: stored,
         });
+        self.remember_listing(&listing);
         lock(&self.charts).insert(
             key,
             Chart {
@@ -720,6 +710,41 @@ impl Engine {
         lock(&self.kept_pictures)
             .put(id, &source, picture, self.picture_bounds())
             .ok_or(PictureError::Missing)
+    }
+}
+
+/// A chart's show with what a lookup said `now` of it, when it said anything.
+/// `drawn` is when the chart named its picture.
+fn detailed(
+    mut show: DirectoryShow,
+    mut drawn: Instant,
+    looked_up: Option<&DirectoryShow>,
+    now: Instant,
+) -> Listed {
+    let Some(looked_up) = looked_up else {
+        return Listed {
+            show,
+            detailed: false,
+            drawn,
+        };
+    };
+    show.feed_url.clone_from(&looked_up.feed_url);
+    show.episode_count = looked_up.episode_count;
+    show.explicit = looked_up.explicit;
+    // A chart names a sub-genre; a lookup its parent too.
+    if show.genre_id.is_none() {
+        show.genre_id = looked_up.genre_id;
+    }
+    if show.artwork_url.is_none() && looked_up.artwork_url.is_some() {
+        show.artwork_url.clone_from(&looked_up.artwork_url);
+        // This one the lookup said, and said now: dated from the chart, it
+        // would give way to a picture a search named in between.
+        drawn = now;
+    }
+    Listed {
+        show,
+        detailed: true,
+        drawn,
     }
 }
 
