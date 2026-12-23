@@ -29,6 +29,7 @@ import {
 import { AlbumRow } from "./album-row";
 import { refusal, STATE_LABEL } from "./album-text";
 import { ArtistReview } from "./artists";
+import { readMore } from "./more";
 
 export { isEnrichmentArtistState } from "./artists";
 
@@ -458,11 +459,10 @@ function AlbumList({
         <div className="actions list-more">
           <button
             type="button"
-            onClick={() => listing.fetchNextPage()}
-            // Any read, not only the next page's: asking for more while the
-            // list is read again after a decision would drop that read and
-            // add a page to the old ones.
-            disabled={listing.isFetching}
+            onClick={() =>
+              void readMore(listing.fetchNextPage, listing.isFetching)
+            }
+            disabled={listing.isFetchingNextPage}
           >
             {t("mb.more")}
           </button>

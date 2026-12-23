@@ -137,6 +137,7 @@ test("takes the confirmation back when the number moves under it", async ({
   await page
     .getByRole("button", { name: "Accept those your albums vouch for" })
     .click();
+  const armedAt = Date.now();
   await expect(
     page.getByRole("button", { name: "Confirm: accept 2 artists" }),
   ).toBeVisible();
@@ -152,12 +153,15 @@ test("takes the confirmation back when the number moves under it", async ({
     "4",
   );
 
-  // Clicked at once, well inside the four seconds the first click gave: it
-  // asks again, for the number there is now, and accepts nobody.
-  await page.locator(".section-actions button").click();
+  // Taken back by the number, not by the four seconds the first click gave:
+  // a run too slow to tell the two apart proves nothing, and fails.
   await expect(
-    page.getByRole("button", { name: "Confirm: accept 4 artists" }),
+    page.getByRole("button", { name: "Accept those your albums vouch for" }),
   ).toBeVisible();
+  expect(Date.now() - armedAt).toBeLessThan(3_500);
+  await expect(
+    page.getByRole("button", { name: /^Confirm: accept/ }),
+  ).toHaveCount(0);
   expect(enrichment.writes).toHaveLength(1);
   expect(enrichment.writes[0]).not.toContain("accept-credited");
 });

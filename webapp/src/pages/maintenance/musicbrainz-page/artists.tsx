@@ -18,6 +18,7 @@ import { Loading } from "../../../components/layout/page-shell";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 import { ArtistRow } from "./artist-row";
 import { ARTIST_STATE_LABEL, artistRefusal } from "./artist-text";
+import { readMore } from "./more";
 
 /** How long "Accept those your albums vouch for" waits for its second click. */
 const CONFIRM_MS = 4_000;
@@ -115,8 +116,12 @@ function AcceptCredited({
     const timer = window.setTimeout(() => setArmed(null), CONFIRM_MS);
     return () => window.clearTimeout(timer);
   }, [armed]);
+  // Armed for this number and no other, and for good: a number that comes
+  // back to what it was names other artists, and is asked for again.
+  useEffect(() => {
+    if (armed !== null && armed !== count) setArmed(null);
+  }, [armed, count]);
   if (count <= 0) return null;
-  // Armed for this number and no other.
   const confirming = armed === count;
   return (
     <div className="section-actions">
@@ -197,11 +202,10 @@ function ArtistList({
         <div className="actions list-more">
           <button
             type="button"
-            onClick={() => listing.fetchNextPage()}
-            // Any read, not only the next page's: asking for more while the
-            // list is read again after a decision would drop that read and
-            // add a page to the old ones.
-            disabled={listing.isFetching}
+            onClick={() =>
+              void readMore(listing.fetchNextPage, listing.isFetching)
+            }
+            disabled={listing.isFetchingNextPage}
           >
             {t("mb.artists.more")}
           </button>
