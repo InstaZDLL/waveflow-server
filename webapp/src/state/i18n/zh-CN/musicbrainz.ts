@@ -95,5 +95,6 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     other: "确认：接受 {count} 位艺人",
   },
   "mb.artists.unfit": "MusicBrainz 已没有此艺人。重新查找可能会找到另一位。",
-  "mb.artists.moved": "此艺人在此期间已更改，现在显示的是最新状态。",
+  "mb.artists.moved":
+    "此艺人在此期间已更改，现在显示的是最新状态。如果其文件已更改，请重新查找。",
 };

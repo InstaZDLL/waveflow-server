@@ -102,5 +102,5 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
   "mb.artists.unfit":
     "MusicBrainz にこのアーティストがなくなりました。もう一度探すと別のアーティストが見つかるかもしれません。",
   "mb.artists.moved":
-    "このアーティストはその間に変わっていました。現在の状態を表示しています。",
+    "このアーティストはその間に変わっていました。現在の状態を表示しています。ファイルが変わった場合は、もう一度探してください。",
 };

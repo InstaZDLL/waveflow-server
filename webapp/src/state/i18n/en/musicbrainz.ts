@@ -97,5 +97,5 @@ export const musicbrainz = {
   "mb.artists.unfit":
     "MusicBrainz no longer has this artist. Look again to find another.",
   "mb.artists.moved":
-    "This artist had changed meanwhile. Here it is as it is now.",
+    "This artist had changed meanwhile. Here it is as it is now. If its files have changed, look again.",
 } as const;
