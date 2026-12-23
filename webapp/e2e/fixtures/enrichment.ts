@@ -304,6 +304,7 @@ export async function enrichmentRoutes(
       const read = route.request().postDataJSON();
       if (
         read.state !== artist.state ||
+        (read.musicbrainz_id ?? null) !== (artist.candidate?.id ?? null) ||
         read.updated_at !== artist.updated_at
       ) {
         await route.fulfill({
