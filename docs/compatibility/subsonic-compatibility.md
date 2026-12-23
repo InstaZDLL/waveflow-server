@@ -362,9 +362,10 @@ now answer the release of the album's applied match. The files still come
 first, and a match that waits, was refused or was undone answers nothing, so
 the container is empty exactly as before.
 
-Nothing else moves. The `musicBrainzId` attribute of `album` (`AlbumID3`, and
-`Child` where it stands for an album) stays what the files say, empty included,
-and no element or attribute is added anywhere: the genres, years and covers a
+Nothing else moves. The `musicBrainzId` attribute of `album` stays what the
+files say, empty included, in `getAlbum` and in the album lists; an album
+standing as a `child` of `getMusicDirectory` still carries none, whatever the
+files or a match name. No element or attribute is added anywhere: the genres, years and covers a
 match fills go into fields the façade already emitted. On an instance that
 never applied a match, which is the default, no answer differs at all. The
 release is read whatever the switch says now: one that applied matches and

@@ -30,7 +30,12 @@ async fn release(held: &Crate, key: &str) -> Option<String> {
             members.iter().all(|member| *member == "musicBrainzId"),
             "{method} answers nothing new: {members:?}"
         );
-        answers.push(info[container]["musicBrainzId"].as_str().map(str::to_owned));
+        // Omitted, not null: the element is there with its text or not at all.
+        answers.push(info[container].get("musicBrainzId").map(|id| {
+            id.as_str()
+                .unwrap_or_else(|| panic!("{method} answers a string: {id}"))
+                .to_owned()
+        }));
     }
     assert_eq!(answers[0], answers[1]);
     answers.remove(0)
@@ -62,6 +67,27 @@ async fn an_applied_release_is_answered_and_no_other() {
 
     held.undo().await;
     assert_eq!(release(&held, &key).await, None);
+}
+
+/// What a match gave stays until someone takes it back: neither leaving the
+/// enrichment nor turning it off for the instance withdraws the release.
+#[tokio::test]
+async fn the_release_outlives_the_enrolment_and_the_switch() {
+    let mut held = Crate::filling(MusicBrainzFields::ALL, false).await;
+    let key = subsonic_key(&held.shelf.state, held.shelf.owner).await;
+    held.accept().await;
+
+    let services = &held.shelf.state.services;
+    services
+        .set_library_enrichment(held.shelf.owner, held.library, false)
+        .await
+        .unwrap();
+    assert_eq!(release(&held, &key).await, Some(mbid(1)));
+
+    held.shelf
+        .restart(|config| config.musicbrainz.enabled = false)
+        .await;
+    assert_eq!(release(&held, &key).await, Some(mbid(1)));
 }
 
 /// An applied album its release no longer fits waits again with what it was
