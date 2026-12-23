@@ -365,7 +365,9 @@ the container is empty exactly as before.
 Nothing else moves. The `musicBrainzId` attribute of `album` stays what the
 files say, empty included, in `getAlbum` and in the album lists; an album
 standing as a `child` of `getMusicDirectory` still carries none, whatever the
-files or a match name. No element or attribute is added anywhere: the genres, years and covers a
+files or a match name, and a client answered without the OpenSubsonic fields
+([DSub](#correction-dsub-is-answered-without-the-opensubsonic-fields)) still
+gets the attribute on no album. No element or attribute is added anywhere: the genres, years and covers a
 match fills go into fields the façade already emitted. On an instance that
 never applied a match, which is the default, no answer differs at all. The
 release is read whatever the switch says now: one that applied matches and
