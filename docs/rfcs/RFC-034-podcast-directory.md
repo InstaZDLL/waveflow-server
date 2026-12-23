@@ -128,7 +128,8 @@ any other bad setting does.
   (decision 6), one of them must not spend the instance's budget: an account
   gets at most six requests a minute that reach the directory, counted where
   the instance's are. A request answered from memory costs nothing, and a chart
-  counts once, though it is two requests.
+  counts once, though it is two requests. So a chart spends one of the
+  account's six and up to two of the instance's fifteen.
 - **Kept in memory only**: a chart for six hours, a search for ten minutes, a
   lookup for as long as the chart or search that needed it. At most 64
   searches, the oldest leaving first. Nothing is written to the database, and
@@ -185,7 +186,16 @@ where the instance's list of channels was managed by administrators alone.
   A manager is held to the 500 alone, as today. The fifty, the 250 and the
   sixty are counted again inside the write, as the 500 already is, so two
   subscriptions sent at once do not both pass a count made before either
-  wrote. A channel whose account was deleted counts against no account.
+  wrote.
+- **A channel remembers how it came, and the counts read that.** A new column
+  says whether it was added by a manager or by an account that was not one
+  when it subscribed, written once and never worked out again from the
+  account's role. Every channel that exists today was added by a manager.
+  `created_by` goes to `NULL` when its account is deleted, so the account
+  alone could not carry the count: a channel whose account is gone counts
+  against no account's fifty and **still against the 250**, and an account
+  promoted or demoted since moves no channel from one side to the other. The
+  fifty are the channels an account added while it was not a manager.
 - **Subscribing downloads nothing, and that is a limit of this RFC.** An
   episode is played from the server's copy, and a copy is made when a manager
   asks (RFC-025). So an account that subscribes spends none of the disk quota,
@@ -335,7 +345,8 @@ The Podcasts page gains a **Discover** tab beside the channels:
 1. **The core pin**, v2.4.0 to v2.5.0, alone: what else the new tag brings
    into the build is weighed there.
 2. **The server**: the setting, the client and its budget, the memory, the
-   routes, the `directory_id` column and its index, the opened subscription
+   routes, the `directory_id` column and its index, the column that says how
+   a channel came, the opened subscription
    with its bounds, and the guides.
 3. **The web client**: the Discover tab and its strings.
 
