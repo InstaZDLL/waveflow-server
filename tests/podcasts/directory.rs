@@ -868,26 +868,17 @@ async fn a_listed_shows_picture_is_fetched_once_and_no_other_address_is() {
     // Asked at the size the core asks for, and once.
     assert_eq!(suite.directory.count("/image/thumb/101/300x300bb.jpg"), 1);
 
-    // 103's picture is on another host: nothing is fetched for it.
-    let pictures: usize = suite
-        .directory
-        .hits
-        .iter()
-        .filter(|entry| entry.key().starts_with("/image/"))
-        .map(|entry| *entry.value())
-        .sum();
+    // 103's picture is on another host: the listener that stands in for the
+    // image host gets no request at all for it, whatever its path.
+    let requests = |directory: &FakeDirectory| -> usize {
+        directory.hits.iter().map(|entry| *entry.value()).sum()
+    };
+    let before = requests(&suite.directory);
     let (status, _) = get(&suite, &suite.listener, &artwork(103)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = get(&suite, &suite.listener, &artwork(424242)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let after: usize = suite
-        .directory
-        .hits
-        .iter()
-        .filter(|entry| entry.key().starts_with("/image/"))
-        .map(|entry| *entry.value())
-        .sum();
-    assert_eq!(after, pictures);
+    assert_eq!(requests(&suite.directory), before);
 
     // Without a session, nothing.
     let response = send_json(&suite.router, "GET", &artwork(101), "not-a-token", None).await;
