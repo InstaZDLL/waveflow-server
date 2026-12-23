@@ -1961,7 +1961,8 @@ for it that way, zero for a candidate a search found alone; `score` is the
 search's own, lowered when several artists share the name. The status counts
 them under `artists`: `total`, `undecided`, `pending`, `accepted`, `rejected`,
 `no_match`, and `credited`, those of the pending ones that accepting together
-takes.
+takes, with `credited_token`, which names those very artists (`null` with
+none).
 
 | Route | What it does |
 |---|---|
@@ -1969,8 +1970,8 @@ takes.
 | `POST …/enrichment/artists/{artist_id}/accept` | `{"musicbrainz_id": "…"}`, the `candidate.id` that was read: reads the artist's record again and accepts it. One refused before can be accepted after all |
 | `POST …/enrichment/artists/{artist_id}/reject` | `{"musicbrainz_id": "…"}`, the one that was read: refuses it, and no pass proposes it again |
 | `POST …/enrichment/artists/{artist_id}/undo` | `{"musicbrainz_id": "…"}`, the one it was accepted as: takes the acceptance back, and refuses the artist |
-| `POST …/enrichment/artists/{artist_id}/retry` | forgets the decision and asks for a pass to look again, **202** |
-| `POST …/enrichment/artists/accept-credited` | accepts every pending artist a matched album vouches for and whose record a pass read, asking nothing of MusicBrainz; answers the status after. An artist none of whose tracks is there any longer is left out, as it is of the list and of the counts; so is one whose files have changed identifier since it was compared, which accepting it alone answers `enrichment_moved` for, until it is retried |
+| `POST …/enrichment/artists/{artist_id}/retry` | forgets the decision and asks for a pass to look again, **202**. The body is the row that was read, `{"state": …, "musicbrainz_id": …, "updated_at": …}` with `musicbrainz_id` the `candidate.id` or `null`: an artist decided of since answers `enrichment_moved` and keeps its decision, so that an acceptance made meanwhile is not taken back unseen, be it within the millisecond |
+| `POST …/enrichment/artists/accept-credited` | accepts every pending artist a matched album vouches for and whose record a pass read, asking nothing of MusicBrainz; answers the status after. The body is `{"token": …}`, the status's `artists.credited_token`: it names the artists that were counted, and if they are no longer those, by one more, one less or another candidate, nothing is accepted and the answer is `enrichment_moved`. Read the status again and confirm on its count. With `credited` at zero the token is `null` and there is nothing to send: do not call the route. An artist none of whose tracks is there any longer is left out, as it is of the list and of the counts; so is one whose files have changed identifier since it was compared, which accepting it alone answers `enrichment_moved` for, until it is retried |
 
 The refusals are the albums': `enrichment_off`, `enrichment_not_waiting`,
 `enrichment_moved` when the artist waits with another candidate than the one

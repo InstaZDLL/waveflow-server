@@ -103,4 +103,6 @@ export const musicbrainz: Record<keyof typeof en, TranslationValue> = {
     "MusicBrainz n’a plus cet artiste. Cherchez à nouveau pour en trouver un autre.",
   "mb.artists.moved":
     "Cet artiste avait changé entre-temps. Le voici tel qu’il est maintenant. Si ses fichiers ont changé, cherchez-le à nouveau.",
+  "mb.artists.batchMoved":
+    "Les artistes dont vos albums répondent ont changé entre-temps. Vérifiez le nombre, puis confirmez à nouveau.",
 };

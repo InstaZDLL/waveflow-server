@@ -54,6 +54,8 @@ export type EnrichmentArtistCounts = Record<EnrichmentArtistState, number> & {
   undecided: number;
   /** Of the pending ones, those accepting together takes. */
   credited: number;
+  /** What names those very artists; `null` with none. */
+  credited_token: string | null;
 };
 
 const root = (libraryId: string) =>
@@ -79,21 +81,38 @@ export const decideEnrichmentArtist = (
   libraryId: string,
   artistId: string,
   act: EnrichmentAct,
-  /** The MusicBrainz artist being decided on, as it was shown. */
-  musicbrainzId?: string,
+  /**
+   * The row that was shown. A decision names the MusicBrainz artist it is
+   * about; looking again names the whole row, its state and its moment too,
+   * so that a decision taken since is not forgotten in its place.
+   */
+  shown: {
+    state: EnrichmentArtistState;
+    musicbrainzId?: string;
+    updatedAt: number;
+  },
 ) =>
   call<unknown>(`${root(libraryId)}/${encodeURIComponent(artistId)}/${act}`, {
     method: "POST",
-    ...(act === "retry"
-      ? {}
-      : { body: JSON.stringify({ musicbrainz_id: musicbrainzId }) }),
+    body: JSON.stringify(
+      act === "retry"
+        ? {
+            state: shown.state,
+            musicbrainz_id: shown.musicbrainzId ?? null,
+            updated_at: shown.updatedAt,
+          }
+        : { musicbrainz_id: shown.musicbrainzId },
+    ),
   });
 
 /**
- * Accepts every pending artist a matched album vouches for. The server asks
- * nothing of MusicBrainz, and answers the status after.
+ * Accepts the pending artists a matched album vouches for: those `token`
+ * names, the status's `artists.credited_token`, or nobody if they are no
+ * longer those. The server asks nothing of MusicBrainz, and answers the
+ * status after.
  */
-export const acceptCreditedArtists = (libraryId: string) =>
+export const acceptCreditedArtists = (libraryId: string, token: string) =>
   call<EnrichmentStatus>(`${root(libraryId)}/accept-credited`, {
     method: "POST",
+    body: JSON.stringify({ token }),
   });

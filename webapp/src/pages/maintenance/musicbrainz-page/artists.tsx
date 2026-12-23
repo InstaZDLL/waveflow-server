@@ -17,7 +17,7 @@ import { enrichmentArtistsQuery } from "../../../api/queries";
 import { Loading } from "../../../components/layout/page-shell";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 import { ArtistRow } from "./artist-row";
-import { ARTIST_STATE_LABEL, artistRefusal } from "./artist-text";
+import { ARTIST_STATE_LABEL, artistRefusal, batchRefusal } from "./artist-text";
 import { readMore } from "./more";
 
 /** How long "Accept those your albums vouch for" waits for its second click. */
@@ -74,9 +74,13 @@ export function ArtistReview({
       {state === "pending" && mayAsk ? (
         <AcceptCredited
           count={counts.credited}
+          token={counts.credited_token ?? ""}
           busy={busy}
-          onConfirm={() =>
-            void act(() => acceptCreditedArtists(libraryId), artistRefusal)
+          onConfirm={(token) =>
+            void act(
+              () => acceptCreditedArtists(libraryId, token),
+              batchRefusal,
+            )
           }
         />
       ) : null}
@@ -99,33 +103,38 @@ export function ArtistReview({
  * the first click says how many, and the second, within four seconds, does
  * it. The others, found by name alone, are left to be read one by one.
  *
- * The server accepts those that are vouched for when it is asked, and takes
- * no count: a number that moves under the confirmation takes it back, so that
- * what is confirmed is the number that was read.
+ * What is confirmed is what was read: the server is told which artists were
+ * counted and accepts those or nobody, and a count that moves under the
+ * confirmation, by its number or by who is in it, takes it back.
  */
 function AcceptCredited({
   count,
+  token,
   busy,
   onConfirm,
 }: {
   count: number;
+  token: string;
   busy: boolean;
-  onConfirm: () => void;
+  onConfirm: (token: string) => void;
 }) {
   const { t } = useI18n();
-  const [armed, setArmed] = useState<number | null>(null);
+  const [armed, setArmed] = useState<{ count: number; token: string } | null>(
+    null,
+  );
   useEffect(() => {
     if (armed === null) return;
     const timer = window.setTimeout(() => setArmed(null), CONFIRM_MS);
     return () => window.clearTimeout(timer);
   }, [armed]);
-  // Armed for this number and no other, and for good: a number that comes
+  // Armed for this count and no other, and for good: a number that comes
   // back to what it was names other artists, and is asked for again.
+  const confirming =
+    armed !== null && armed.count === count && armed.token === token;
   useEffect(() => {
-    if (armed !== null && armed !== count) setArmed(null);
-  }, [armed, count]);
+    if (armed !== null && !confirming) setArmed(null);
+  }, [armed, confirming]);
   if (count <= 0) return null;
-  const confirming = armed === count;
   return (
     <div className="section-actions">
       <button
@@ -133,8 +142,8 @@ function AcceptCredited({
         className={confirming ? "action-primary" : undefined}
         disabled={busy}
         onClick={() => {
-          setArmed(confirming ? null : count);
-          if (confirming) onConfirm();
+          setArmed(confirming ? null : { count, token });
+          if (confirming) onConfirm(token);
         }}
       >
         {confirming
@@ -188,7 +197,11 @@ function ArtistList({
                     libraryId,
                     artist.artist_id,
                     decision,
-                    artist.candidate?.id,
+                    {
+                      state: artist.state,
+                      musicbrainzId: artist.candidate?.id,
+                      updatedAt: artist.updated_at,
+                    },
                   ),
                 artistRefusal,
               )

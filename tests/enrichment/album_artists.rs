@@ -3,10 +3,11 @@
 //! or a manager then decides of it. An artist is never applied on its own.
 
 use super::album_fixtures::{artist, instance_set, mbid, nevermind, release, Record, Shelf};
+use super::artist_preconditions::together;
 
 use uuid::Uuid;
 use waveflow_server::services::{
-    ArtistDecisionState, BrowsePage, EnrichmentArtist, MusicBrainzArtist, ReviewError,
+    ArtistDecisionState, ArtistRead, BrowsePage, EnrichmentArtist, MusicBrainzArtist, ReviewError,
 };
 
 /// The release the album is matched with, and the artist it credits.
@@ -163,13 +164,7 @@ async fn the_artists_an_album_vouches_for_are_accepted_together_without_asking()
     let before = artist_events(&shelf).await;
     let found = nirvana(&shelf, library).await;
 
-    let accepted = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
+    let accepted = together(&shelf, library).await.0;
 
     assert_eq!(accepted, 1);
     assert!(shelf.catalogue.artists_asked().is_empty());
@@ -178,13 +173,7 @@ async fn the_artists_an_album_vouches_for_are_accepted_together_without_asking()
     assert_eq!(shown(&shelf, found.artist_id).await, found.candidate);
     assert_eq!(artist_events(&shelf).await, before + 1);
     // Nothing left to take.
-    let again = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
+    let again = together(&shelf, library).await.0;
     assert_eq!(again, 0);
 }
 
@@ -210,14 +199,8 @@ async fn an_artist_found_by_name_alone_waits_and_is_read_when_accepted() {
     assert_eq!(shelf.catalogue.artists_asked(), ["artist:\"Nirvana\""]);
 
     // Nothing vouches for it, so accepting together leaves it.
-    let together = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(together, 0);
+    let taken = together(&shelf, library).await.0;
+    assert_eq!(taken, 0);
 
     let accepted = shelf
         .state
@@ -330,15 +313,11 @@ async fn a_refused_artist_is_not_proposed_again_until_it_is_retried() {
     shelf.pass().await;
     assert!(shelf.catalogue.artists_asked().is_empty());
     // Nor taken with the others.
-    let together = services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(together, 0);
+    assert_eq!(together(&shelf, library).await.0, 0);
 
+    let refused = ArtistRead::of(&nirvana(&shelf, library).await);
     services
-        .retry_enrichment_artist(shelf.owner, library, found.artist_id)
+        .retry_enrichment_artist(shelf.owner, library, found.artist_id, refused)
         .await
         .unwrap();
     assert_eq!(shelf.pass().await.artists_proposed, 1);
@@ -354,10 +333,7 @@ async fn undoing_an_acceptance_takes_the_facts_off_the_artists_page() {
     shelf.pass().await;
     let found = nirvana(&shelf, library).await;
     let services = &shelf.state.services;
-    services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap();
+    together(&shelf, library).await;
     assert!(shown(&shelf, found.artist_id).await.is_some());
     let before = artist_events(&shelf).await;
 
@@ -405,7 +381,9 @@ async fn a_library_taken_out_accepts_nothing_and_still_refuses() {
         .accept_enrichment_artist(shelf.owner, library, found.artist_id, &mbid(NIRVANA))
         .await;
     assert!(matches!(accepted, Err(ReviewError::Off)), "{accepted:?}");
-    let together = services.accept_credited_artists(shelf.owner, library).await;
+    let together = services
+        .accept_credited_artists(shelf.owner, library, "")
+        .await;
     assert!(matches!(together, Err(ReviewError::Off)), "{together:?}");
     assert!(shelf.catalogue.artists_asked().is_empty());
 
@@ -542,7 +520,7 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
             "POST",
             &format!("{root}/artists/accept-credited"),
             &member,
-            None,
+            Some(serde_json::json!({ "token": "" })),
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -563,7 +541,7 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
             "POST",
             &format!("{root}/artists/{artist}/retry"),
             &member,
-            None,
+            Some(serde_json::json!({ "state": "pending", "updated_at": 0 })),
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -607,22 +585,28 @@ async fn the_routes_page_the_artists_and_decide_of_one() {
         (StatusCode::CONFLICT, Some("enrichment_not_waiting"))
     );
 
+    let read = nirvana(&shelf, library).await;
+    let read = serde_json::json!({
+        "state": read.state, "musicbrainz_id": read.candidate.map(|candidate| candidate.id),
+        "updated_at": read.updated_at,
+    });
     let (status, _) = shelf
         .call(
             "POST",
             &format!("{root}/artists/{artist}/retry"),
             &token,
-            None,
+            Some(read),
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
     shelf.pass().await;
+    let (_, counted) = shelf.call("GET", &root, &token, None).await;
     let (status, together) = shelf
         .call(
             "POST",
             &format!("{root}/artists/accept-credited"),
             &token,
-            None,
+            Some(serde_json::json!({ "token": counted["artists"]["credited_token"] })),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -736,14 +720,8 @@ async fn an_artist_vouched_for_later_is_not_accepted_with_what_a_search_answered
         .await
         .unwrap();
     assert_eq!((status.artists.pending, status.artists.credited), (1, 0));
-    let together = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(together, 0);
+    let taken = together(&shelf, library).await.0;
+    assert_eq!(taken, 0);
 }
 
 /// A month on: the artists nothing was found for are due again.
@@ -819,14 +797,8 @@ async fn an_album_filed_under_another_artist_since_vouches_for_nobody() {
         (ArtistDecisionState::NoMatch, 0)
     );
     assert_eq!(nirvana(&shelf, library).await.album_evidence, 0);
-    let together = shelf
-        .state
-        .services
-        .accept_credited_artists(shelf.owner, library)
-        .await
-        .unwrap()
-        .0;
-    assert_eq!(together, 0);
+    let taken = together(&shelf, library).await.0;
+    assert_eq!(taken, 0);
 }
 
 const SIX: [&str; 6] = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];

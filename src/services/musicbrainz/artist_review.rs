@@ -58,6 +58,32 @@ pub struct EnrichmentArtist {
     pub decided_at: Option<i64>,
 }
 
+/// An artist of the review as someone read it: what looking again names, so
+/// that the decision forgotten is the one that was looked at. A moment alone
+/// would not tell two decisions written in the same millisecond apart, and
+/// those are the ones that matter: a row read as waiting, and accepted by
+/// someone else within the millisecond.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtistRead {
+    pub state: ArtistDecisionState,
+    /// The `candidate.id` the row showed, `None` when it showed none.
+    pub musicbrainz_id: Option<String>,
+    pub updated_at: i64,
+}
+
+impl ArtistRead {
+    pub fn of(artist: &EnrichmentArtist) -> Self {
+        Self {
+            state: artist.state,
+            musicbrainz_id: artist
+                .candidate
+                .as_ref()
+                .map(|candidate| candidate.id.clone()),
+            updated_at: artist.updated_at,
+        }
+    }
+}
+
 /// How many of a library's artists are in each state. Only artists a track
 /// still there names are counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
@@ -69,6 +95,10 @@ pub struct EnrichmentArtistCounts {
     /// Of the `pending` ones, those a matched album vouches for and whose
     /// record was read: what accepting them together takes.
     pub credited: i64,
+    /// What names those very artists, each with the candidate it waits with,
+    /// `null` with none: accepting them together sends it back, and is
+    /// refused if they are no longer the ones that were counted.
+    pub credited_token: Option<String>,
     pub accepted: i64,
     pub rejected: i64,
     pub no_match: i64,
@@ -172,11 +202,9 @@ pub(super) async fn artist_counts(
     library_id: Uuid,
 ) -> Result<EnrichmentArtistCounts, ServiceError> {
     let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(concat!(
-        "SELECT ad.state, COUNT(*), \
-           COALESCE(SUM(ad.state = 'pending' AND ad.looked_up = 1 \
-                        AND ar.musicbrainz_id IS ad.files_id AND ",
-        album_evidence!(),
-        " > 0), 0) \
+        "SELECT ad.state, COUNT(*), COALESCE(SUM(",
+        credited!(),
+        "), 0) \
          FROM artist ar LEFT JOIN musicbrainz_artist_decision ad ON ad.artist_id = ar.id \
          WHERE ar.library_id = ? AND ",
         still_there!(),
@@ -197,7 +225,52 @@ pub(super) async fn artist_counts(
             Some(ArtistDecisionState::NoMatch) => &mut artists.no_match,
         } = count;
     }
+    if artists.credited > 0 {
+        artists.credited_token = Some(credited_token(tx, library_id).await?);
+    }
     Ok(artists)
+}
+
+/// Whether an artist is one accepting together takes: it waits with a record
+/// a pass read, for the files as they are, and a matched album vouches for
+/// it. `ar` is the artist and `ad` its decision.
+macro_rules! credited {
+    () => {
+        concat!(
+            "ad.state = 'pending' AND ad.looked_up = 1 \
+             AND ar.musicbrainz_id IS ad.files_id AND ",
+            album_evidence!(),
+            " > 0"
+        )
+    };
+}
+use credited;
+
+/// What names the artists accepting together takes, as they are now: each
+/// one, the candidate it waits with and when that was written. Dates alone
+/// would not do: a scan makes an artist one of them, or no longer one, by
+/// bringing files back or giving them another identifier, and stamps nothing.
+async fn credited_token(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+) -> Result<String, sqlx::Error> {
+    let artists: Vec<(String, String, i64)> = sqlx::query_as(concat!(
+        "SELECT ad.artist_id, ad.artist_mbid, ad.updated_at \
+           FROM musicbrainz_artist_decision ad JOIN artist ar ON ar.id = ad.artist_id \
+          WHERE ad.library_id = ? AND ",
+        credited!(),
+        " AND ",
+        still_there!(),
+        " ORDER BY ad.artist_id"
+    ))
+    .bind(library_id.to_string())
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut hasher = blake3::Hasher::new();
+    for (artist, candidate, written) in artists {
+        hasher.update(format!("{artist} {candidate} {written}\n").as_bytes());
+    }
+    Ok(hasher.finalize().to_hex()[..32].to_owned())
 }
 
 /// Tells whoever mirrors the library that an artist reads differently: its
@@ -403,7 +476,10 @@ impl DomainServices {
 
     /// Accepts every artist of the library that waits with a candidate a
     /// matched album vouches for, and whose record a pass read. Nothing is
-    /// asked of MusicBrainz: what is accepted is what was read then. Says how
+    /// asked of MusicBrainz: what is accepted is what was read then. `token`
+    /// is the status's `artists.credited_token`, which names the artists that
+    /// were counted: if they are no longer those, nothing is accepted, since
+    /// the number that was confirmed was another set's. Says how
     /// many were accepted, and the library's status once they are: read in
     /// the transaction that accepts them, so that whoever asked is never told
     /// of a failure for a batch that went through.
@@ -411,20 +487,25 @@ impl DomainServices {
         &self,
         user_id: Uuid,
         library_id: Uuid,
+        token: &str,
     ) -> Result<(u64, EnrichmentStatus), ReviewError> {
         let writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&writer).await?;
         curated_library(&mut tx, user_id, library_id).await?;
         self.may_ask(&mut tx, library_id).await?;
+        // Under the gate the scan and the pass write under too: the artists
+        // named here are the ones the update below takes.
+        if credited_token(&mut tx, library_id).await? != token {
+            return Err(ReviewError::Moved);
+        }
         let now = now_ms();
         let accepted: Vec<String> = sqlx::query_scalar(concat!(
             "UPDATE musicbrainz_artist_decision AS ad SET state = 'accepted', decided_by = ?1, \
                decided_at = ?2, updated_at = ?2 \
              FROM artist ar \
-             WHERE ar.id = ad.artist_id AND ad.library_id = ?3 AND ad.state = 'pending' \
-               AND ad.looked_up = 1 AND ar.musicbrainz_id IS ad.files_id AND ",
-            album_evidence!(),
-            " > 0 AND ",
+             WHERE ar.id = ad.artist_id AND ad.library_id = ?3 AND ",
+            credited!(),
+            " AND ",
             still_there!(),
             " RETURNING artist_id"
         ))
@@ -518,12 +599,16 @@ impl DomainServices {
     }
 
     /// Forgets what was decided of an artist, and asks for a pass to look at
-    /// it as if for the first time.
+    /// it as if for the first time. `read` is the artist as it was read: one
+    /// somebody has decided of since is not the one that was looked at, and
+    /// an acceptance made meanwhile is not taken back by a row that did not
+    /// show it.
     pub async fn retry_enrichment_artist(
         &self,
         user_id: Uuid,
         library_id: Uuid,
         artist_id: Uuid,
+        read: ArtistRead,
     ) -> Result<(), ReviewError> {
         // Carried through without its caller, as an album's is: a request
         // given up while the row is being forgotten would otherwise leave an
@@ -537,6 +622,9 @@ impl DomainServices {
                 curated_library(&mut tx, user_id, library_id).await?;
                 services.may_ask(&mut tx, library_id).await?;
                 let before = artist_in(&mut tx, library_id, &id).await?;
+                if ArtistRead::of(&before) != read {
+                    return Err(ReviewError::Moved);
+                }
                 sqlx::query("DELETE FROM musicbrainz_artist_decision WHERE artist_id = ?")
                     .bind(&id)
                     .execute(&mut *tx)
