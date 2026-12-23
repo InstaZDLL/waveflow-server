@@ -135,6 +135,16 @@ async fn looking_again_from_a_row_read_earlier_takes_no_acceptance_back() {
         (now.state, now.updated_at),
         (ArtistDecisionState::Accepted, read.updated_at)
     );
+    // Nor is it from a row that showed another candidate, in that state and
+    // at that moment.
+    let another = ArtistRead {
+        musicbrainz_id: Some(mbid(NAMESAKE)),
+        ..ArtistRead::of(&now)
+    };
+    let retried = services
+        .retry_enrichment_artist(shelf.owner, library, read.artist_id, another)
+        .await;
+    assert!(matches!(retried, Err(ReviewError::Moved)), "{retried:?}");
     // From the row as it is now, it is forgotten.
     services
         .retry_enrichment_artist(shelf.owner, library, read.artist_id, ArtistRead::of(&now))
