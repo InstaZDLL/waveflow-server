@@ -761,6 +761,8 @@ impl DomainServices {
             }
         };
         let committed = tx.commit().await;
-        self.settle_episode_file(aside, committed).await
+        self.settle_episode_file(aside, committed).await?;
+        self.remove_episode_strays(id).await;
+        Ok(())
     }
 }

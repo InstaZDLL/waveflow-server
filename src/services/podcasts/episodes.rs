@@ -111,7 +111,28 @@ impl DomainServices {
                 }
             };
             let committed = tx.commit().await;
-            self.settle_episode_file(aside, committed).await
+            self.settle_episode_file(aside, committed).await?;
+            self.remove_episode_strays(id).await;
+            Ok(())
+        }
+    }
+
+    /// Removes any file named after this episode, whatever the row says of
+    /// one. Called once an episode has been given back or deleted, under
+    /// the gate.
+    ///
+    /// A row can lose the name of a file that exists: an episode stored
+    /// while its folder's disk was away is asked for again, the row forgets
+    /// its file to be fetched anew, the fetch fails, and the disk comes
+    /// back. The start's sweep keeps that file, since its episode exists;
+    /// giving the copy back or deleting the episode is the moment somebody
+    /// said those bytes should go, and their name is derived from the
+    /// episode's id, so they can be found without the row.
+    pub(super) async fn remove_episode_strays(&self, id: Uuid) {
+        for suffix in EPISODE_SUFFIXES {
+            let _ = self
+                .remove_episode_file(&format!("{}.{suffix}", id.simple()))
+                .await;
         }
     }
 
@@ -169,9 +190,11 @@ impl DomainServices {
                 return Err(ServiceError::Unavailable);
             }
         }
-        // A staging name: the sweep at start takes it if this process dies
-        // before it does.
-        let aside = dir.join(format!("{}.part", Uuid::new_v4().simple()));
+        // Its own name and a suffix that says where it is. A process that
+        // dies before the commit leaves the row saying the episode is
+        // stored: the next start finds this file, knows whose it is from its
+        // name, and puts it back (`reconcile_podcasts`).
+        let aside = dir.join(format!("{file_name}.{ASIDE}"));
         match tokio::fs::rename(&stored, &aside).await {
             Ok(()) => Ok(Some((aside, stored))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -419,3 +442,11 @@ impl StoredFiles {
         }
     }
 }
+
+/// The suffixes a stored episode's file may carry: the ones
+/// `podcast::sniff_audio` chooses among.
+pub(super) const EPISODE_SUFFIXES: [&str; 6] = ["mp3", "m4a", "ogg", "flac", "wav", "aac"];
+
+/// What follows a stored file's name while the write that forgets it is
+/// being committed.
+pub(super) const ASIDE: &str = "aside";

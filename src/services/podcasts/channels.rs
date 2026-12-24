@@ -395,6 +395,12 @@ impl DomainServices {
                 .into_iter()
                 .filter_map(|id| Uuid::parse_str(&id).ok())
                 .collect();
+        let stored: std::collections::HashSet<String> =
+            sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE status='completed'")
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect();
         let dir = &self.podcasts.settings.dir;
         if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
@@ -402,6 +408,33 @@ impl DomainServices {
                 let Some(name) = name.to_str() else {
                     continue;
                 };
+                // A file set aside by a give-back or a deletion that never
+                // committed: the last process died between the two. The row
+                // still says the episode is stored under that name, so the
+                // file goes back to it; with no such row, or a file already
+                // there, the write did commit and the file is what was to
+                // be removed.
+                if let Some(original) = name
+                    .strip_suffix(super::episodes::ASIDE)
+                    .and_then(|name| name.strip_suffix('.'))
+                    .filter(|name| super::episodes::is_episode_file_name(name))
+                {
+                    let home = dir.join(original);
+                    let put_back = stored.contains(original)
+                        && matches!(tokio::fs::try_exists(&home).await, Ok(false));
+                    let moved = if put_back {
+                        tokio::fs::rename(entry.path(), &home).await
+                    } else {
+                        tokio::fs::remove_file(entry.path()).await
+                    };
+                    if let Err(error) = moved {
+                        tracing::warn!(
+                            error = %error,
+                            "a podcast episode's file set aside could not be settled"
+                        );
+                    }
+                    continue;
+                }
                 // Only what this code names: a staging file, or an
                 // episode's. Anything else in the folder is not its to touch.
                 let staging = entry.path().extension().is_some_and(|ext| ext == "part");

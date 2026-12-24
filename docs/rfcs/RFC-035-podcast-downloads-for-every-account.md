@@ -262,6 +262,14 @@ A new route gives back the bytes and nothing else:
   that request is the one case where a stored episode does not answer `202`
   and cost nothing, its `can_download` says so, and its old bytes are not
   held against it.
+- **A file is found by the episode's id, with or without the row.** A file
+  set aside carries its own name, so a start that finds one beside a row
+  still saying `completed` — the last process died before its commit — puts
+  it back, and removes it otherwise. And giving a copy back or deleting an
+  episode removes every file named after that episode: a row can have
+  forgotten a file that exists, when a fetch asked for while the disk was
+  away failed, and the sweep, which spares the file of an episode that
+  exists, would keep it for ever.
 - **A command line reconciles nothing.** Resetting the episodes left
   `downloading` and sweeping the folder belong to a server that starts.
   `database backup`, or any other command, may run beside a server whose

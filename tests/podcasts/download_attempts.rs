@@ -342,6 +342,14 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     // disk is back.
     let unlisted = dir.join(format!("{}.mp3", running.simple()));
     std::fs::write(&unlisted, b"the only copy").unwrap();
+    // A give-back or a deletion the last process did not live to commit: the
+    // row still says stored, and its file waits under its own name.
+    let home = dir.join(format!("{}.mp3", fileless.simple()));
+    let set_aside = dir.join(format!("{}.mp3.aside", fileless.simple()));
+    std::fs::write(&set_aside, b"set aside").unwrap();
+    // One whose write did commit: no stored episode names it any more.
+    let settled_aside = dir.join(format!("{}.mp3.aside", running.simple()));
+    std::fs::write(&settled_aside, b"given back").unwrap();
     let staging = dir.join(format!("{}.part", Uuid::new_v4().simple()));
     let foreign = dir.join("notes.txt");
     for path in [&forgotten, &staging, &foreign] {
@@ -359,6 +367,9 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     assert!(stored.exists(), "a stored episode keeps its file");
     assert!(!forgotten.exists(), "the file of no episode is removed");
     assert!(unlisted.exists(), "an episode that exists keeps its file");
+    assert_eq!(std::fs::read(&home).unwrap(), b"set aside");
+    assert!(!set_aside.exists());
+    assert!(!settled_aside.exists(), "what was to be removed is removed");
     assert!(!staging.exists());
     assert!(foreign.exists(), "not this server's to touch");
 }
@@ -483,4 +494,44 @@ async fn the_bytes_of_a_missing_file_do_not_refuse_its_repair() {
     // And it is counted again once it is back.
     let (status, body) = ask(&suite, &suite.listener, other).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+/// Decision 5: a row can forget a file that exists — an episode asked for
+/// again while its folder's disk was away, whose fetch failed, and the disk
+/// back since. Giving the copy back, or deleting the episode, removes that
+/// file all the same: its name is the episode's own id, and the row is not
+/// needed to find it.
+#[tokio::test]
+async fn giving_back_or_deleting_takes_a_file_the_row_forgot() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let channel = followed(&suite, &suite.listener).await;
+    for (title, by_deletion) in [
+        ("A page, not audio", false),
+        ("Behind a private address", true),
+    ] {
+        let id = uuid_of(episode(&channel, title));
+        ask(&suite, &suite.listener, id).await;
+        let ended = settled(&suite.state, suite.listener_id, id).await;
+        assert_eq!(ended["status"], "error", "{title}: {ended}");
+        let forgotten = suite.podcast_dir().join(format!("{}.mp3", id.simple()));
+        std::fs::create_dir_all(suite.podcast_dir()).unwrap();
+        std::fs::write(&forgotten, b"an older copy").unwrap();
+
+        let status = if by_deletion {
+            send_json(
+                &suite.router,
+                "DELETE",
+                &format!("/api/v2/podcast-episodes/{id}"),
+                &suite.admin,
+                None,
+            )
+            .await
+            .status()
+        } else {
+            give_back(&suite, &suite.listener, id).await
+        };
+        assert_eq!(status, StatusCode::NO_CONTENT, "{title}");
+        assert!(!forgotten.exists(), "{title}");
+    }
+    assert_eq!(files(&suite), 0);
 }
