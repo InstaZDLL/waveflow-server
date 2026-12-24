@@ -58,7 +58,7 @@ test("lets a listener download an episode of a directory's show, and give it bac
     first.getByRole("button", { name: "Remove the download" }),
   ).toHaveCount(0);
 
-  await first.getByRole("button", { name: "Download" }).click();
+  await first.getByRole("button", { name: "Download", exact: true }).click();
   await expect.poll(() => state.podcastWrites).toEqual(["download episode-1"]);
   await expect(first).toContainText("ready");
   await expect(
@@ -77,7 +77,9 @@ test("lets a listener download an episode of a directory's show, and give it bac
     .toEqual(["download episode-1", "give back episode-1"]);
   // Back in the list, to be asked for again, and off the share.
   await expect(first).toContainText("not downloaded");
-  await expect(first.getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(
+    first.getByRole("button", { name: "Download", exact: true }),
+  ).toBeVisible();
   await expect(page.locator(".podcast-share")).toHaveText(
     "Your downloads use 0 kB of 2 GB.",
   );
@@ -103,7 +105,10 @@ test("offers a listener no download from a show added by its feed, nor another a
 
   await expect(row(page, "First night")).toContainText("not downloaded");
   await expect(
-    row(page, "First night").getByRole("button", { name: "Download" }),
+    row(page, "First night").getByRole("button", {
+      name: "Download",
+      exact: true,
+    }),
   ).toHaveCount(0);
   // Stored for somebody else: played by everyone, given back by its asker.
   const second = row(page, "Second night");
@@ -145,7 +150,7 @@ for (const [code, status, sentence] of [
     await page.goto("/podcasts?channel=channel-1");
 
     const first = row(page, "First night");
-    await first.getByRole("button", { name: "Download" }).click();
+    await first.getByRole("button", { name: "Download", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveText(sentence);
     await expect(first).toContainText("not downloaded");
   });
@@ -190,7 +195,9 @@ test("gives an administrator the removal beside the deletion, and reads a share 
   await first.getByRole("button", { name: "Remove the download" }).click();
   await expect.poll(() => state.podcastWrites).toEqual(["give back episode-1"]);
   await expect(first).toContainText("not downloaded");
-  await expect(first.getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(
+    first.getByRole("button", { name: "Download", exact: true }),
+  ).toBeVisible();
 });
 
 test("shows an episode ready, and the share it takes, once its download ends", async ({
@@ -211,7 +218,9 @@ test("shows an episode ready, and the share it takes, once its download ends", a
     "Your downloads use 0 kB of 2 GB.",
   );
   // Nothing to play or ask for yet; the asker may give it up.
-  await expect(first.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(
+    first.getByRole("button", { name: "Download", exact: true }),
+  ).toHaveCount(0);
   await expect(
     first.getByRole("button", { name: "Remove the download" }),
   ).toBeVisible();

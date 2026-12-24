@@ -107,8 +107,7 @@ const withRights = (item: Episode, fromDirectory: boolean) => {
     can_download: manager
       ? fresh || item.status === "deleted"
       : state.listenerDownloads && fromDirectory && fresh,
-    can_remove_download:
-      held && (manager || item.requested_by_me),
+    can_remove_download: held && (manager || item.requested_by_me),
   };
 };
 
