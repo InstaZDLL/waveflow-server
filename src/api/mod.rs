@@ -552,7 +552,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v2/podcast-episodes/{episode_id}/download",
-            post(download_podcast_episode),
+            post(download_podcast_episode).delete(remove_podcast_download),
         )
         // The podcast directory's status and pictures (RFC-034). Its search,
         // chart and subscription are in `podcast_directory_router`, under a

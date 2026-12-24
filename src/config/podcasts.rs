@@ -34,6 +34,17 @@ pub struct PodcastSettings {
     /// `WAVEFLOW_PODCAST_QUOTA_BYTES`: how much the downloaded episodes may
     /// occupy together, 20 GiB.
     pub quota_bytes: u64,
+    /// `WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES`: how much the episodes one
+    /// account that is not a manager asked for may occupy, 2 GiB (RFC-035
+    /// decision 3). Inside `quota_bytes`, never beside it. **`0` closes
+    /// downloads to such accounts**: only a manager then has an episode
+    /// downloaded, as before RFC-035.
+    pub account_quota_bytes: u64,
+    /// `WAVEFLOW_PODCAST_LISTENERS_QUOTA_BYTES`: how much the episodes such
+    /// accounts asked for may occupy together, 10 GiB, so that they cannot
+    /// between them leave a manager no room. `0` closes their downloads as
+    /// the account's share at zero does.
+    pub listeners_quota_bytes: u64,
     /// `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS`: one feed fetch, redirects
     /// included, 20 seconds.
     pub feed_timeout: Duration,
@@ -104,6 +115,16 @@ pub(super) fn parse_podcast_settings(
         max_feed_bytes: parse_positive_env("WAVEFLOW_PODCAST_MAX_FEED_BYTES", 16usize << 20)?,
         max_episode_bytes,
         quota_bytes,
+        // Zero is a value here, the one that closes RFC-035, so these two are
+        // not held to the rule that refuses a bound of zero.
+        account_quota_bytes: parse_env::<u64>(
+            "WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES",
+            "2147483648",
+        )?,
+        listeners_quota_bytes: parse_env::<u64>(
+            "WAVEFLOW_PODCAST_LISTENERS_QUOTA_BYTES",
+            "10737418240",
+        )?,
         feed_timeout: Duration::from_secs(parse_positive_env(
             "WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS",
             20u64,

@@ -1,8 +1,10 @@
 # RFC-035 — Podcast episodes downloaded for an account that is not a manager
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The *Status* field above never flips in this
-  project; this line is the one that says what is running.
+- **Implemented by**: [#577](https://github.com/InstaZDLL/waveflow-server/pull/577)
+  (the server: decisions 1 to 8 and 10). The web client of decision 9 is not
+  written yet. The *Status* field above never flips in this project; this
+  line is the one that says what is running.
 - **Date**: 2026-12-24
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-025](RFC-025-smart-playlists-and-podcasts.md) (podcasts:
@@ -225,7 +227,12 @@ A new route gives back the bytes and nothing else:
   let an episode a manager deleted in between be set back to `new`.
 - An episode being downloaded can be given back: its attempt no longer
   matches (decision 2), so what it was writing is removed and nothing of it
-  is recorded.
+  is recorded. **The download itself is stopped**: while the bytes arrive it
+  asks every second whether its episode still names it, and gives up the
+  turn when it does not. Left to run, it would hold the one turn for up to
+  the download timeout, ahead of every manager, for bytes nobody keeps; and
+  an account asking and giving back in turns would have more downloads
+  running than the two it is allowed.
 - **A manager's deletion clears them too.** `DELETE
   /podcast-episodes/{id}` also empties `requested_by`, `requested_as` and
   `download_id`, so a deleted episode belongs to nobody and counts against no
@@ -234,10 +241,38 @@ A new route gives back the bytes and nothing else:
   forgets the file in the database and then ignores an unlink that fails, and
   boot sweeps staging files only: a copy could stay on disk, counted by
   nobody and named by nothing. From here a share is what an account is held
-  to, so the folder is held to the database: an unlink that fails is logged,
-  and at boot **every file in the podcast folder that no `completed` episode
-  names is removed**, a final file as well as a staging one. A copy the
-  database forgot does not outlive a restart.
+  to, so the file is **set aside before the write is committed and removed
+  after it**, by this route and by a manager's deletion alike: when it will
+  not move the request answers `503`, nothing is changed, and the episode
+  stays stored and counted, to be asked again; and a write that fails has its
+  file put back under its name, so that the database and the folder
+  disagree, short of a failure of that put-back as well, for no longer than
+  one hold of the writer gate.
+- **The folder is held to the database, and never the database to the
+  folder.** When the server starts, a staging file and a file no `completed`
+  episode names are removed, and one that will not go is logged. A file set
+  aside carries its own name, so a start that finds one beside a row still
+  saying `completed`, with nothing at that name — the last process died
+  before its commit — puts it back, and removes it otherwise. **A row never
+  changes because a file is not where it should be**, at start or when an
+  episode is asked for: an episode the row says is stored answers `202` and
+  is not fetched again. The folder can be missing for a reason that passes,
+  a disk not mounted for one start, and rows that gave up their files on
+  that would see those files swept, the disk back, as ones no episode names:
+  the only copies of episodes a feed may no longer carry. A stored episode
+  whose file is really gone — which a write that failed and could not put
+  its file back leaves, the next start not having happened yet — stays
+  stored until the account that asked for it, or a manager, gives it back;
+  it can then be asked for again. Fetching it again on request, or
+  resetting it at start, were both tried while this was written, and both
+  put a row's word after the folder's.
+- **A command line reconciles nothing.** Resetting the episodes left
+  `downloading` and sweeping the folder belong to a server that starts.
+  `database backup`, or any other command, may run beside a server whose
+  downloads are alive, and would take them from under it. The sweep and the
+  list it reads are inside one write transaction all the same, so that a
+  second server started by mistake on the same data is kept by the
+  database's write lock from taking a file a download named an instant ago.
 - **An episode whose account is gone** counts against the listeners' share
   and no account's, and only a manager can remove its copy.
 - Other accounts may be listening to it. The copy was one account's to spend
@@ -384,5 +419,11 @@ Beside one test for each refusal and each row of the table of decision 5:
 
 - **The figures** — 2 GiB, 10 GiB, ten an hour, two and ten waiting, and two
   managers' turns before a listener's — are chosen here, not measured.
+- **A copy given back while somebody plays it.** Where an open file can lose
+  its name, the bytes stay on disk until the last listener's stream closes,
+  and they are in no share meanwhile. It is bounded by the streams open at
+  that moment and ends with them; counting the handles the media service
+  holds would close it, and is not done here. A manager's deletion has
+  always had the same gap.
 - **An hour kept in memory is forgotten by a restart**, as RFC-034's is. The
   shares in bytes are not: they are read from the database.

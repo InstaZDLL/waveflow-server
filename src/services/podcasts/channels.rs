@@ -7,10 +7,11 @@ use super::*;
 impl DomainServices {
     /// The podcasts page: the switch, this account's role, the channels.
     pub async fn podcast_overview(&self, user_id: Uuid) -> Result<PodcastOverview, ServiceError> {
-        let can_manage = self.can_manage_podcasts(user_id).await?;
+        let viewer = self.episode_viewer(user_id).await?;
         Ok(PodcastOverview {
             enabled: self.podcasts.settings.enabled,
-            can_manage,
+            can_manage: viewer.manager,
+            downloads: self.podcast_downloads(&viewer).await?,
             channels: self.podcast_channels(user_id, None, false).await?,
         })
     }
@@ -23,7 +24,8 @@ impl DomainServices {
         only: Option<Uuid>,
         with_episodes: bool,
     ) -> Result<Vec<PodcastChannelItem>, ServiceError> {
-        let can_manage = self.can_manage_podcasts(user_id).await?;
+        let viewer = self.episode_viewer(user_id).await?;
+        let can_manage = viewer.manager;
         let only = only.map(|id| id.to_string());
         let mut connection = self.db.pool().acquire().await?;
         let rows = sqlx::query(concat!(
@@ -60,7 +62,7 @@ impl DomainServices {
             .await?;
             let mut by_channel: HashMap<Uuid, Vec<PodcastEpisodeItem>> = HashMap::new();
             for row in rows {
-                let episode = episode_from_row(row)?;
+                let episode = episode_from_row(row, &viewer)?;
                 by_channel
                     .entry(episode.channel_id)
                     .or_default()
@@ -219,7 +221,9 @@ impl DomainServices {
             files
         };
         for file in files.into_iter().flatten() {
-            self.remove_episode_file(&file).await;
+            // The rows are gone with the channel; a file that would not go
+            // is logged there and taken by the sweep at the next start.
+            let _ = self.remove_episode_file(&file).await;
         }
         Ok(())
     }
@@ -351,27 +355,125 @@ impl DomainServices {
             .map_err(podcast::FeedError::code)
     }
 
-    /// At boot: a download the last process left running is not running any
-    /// more. It goes back to `new`, and its staging file is removed.
+    /// When the server starts — not for a command line, which may run beside
+    /// a server whose downloads are very much alive: a download the last
+    /// process left running is not running any
+    /// more. It goes back to `new`, asked for by nobody, and the folder is
+    /// held to the database: a staging file, and a file no stored episode
+    /// names, are removed, and a file set aside by a write that never
+    /// committed is put back (RFC-035 decision 5).
+    ///
+    /// **The database is never held to the folder**: here or anywhere, a
+    /// row does not change because a file is not where it should be. A
+    /// folder can be missing for one start — its disk not mounted — and
+    /// rows that gave up their files on that would have those files swept,
+    /// the disk back, as ones no episode names. A stored episode whose file
+    /// is really gone stays stored until the account that asked for it, or
+    /// a manager, gives it back.
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
-        {
-            let _writer = self.db.writer_guard().await;
-            let mut connection = self.db.pool().acquire().await?;
-            sqlx::query(
-                "UPDATE podcast_episode SET status='new', updated_at=? WHERE status='downloading'",
-            )
-            .bind(now_ms())
-            .execute(&mut *connection)
-            .await?;
-        }
+        let _writer = self.db.writer_guard().await;
+        // One write transaction around the reset, the list of stored files
+        // and the sweep: the list is then the one the sweep is held to, and
+        // a second server started by mistake on the same data is kept by the
+        // database's own write lock, which two processes share, from seeing
+        // a file a download just named and has not yet recorded.
+        let mut tx = self.db.begin_write(&_writer).await?;
+        sqlx::query(
+            "UPDATE podcast_episode SET status='new', requested_by=NULL, \
+               requested_as=NULL, download_id=NULL, updated_at=? \
+             WHERE status='downloading'",
+        )
+        .bind(now_ms())
+        .execute(&mut *tx)
+        .await?;
+        let stored: std::collections::HashSet<String> =
+            sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE status='completed'")
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect();
         let dir = &self.podcasts.settings.dir;
-        if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                if entry.path().extension().is_some_and(|ext| ext == "part") {
-                    let _ = tokio::fs::remove_file(entry.path()).await;
+        // A folder that cannot be listed, or a listing cut short, is said:
+        // a file set aside that this pass did not reach is not put back
+        // until a start that reads the folder through. A folder that is not
+        // there yet has nothing to sweep.
+        let mut listing = match tokio::fs::read_dir(dir).await {
+            Ok(entries) => Some(entries),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!(error = %error, "the podcast folder could not be read at start");
+                None
+            }
+        };
+        if let Some(entries) = listing.as_mut() {
+            loop {
+                let entry = match entries.next_entry().await {
+                    Ok(Some(entry)) => entry,
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error,
+                            "the listing of the podcast folder was cut short at start"
+                        );
+                        break;
+                    }
+                };
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    continue;
+                };
+                // A file set aside by a give-back or a deletion that never
+                // committed: the last process died between the two. The row
+                // still says the episode is stored under that name, so the
+                // file goes back to it; with no such row, or a file already
+                // there, the write did commit and the file is what was to
+                // be removed.
+                if let Some(original) = name
+                    .strip_suffix(super::episodes::ASIDE)
+                    .and_then(|name| name.strip_suffix('.'))
+                    .filter(|name| super::episodes::is_episode_file_name(name))
+                {
+                    let home = dir.join(original);
+                    let moved = if !stored.contains(original) {
+                        tokio::fs::remove_file(entry.path()).await
+                    } else {
+                        match tokio::fs::try_exists(&home).await {
+                            Ok(false) => tokio::fs::rename(entry.path(), &home).await,
+                            // The episode has its file: this one is a copy
+                            // an earlier run left.
+                            Ok(true) => tokio::fs::remove_file(entry.path()).await,
+                            // Nothing is known of the file at home: this may
+                            // be the only copy, and it is kept for a start
+                            // that can tell.
+                            Err(_) => Ok(()),
+                        }
+                    };
+                    if let Err(error) = moved {
+                        tracing::warn!(
+                            error = %error,
+                            "a podcast episode's file set aside could not be settled"
+                        );
+                    }
+                    continue;
+                }
+                // Only what this code names: a staging file, or a stored
+                // episode's. Anything else in the folder is not its to touch.
+                let staging = entry.path().extension().is_some_and(|ext| ext == "part");
+                let forgotten =
+                    super::episodes::is_episode_file_name(name) && !stored.contains(name);
+                if staging || forgotten {
+                    if let Err(error) = tokio::fs::remove_file(entry.path()).await {
+                        // Said, not swallowed: these bytes are counted by no
+                        // share, and the next start tries again.
+                        tracing::warn!(
+                            error = %error,
+                            "a file left in the podcast folder could not be removed"
+                        );
+                    }
                 }
             }
         }
+        tx.commit().await?;
         Ok(())
     }
 

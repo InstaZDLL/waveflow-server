@@ -11,6 +11,13 @@
 //! `podcastRole` — the switch is on and the account is an administrator — may
 //! subscribe, refresh, download or delete, and anyone else is answered error
 //! 50.
+//!
+//! **`downloadPodcastEpisode` asks for the managers' download.** Natively the
+//! download is every enabled account's (RFC-035); this contract is frozen,
+//! and the clients validated against it read `podcastRole` to decide what to
+//! show. So the façade calls `download_podcast_episode_as_manager`, where the
+//! role is part of the request itself, and a test of this target holds a
+//! listener refused.
 
 use super::*;
 
@@ -94,7 +101,7 @@ pub(super) async fn podcasts(
         "downloadPodcastEpisode" => {
             state
                 .services
-                .download_podcast_episode(principal.id, params.uuid("id")?)
+                .download_podcast_episode_as_manager(principal.id, params.uuid("id")?)
                 .await
                 .map_err(service_protocol)?;
             Ok(Node::new("downloadPodcastEpisode"))

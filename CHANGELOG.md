@@ -14,7 +14,8 @@ The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
 `expires_at` on `now_playing`, `enrich` on `library`, `revision` on
 `play_queue`, and `publication_blocked` and `publication_blocked_at` on
-`worker_job`, and `directory_id` and `added_by` on `podcast_channel`; and
+`worker_job`, `directory_id` and `added_by` on `podcast_channel`, and
+`requested_by`, `requested_as` and `download_id` on `podcast_episode`; and
 fifteen tables, `library_folder_disk_source`, `worker`,
 `library_worker_grant`,
 `library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`,
@@ -278,11 +279,43 @@ guide the routes.
   answers its channel rather than an error. Pasting a feed, removing,
   refreshing and downloading stay an administrator's, and nothing changes
   over Subsonic. **Subscribing downloads no episode**, so an account that
-  subscribes cannot listen until an administrator has had episodes
-  downloaded (#571). The directory has no switch of its own: turning podcasts
+  subscribes cannot listen until an episode has been downloaded, which the
+  next entry opens to every account. The directory has no switch of its own: turning podcasts
   on now also means the server may contact `itunes.apple.com` and, for
   pictures, the directory's image host under `mzstatic.com`; the privacy guide
   says what each is sent. A listing never carries a feed address.
+
+- **Any account may have a podcast episode downloaded, and give its copy
+  back** (RFC-035, #571; the server's half). `POST
+  /api/v2/podcast-episodes/{id}/download` was an administrator's and is now
+  every enabled account's, **which amends RFC-025**. An account that is not
+  an administrator asks only for episodes of a channel the podcast directory
+  knows — **a channel added by its feed address, a private feed above all, is
+  untouched: its episodes are still downloaded only when an administrator
+  asks** — and is held to a share of its own
+  (`WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES`, 2 GiB), a share for such accounts
+  together (`WAVEFLOW_PODCAST_LISTENERS_QUOTA_BYTES`, 10 GiB), ten downloads
+  an hour and two episodes waiting. Either setting at `0` leaves downloads to
+  administrators, as before. A new route, `DELETE
+  /api/v2/podcast-episodes/{id}/download`, gives a copy back without deleting
+  the episode, for the account that asked and for administrators; deleting an
+  episode stays an administrator's, and what one deleted does not come back
+  through another account. Nothing is evicted when a share or the quota is
+  full. **An episode grows three fields**, `requested_by_me`, `can_download`
+  and `can_remove_download`, and `GET /api/v2/podcasts` grows `downloads`.
+  One download still runs at a time, and an administrator's now goes ahead of
+  the others'. Each download answers for its own attempt, so a copy given
+  back and asked for again while the first download runs is never recorded
+  under the wrong account, and a download whose copy was given back, or whose
+  episode was deleted, stops within a second instead of running to its end.
+  When it starts, the server removes from the podcast folder
+  any episode file no stored episode names, and never forgets an episode
+  because its file is missing; a command line no longer resets
+  the downloads of a server running beside it. Giving a copy back, and
+  deleting an episode, answer `503` and change nothing when the file cannot
+  be removed. Subsonic is unchanged:
+  `downloadPodcastEpisode` and `deletePodcastEpisode` stay held to
+  `podcastRole`.
 
 - **A library's requests are decided in the web client** (RFC-033, the first
   half of its fourth step). Maintenance gains a section, Requests, for a

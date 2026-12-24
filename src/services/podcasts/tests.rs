@@ -1,5 +1,52 @@
 use super::covers::{cover_plan, CoverPlan, KnownCover, COVER_TTL_MS};
+use super::download_line::DownloadLine;
 use super::*;
+
+/// RFC-035 decision 10: one download at a time, a manager's ahead of
+/// listeners', and a listener's after two of managers' while it waited.
+#[tokio::test]
+async fn a_manager_goes_first_and_a_listener_is_not_left_waiting() {
+    let line = DownloadLine::default();
+    let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let running = line.turn(true).await;
+    let mut tasks = Vec::new();
+    for (name, manager) in [
+        ("listener-1", false),
+        ("manager-1", true),
+        ("manager-2", true),
+        ("manager-3", true),
+        ("listener-2", false),
+    ] {
+        let line = line.clone();
+        let order = order.clone();
+        tasks.push(tokio::spawn(async move {
+            let _turn = line.turn(manager).await;
+            order.lock().unwrap().push(name);
+        }));
+        // Each stands in line before the next asks.
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(order.lock().unwrap().is_empty(), "one download at a time");
+    drop(running);
+    for task in tasks {
+        task.await.unwrap();
+    }
+    assert_eq!(
+        *order.lock().unwrap(),
+        [
+            "manager-1",
+            "manager-2",
+            "listener-1",
+            "manager-3",
+            "listener-2"
+        ]
+    );
+    // The line is free again once everybody passed.
+    let _again = tokio::time::timeout(std::time::Duration::from_secs(1), line.turn(false))
+        .await
+        .expect("the turn is free");
+}
 
 #[test]
 fn a_reader_is_shown_the_feeds_host_and_nothing_after_it() {

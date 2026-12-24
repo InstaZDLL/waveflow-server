@@ -1,5 +1,5 @@
-//! Episodes: reading them, downloading and deleting their files, streaming
-//! them, and the bookmarks kept in them.
+//! Episodes: reading them, deleting them, streaming them, and the bookmarks
+//! kept in them. Downloading one, and giving its copy back, is `downloads`.
 
 use super::*;
 
@@ -19,8 +19,9 @@ impl DomainServices {
         .bind(count.clamp(0, NEWEST_EPISODES_MAX))
         .fetch_all(self.db.pool())
         .await?;
+        let viewer = self.episode_viewer(user_id).await?;
         rows.into_iter()
-            .map(episode_from_row)
+            .map(|row| episode_from_row(row, &viewer))
             .collect::<Result<Vec<_>, _>>()
             .map_err(ServiceError::from)
     }
@@ -36,173 +37,7 @@ impl DomainServices {
             .fetch_optional(self.db.pool())
             .await?
             .ok_or(ServiceError::NotFound)?;
-        Ok(episode_from_row(row)?)
-    }
-
-    /// Queues an episode's download and answers at once.
-    ///
-    /// An episode already stored stays as it is; one that failed, or was
-    /// deleted, is fetched again.
-    pub async fn download_podcast_episode(
-        &self,
-        user_id: Uuid,
-        id: Uuid,
-    ) -> Result<(), ServiceError> {
-        self.require_podcast_manager(user_id).await?;
-        let queued = {
-            let _writer = self.db.writer_guard().await;
-            let mut connection = self.db.pool().acquire().await?;
-            let status: Option<String> =
-                sqlx::query_scalar("SELECT status FROM podcast_episode WHERE id=?")
-                    .bind(id.to_string())
-                    .fetch_optional(&mut *connection)
-                    .await?;
-            match status.as_deref() {
-                None => return Err(ServiceError::NotFound),
-                Some("completed" | "downloading") => false,
-                Some(_) => {
-                    sqlx::query(
-                        "UPDATE podcast_episode SET status='downloading', error_code=NULL, \
-                           updated_at=? WHERE id=?",
-                    )
-                    .bind(now_ms())
-                    .bind(id.to_string())
-                    .execute(&mut *connection)
-                    .await?;
-                    true
-                }
-            }
-        };
-        if queued {
-            let this = self.clone();
-            tokio::spawn(async move { this.run_download(id).await });
-        }
-        Ok(())
-    }
-
-    async fn run_download(&self, id: Uuid) {
-        let Ok(_permit) = self.podcasts.downloads.clone().acquire_owned().await else {
-            return;
-        };
-        let outcome = self.fetch_episode(id).await;
-        let now = now_ms();
-        let recorded: Result<(), ServiceError> = async {
-            let _writer = self.db.writer_guard().await;
-            let mut connection = self.db.pool().acquire().await?;
-            match &outcome {
-                Ok(stored) => {
-                    let updated = sqlx::query(
-                        "UPDATE podcast_episode SET status='completed', error_code=NULL, \
-                           file_name=?, file_size=?, content_hash=?, suffix=?, updated_at=? \
-                         WHERE id=? AND status='downloading'",
-                    )
-                    .bind(&stored.file_name)
-                    .bind(stored.size)
-                    .bind(&stored.hash)
-                    .bind(stored.suffix)
-                    .bind(now)
-                    .bind(id.to_string())
-                    .execute(&mut *connection)
-                    .await?;
-                    if updated.rows_affected() == 0 {
-                        // Deleted, or its channel was, while it downloaded.
-                        drop(connection);
-                        drop(_writer);
-                        self.remove_episode_file(&stored.file_name).await;
-                    }
-                }
-                Err(code) => {
-                    sqlx::query(
-                        "UPDATE podcast_episode SET status='error', error_code=?, updated_at=? \
-                         WHERE id=? AND status='downloading'",
-                    )
-                    .bind(code)
-                    .bind(now)
-                    .bind(id.to_string())
-                    .execute(&mut *connection)
-                    .await?;
-                }
-            }
-            Ok(())
-        }
-        .await;
-        match (&outcome, recorded) {
-            (_, Err(error)) => {
-                tracing::error!(error = %error, "a podcast download could not be recorded")
-            }
-            (Err(code), Ok(())) => {
-                tracing::warn!(reason = %code, "a podcast episode could not be downloaded")
-            }
-            (Ok(_), Ok(())) => {}
-        }
-    }
-
-    /// The download itself: into a staging file beside its final name, bounded
-    /// by the episode ceiling and what is left of the quota, hashed as it is
-    /// written, then recognised from its first bytes and renamed.
-    async fn fetch_episode(&self, id: Uuid) -> Result<StoredEpisode, String> {
-        let settings = &self.podcasts.settings;
-        let (enclosure, used): (String, i64) = sqlx::query_as(
-            "SELECT e.enclosure_url, \
-                    (SELECT COALESCE(SUM(o.file_size), 0) FROM podcast_episode o \
-                     WHERE o.status='completed') \
-             FROM podcast_episode e WHERE e.id=?",
-        )
-        .bind(id.to_string())
-        .fetch_one(self.db.pool())
-        .await
-        .map_err(|_| "unavailable".to_owned())?;
-        let remaining = settings
-            .quota_bytes
-            .saturating_sub(u64::try_from(used).unwrap_or(u64::MAX));
-        let ceiling = settings.max_episode_bytes.min(remaining);
-        let over = if remaining < settings.max_episode_bytes {
-            "quota_exceeded"
-        } else {
-            "too_large"
-        };
-        if ceiling == 0 {
-            return Err("quota_exceeded".to_owned());
-        }
-        let url = url::Url::parse(&enclosure).map_err(|_| "destination_refused".to_owned())?;
-        tokio::fs::create_dir_all(&settings.dir)
-            .await
-            .map_err(|_| "unavailable".to_owned())?;
-        let staging = settings.dir.join(format!("{}.part", id.simple()));
-        let policy = self.podcast_policy(settings.download_timeout);
-        let written = tokio::time::timeout(
-            settings.download_timeout,
-            write_bounded(&url, policy, &staging, ceiling, over),
-        )
-        .await
-        .unwrap_or_else(|_| Err("unreached".to_owned()));
-        let (size, hash, head) = match written {
-            Ok(written) => written,
-            Err(code) => {
-                let _ = tokio::fs::remove_file(&staging).await;
-                return Err(code);
-            }
-        };
-        let Some((suffix, _)) = podcast::sniff_audio(&head) else {
-            let _ = tokio::fs::remove_file(&staging).await;
-            return Err("not_audio".to_owned());
-        };
-        // Derived, never read from the feed: the episode's id and a suffix from
-        // a fixed list.
-        let file_name = format!("{}.{suffix}", id.simple());
-        if tokio::fs::rename(&staging, settings.dir.join(&file_name))
-            .await
-            .is_err()
-        {
-            let _ = tokio::fs::remove_file(&staging).await;
-            return Err("unavailable".to_owned());
-        }
-        Ok(StoredEpisode {
-            file_name,
-            size: i64::try_from(size).unwrap_or(i64::MAX),
-            hash,
-            suffix,
-        })
+        Ok(episode_from_row(row, &self.episode_viewer(user_id).await?)?)
     }
 
     /// Removes an episode's file and marks it deleted, so the next refresh
@@ -212,10 +47,33 @@ impl DomainServices {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), ServiceError> {
+        // In a task of its own: the file is set aside, the write committed
+        // and the file removed, and a request dropped part of the way would
+        // leave an episode stored in the database and its file under
+        // another name.
+        let this = self.clone();
+        tokio::spawn(async move { this.forget_episode(user_id, id).await })
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn forget_episode(&self, user_id: Uuid, id: Uuid) -> Result<(), ServiceError> {
         self.require_podcast_manager(user_id).await?;
-        let file: Option<String> = {
+        {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // Asked again inside the write: a role is changed under this
+            // gate, and the reading above may be one a demotion replaced
+            // while the request waited for it.
+            let manager: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM account WHERE id=? AND role='admin' AND disabled=0",
+            )
+            .bind(user_id.to_string())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if manager.is_none() {
+                return Err(ServiceError::Forbidden);
+            }
             let file: Option<Option<String>> =
                 sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE id=?")
                     .bind(id.to_string())
@@ -227,35 +85,142 @@ impl DomainServices {
             };
             sqlx::query(
                 "UPDATE podcast_episode SET status='deleted', error_code=NULL, file_name=NULL, \
-                   file_size=NULL, content_hash=NULL, suffix=NULL, updated_at=? WHERE id=?",
+                   file_size=NULL, content_hash=NULL, suffix=NULL, requested_by=NULL, \
+                   requested_as=NULL, download_id=NULL, updated_at=? WHERE id=?",
             )
             .bind(now_ms())
             .bind(id.to_string())
             .execute(&mut *tx)
             .await?;
-            tx.commit().await?;
-            file
-        };
-        if let Some(file) = file {
-            self.remove_episode_file(&file).await;
+            // The file is set aside before the commit and removed after
+            // it, under the gate: an episode whose file would not move stays
+            // stored, to be deleted again, rather than leave bytes on disk
+            // that no row names; a commit that fails has its file put back;
+            // and a manager who asks for this episode again at once names
+            // its file as this one was.
+            let aside = match self.set_episode_file_aside(file.as_deref()).await {
+                Ok(aside) => aside,
+                Err(error) => {
+                    tx.rollback().await?;
+                    return Err(error);
+                }
+            };
+            let committed = tx.commit().await;
+            self.settle_episode_file(aside, committed).await
         }
-        Ok(())
+    }
+
+    /// Moves a stored episode's file out of its name, to that name followed
+    /// by [`ASIDE`], and answers where it went and what it was called; `None`
+    /// when there is no file to move. The first half of forgetting a file:
+    /// the write that forgets it is committed next, and
+    /// [`Self::settle_episode_file`] then removes the file, or puts it back
+    /// if that write failed. Removing it outright before the commit would
+    /// leave, on a commit that fails, an episode stored in the database and
+    /// gone from the disk.
+    ///
+    /// A name that will not move — or that is not a regular file, which this
+    /// code never wrote — refuses the whole operation: nothing is changed.
+    pub(super) async fn set_episode_file_aside(
+        &self,
+        file_name: Option<&str>,
+    ) -> Result<Option<(std::path::PathBuf, std::path::PathBuf)>, ServiceError> {
+        let Some(file_name) = file_name.filter(|name| is_episode_file_name(name)) else {
+            return Ok(None);
+        };
+        let dir = &self.podcasts.settings.dir;
+        let stored = dir.join(file_name);
+        // Its own name and a suffix that says where it is. A process that
+        // dies before the commit leaves the row saying the episode is
+        // stored: the next start finds this file, knows whose it is from its
+        // name, and puts it back (`reconcile_podcasts`).
+        let aside = dir.join(format!("{file_name}.{ASIDE}"));
+        match tokio::fs::symlink_metadata(&stored).await {
+            Ok(found) if found.is_file() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Not under its name, and perhaps still set aside: an
+                // earlier write that failed to commit and then could not put
+                // the file back leaves it there. It is this episode's file
+                // all the same, and it is settled with this write as one
+                // moved just now would be, rather than left on disk, named by
+                // no row, until the next start.
+                return match tokio::fs::symlink_metadata(&aside).await {
+                    Ok(found) if found.is_file() => Ok(Some((aside, stored))),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Ok(_) | Err(_) => {
+                        tracing::warn!(
+                            "a podcast episode's file set aside is not one that can be removed"
+                        );
+                        Err(ServiceError::Unavailable)
+                    }
+                };
+            }
+            Ok(_) | Err(_) => {
+                tracing::warn!("a podcast episode's file is not one that can be removed");
+                return Err(ServiceError::Unavailable);
+            }
+        }
+        match tokio::fs::rename(&stored, &aside).await {
+            Ok(()) => Ok(Some((aside, stored))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => {
+                tracing::warn!(error = %error, "a podcast episode's file could not be removed");
+                Err(ServiceError::Unavailable)
+            }
+        }
+    }
+
+    /// The second half: the write is committed and the file goes, or it
+    /// failed and the file is put back under its name.
+    pub(super) async fn settle_episode_file(
+        &self,
+        aside: Option<(std::path::PathBuf, std::path::PathBuf)>,
+        committed: Result<(), sqlx::Error>,
+    ) -> Result<(), ServiceError> {
+        match (committed, aside) {
+            (Ok(()), None) => Ok(()),
+            (Ok(()), Some((aside, _))) => {
+                if let Err(error) = tokio::fs::remove_file(&aside).await {
+                    // Forgotten by the database and still on disk, set
+                    // aside: the next start, finding no stored episode that
+                    // names it, removes it.
+                    tracing::warn!(error = %error, "a podcast episode's file could not be removed");
+                }
+                Ok(())
+            }
+            (Err(error), aside) => {
+                if let Some((aside, stored)) = aside {
+                    if let Err(error) = tokio::fs::rename(&aside, &stored).await {
+                        // The row still says stored and its file is set
+                        // aside: the next start puts it back.
+                        tracing::error!(error = %error, "a podcast episode's file could not be put back");
+                    }
+                }
+                Err(error.into())
+            }
+        }
     }
 
     /// Unlinks a stored episode by the name the database holds for it, which
     /// this code derived. Checked again here anyway: a name that is not one
     /// this code could have produced is not unlinked.
-    pub(super) async fn remove_episode_file(&self, file_name: &str) {
-        let derived = file_name.split_once('.').is_some_and(|(stem, suffix)| {
-            Uuid::parse_str(stem).is_ok()
-                && suffix
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-        });
-        if !derived {
-            return;
+    ///
+    /// Answers whether the file is gone, one that was never there included.
+    /// A caller that gives bytes back to a share waits for `true`: a file
+    /// still on disk with no row naming it would be counted by nobody.
+    #[must_use]
+    pub(super) async fn remove_episode_file(&self, file_name: &str) -> bool {
+        if !is_episode_file_name(file_name) {
+            return true;
         }
-        let _ = tokio::fs::remove_file(self.podcasts.settings.dir.join(file_name)).await;
+        match tokio::fs::remove_file(self.podcasts.settings.dir.join(file_name)).await {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(error) => {
+                tracing::warn!(error = %error, "a podcast episode's file could not be removed");
+                false
+            }
+        }
     }
 
     /// What the media service streams for an episode id, when the episode is
@@ -395,8 +360,9 @@ impl DomainServices {
         })
         .collect::<Result<_, sqlx::Error>>()?;
         let mut bookmarks = Vec::with_capacity(rows.len());
+        let viewer = self.episode_viewer(user_id).await?;
         for row in rows {
-            let episode = episode_from_row(row)?;
+            let episode = episode_from_row(row, &viewer)?;
             let (comment, created_at, updated_at) = details
                 .get(&episode.id.to_string())
                 .cloned()
@@ -413,59 +379,18 @@ impl DomainServices {
     }
 }
 
-struct StoredEpisode {
-    file_name: String,
-    size: i64,
-    hash: String,
-    suffix: &'static str,
+/// Whether `file_name` is one this code could have given a stored episode:
+/// an id and a suffix from the fixed list's alphabet.
+pub(super) fn is_episode_file_name(file_name: &str) -> bool {
+    file_name.split_once('.').is_some_and(|(stem, suffix)| {
+        Uuid::parse_str(stem).is_ok()
+            && !suffix.is_empty()
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    })
 }
 
-/// Streams the answer at `url` into `staging`, at most `ceiling` bytes,
-/// answering its size, its BLAKE3 and its first bytes.
-async fn write_bounded(
-    url: &url::Url,
-    policy: FetchPolicy,
-    staging: &Path,
-    ceiling: u64,
-    over: &'static str,
-) -> Result<(u64, String, Vec<u8>), String> {
-    use tokio::io::AsyncWriteExt;
-
-    let mut response = podcast::open(url, policy)
-        .await
-        .map_err(podcast::FetchError::code)?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > ceiling)
-    {
-        return Err(over.to_owned());
-    }
-    let mut file = tokio::fs::File::create(staging)
-        .await
-        .map_err(|_| "unavailable".to_owned())?;
-    let mut hasher = blake3::Hasher::new();
-    let mut head = Vec::with_capacity(16);
-    let mut total: u64 = 0;
-    while let Some(chunk) = response.chunk().await.map_err(|_| "unreached".to_owned())? {
-        total += chunk.len() as u64;
-        if total > ceiling {
-            return Err(over.to_owned());
-        }
-        if head.len() < 16 {
-            let take = (16 - head.len()).min(chunk.len());
-            head.extend_from_slice(&chunk[..take]);
-        }
-        hasher.update(&chunk);
-        file.write_all(&chunk)
-            .await
-            .map_err(|_| "unavailable".to_owned())?;
-    }
-    file.flush().await.map_err(|_| "unavailable".to_owned())?;
-    file.sync_all()
-        .await
-        .map_err(|_| "unavailable".to_owned())?;
-    if total == 0 {
-        return Err("not_audio".to_owned());
-    }
-    Ok((total, hasher.finalize().to_hex().to_string(), head))
-}
+/// What follows a stored file's name while the write that forgets it is
+/// being committed.
+pub(super) const ASIDE: &str = "aside";

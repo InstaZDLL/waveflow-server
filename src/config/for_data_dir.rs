@@ -145,6 +145,8 @@ impl Config {
                 max_feed_bytes: 256 * 1024,
                 max_episode_bytes: 1024 * 1024,
                 quota_bytes: 4 * 1024 * 1024,
+                account_quota_bytes: 1024 * 1024,
+                listeners_quota_bytes: 2 * 1024 * 1024,
                 feed_timeout: Duration::from_secs(10),
                 download_timeout: Duration::from_secs(30),
                 directory_country: "us".to_owned(),

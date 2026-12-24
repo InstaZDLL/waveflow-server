@@ -923,6 +923,8 @@ WAVEFLOW_PODCASTS=on
 | `WAVEFLOW_PODCAST_MAX_FEED_BYTES` | 16777216 | The largest feed read |
 | `WAVEFLOW_PODCAST_MAX_EPISODE_BYTES` | 1073741824 | The largest episode stored; may not exceed the quota |
 | `WAVEFLOW_PODCAST_QUOTA_BYTES` | 21474836480 | What every stored episode may occupy together |
+| `WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES` | 2147483648 | What the episodes one account that is not an administrator asked for may occupy, inside the quota. `0` leaves downloads to administrators |
+| `WAVEFLOW_PODCAST_LISTENERS_QUOTA_BYTES` | 10737418240 | What the episodes such accounts asked for may occupy together, inside the quota. `0` closes their downloads too |
 | `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS` | 20 | One feed fetch, redirects included |
 | `WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS` | 1800 | One episode download |
 | `WAVEFLOW_PODCAST_DIRECTORY_COUNTRY` | us | The storefront the podcast directory is asked about, two letters. Anything else stops the boot |
@@ -931,6 +933,45 @@ WAVEFLOW_PODCASTS=on
 refresh, download and delete, on the podcasts page or from any Subsonic
 client, where `podcastRole` is true for them. Every account reads the channels
 and plays what is stored.
+
+**Who may have an episode downloaded.** Every account, since
+[RFC-035](../rfcs/RFC-035-podcast-downloads-for-every-account.md), through
+`/api/v2`. The podcasts page of the web client still shows the button to
+administrators only; it follows. Subsonic is unchanged, and
+`downloadPodcastEpisode` stays an administrator's there. An account that is
+not an administrator:
+
+- asks only for episodes of **a channel the directory knows**. A channel you
+  added by its feed address — a private feed, a paid one — is untouched by
+  this: its episodes are downloaded when you ask and never otherwise;
+- is held to its own share and to the share of all such accounts, the two
+  settings above, to ten downloads an hour, and to two episodes waiting at
+  once, ten for such accounts together;
+- can give back the copy of an episode it asked for, which frees its share.
+  It cannot delete an episode: that stays yours, and an episode you deleted
+  does not come back through such an account.
+
+Nothing is removed to make room: a full share or a full quota refuses.
+`WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES=0` puts things back as they were before,
+downloads for administrators only. One download runs at a time, and an
+administrator's goes ahead of the others'. When it starts, the server
+removes from `<data dir>/podcasts` its unfinished downloads and any episode
+file no stored episode names, so do not keep files of your own under names
+of that form there. It never forgets an episode because its file is
+missing: a start with that folder's disk not mounted loses nothing. If a
+stored episode's file is really gone, remove its download on the podcasts
+page, or with `DELETE /api/v2/podcast-episodes/{id}/download`, and ask for
+it again. The same rule means that **a database restored from a backup
+older than the folder** has the files of episodes downloaded since removed
+at its first start; they can be downloaded again. While a download is
+removed its file is briefly called `<name>.aside`; a server killed at that
+instant settles it at its next start, put back if the removal had not been
+recorded and removed if it had. A release that does not have these
+downloads does not know that name, so before going back to one, let this
+server start once more after a crash, or restore the folder with the
+database. A command line such as `database backup` sweeps nothing, and can be run beside
+a running server without touching its downloads. A file that cannot be removed is
+logged, and the request that asked for it to go answers `503`.
 
 **The directory, and who may add from it.** With podcasts on, every account
 can find a show by name or on the chart of
