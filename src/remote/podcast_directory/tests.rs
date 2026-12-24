@@ -221,6 +221,28 @@ fn a_picture_named_before_one_that_left_drops_nothing_and_is_still_fetched() {
 }
 
 #[test]
+fn a_fetch_from_an_address_the_record_is_not_sure_of_replaces_no_picture_kept() {
+    let mut pictures = Pictures::default();
+    let new = "https://is1-ssl.mzstatic.com/new.jpg";
+    // Two fetches ran at once: the one from the address a search named
+    // ended first, and its show left the record and was listed again by
+    // an older chart before the other, from the chart's address, ended.
+    pictures.put(7, new, Some(new), picture(40), bounds(100, 10));
+    let held = pictures.put(7, SOURCE, None, picture(30), bounds(100, 10));
+    assert_eq!(held.map(|held| held.bytes.len()), Some(40));
+    // Nor does its failure take the picture away.
+    let held = pictures.put(7, SOURCE, None, None, bounds(100, 10));
+    assert_eq!(held.map(|held| held.bytes.len()), Some(40));
+    assert_eq!(pictures.bytes, 40);
+    // With nothing held, or the same address, it is kept as ever.
+    let held = pictures.put(8, SOURCE, None, picture(30), bounds(100, 10));
+    assert_eq!(held.map(|held| held.bytes.len()), Some(30));
+    let held = pictures.put(8, SOURCE, None, picture(20), bounds(100, 10));
+    assert_eq!(held.map(|held| held.bytes.len()), Some(20));
+    assert_eq!(pictures.bytes, 60);
+}
+
+#[test]
 fn a_fetch_that_ends_after_its_show_was_named_another_picture_keeps_nothing() {
     let mut pictures = Pictures::default();
     let other = "https://is1-ssl.mzstatic.com/b.jpg";
@@ -318,14 +340,10 @@ fn a_fetch_that_failed_last_leaves_the_picture_another_brought() {
         Some(Some(_))
     ));
     assert_eq!(pictures.bytes, 40);
-    // A failure for another address is the show's picture now.
-    let held = pictures.put(
-        1,
-        "https://is1-ssl.mzstatic.com/b.jpg",
-        None,
-        None,
-        bounds(100, 10),
-    );
+    // A failure for the address the show is known to have now is its
+    // picture now.
+    let other = "https://is1-ssl.mzstatic.com/b.jpg";
+    let held = pictures.put(1, other, Some(other), None, bounds(100, 10));
     assert!(held.is_none());
     assert_eq!(pictures.bytes, 0);
 }

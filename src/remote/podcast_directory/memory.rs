@@ -252,7 +252,10 @@ impl Pictures {
     /// one that failed may end last, and it does not take away the picture
     /// the other brought. And a fetch may end after its show was named
     /// another picture (`named`, as for [`Self::get`]): what it brought is
-    /// the cover the show had, and is neither kept nor answered.
+    /// the cover the show had, and is neither kept nor answered. When the
+    /// record is not sure which picture the show has (`named` is `None`),
+    /// a fetch cannot say it brought the later one: a picture another
+    /// fetch kept meanwhile from another address stays.
     pub(super) fn put(
         &mut self,
         id: u64,
@@ -265,9 +268,11 @@ impl Pictures {
             return self.get(id, named, bounds.absence).flatten();
         }
         self.tick += 1;
-        if picture.is_none() {
+        if picture.is_none() || named.is_none() {
             if let Some(entry) = self.kept.get_mut(&id) {
-                if entry.source == source && entry.picture.is_some() {
+                let failed = picture.is_none() && entry.source == source;
+                let unsure = named.is_none() && entry.source != source;
+                if (failed || unsure) && entry.picture.is_some() {
                     entry.tick = self.tick;
                     return entry.picture.clone();
                 }
