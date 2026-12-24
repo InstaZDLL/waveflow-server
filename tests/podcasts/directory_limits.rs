@@ -238,10 +238,12 @@ async fn two_subscriptions_sent_together_do_not_both_take_the_last_place() {
     assert_eq!(stored, 50);
 }
 
-/// Waits until the slow feed has been asked for, so that what follows
-/// happens while a subscription holds its feed and has not written.
+/// Waits until the slow feed, held back, has been asked for: what follows
+/// happens while a subscription waits for its feed, which
+/// `release_feeds` then lets it have.
 async fn feed_in_flight(suite: &Suite) {
-    for _ in 0..200 {
+    assert!(suite.directory.feeds_held.load(Ordering::SeqCst));
+    for _ in 0..2000 {
         if suite.directory.count("/slow-feed.xml") > 0 {
             return;
         }
@@ -261,6 +263,7 @@ async fn an_account_disabled_while_its_feed_is_fetched_adds_nothing() {
         "/api/v2/podcasts/directory/search?term=night",
     )
     .await;
+    suite.directory.feeds_held.store(true, Ordering::SeqCst);
     let ((status, body), ()) = tokio::join!(follow(&suite, &suite.listener, 107), async {
         feed_in_flight(&suite).await;
         sqlx::query("UPDATE account SET disabled=1 WHERE id=?")
@@ -268,6 +271,7 @@ async fn an_account_disabled_while_its_feed_is_fetched_adds_nothing() {
             .execute(suite.state.db.pool())
             .await
             .unwrap();
+        suite.directory.release_feeds();
     });
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
@@ -291,12 +295,14 @@ async fn an_administrator_demoted_while_its_feed_is_fetched_adds_as_an_account()
     // The accounts' half is full: only a manager may still add.
     let long_ago = now_ms() - 3 * 60 * 60 * 1000;
     seed_channels(&suite, 250, "account", None, long_ago).await;
+    suite.directory.feeds_held.store(true, Ordering::SeqCst);
     let ((status, body), ()) = tokio::join!(follow(&suite, &suite.admin, 107), async {
         feed_in_flight(&suite).await;
         sqlx::query("UPDATE account SET role='user' WHERE username='dir-admin'")
             .execute(suite.state.db.pool())
             .await
             .unwrap();
+        suite.directory.release_feeds();
     });
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "podcast_accounts_share_full");
@@ -305,6 +311,88 @@ async fn an_administrator_demoted_while_its_feed_is_fetched_adds_as_an_account()
         .await
         .unwrap();
     assert_eq!(stored, 250);
+}
+
+/// A feed the directory said the show left while it was fetched is not
+/// stored: the refusal stores nothing, and asking again follows the feed
+/// the show has.
+#[tokio::test]
+async fn a_feed_its_show_left_while_it_was_fetched_is_not_stored() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    get(
+        &suite,
+        &suite.listener,
+        "/api/v2/podcasts/directory/search?term=night",
+    )
+    .await;
+    suite.directory.feeds_held.store(true, Ordering::SeqCst);
+    let ((status, body), ()) = tokio::join!(follow(&suite, &suite.listener, 107), async {
+        feed_in_flight(&suite).await;
+        suite.directory.feeds_moved.store(true, Ordering::SeqCst);
+        let (status, _) = get(
+            &suite,
+            &suite.admin,
+            "/api/v2/podcasts/directory/search?term=later",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        suite.directory.release_feeds();
+    });
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
+        .fetch_one(suite.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+    let (status, body) = follow(&suite, &suite.listener, 107).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let feed: String = sqlx::query_scalar("SELECT feed_url FROM podcast_channel")
+        .fetch_one(suite.state.db.pool())
+        .await
+        .unwrap();
+    assert!(feed.ends_with("show=107&moved=1"), "{feed}");
+}
+
+/// A listing kept since before a show's feed moved says the show is
+/// followed by the feed a subscription would store, not by the one it
+/// named then.
+#[tokio::test]
+async fn a_kept_listing_names_the_channel_of_the_feed_a_show_has_now() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let night = "/api/v2/podcasts/directory/search?term=night";
+    let channel_of = |body: &serde_json::Value| {
+        body["shows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|show| show["id"] == 102)
+            .unwrap()["channel_id"]
+            .clone()
+    };
+    get(&suite, &suite.listener, night).await;
+    // A manager pasted the feed the show has for now.
+    sqlx::query(
+        "INSERT INTO podcast_channel (id, feed_url, title, status, created_at, updated_at, \
+           added_by) VALUES (?, ?, 'Pasted', 'completed', 0, 0, 'manager')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(format!("{}/feed.xml?show=102", suite.feeds.base))
+    .execute(suite.state.db.pool())
+    .await
+    .unwrap();
+    let (_, body) = get(&suite, &suite.listener, night).await;
+    assert!(channel_of(&body).is_string(), "{body}");
+    suite.directory.feeds_moved.store(true, Ordering::SeqCst);
+    get(
+        &suite,
+        &suite.listener,
+        "/api/v2/podcasts/directory/search?term=later",
+    )
+    .await;
+    let asked = suite.directory.asked();
+    let (_, body) = get(&suite, &suite.listener, night).await;
+    assert_eq!(suite.directory.asked(), asked, "read from memory");
+    assert!(channel_of(&body).is_null(), "{body}");
 }
 
 /// Decision 5: the same question asked twice at once is asked once, and a

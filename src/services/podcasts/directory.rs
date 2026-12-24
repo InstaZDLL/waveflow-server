@@ -345,10 +345,13 @@ impl DomainServices {
             .iter()
             .map(|listed| {
                 let show = &listed.show;
+                // By the feed a subscription would store: the one remembered
+                // now, which an answer kept since before may not name.
                 let channel_id = by_show.get(&show.id).copied().or_else(|| {
-                    show.feed_url
-                        .as_deref()
-                        .and_then(|feed| self.stored_feed(feed))
+                    directory
+                        .remembered_feed(show.id)
+                        .or_else(|| show.feed_url.clone())
+                        .and_then(|feed| self.stored_feed(&feed))
                         .and_then(|feed| by_feed.get(feed.as_str()).copied())
                 });
                 DirectoryShowItem {
@@ -491,6 +494,17 @@ impl DomainServices {
         let now = now_ms();
         {
             let _writer = self.db.writer_guard().await;
+            // While the feed was fetched the directory may have said the
+            // show has another: this one is then the feed it left, and
+            // storing it would follow that for the whole instance. Asking
+            // again subscribes to the one it has.
+            let moved = directory
+                .remembered_feed(show_id)
+                .and_then(|feed| self.stored_feed(&feed))
+                .is_some_and(|feed| feed != url);
+            if moved {
+                return Err(ServiceError::Conflict.into());
+            }
             let mut tx = self.db.begin_write(&_writer).await?;
             // The account is read again, where it is written for: the feed
             // took its time, and one disabled meanwhile adds nothing, as one

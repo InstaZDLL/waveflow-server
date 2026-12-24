@@ -18,11 +18,22 @@ pub(super) struct FakeDirectory {
     pub(super) hits: Arc<DashMap<String, usize>>,
     pub(super) searches_failing: Arc<AtomicBool>,
     pub(super) lookups_failing: Arc<AtomicBool>,
+    /// Every show's feed is at another address from now on.
+    pub(super) feeds_moved: Arc<AtomicBool>,
+    /// The slow feed answers when [`Self::release_feeds`] says so, and not
+    /// after a while.
+    pub(super) feeds_held: Arc<AtomicBool>,
+    feed_gate: Arc<tokio::sync::Semaphore>,
 }
 
 impl FakeDirectory {
     pub(super) fn count(&self, path: &str) -> usize {
         self.hits.get(path).map_or(0, |hits| *hits)
+    }
+
+    pub(super) fn release_feeds(&self) {
+        self.feeds_held.store(false, Ordering::SeqCst);
+        self.feed_gate.add_permits(64);
     }
 
     /// Every request the directory itself got, pictures apart.
@@ -43,13 +54,18 @@ pub(super) const CHART: &str = "/us/rss/toppodcasts/limit=200/json";
 /// listener.
 fn show(directory: &FakeDirectory, id: u64) -> serde_json::Value {
     let feeds = directory.feeds.as_str();
+    let moved = if directory.feeds_moved.load(Ordering::SeqCst) {
+        "&moved=1"
+    } else {
+        ""
+    };
     let feed = match id {
         105 => format!("{feeds}/missing.xml"),
         // Over https, so that the address is what refuses it and not the
         // scheme.
         106 => "https://10.255.255.1/feed.xml".to_owned(),
-        107 | 108 => format!("{}/slow-feed.xml?show={id}", directory.base),
-        _ => format!("{feeds}/feed.xml?show={id}"),
+        107 | 108 => format!("{}/slow-feed.xml?show={id}{moved}", directory.base),
+        _ => format!("{feeds}/feed.xml?show={id}{moved}"),
     };
     let artwork = match id {
         103 => "https://images.example.org/103/100x100bb.jpg".to_owned(),
@@ -89,7 +105,11 @@ async fn serve_directory(
         // Slow enough that two subscriptions sent together are both past
         // their checks, feed in hand, before either writes.
         "/slow-feed.xml" => {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            if directory.feeds_held.load(Ordering::SeqCst) {
+                let _released = directory.feed_gate.acquire().await;
+            } else {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
             (
                 [(header::CONTENT_TYPE, "application/rss+xml")],
                 feed(&directory.feeds, "/cover.jpg"),
@@ -158,6 +178,9 @@ async fn fake_directory(feeds: &Host) -> FakeDirectory {
         hits: Arc::default(),
         searches_failing: Arc::default(),
         lookups_failing: Arc::default(),
+        feeds_moved: Arc::default(),
+        feeds_held: Arc::default(),
+        feed_gate: Arc::new(tokio::sync::Semaphore::new(0)),
     };
     let router = Router::new()
         .fallback(serve_directory)
