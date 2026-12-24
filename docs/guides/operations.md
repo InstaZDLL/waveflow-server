@@ -961,7 +961,9 @@ of that form there. It never forgets an episode because its file is
 missing: a start with that folder's disk not mounted loses nothing. If a
 stored episode's file is really gone, remove its download on the podcasts
 page, or with `DELETE /api/v2/podcast-episodes/{id}/download`, and ask for
-it again. A command line such as `database backup` sweeps nothing, and can be run beside
+it again. The same rule means that **a database restored from a backup
+older than the folder** has the files of episodes downloaded since removed
+at its first start; they can be downloaded again. A command line such as `database backup` sweeps nothing, and can be run beside
 a running server without touching its downloads. A file that cannot be removed is
 logged, and the request that asked for it to go answers `503`.
 

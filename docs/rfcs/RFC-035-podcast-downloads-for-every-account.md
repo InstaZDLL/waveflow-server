@@ -245,8 +245,9 @@ A new route gives back the bytes and nothing else:
   after it**, by this route and by a manager's deletion alike: when it will
   not move the request answers `503`, nothing is changed, and the episode
   stays stored and counted, to be asked again; and a write that fails has its
-  file put back under its name, so that the database and the folder never
-  disagree for longer than one hold of the writer gate.
+  file put back under its name, so that the database and the folder
+  disagree, short of a failure of that put-back as well, for no longer than
+  one hold of the writer gate.
 - **The folder is held to the database, and never the database to the
   folder.** When the server starts, a staging file and a file no `completed`
   episode names are removed, and one that will not go is logged. A file set

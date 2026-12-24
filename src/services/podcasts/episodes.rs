@@ -110,8 +110,8 @@ impl DomainServices {
         }
     }
 
-    /// Moves a stored episode's file out of its name, to a staging name
-    /// beside it, and answers where it went and what it was called; `None`
+    /// Moves a stored episode's file out of its name, to that name followed
+    /// by [`ASIDE`], and answers where it went and what it was called; `None`
     /// when there is no file to move. The first half of forgetting a file:
     /// the write that forgets it is committed next, and
     /// [`Self::settle_episode_file`] then removes the file, or puts it back

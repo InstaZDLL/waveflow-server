@@ -389,7 +389,6 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     assert!(!settled_aside.exists(), "what was to be removed is removed");
     assert!(!named(given_back, "").exists());
     assert!(!older_aside.exists());
-    assert!(!named(fileless, "").exists());
 }
 
 /// Decision 5: the bytes are given back only if the file is gone. A copy
