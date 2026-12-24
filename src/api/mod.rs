@@ -41,6 +41,7 @@ mod oidc_links;
 mod playback;
 mod playlist_moves;
 mod playlists;
+mod podcast_directory;
 mod podcasts;
 mod probes;
 mod quality;
@@ -82,6 +83,7 @@ pub use oidc_links::*;
 pub use playback::*;
 pub use playlist_moves::*;
 pub use playlists::*;
+pub use podcast_directory::*;
 pub use podcasts::*;
 pub use probes::*;
 pub use quality::*;
@@ -551,6 +553,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v2/podcast-episodes/{episode_id}/download",
             post(download_podcast_episode),
+        )
+        // The podcast directory's status and pictures (RFC-034). Its search,
+        // chart and subscription are in `podcast_directory_router`, under a
+        // deadline of their own.
+        .route("/api/v2/podcasts/directory", get(podcast_directory_status))
+        .route(
+            "/api/v2/podcasts/directory/shows/{show_id}/artwork",
+            get(podcast_directory_artwork),
         )
         .route("/api/v2/shares", get(list_shares).post(create_share))
         .route(

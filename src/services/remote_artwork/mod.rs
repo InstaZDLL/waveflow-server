@@ -30,12 +30,19 @@ pub const STATION_IMAGE_FETCHES_PER_HOUR: u32 = 10;
 
 const BUDGET_WINDOW_MS: i64 = 60 * 60 * 1000;
 
-/// An hourly budget of requests to another host, per account. In memory: a
-/// restart refills it, which costs at most one more hour's worth.
+/// A budget of requests to another host, per account, over an hour or a
+/// minute. In memory: a restart refills it, which costs at most one more
+/// window's worth.
+///
+/// **The window slides.** Each request is counted for a window from its own
+/// moment, so no stretch of that length ever holds more than the budget. A
+/// window that started at the first request and emptied whole let twice the
+/// budget through around its end.
 #[derive(Clone)]
 pub(super) struct FetchBudget {
-    per_hour: u32,
-    spent: Arc<dashmap::DashMap<Uuid, (i64, u32)>>,
+    per_window: u32,
+    window_ms: i64,
+    spent: Arc<dashmap::DashMap<Uuid, std::collections::VecDeque<i64>>>,
 }
 
 impl Default for FetchBudget {
@@ -49,22 +56,51 @@ impl FetchBudget {
     /// A budget of `per_hour` requests an hour for each account.
     pub(super) fn per_hour(per_hour: u32) -> Self {
         Self {
-            per_hour,
+            per_window: per_hour,
+            window_ms: BUDGET_WINDOW_MS,
+            spent: Arc::default(),
+        }
+    }
+
+    /// A budget of `per_minute` requests a minute for each account.
+    pub(super) fn per_minute(per_minute: u32) -> Self {
+        Self {
+            per_window: per_minute,
+            window_ms: 60 * 1000,
             spent: Arc::default(),
         }
     }
 
     /// Whether `account` may start one more fetch at `now`, counting it if so.
     pub(super) fn take(&self, account: Uuid, now: i64) -> bool {
-        let mut entry = self.spent.entry(account).or_insert((now, 0));
-        if now.saturating_sub(entry.0) >= BUDGET_WINDOW_MS {
-            *entry = (now, 0);
+        let mut spent = self.spent.entry(account).or_default();
+        while spent
+            .front()
+            .is_some_and(|at| now.saturating_sub(*at) >= self.window_ms)
+        {
+            spent.pop_front();
         }
-        if entry.1 >= self.per_hour {
+        if spent.len() >= self.per_window as usize {
             return false;
         }
-        entry.1 += 1;
+        spent.push_back(now);
         true
+    }
+
+    /// Gives back the request `account` took at `at`: it was refused further
+    /// on before anybody was contacted, so it is not one to count.
+    ///
+    /// The one taken at `at`, not the last one taken: of two requests of one
+    /// account that overlap, the older may be the one refused, and taking
+    /// the newer away would leave the request that did go out counted from
+    /// the older's moment, and the window open again too soon. One whose
+    /// window is over has left already, and nothing is taken away for it.
+    pub(super) fn give_back(&self, account: Uuid, at: i64) {
+        if let Some(mut spent) = self.spent.get_mut(&account) {
+            if let Some(index) = spent.iter().position(|taken| *taken == at) {
+                spent.remove(index);
+            }
+        }
     }
 }
 

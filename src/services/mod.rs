@@ -372,8 +372,10 @@ pub use musicbrainz::{
     MusicBrainzArtist, ReviewError,
 };
 pub use podcasts::{
-    EpisodeBookmark, PodcastChannelItem, PodcastEpisodeItem, PodcastFailure, PodcastOverview,
-    MAX_EPISODES_LISTED, NEWEST_EPISODES_DEFAULT,
+    DirectoryFailure, DirectoryFull, DirectoryRate, DirectoryShowItem, DirectoryShowList,
+    EpisodeBookmark, PodcastChannelItem, PodcastDirectoryStatus, PodcastEpisodeItem,
+    PodcastFailure, PodcastOverview, DIRECTORY_ROUTE_BUDGET, MAX_EPISODES_LISTED,
+    NEWEST_EPISODES_DEFAULT,
 };
 pub use quality::{
     AnalysisState, QualityAnalysis, QualitySummary, QualityTrack, QualityVerdict,
@@ -496,7 +498,7 @@ impl DomainServices {
                 crate::remote::musicbrainz::MusicBrainz::disabled(),
             )),
             enrichment_engine: musicbrainz::EnrichmentRuntime::new(&config.musicbrainz),
-            podcasts: podcasts::PodcastRuntime::new(config.podcasts.clone()),
+            podcasts: podcasts::PodcastRuntime::new(config.podcasts.clone(), config.remote_artwork),
             remote_artwork: config.remote_artwork,
             station_images: remote_artwork::FetchBudget::default(),
             directory_asks: remote_artwork::FetchBudget::per_hour(radio::DIRECTORY_ASKS_PER_HOUR),

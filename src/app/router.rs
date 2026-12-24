@@ -142,6 +142,14 @@ pub fn app(config: &Config, state: AppState) -> Router {
             config.request_timeout,
             config.radio_directory.ask_budget(),
         ))
+        // So does the podcast directory, whose subscription waits for a slot,
+        // a lookup and a feed (RFC-034 decision 2).
+        .merge(api::podcast_directory_router(
+            state.clone(),
+            config.request_timeout,
+            crate::services::DIRECTORY_ROUTE_BUDGET,
+            config.podcasts.feed_timeout,
+        ))
         // Anything no API route claimed is served by the embedded web client:
         // a built asset, or the shell for a client-side route. This is what
         // the layer is mostly for — the built client leaves raw at roughly

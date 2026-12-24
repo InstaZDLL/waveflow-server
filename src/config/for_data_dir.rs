@@ -147,6 +147,7 @@ impl Config {
                 quota_bytes: 4 * 1024 * 1024,
                 feed_timeout: Duration::from_secs(10),
                 download_timeout: Duration::from_secs(30),
+                directory_country: "us".to_owned(),
                 dir: podcast_dir_for_tests,
                 addresses: crate::remote::portrait::AddressPolicy::AllowLoopback,
             },

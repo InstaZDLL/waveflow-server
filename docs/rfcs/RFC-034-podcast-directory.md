@@ -1,10 +1,11 @@
 # RFC-034 — A podcast directory: finding a show without its feed
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The pull requests are listed here as they
-  land, in [the order of the work](#the-order-of-the-work). The *Status* field
-  above never flips in this project; this line is the one that says what is
-  running.
+- **Implemented by**: [#573](https://github.com/InstaZDLL/waveflow-server/pull/573)
+  (the core pin) and
+  [#574](https://github.com/InstaZDLL/waveflow-server/pull/574) (the server: decisions 1 to 9 and 11). The web
+  client of decision 10 is not written yet. The *Status* field above never
+  flips in this project; this line is the one that says what is running.
 - **Date**: 2026-12-23
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-002](RFC-002-waveflow-server-v2.md),
@@ -149,6 +150,21 @@ any other bad setting does.
   feed address and the address of its picture, for at most 2,000 shows, the
   least recently listed leaving first. A list still on screen after its search
   left the memory keeps its pictures, and subscribing from it costs no lookup.
+  Each is remembered as of the moment the directory said it: a chart kept six
+  hours and read again does not put back the feed a show had before a later
+  answer named another. A show that left the 2,000 took that date with it,
+  so an answer older than a feed that left gives such a show no feed, and
+  subscribing to it asks the directory. A picture has no directory to be
+  asked again: an answer older than a picture that left still names the
+  show's, which is fetched when none is held and replaces none that is.
+  A listing says a show is followed by its directory id or by the feed
+  remembered now, and by nothing else when none is. A subscription whose feed
+  the directory replaced while it was fetched stores nothing, writes the
+  show's id onto no channel that follows the feed it left, and answers `409`,
+  so that asking again follows the feed the show has. Asking again is one
+  more of the account's twenty an hour, and is refused as any other past
+  them. The feed is judged as the write begins: one the directory names
+  after that is as one named after the subscription, which no channel learns.
 - **Whether a show is followed is never kept.** `channel_id` is read from the
   database for each answer, so a listing from memory does not go on saying
   *Subscribe* for a show somebody followed since.
@@ -291,12 +307,21 @@ server has just listed and for no other.
   the remote artwork fetcher's bounds, and a body that is an image. It follows
   `WAVEFLOW_REMOTE_ARTWORK`: off, a show has no picture.
 - **One family of hosts**: a name under `mzstatic.com`, the directory's image
-  host, with redirects refused. The core keeps any https address a listing
+  host. A redirect is followed only to another name under it, each hop put
+  through the same rules before it is contacted, as the fetcher every image
+  from another host goes through already does. The core keeps any https address a listing
   names and only resizes that host's; the server fetches that host's and no
   other, so a listing cannot name a third party for the server to call. A show
   whose picture is elsewhere has none until it is subscribed.
 - **Kept in memory**, at most 1 MiB a picture and 32 MiB together, the least
   recently shown leaving first, and served with a private cache lifetime so a browser asks once.
+  A picture that could not be fetched is kept as its absence for a minute;
+  pictures and absences together number at most 2,000, and an absence whose
+  minute is over leaves when another picture is kept. A picture is kept with
+  the address it came from: once a later listing names another for the show,
+  it is fetched again, the next time the server is asked for it. A browser
+  that holds the earlier one keeps it for its private lifetime, a day, since
+  the route is named by the show and carries no validator.
   Never written to the artwork store: a show nobody subscribed to leaves
   nothing behind.
 - **Four at a time**, on a budget apart from decision 5's, since the image
@@ -352,11 +377,29 @@ The Podcasts page gains a **Discover** tab beside the channels:
 
 ## What is still open
 
-- **The terms of the iTunes directory** for a server that queries it on behalf
-  of several people have not been read against this use: the requests
-  themselves, and what showing its pictures asks in return. The desktop makes
-  the same requests for one person. To be read before the server's pull
-  request, not after.
+- **The terms of the iTunes directory**, read on 2026-12-23 before the
+  server's pull request, on Apple's Search API page
+  (`performance-partners.apple.com/search-api`), its archived developer
+  documentation and its page for podcast creators. What they say:
+  - the Search API is limited to "approximately 20 calls per minute (subject
+    to change)", and large sites are asked to cache: decision 5's fifteen and
+    its memory are inside both;
+  - Apple tells creators that "developers of third-party podcasting services
+    can add support for the Apple Podcasts catalog using the iTunes Search
+    API", which is this use;
+  - "promotional content", artwork included, may be used "only to promote
+    store content", beside a badge linking to the store. The clause is written
+    for music, video and apps; whether a podcast's cover in a podcast client is
+    such content is **not said**, and no page read speaks of a server relaying
+    or keeping a picture. An operator who would rather not show them turns
+    `WAVEFLOW_REMOTE_ARTWORK` off, and the directory then lists shows without
+    pictures;
+  - nothing read speaks of a server asking on behalf of several people, nor
+    documents the chart feed (`/{country}/rss/toppodcasts`), which the desktop
+    reads too and Apple may withdraw without notice.
+
+  None of it forbids what is built here; the picture clause is the one an
+  operator may read differently.
 - **Listening after subscribing.** Decision 6 leaves an account that is not a
   manager with a show it cannot play until a manager downloads. Whether such
   an account may download, and under which quota, is not decided here: it is

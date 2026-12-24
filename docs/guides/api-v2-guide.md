@@ -1346,6 +1346,75 @@ that, a search or an add that would ask answers `429`
 (`radio_directory_budget_spent`), while what the server already holds is still
 answered.
 
+### The podcast directory
+
+With `WAVEFLOW_PODCASTS` on, a show can be found in the iTunes podcast
+directory rather than by a pasted feed
+([RFC-034](../rfcs/RFC-034-podcast-directory.md)). **The server asks the
+directory, never the client**, and these routes are every enabled account's:
+the reads take a reading credential, the subscription a writing one, and none
+asks for an administrator.
+
+- `GET /api/v2/podcasts/directory` answers
+  `{"available": true, "country": "us", "genres": [1301, ...]}` and asks the
+  directory nothing. It answers while podcasts are off too, with
+  `available: false`; every other route here then answers `404`.
+- `GET /api/v2/podcasts/directory/search?term=` answers `{"shows": [...]}`, up
+  to 200. `term` is one line of at most 100 characters; nothing to search for
+  is a `422`.
+- `GET /api/v2/podcasts/directory/chart` answers the chart of the instance's
+  country, and `?genre=` narrows it to one of the status route's genres; any
+  other value, a number or not, is a `422`. The country is the instance's and no parameter names
+  another.
+- `GET /api/v2/podcasts/directory/shows/{id}/artwork` answers the show's
+  picture, fetched by the server and kept in memory. `404` for a show the
+  server did not list, one whose picture is not on the directory's image host,
+  and while `WAVEFLOW_REMOTE_ARTWORK` is off.
+- `POST /api/v2/podcasts/directory/shows/{id}/subscription` subscribes, for
+  everybody on the server, and takes no body. `201` with the new channel, or
+  **`200` with the channel that already follows the show**: a show already
+  followed is never an error, whatever is full.
+
+A show carries `id`, `title`, `author`, `genre_id`, `episode_count`,
+`explicit`, `has_artwork` and `channel_id`, the channel when the instance
+already follows it. **Never its feed address**: the server holds it, and a show
+is subscribed by its `id`. `episode_count` and `explicit` are `null` when the
+directory did not say, which is a chart whose lookup failed; they are not
+`0` and `false`.
+
+What a route refuses with says whether waiting helps:
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| `429` | `podcast_directory_busy` | The instance's fifteen requests a minute are spent |
+| `429` | `podcast_directory_budget_spent` | The account's six questions a minute are spent |
+| `429` | `podcast_subscriptions_spent` | The account's twenty subscriptions an hour are spent |
+| `429` | `podcast_subscriptions_hour_spent` | Accounts that are not administrators added sixty channels this hour |
+| `429` | `podcast_subscription_busy`, `podcast_directory_pictures_busy` | Too many feeds, or pictures, are being fetched at once |
+| `409` | `podcast_list_full` | The instance follows 500 channels |
+| `409` | `podcast_accounts_share_full` | Accounts that are not administrators hold their 250 |
+| `409` | `podcast_account_full` | This account holds its 50 |
+| `409` | `conflict` | The directory said the show has another feed while this one was fetched, and nothing was stored; asking again subscribes to the feed it has, as one more of the account's subscriptions this hour: past the twentieth it answers `429 podcast_subscriptions_spent` |
+| `422` | `feed_rejected` | The show's feed could not be fetched or read; `reason` says why, as for a pasted feed |
+| `502` | `podcast_directory_unreached` | The directory did not answer, or answered something unreadable |
+
+Every `429` carries `Retry-After`. A `409` carries none: a full list has room
+only once an administrator removes a channel, and a `conflict` may be asked
+again at once. The bounds on subscribing apply to an account
+that is not an administrator: an administrator's subscription is held to the
+500 alone, and waits for no feed slot. The bounds on asking apply to every
+account, administrators included: the instance's fifteen requests, the
+account's six questions, the pictures fetched at once. What the server
+already holds is answered without counting: the same search within ten
+minutes, the same chart within six hours. A chart whose lookup failed is the
+exception: it is kept as long, but reading it again a minute later tries the
+lookup again, which is a question like any other. A question refused for want
+of a slot (`podcast_directory_busy`) is not counted against the account.
+**Subscribing downloads no
+episode**, and downloading stays an administrator's, so a client should say
+that a show an account just followed plays once an administrator has had its
+episodes downloaded.
+
 ## External scrobbling
 
 A listen recorded by `POST /api/v2/scrobbles` can also be forwarded to

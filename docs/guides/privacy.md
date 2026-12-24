@@ -43,8 +43,9 @@ All outbound clients are built by one function, `src/remote/outbound/mod.rs`:
   verdict, never with its URL or its body.
 
 The server never turns a request it receives into a request of its own, with
-six exceptions: an administrator subscribing to a podcast, or asking for an
-episode, which an operator switches on; an account setting a radio
+seven exceptions: an administrator subscribing to a podcast, or asking for an
+episode, which an operator switches on; an account browsing the podcast
+directory or subscribing from it, which the same switch turns on; an account setting a radio
 station's image, which an operator can switch off; a member browsing the radio
 directory, which an operator switches on; a member looking a record up, or a
 library's owner or manager approving a worker's job, which ask MusicBrainz
@@ -52,7 +53,7 @@ and which an operator switches on; an owner or a manager enrolling a library
 for comparison with MusicBrainz, or asking for a pass over it, which an
 operator switches on; and a sign-in through an
 identity provider, which an operator switches on, and which asks that
-provider to vouch for the person signing in — all six below (the last under
+provider to vouch for the person signing in — all seven below (the last under
 [Signing in through an identity provider](#signing-in-through-an-identity-provider-oidc)). Radio
 station stream URLs are stored and handed to clients, never fetched; remote entries in
 an imported playlist are dropped; FFmpeg and ffprobe are only ever given local
@@ -393,6 +394,41 @@ feed carries its subscriber's token in its path or its query — and every other
 account is shown at most its scheme and host. Enclosure addresses are shown to
 nobody. No feed or enclosure address, and no part of a response, is written to
 the log.
+
+## The podcast directory
+
+**On while podcasts are, and only then**
+([RFC-034](../rfcs/RFC-034-podcast-directory.md)): it has no switch of its own.
+Turning `WAVEFLOW_PODCASTS` on is also accepting the two hosts below.
+
+**Which hosts.** `itunes.apple.com`, the iTunes podcast directory, over https,
+for a search, a chart and a lookup; and, for a show's picture, a name under
+`mzstatic.com`, the directory's image host, and no other — a picture the
+directory names anywhere else is not fetched. A redirect from the directory is
+a failure, not a place to follow; a redirect from the image host is followed
+only to another name under `mzstatic.com`.
+
+**When.** When an account opens the Discover tab, searches, or subscribes to a
+show the server holds no feed for. **Every enabled account may**, not
+administrators alone. The server asks, never the browser, and at most fifteen
+times a minute whoever asks; an account at most six times a minute. A chart is
+kept six hours and a search ten minutes, so the same question is not asked
+twice.
+
+**What.** A plain `GET` with the server's User-Agent: the term searched, the
+country `WAVEFLOW_PODCAST_DIRECTORY_COUNTRY` names, and the ids of the shows
+looked up, the one being subscribed to among them. Never an account, never a
+library, never what is listened to. The image host is sent the address of the
+pictures asked for.
+
+**Kept.** In memory only: the answers, the feed and picture address of the
+shows that were listed (2,000 at most), and their pictures (32 MiB at most). A
+restart forgets all of it, and nothing of a search is written to the database.
+A show that is subscribed becomes a channel like any other, with the id the
+directory gives it. **The server's log holds no search**: its traces record a
+request's path, and the term travels in the query string. A reverse proxy in
+front of the server logs what it is set to log; one that keeps query strings
+keeps the terms searched.
 
 ## Podcast covers and station images
 
