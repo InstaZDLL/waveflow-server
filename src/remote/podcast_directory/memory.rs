@@ -225,7 +225,7 @@ impl Pictures {
     /// `None` when nothing is held for `id`; `Some(None)` when its absence is.
     ///
     /// `named` is the address the show's picture has now, when the show is
-    /// still remembered: what was fetched from another address is the cover
+    /// still remembered and this record is sure of it: what was fetched from another address is the cover
     /// the show had, and is dropped rather than served.
     pub(super) fn get(
         &mut self,

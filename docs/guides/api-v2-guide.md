@@ -1394,13 +1394,13 @@ What a route refuses with says whether waiting helps:
 | `409` | `podcast_list_full` | The instance follows 500 channels |
 | `409` | `podcast_accounts_share_full` | Accounts that are not administrators hold their 250 |
 | `409` | `podcast_account_full` | This account holds its 50 |
-| `409` | `conflict` | The directory said the show has another feed while this one was fetched, and nothing was stored; asking again subscribes to the feed it has |
+| `409` | `conflict` | The directory said the show has another feed while this one was fetched, and nothing was stored; asking again subscribes to the feed it has, as one more of the account's subscriptions this hour |
 | `422` | `feed_rejected` | The show's feed could not be fetched or read; `reason` says why, as for a pasted feed |
 | `502` | `podcast_directory_unreached` | The directory did not answer, or answered something unreadable |
 
 Every `429` carries `Retry-After`. A `409` carries none: a full list has room
-only once an administrator removes a channel, and a `conflict` is asked again
-at once. The bounds on subscribing apply to an account
+only once an administrator removes a channel, and a `conflict` may be asked
+again at once. The bounds on subscribing apply to an account
 that is not an administrator: an administrator's subscription is held to the
 500 alone, and waits for no feed slot. The bounds on asking apply to every
 account, administrators included: the instance's fifteen requests, the

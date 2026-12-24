@@ -494,17 +494,6 @@ impl DomainServices {
         let now = now_ms();
         {
             let _writer = self.db.writer_guard().await;
-            // While the feed was fetched the directory may have said the
-            // show has another: this one is then the feed it left, and
-            // storing it would follow that for the whole instance. Asking
-            // again subscribes to the one it has.
-            let moved = directory
-                .remembered_feed(show_id)
-                .and_then(|feed| self.stored_feed(&feed))
-                .is_some_and(|feed| feed != url);
-            if moved {
-                return Err(ServiceError::Conflict.into());
-            }
             let mut tx = self.db.begin_write(&_writer).await?;
             // The account is read again, where it is written for: the feed
             // took its time, and one disabled meanwhile adds nothing, as one
@@ -543,6 +532,18 @@ impl DomainServices {
                 tx.commit().await?;
                 let channel = parse_uuid(existing)?;
                 return Ok((self.podcast_channel(user_id, channel).await?, false));
+            }
+            // While the feed was fetched the directory may have said the
+            // show has another: this one is then the feed it left, and
+            // storing it would follow that for the whole instance. Asking
+            // again subscribes to the one it has.
+            let moved = directory
+                .remembered_feed(show_id)
+                .and_then(|feed| self.stored_feed(&feed))
+                .is_some_and(|feed| feed != url);
+            if moved {
+                tx.rollback().await?;
+                return Err(ServiceError::Conflict.into());
             }
             if let Err(refusal) = directory_room(&mut tx, user_id, manager, now).await {
                 tx.rollback().await?;

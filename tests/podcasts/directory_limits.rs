@@ -339,6 +339,7 @@ async fn a_feed_its_show_left_while_it_was_fetched_is_not_stored() {
         suite.directory.release_feeds();
     });
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "conflict");
     let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM podcast_channel")
         .fetch_one(suite.state.db.pool())
         .await
