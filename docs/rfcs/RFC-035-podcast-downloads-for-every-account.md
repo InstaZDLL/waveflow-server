@@ -100,7 +100,13 @@ follow, and each has a test:
   attempt that cleans up cannot remove the file a new one is writing;
 - an old attempt that finishes after a new one stored its file does not
   unlink that file: the final name is the episode's, so it removes its own
-  staging file and nothing else.
+  staging file and nothing else;
+- **the staging file takes its final name only for the attempt the episode
+  still names.** Today the file is renamed and the database written after;
+  here the `download_id` is read under the writer gate first, the rename and
+  the write that marks the episode `completed` are made under that same
+  gate, and a write that fails takes the file away again. An attempt that
+  lost its episode never puts a file under the episode's name.
 
 Every episode stored today was asked for by a manager, and the migration says
 so. A manager who asks again for an episode in `error` takes it over: the
@@ -308,8 +314,9 @@ at a time**, and what changes is who is next.
   managers in a row while a listener waited, the next turn is the
   listeners'. A manager queueing a whole show slows listeners to one turn in
   three and never stops them.
-- **A download already running is never interrupted.** A manager waits for at
-  most the one that runs.
+- **A download already running is never interrupted.** A manager waits for
+  the one that runs, and for one of a listener's as well when the turn after
+  it is the listeners'.
 - The lines are in memory, as the single permit is today; at boot every
   `downloading` episode goes back to `new` (decision 2) and the lines start
   empty.
