@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
@@ -97,6 +97,7 @@ export function PodcastsPage({
   // A listing says which of its shows are followed, and is held for a
   // while: a channel removed is one it must not go on offering to open.
   const reloadListings = useReload(PODCAST_DIRECTORY_LISTINGS);
+  const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -113,6 +114,8 @@ export function PodcastsPage({
       setUrl("");
       choose(created.id);
       reload();
+      // The feed may be one of a show a listing held offers to subscribe to.
+      reloadListings();
     } catch (failure) {
       setMessage(
         failure instanceof ApiError && failure.status === 409
@@ -169,6 +172,17 @@ export function PodcastsPage({
   const discovering = discoverable && view === "discover";
   const discover = () =>
     void navigate({ to: "/podcasts", search: { view: "discover" } });
+  // A listing can name a channel this page has not read: one another account
+  // subscribed to since. The channels are read again before it is opened, or
+  // the panel would show another show's episodes, or none.
+  const openFollowed = async (id: string) => {
+    if (!overview.channels.some((entry) => entry.id === id)) {
+      await queryClient.invalidateQueries({
+        queryKey: podcastsQuery().queryKey,
+      });
+    }
+    choose(id);
+  };
   const named = overview.channels.find((entry) => entry.id === channel);
   const open = named ?? (wide ? overview.channels[0] : undefined);
   const selected = open?.id ?? null;
@@ -238,7 +252,7 @@ export function PodcastsPage({
         <PodcastDirectory
           status={directory}
           canManage={overview.can_manage}
-          onOpen={(id) => choose(id)}
+          onOpen={(id) => void openFollowed(id)}
         />
       ) : overview.channels.length ? (
         <div className="podcast-workspace">

@@ -9,9 +9,34 @@ import {
 } from "./client";
 import { podcastShowOfArtworkId } from "./podcast-directory";
 
+/**
+ * How long a directory show's picture is held: the private lifetime the
+ * server gives the route. A content hash names its bytes for ever; a show
+ * names whichever picture it has now, and a tab left open for days would
+ * otherwise keep the one it had.
+ */
+const SHOW_PICTURE_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
+/** When each directory show's picture was asked for, by its artwork id. */
+const showPicturesAsked = new Map<string, number>();
+
+/** Drops a directory show's picture once its lifetime is over. */
+function expire(id: string): void {
+  const asked = showPicturesAsked.get(id);
+  if (asked === undefined || Date.now() - asked < SHOW_PICTURE_LIFETIME_MS) {
+    return;
+  }
+  showPicturesAsked.delete(id);
+  // Not revoked: a row still on screen is drawing it.
+  artworkUrls.delete(id);
+  settledArtworkUrls.delete(id);
+}
+
 /** What is already held for this artwork, or `null` if nothing is yet. */
 export function cachedArtworkUrl(id: string | null): string | null {
-  return id ? (settledArtworkUrls.get(id) ?? null) : null;
+  if (!id) return null;
+  expire(id);
+  return settledArtworkUrls.get(id) ?? null;
 }
 
 async function loadArtworkUrl(
@@ -55,8 +80,11 @@ async function loadArtworkUrl(
 /** Resolve authenticated artwork to a browser-safe object URL for <img>. */
 export function artworkUrl(id: string | null): Promise<string | null> {
   if (!id) return Promise.resolve(null);
+  expire(id);
   const cached = artworkUrls.get(id);
   if (cached) return cached;
+  if (podcastShowOfArtworkId(id) !== null)
+    showPicturesAsked.set(id, Date.now());
   const pending: Promise<string | null> = loadArtworkUrl(id).then(
     (url) => {
       // Only while this is still the request being waited on. A session change

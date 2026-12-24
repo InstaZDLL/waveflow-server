@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 
 import { session } from "./catalogue";
-import { silentWav } from "./media";
+import { PIXEL, silentWav } from "./media";
 
 /**
  * Smart playlists and podcasts (RFC-025), against a mock that keeps what it is
@@ -353,6 +353,14 @@ async function mockApi(page: Page) {
           ),
         },
       });
+      return;
+    }
+    const pictured = path.match(
+      /^\/api\/v2\/podcasts\/directory\/shows\/(\d+)\/artwork$/,
+    );
+    if (pictured) {
+      state.directoryAsks.push(`artwork ${pictured[1]}`);
+      await route.fulfill({ contentType: "image/png", body: PIXEL });
       return;
     }
     const followed = path.match(

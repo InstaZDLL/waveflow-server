@@ -80,6 +80,72 @@ test("an account that manages nothing subscribes from the directory, for everybo
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
 });
 
+test("a show's picture comes through the server, and only for a show that has one", async ({
+  page,
+}) => {
+  state.directoryShows = [
+    directoryShow(101, "Night Shift", { has_artwork: true }),
+    directoryShow(102, "Morning Code"),
+  ];
+  await page.goto("/podcasts?view=discover");
+  const shows = page.getByRole("list", { name: "Shows in the directory" });
+  await expect(
+    shows
+      .getByRole("listitem")
+      .filter({ hasText: "Night Shift" })
+      .locator("img"),
+  ).toBeVisible();
+  await expect(
+    shows
+      .getByRole("listitem")
+      .filter({ hasText: "Morning Code" })
+      .locator("img"),
+  ).toHaveCount(0);
+  expect(state.directoryAsks).toEqual(["chart", "artwork 101"]);
+});
+
+test("opens a show another account followed since the page was read", async ({
+  page,
+}) => {
+  state.directoryShows = [
+    directoryShow(101, "Night Shift", { channel_id: "channel-elsewhere" }),
+  ];
+  state.channels = [
+    {
+      id: "channel-first",
+      title: "An Earlier Show",
+      artwork_hash: null,
+      status: "completed",
+      error: null,
+      episode_count: 0,
+      episodes: [],
+    },
+  ];
+  await page.goto("/podcasts?view=discover");
+  const open = page.getByRole("button", { name: "Open Night Shift" });
+  await expect(open).toBeVisible();
+  // Followed elsewhere, after this page read the channels.
+  state.channels = [
+    ...state.channels,
+    {
+      id: "channel-elsewhere",
+      title: "Night Shift",
+      description: null,
+      artwork_hash: null,
+      status: "completed",
+      error: null,
+      episode_count: 0,
+      episodes: [],
+    },
+  ];
+  await open.click();
+  await expect(
+    page.locator(".podcast-episodes").getByRole("heading", {
+      name: "Night Shift",
+    }),
+  ).toBeVisible();
+});
+
 test("a manager is not told to wait for an administrator", async ({ page }) => {
   await page.goto("/podcasts?view=discover");
   const subscribe = page.getByRole("button", {
