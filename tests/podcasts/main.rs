@@ -263,6 +263,20 @@ async fn serve(State(host): State<Host>, request: Request<Body>) -> Response {
             }
             ([(header::CONTENT_TYPE, "audio/mpeg")], audio()).into_response()
         }
+        // An episode that never says how long it is: a bound has to be met
+        // on the bytes as they arrive.
+        "/streamed-audio.mp3" => {
+            let bytes = audio();
+            let chunks: Vec<_> = bytes
+                .chunks(8 * 1024)
+                .map(|chunk| Ok::<_, std::io::Error>(chunk.to_vec()))
+                .collect();
+            (
+                [(header::CONTENT_TYPE, "audio/mpeg")],
+                Body::from_stream(futures_util::stream::iter(chunks)),
+            )
+                .into_response()
+        }
         "/page.html" => (
             [(header::CONTENT_TYPE, "audio/mpeg")],
             "<html><body>not an episode</body></html>",

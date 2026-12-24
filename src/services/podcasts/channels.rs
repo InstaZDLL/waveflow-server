@@ -360,21 +360,25 @@ impl DomainServices {
     /// an unlink that failed — does not outlive a restart, and neither does
     /// the share it would otherwise hold for nobody.
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
-        {
-            let _writer = self.db.writer_guard().await;
-            let mut connection = self.db.pool().acquire().await?;
-            sqlx::query(
-                "UPDATE podcast_episode SET status='new', requested_by=NULL, \
-                   requested_as=NULL, download_id=NULL, updated_at=? \
-                 WHERE status='downloading'",
-            )
-            .bind(now_ms())
-            .execute(&mut *connection)
-            .await?;
-        }
+        let _writer = self.db.writer_guard().await;
+        // One write transaction around the reset, the list of stored files
+        // and the sweep. Every command line goes through here, some of them
+        // beside a running server, and the writer gate is one process's: it
+        // is the database's own write lock that keeps the sweep from seeing
+        // a file a download just named and has not yet recorded, since the
+        // rename and that record are made inside one write too.
+        let mut tx = self.db.begin_write(&_writer).await?;
+        sqlx::query(
+            "UPDATE podcast_episode SET status='new', requested_by=NULL, \
+               requested_as=NULL, download_id=NULL, updated_at=? \
+             WHERE status='downloading'",
+        )
+        .bind(now_ms())
+        .execute(&mut *tx)
+        .await?;
         let named: std::collections::HashSet<String> =
             sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE status='completed'")
-                .fetch_all(self.db.pool())
+                .fetch_all(&mut *tx)
                 .await?
                 .into_iter()
                 .collect();
@@ -395,6 +399,7 @@ impl DomainServices {
                 }
             }
         }
+        tx.commit().await?;
         Ok(())
     }
 

@@ -39,6 +39,12 @@ const LISTENERS_WAITING: i64 = 10;
 /// waits.
 const MANAGER_TURNS: u32 = 2;
 
+/// How often a running download asks whether its episode still names it. A
+/// copy given back, or an episode or a channel deleted, while the bytes
+/// arrive stops the download within this long: it would otherwise hold the
+/// one turn, for up to the download timeout, for bytes nobody will keep.
+const ATTEMPT_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// What this account may have downloaded, in `GET /api/v2/podcasts`.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct PodcastDownloads {
@@ -317,6 +323,17 @@ impl DomainServices {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), DownloadFailure> {
+        // In a task of its own: a request dropped while the write commits —
+        // a client gone, the route's timeout — would otherwise leave the
+        // episode `downloading` with no download started for it, answering
+        // `202` to everybody after and holding a place in the counts.
+        let this = self.clone();
+        tokio::spawn(async move { this.queue_download(user_id, id).await })
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn queue_download(&self, user_id: Uuid, id: Uuid) -> Result<(), DownloadFailure> {
         let viewer = self.episode_viewer(user_id).await?;
         if !viewer.manager && !viewer.listener {
             return Err(ServiceError::Forbidden.into());
@@ -435,6 +452,34 @@ impl DomainServices {
         };
         if let Err(error) = recorded {
             tracing::error!(error = %error, "a podcast download could not be recorded");
+            // Left `downloading`, the episode would answer `202` to every
+            // request and hold a place in its account's count with nothing
+            // running for it. Once more, as a failure; a database that
+            // refuses this too leaves the row for the next boot to reset.
+            if let Err(error) = self.record_download_error(id, attempt, "unavailable").await {
+                tracing::error!(error = %error, "a failed podcast download could not be recorded");
+            }
+        }
+    }
+
+    /// Returns once the episode no longer names `attempt`: given back,
+    /// deleted, or its channel removed. Never returns otherwise.
+    async fn attempt_lost(&self, id: Uuid, attempt: Uuid) {
+        loop {
+            tokio::time::sleep(ATTEMPT_CHECK).await;
+            let current: Result<Option<i64>, sqlx::Error> = sqlx::query_scalar(
+                "SELECT 1 FROM podcast_episode \
+                 WHERE id=? AND status='downloading' AND download_id=?",
+            )
+            .bind(id.to_string())
+            .bind(attempt.to_string())
+            .fetch_optional(self.db.pool())
+            .await;
+            // A read that fails says nothing either way: the download goes
+            // on, and the write that ends it decides.
+            if matches!(current, Ok(None)) {
+                return;
+            }
         }
     }
 
@@ -515,12 +560,16 @@ impl DomainServices {
         }
         let staging = settings.dir.join(format!("{}.part", attempt.simple()));
         let policy = self.podcast_policy(settings.download_timeout);
-        let written = tokio::time::timeout(
-            settings.download_timeout,
-            write_bounded(&url, policy, &staging, ceiling, over),
-        )
-        .await
-        .unwrap_or_else(|_| Err("unreached".to_owned()));
+        let written = tokio::select! {
+            written = tokio::time::timeout(
+                settings.download_timeout,
+                write_bounded(&url, policy, &staging, ceiling, over),
+            ) => written.unwrap_or_else(|_| Err("unreached".to_owned())),
+            () = self.attempt_lost(id, attempt) => {
+                let _ = tokio::fs::remove_file(&staging).await;
+                return Fetched::Abandoned;
+            }
+        };
         let (size, hash, head) = match written {
             Ok(written) => written,
             Err(code) => {

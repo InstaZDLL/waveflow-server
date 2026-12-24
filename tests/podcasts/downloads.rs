@@ -451,6 +451,23 @@ async fn a_download_a_share_stops_fails_as_such_and_keeps_nothing() {
     )
     .await;
     let channel = followed(&suite, &suite.listener).await;
+    // One that declares no length first: the share is met while reading, and
+    // what was written goes.
+    let streamed = seed_episode(
+        &suite,
+        channel["id"].as_str().unwrap(),
+        "new",
+        None,
+        None,
+        "/streamed-audio.mp3",
+    )
+    .await;
+    ask(&suite, &suite.listener, streamed).await;
+    let ended = settled(&suite.state, suite.listener_id, streamed).await;
+    assert_eq!(ended["error"], "share_exceeded", "{ended}");
+    assert_eq!(suite.feeds.count("/streamed-audio.mp3"), 1);
+    assert_eq!(files(&suite), 0);
+
     let id = uuid_of(episode(&channel, "Through a redirect"));
     let (status, _) = ask(&suite, &suite.listener, id).await;
     assert_eq!(status, StatusCode::ACCEPTED);

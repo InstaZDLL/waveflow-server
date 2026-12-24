@@ -94,9 +94,10 @@ async fn an_attempt_that_lost_its_episode_records_nothing_under_the_next_one() {
     assert_eq!(overview["downloads"]["used_bytes"], 0);
 }
 
-/// Decisions 2 and 5: a copy given back while its download runs, and asked
-/// for by nobody since, leaves the episode `new` and the folder empty when
-/// the download ends.
+/// Decisions 2 and 5: a copy given back while its download runs stops the
+/// download. The host here never answers within the test: the one turn is
+/// free again all the same, for the next episode, and the episode given back
+/// is `new` with nothing on disk.
 #[tokio::test]
 async fn a_download_given_back_while_it_runs_stores_nothing() {
     let suite = suite(|_| {}, Limits::default()).await;
@@ -113,10 +114,9 @@ async fn a_download_given_back_while_it_runs_stores_nothing() {
         give_back(&suite, &suite.listener, id).await,
         StatusCode::NO_CONTENT
     );
-    suite.feeds.gate_open.store(true, Ordering::SeqCst);
 
-    // The line is free again once the abandoned download has ended: a
-    // second episode, asked for after, is then downloaded.
+    // The gate stays shut. Without the download being stopped, this one
+    // would wait behind it for as long as the host holds its answer.
     let next = uuid_of(episode(&channel, "A page, not audio"));
     ask(&suite, &suite.listener, next).await;
     settled(&suite.state, suite.listener_id, next).await;
