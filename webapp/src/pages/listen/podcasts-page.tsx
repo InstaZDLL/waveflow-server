@@ -203,6 +203,13 @@ export function PodcastsPage({
       const generation = sessionGeneration;
       const from = where.current;
       try {
+        // A read already on its way began before this was asked, and may
+        // not know of the channel: it is given up, so that the one judged
+        // is one made for this.
+        await queryClient.cancelQueries({
+          queryKey: podcastsQuery().queryKey,
+          exact: true,
+        });
         const read = await queryClient.fetchQuery({
           ...podcastsQuery(),
           staleTime: 0,

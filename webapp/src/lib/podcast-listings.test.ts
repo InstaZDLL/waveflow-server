@@ -1,7 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
-import type { PodcastDirectoryListing, PodcastDirectoryShow } from "../api";
+import {
+  type PodcastDirectoryListing,
+  type PodcastDirectoryShow,
+  withoutRemovedChannels,
+} from "../api";
 import { PODCAST_DIRECTORY_LISTINGS } from "../api/queries";
 import { forgetChannel, markShowFollowed } from "./podcast-listings";
 
@@ -33,7 +37,7 @@ describe("the directory listings held", () => {
     const client = new QueryClient();
     client.setQueryData(chart, { shows: [show(1), show(2)] });
     client.setQueryData(search, { shows: [show(2)] });
-    await markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-2");
     expect(held(client, chart)).toEqual([null, "channel-2"]);
     expect(held(client, search)).toEqual(["channel-2"]);
     expect(client.getQueryState(chart)?.isInvalidated).toBe(false);
@@ -51,13 +55,13 @@ describe("the directory listings held", () => {
     expect(client.getQueryState(search)?.isInvalidated).toBe(true);
     // And another show is followed from a search read since.
     client.setQueryData(search, { shows: [show(2)] });
-    await markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-2");
     expect(held(client, chart)).toEqual([null, "channel-2"]);
     expect(client.getQueryState(chart)?.isInvalidated).toBe(true);
     expect(client.getQueryState(search)?.isInvalidated).toBe(false);
   });
 
-  it("give up a listing being read before the subscription, whose answer would undo it", async () => {
+  it("mark a show followed again in a listing read before the subscription, once it answers", async () => {
     const client = new QueryClient();
     client.setQueryData(chart, { shows: [show(2)] });
     let answer: (listing: PodcastDirectoryListing) => void = () => {};
@@ -71,7 +75,7 @@ describe("the directory listings held", () => {
         staleTime: 0,
       })
       .catch(() => null);
-    await markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-2");
     // The answer asked before the subscription arrives after it.
     answer({ shows: [show(2)] });
     await reading;
@@ -88,7 +92,7 @@ describe("the directory listings held", () => {
           answer = resolve;
         }),
     });
-    await markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-2");
     // Asked before the subscription, answered after it.
     answer({ shows: [show(1), show(2)] });
     await reading;
@@ -110,13 +114,29 @@ describe("the directory listings held", () => {
           answer = resolve;
         }),
     });
-    await markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-2");
     // Removed while the listing is still on its way.
     forgetChannel(client, "channel-2");
     answer({ shows: [show(2)] });
     await reading;
     await Promise.resolve();
     expect(held(client, search)).toEqual([null]);
+  });
+
+  it("read a listing that answers after a removal without the channel", async () => {
+    const client = new QueryClient();
+    client.setQueryData(chart, { shows: [show(1, "channel-gone")] });
+    forgetChannel(client, "channel-gone");
+    // Asked before the removal, answered after it, through the API's read.
+    const late = withoutRemovedChannels({
+      shows: [show(1, "channel-gone"), show(2, "channel-kept")],
+    });
+    expect(late.shows.map((entry) => entry.channel_id)).toEqual([
+      null,
+      "channel-kept",
+    ]);
+    const untouched = { shows: [show(2, "channel-kept")] };
+    expect(withoutRemovedChannels(untouched)).toBe(untouched);
   });
 
   it("let a listing read for the first time arrive", async () => {
@@ -129,7 +149,7 @@ describe("the directory listings held", () => {
           answer = resolve;
         }),
     });
-    await markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-2");
     answer({ shows: [show(2, "channel-2")] });
     await expect(reading).resolves.toEqual({ shows: [show(2, "channel-2")] });
     expect(client.getQueryState(search)?.status).toBe("success");

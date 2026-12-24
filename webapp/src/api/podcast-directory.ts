@@ -32,13 +32,48 @@ export type PodcastDirectoryShow = {
 
 export type PodcastDirectoryListing = { shows: PodcastDirectoryShow[] };
 
+/**
+ * The channels this client removed, or learned are gone. A channel's id is
+ * drawn once and never given again, so one named here stays gone.
+ *
+ * A listing asked before a removal can answer after it, still naming the
+ * channel: every listing is read through `withoutRemovedChannels`, so that
+ * none offers to open a channel this client knows is no longer there.
+ */
+const removedChannels = new Set<string>();
+
+export function noteChannelRemoved(id: string): void {
+  removedChannels.add(id);
+}
+
+export const channelWasRemoved = (id: string) => removedChannels.has(id);
+
+export function withoutRemovedChannels(
+  listing: PodcastDirectoryListing,
+): PodcastDirectoryListing {
+  if (
+    !listing.shows.some(
+      (show) => show.channel_id && channelWasRemoved(show.channel_id),
+    )
+  ) {
+    return listing;
+  }
+  return {
+    shows: listing.shows.map((show) =>
+      show.channel_id && channelWasRemoved(show.channel_id)
+        ? { ...show, channel_id: null }
+        : show,
+    ),
+  };
+}
+
 export const getPodcastDirectoryStatus = () =>
   call<PodcastDirectoryStatus>("/api/v2/podcasts/directory");
 
 export const searchPodcastDirectory = (term: string) =>
   call<PodcastDirectoryListing>(
     `/api/v2/podcasts/directory/search?term=${encodeURIComponent(term)}`,
-  );
+  ).then(withoutRemovedChannels);
 
 /** The country's chart, or the chart of one of the directory's genres. */
 export const getPodcastDirectoryChart = (genre: number | null) =>
@@ -46,7 +81,7 @@ export const getPodcastDirectoryChart = (genre: number | null) =>
     genre === null
       ? "/api/v2/podcasts/directory/chart"
       : `/api/v2/podcasts/directory/chart?genre=${genre}`,
-  );
+  ).then(withoutRemovedChannels);
 
 /**
  * Subscribes the server to a show, for every account. Answers the channel,

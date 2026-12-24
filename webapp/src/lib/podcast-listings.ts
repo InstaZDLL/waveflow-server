@@ -3,25 +3,19 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { PodcastDirectoryListing } from "../api";
+import {
+  channelWasRemoved,
+  noteChannelRemoved,
+  type PodcastDirectoryListing,
+} from "../api";
 import { PODCAST_DIRECTORY_LISTINGS } from "../api/queries";
 
 const LISTINGS = { queryKey: PODCAST_DIRECTORY_LISTINGS };
 
-/**
- * The channels each client was told are gone. A channel's id is drawn once
- * and never given again, so one named here stays gone: a listing that
- * arrives late is not marked with it.
- */
-const removed = new WeakMap<QueryClient, Set<string>>();
+type Show = PodcastDirectoryListing["shows"][number];
 
 /** Writes into every listing held, leaving as stale the ones that were. */
-function rewrite(
-  client: QueryClient,
-  change: (
-    show: PodcastDirectoryListing["shows"][number],
-  ) => PodcastDirectoryListing["shows"][number],
-): void {
+function rewrite(client: QueryClient, change: (show: Show) => Show): void {
   // A write makes a listing fresh again, and one a removal had marked to be
   // read again would then be held as it is for its whole while.
   const stale = new Set(
@@ -47,33 +41,24 @@ function rewrite(
  * come back to, without asking the directory again for questions the account
  * is counted for.
  *
- * A listing being read is given up first: its answer was asked before the
- * subscription, and would put *Subscribe* back over what is written here.
+ * A listing being read was asked before the subscription, and may answer
+ * without it. It is left to arrive — it may bring other news, and one read
+ * for the first time has nothing to go back to — and is marked then, unless
+ * the channel was removed meanwhile.
  */
-export async function markShowFollowed(
+export function markShowFollowed(
   client: QueryClient,
   showId: number,
   channelId: string,
-): Promise<void> {
-  // Only one that holds a listing already: given up, it goes back to what
-  // it held. One read for the first time would go back to nothing, and stay
-  // there with nobody to ask for it again.
-  await client.cancelQueries({
-    ...LISTINGS,
-    predicate: (query) => query.state.data !== undefined,
-  });
-  const followed = (show: PodcastDirectoryListing["shows"][number]) =>
+): void {
+  const followed = (show: Show) =>
     show.id === showId ? { ...show, channel_id: channelId } : show;
-  // A listing read for the first time was asked before the subscription
-  // too, and may answer without it: it is left to arrive, and marked then.
   const cache = client.getQueryCache();
   const arriving = new Set(
     cache
       .findAll({
         ...LISTINGS,
-        predicate: (query) =>
-          query.state.data === undefined &&
-          query.state.fetchStatus === "fetching",
+        predicate: (query) => query.state.fetchStatus === "fetching",
       })
       .map((query) => query.queryHash),
   );
@@ -85,14 +70,22 @@ export async function markShowFollowed(
         (event.type === "updated" &&
           (event.action.type === "success" || event.action.type === "error"));
       if (!settled) return;
+      // A write of this client's own into a listing still being read is not
+      // its answer.
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        event.action.manual
+      ) {
+        return;
+      }
       arriving.delete(event.query.queryHash);
       if (!arriving.size) stop();
       if (event.type === "updated" && event.action.type === "success") {
         const { queryKey } = event.query;
-        // Once the cache has finished telling of this answer, and unless
-        // the channel was removed while it was on its way.
+        // Once the cache has finished telling of this answer.
         queueMicrotask(() => {
-          if (removed.get(client)?.has(channelId)) return;
+          if (channelWasRemoved(channelId)) return;
           client.setQueryData<PodcastDirectoryListing>(
             queryKey,
             (known) => known && { shows: known.shows.map(followed) },
@@ -106,11 +99,12 @@ export async function markShowFollowed(
 
 /**
  * Takes a removed channel out of every listing held, at once, and marks
- * them to be read again: until they are, none offers to open it.
+ * them to be read again: until they are, none offers to open it. A listing
+ * that was asked before the removal and answers after it is read without the
+ * channel too, by `noteChannelRemoved`.
  */
 export function forgetChannel(client: QueryClient, channelId: string): void {
-  const gone = removed.get(client) ?? new Set<string>();
-  removed.set(client, gone.add(channelId));
+  noteChannelRemoved(channelId);
   rewrite(client, (show) =>
     show.channel_id === channelId ? { ...show, channel_id: null } : show,
   );

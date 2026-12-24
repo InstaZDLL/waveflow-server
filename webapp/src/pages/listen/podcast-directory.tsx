@@ -110,8 +110,7 @@ export function PodcastDirectory({
     try {
       const channel = await subscribeDirectoryShow(show.id);
       if (generation !== sessionGeneration) return;
-      await markShowFollowed(queryClient, show.id, channel.id);
-      if (generation !== sessionGeneration) return;
+      markShowFollowed(queryClient, show.id, channel.id);
       reloadChannels();
       setNotice({
         text: canManage

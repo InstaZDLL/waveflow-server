@@ -291,11 +291,14 @@ export type {
   PodcastDirectoryStatus,
 } from "./podcast-directory";
 export {
+  channelWasRemoved,
   getPodcastDirectoryChart,
   getPodcastDirectoryStatus,
+  noteChannelRemoved,
   podcastShowArtworkId,
   searchPodcastDirectory,
   subscribeDirectoryShow,
+  withoutRemovedChannels,
 } from "./podcast-directory";
 export type {
   PodcastChannel,
