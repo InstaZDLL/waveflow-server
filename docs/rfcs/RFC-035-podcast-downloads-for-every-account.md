@@ -247,29 +247,24 @@ A new route gives back the bytes and nothing else:
   stays stored and counted, to be asked again; and a write that fails has its
   file put back under its name, so that the database and the folder never
   disagree for longer than one hold of the writer gate.
-- **A start sweeps what belongs to nothing, and nothing else.** A staging
-  file, and a file named after an episode that no longer exists — which a
-  removed channel whose files would not go leaves — are removed when the
-  server starts, and one that will not go is logged. **The file of an
-  episode that still exists is never removed there, and a stored episode
-  whose file is not there is not reset.** The folder and the database can
-  disagree for a reason that passes: a disk not mounted for one start. A
-  sweep that trusted the database then would have every episode forgotten,
-  or, the disk back, delete the only copy of an episode its feed no longer
-  carries. A stored episode with no file — which a write that failed and
-  could not put its file back also leaves — is fetched again by whoever asks
-  for its download, and that download writes over whatever file it finds:
-  that request is the one case where a stored episode does not answer `202`
-  and cost nothing, its `can_download` says so, and its old bytes are not
-  held against it.
-- **A file is found by the episode's id, with or without the row.** A file
-  set aside carries its own name, so a start that finds one beside a row
-  still saying `completed` — the last process died before its commit — puts
-  it back, and removes it otherwise. And giving a copy back or deleting an
-  episode removes every file named after that episode: a row can have
-  forgotten a file that exists, when a fetch asked for while the disk was
-  away failed, and the sweep, which spares the file of an episode that
-  exists, would keep it for ever.
+- **The folder is held to the database, and never the database to the
+  folder.** When the server starts, a staging file and a file no `completed`
+  episode names are removed, and one that will not go is logged. A file set
+  aside carries its own name, so a start that finds one beside a row still
+  saying `completed`, with nothing at that name — the last process died
+  before its commit — puts it back, and removes it otherwise. **A row never
+  changes because a file is not where it should be**, at start or when an
+  episode is asked for: an episode the row says is stored answers `202` and
+  is not fetched again. The folder can be missing for a reason that passes,
+  a disk not mounted for one start, and rows that gave up their files on
+  that would see those files swept, the disk back, as ones no episode names:
+  the only copies of episodes a feed may no longer carry. A stored episode
+  whose file is really gone — which a write that failed and could not put
+  its file back leaves, the next start not having happened yet — stays
+  stored until the account that asked for it, or a manager, gives it back;
+  it can then be asked for again. Fetching it again on request, or
+  resetting it at start, were both tried while this was written, and both
+  put a row's word after the folder's.
 - **A command line reconciles nothing.** Resetting the episodes left
   `downloading` and sweeping the folder belong to a server that starts.
   `database backup`, or any other command, may run beside a server whose

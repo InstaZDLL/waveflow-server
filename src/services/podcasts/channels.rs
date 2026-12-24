@@ -61,9 +61,8 @@ impl DomainServices {
             .fetch_all(&mut *connection)
             .await?;
             let mut by_channel: HashMap<Uuid, Vec<PodcastEpisodeItem>> = HashMap::new();
-            let files = self.stored_files().await;
             for row in rows {
-                let episode = episode_from_row(row, &viewer, &files)?;
+                let episode = episode_from_row(row, &viewer)?;
                 by_channel
                     .entry(episode.channel_id)
                     .or_default()
@@ -360,18 +359,17 @@ impl DomainServices {
     /// a server whose downloads are very much alive: a download the last
     /// process left running is not running any
     /// more. It goes back to `new`, asked for by nobody, and the folder is
-    /// swept of what belongs to nothing: a staging file, and a file named
-    /// after an episode that no longer exists, which a removed channel whose
-    /// files would not go leaves (RFC-035 decision 5).
+    /// held to the database: a staging file, and a file no stored episode
+    /// names, are removed, and a file set aside by a write that never
+    /// committed is put back (RFC-035 decision 5).
     ///
-    /// **The file of an episode that still exists is never removed here**,
-    /// whatever the episode's status, and a stored episode whose file is
-    /// not there is left as it is. The folder and the database can disagree
-    /// for a reason that passes — a disk not mounted for one start — and a
-    /// sweep that trusted the database then would delete, the disk back,
-    /// the only copy of an episode its feed may no longer carry. Such an
-    /// episode is fetched again when somebody asks for it, and that
-    /// download writes over the file it finds.
+    /// **The database is never held to the folder**: here or anywhere, a
+    /// row does not change because a file is not where it should be. A
+    /// folder can be missing for one start — its disk not mounted — and
+    /// rows that gave up their files on that would have those files swept,
+    /// the disk back, as ones no episode names. A stored episode whose file
+    /// is really gone stays stored until the account that asked for it, or
+    /// a manager, gives it back.
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
         let _writer = self.db.writer_guard().await;
         // One write transaction around the reset, the list of stored files
@@ -388,13 +386,6 @@ impl DomainServices {
         .bind(now_ms())
         .execute(&mut *tx)
         .await?;
-        let episodes: std::collections::HashSet<Uuid> =
-            sqlx::query_scalar::<_, String>("SELECT id FROM podcast_episode")
-                .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .filter_map(|id| Uuid::parse_str(&id).ok())
-                .collect();
         let stored: std::collections::HashSet<String> =
             sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE status='completed'")
                 .fetch_all(&mut *tx)
@@ -420,12 +411,19 @@ impl DomainServices {
                     .filter(|name| super::episodes::is_episode_file_name(name))
                 {
                     let home = dir.join(original);
-                    let put_back = stored.contains(original)
-                        && matches!(tokio::fs::try_exists(&home).await, Ok(false));
-                    let moved = if put_back {
-                        tokio::fs::rename(entry.path(), &home).await
-                    } else {
+                    let moved = if !stored.contains(original) {
                         tokio::fs::remove_file(entry.path()).await
+                    } else {
+                        match tokio::fs::try_exists(&home).await {
+                            Ok(false) => tokio::fs::rename(entry.path(), &home).await,
+                            // The episode has its file: this one is a copy
+                            // an earlier run left.
+                            Ok(true) => tokio::fs::remove_file(entry.path()).await,
+                            // Nothing is known of the file at home: this may
+                            // be the only copy, and it is kept for a start
+                            // that can tell.
+                            Err(_) => Ok(()),
+                        }
                     };
                     if let Err(error) = moved {
                         tracing::warn!(
@@ -435,14 +433,11 @@ impl DomainServices {
                     }
                     continue;
                 }
-                // Only what this code names: a staging file, or an
+                // Only what this code names: a staging file, or a stored
                 // episode's. Anything else in the folder is not its to touch.
                 let staging = entry.path().extension().is_some_and(|ext| ext == "part");
-                let forgotten = super::episodes::is_episode_file_name(name)
-                    && name
-                        .split_once('.')
-                        .and_then(|(stem, _)| Uuid::parse_str(stem).ok())
-                        .is_some_and(|id| !episodes.contains(&id));
+                let forgotten =
+                    super::episodes::is_episode_file_name(name) && !stored.contains(name);
                 if staging || forgotten {
                     if let Err(error) = tokio::fs::remove_file(entry.path()).await {
                         // Said, not swallowed: these bytes are counted by no

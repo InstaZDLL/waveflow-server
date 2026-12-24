@@ -125,16 +125,11 @@ impl EpisodeViewer {
         requested_by: Option<&str>,
         requested_as: Option<&str>,
         directory_known: bool,
-        on_disk: bool,
     ) -> EpisodeRights {
         let by_me = requested_by.is_some_and(|account| account == self.user.to_string());
         let mine_as_listener = by_me && requested_as == Some("listener");
         let can_download = match status {
             "new" | "error" => self.manager || (self.listener && directory_known),
-            // Stored in the database and gone from the disk: asking fetches
-            // it again, and a client has to be told it may ask, or it shows
-            // neither a way to play the episode nor one to get it back.
-            "completed" if !on_disk => self.manager || (self.listener && directory_known),
             // A manager fetches again what a manager deleted; nobody else.
             "deleted" => self.manager,
             _ => false,
@@ -317,7 +312,7 @@ impl DomainServices {
                 return Err(ServiceError::Forbidden.into());
             }
             let row = sqlx::query(
-                "SELECT e.status, e.file_name, c.directory_id FROM podcast_episode e \
+                "SELECT e.status, c.directory_id FROM podcast_episode e \
                  JOIN podcast_channel c ON c.id=e.channel_id WHERE e.id=?",
             )
             .bind(id.to_string())
@@ -325,28 +320,24 @@ impl DomainServices {
             .await?
             .ok_or(ServiceError::NotFound)?;
             let status: String = row.try_get("status")?;
-            let file: Option<String> = row.try_get("file_name")?;
             let known = row.try_get::<Option<i64>, _>("directory_id")?.is_some();
             // A pasted feed's episodes are its manager's to choose, and what
             // a manager deleted does not come back through a listener.
             if !viewer.manager && (!known || status == "deleted") {
                 return Err(ServiceError::NotFound.into());
             }
-            if status == "downloading" || (status == "completed" && self.is_stored(file).await) {
+            // What the row says, and never what the folder holds: a folder
+            // can be missing for a while — its disk not mounted — and a row
+            // that gave up its file on that would lose it for good.
+            if matches!(status.as_str(), "completed" | "downloading") {
                 return Ok(());
             }
-            // From here the episode is fetched: new, failed, deleted for a
-            // manager, or stored in the database with no file on disk, which
-            // a write that failed and could not put its file back leaves. It
-            // is repaired here, by whoever asks, and not at start for every
-            // episode at once.
             if !viewer.manager {
-                self.listener_may_queue(&mut tx, user_id, id, now).await?;
+                self.listener_may_queue(&mut tx, user_id, now).await?;
             }
             let queued: Result<(), sqlx::Error> = async {
                 sqlx::query(
                     "UPDATE podcast_episode SET status='downloading', error_code=NULL, \
-                       file_name=NULL, file_size=NULL, content_hash=NULL, suffix=NULL, \
                        requested_by=?, requested_as=?, download_id=?, updated_at=? WHERE id=?",
                 )
                 .bind(user_id.to_string())
@@ -380,19 +371,6 @@ impl DomainServices {
         Ok(())
     }
 
-    /// Whether the file a stored episode names is on disk. Anything but a
-    /// plain "it is not there" counts as stored: a folder that cannot be
-    /// read is no reason to fetch an episode again.
-    async fn is_stored(&self, file_name: Option<String>) -> bool {
-        match file_name {
-            Some(name) => !matches!(
-                tokio::fs::try_exists(self.podcasts.settings.dir.join(name)).await,
-                Ok(false)
-            ),
-            None => false,
-        }
-    }
-
     /// The bounds of RFC-035 decision 3, in its order: the shares, the
     /// counts of waiting episodes, the hour. Read inside the write that
     /// queues, so that two requests sent at once do not both pass a count
@@ -402,21 +380,15 @@ impl DomainServices {
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         user_id: Uuid,
-        asked: Uuid,
         now: i64,
     ) -> Result<(), DownloadFailure> {
         let settings = &self.podcasts.settings;
-        // Not the episode asked for: it is counted only when it is stored
-        // with no file, about to be fetched again, and those bytes are on no
-        // disk. Counted, they would refuse the one request that repairs it.
         let (mine, all): (i64, i64) = sqlx::query_as(
             "SELECT COALESCE(SUM(CASE WHEN requested_by=? THEN file_size END), 0), \
                     COALESCE(SUM(file_size), 0) \
-             FROM podcast_episode \
-             WHERE status='completed' AND requested_as='listener' AND id<>?",
+             FROM podcast_episode WHERE status='completed' AND requested_as='listener'",
         )
         .bind(user_id.to_string())
-        .bind(asked.to_string())
         .fetch_one(&mut **tx)
         .await?;
         let spent = |used: i64, limit: u64| u64::try_from(used).unwrap_or(u64::MAX) >= limit;
@@ -731,9 +703,6 @@ impl DomainServices {
             row.try_get::<Option<String>, _>("requested_by")?.as_deref(),
             row.try_get::<Option<String>, _>("requested_as")?.as_deref(),
             row.try_get::<Option<i64>, _>("directory_id")?.is_some(),
-            // Whether the file is there changes nothing to who may give it
-            // back.
-            true,
         );
         if !rights.can_remove_download {
             return Err(ServiceError::NotFound);
@@ -761,8 +730,6 @@ impl DomainServices {
             }
         };
         let committed = tx.commit().await;
-        self.settle_episode_file(aside, committed).await?;
-        self.remove_episode_strays(id).await;
-        Ok(())
+        self.settle_episode_file(aside, committed).await
     }
 }

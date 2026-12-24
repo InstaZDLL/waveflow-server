@@ -309,8 +309,8 @@ guide the routes.
   under the wrong account, and a download whose copy was given back, or whose
   episode was deleted, stops within a second instead of running to its end.
   When it starts, the server removes from the podcast folder
-  any file named after an episode that no longer exists, and never the file
-  of one that does; a command line no longer resets
+  any episode file no stored episode names, and never forgets an episode
+  because its file is missing; a command line no longer resets
   the downloads of a server running beside it. Giving a copy back, and
   deleting an episode, answer `503` and change nothing when the file cannot
   be removed. Subsonic is unchanged:

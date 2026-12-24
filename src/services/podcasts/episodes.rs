@@ -20,9 +20,8 @@ impl DomainServices {
         .fetch_all(self.db.pool())
         .await?;
         let viewer = self.episode_viewer(user_id).await?;
-        let files = self.stored_files().await;
         rows.into_iter()
-            .map(|row| episode_from_row(row, &viewer, &files))
+            .map(|row| episode_from_row(row, &viewer))
             .collect::<Result<Vec<_>, _>>()
             .map_err(ServiceError::from)
     }
@@ -38,11 +37,7 @@ impl DomainServices {
             .fetch_optional(self.db.pool())
             .await?
             .ok_or(ServiceError::NotFound)?;
-        Ok(episode_from_row(
-            row,
-            &self.episode_viewer(user_id).await?,
-            &self.stored_files().await,
-        )?)
+        Ok(episode_from_row(row, &self.episode_viewer(user_id).await?)?)
     }
 
     /// Removes an episode's file and marks it deleted, so the next refresh
@@ -111,54 +106,7 @@ impl DomainServices {
                 }
             };
             let committed = tx.commit().await;
-            self.settle_episode_file(aside, committed).await?;
-            self.remove_episode_strays(id).await;
-            Ok(())
-        }
-    }
-
-    /// Removes any file named after this episode, whatever the row says of
-    /// one. Called once an episode has been given back or deleted, under
-    /// the gate.
-    ///
-    /// A row can lose the name of a file that exists: an episode stored
-    /// while its folder's disk was away is asked for again, the row forgets
-    /// its file to be fetched anew, the fetch fails, and the disk comes
-    /// back. The start's sweep keeps that file, since its episode exists;
-    /// giving the copy back or deleting the episode is the moment somebody
-    /// said those bytes should go, and their name is derived from the
-    /// episode's id, so they can be found without the row.
-    pub(super) async fn remove_episode_strays(&self, id: Uuid) {
-        for suffix in EPISODE_SUFFIXES {
-            let _ = self
-                .remove_episode_file(&format!("{}.{suffix}", id.simple()))
-                .await;
-        }
-    }
-
-    /// The names in the podcast folder, read once for a whole listing: which
-    /// of its stored episodes have their file.
-    pub(super) async fn stored_files(&self) -> StoredFiles {
-        let mut names = std::collections::HashSet::new();
-        match tokio::fs::read_dir(&self.podcasts.settings.dir).await {
-            Ok(mut entries) => loop {
-                match entries.next_entry().await {
-                    Ok(Some(entry)) => {
-                        if let Some(name) = entry.file_name().to_str() {
-                            names.insert(name.to_owned());
-                        }
-                    }
-                    Ok(None) => break StoredFiles::Listed(names),
-                    // Half a listing would call missing every file it did
-                    // not reach.
-                    Err(_) => break StoredFiles::Unread,
-                }
-            },
-            // No folder: nothing was ever stored, or everything is gone.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                StoredFiles::Listed(names)
-            }
-            Err(_) => StoredFiles::Unread,
+            self.settle_episode_file(aside, committed).await
         }
     }
 
@@ -216,8 +164,9 @@ impl DomainServices {
             (Ok(()), None) => Ok(()),
             (Ok(()), Some((aside, _))) => {
                 if let Err(error) = tokio::fs::remove_file(&aside).await {
-                    // Forgotten by the database and still on disk, under a
-                    // staging name: the sweep at start takes it.
+                    // Forgotten by the database and still on disk, set
+                    // aside: the next start, finding no stored episode that
+                    // names it, removes it.
                     tracing::warn!(error = %error, "a podcast episode's file could not be removed");
                 }
                 Ok(())
@@ -225,9 +174,8 @@ impl DomainServices {
             (Err(error), aside) => {
                 if let Some((aside, stored)) = aside {
                     if let Err(error) = tokio::fs::rename(&aside, &stored).await {
-                        // The row still says stored and its file is under
-                        // a staging name: whoever asks for the episode next
-                        // has it fetched again.
+                        // The row still says stored and its file is set
+                        // aside: the next start puts it back.
                         tracing::error!(error = %error, "a podcast episode's file could not be put back");
                     }
                 }
@@ -396,9 +344,8 @@ impl DomainServices {
         .collect::<Result<_, sqlx::Error>>()?;
         let mut bookmarks = Vec::with_capacity(rows.len());
         let viewer = self.episode_viewer(user_id).await?;
-        let files = self.stored_files().await;
         for row in rows {
-            let episode = episode_from_row(row, &viewer, &files)?;
+            let episode = episode_from_row(row, &viewer)?;
             let (comment, created_at, updated_at) = details
                 .get(&episode.id.to_string())
                 .cloned()
@@ -426,26 +373,6 @@ pub(super) fn is_episode_file_name(file_name: &str) -> bool {
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
     })
 }
-
-/// What the podcast folder holds, as far as it could be read.
-pub(super) enum StoredFiles {
-    Listed(std::collections::HashSet<String>),
-    /// The folder could not be read: nothing is said to be missing on that.
-    Unread,
-}
-
-impl StoredFiles {
-    pub(super) fn has(&self, file_name: &str) -> bool {
-        match self {
-            Self::Listed(names) => names.contains(file_name),
-            Self::Unread => true,
-        }
-    }
-}
-
-/// The suffixes a stored episode's file may carry: the ones
-/// `podcast::sniff_audio` chooses among.
-pub(super) const EPISODE_SUFFIXES: [&str; 6] = ["mp3", "m4a", "ogg", "flac", "wav", "aac"];
 
 /// What follows a stored file's name while the write that forgets it is
 /// being committed.

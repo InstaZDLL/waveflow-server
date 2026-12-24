@@ -955,13 +955,13 @@ Nothing is removed to make room: a full share or a full quota refuses.
 `WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES=0` puts things back as they were before,
 downloads for administrators only. One download runs at a time, and an
 administrator's goes ahead of the others'. When it starts, the server
-removes from `<data dir>/podcasts` its unfinished downloads and any file
-named after an episode that no longer exists, so do not keep files of your
-own under names of that form there. It never removes the file of an episode
-that still exists, and never forgets an episode whose file is missing: a
-start with that folder's disk not mounted loses nothing, and an episode
-whose file is really gone is downloaded again when somebody asks for it. A
-command line such as `database backup` sweeps nothing, and can be run beside
+removes from `<data dir>/podcasts` its unfinished downloads and any episode
+file no stored episode names, so do not keep files of your own under names
+of that form there. It never forgets an episode because its file is
+missing: a start with that folder's disk not mounted loses nothing. If a
+stored episode's file is really gone, remove its download on the podcasts
+page, or with `DELETE /api/v2/podcast-episodes/{id}/download`, and ask for
+it again. A command line such as `database backup` sweeps nothing, and can be run beside
 a running server without touching its downloads. A file that cannot be removed is
 logged, and the request that asked for it to go answers `503`.
 

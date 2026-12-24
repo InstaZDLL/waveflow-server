@@ -313,12 +313,12 @@ async fn a_change_of_role_or_a_deleted_account_moves_no_episode() {
 }
 
 /// Decisions 2 and 5: at boot a download the last process left running is
-/// asked for by nobody, and the folder is swept of what belongs to nothing —
-/// a staging file, and a file named after an episode that does not exist.
-/// The file of an episode that exists is kept whatever its status, a file
-/// that is not this server's is not touched, and a stored episode whose file
-/// is not there is left alone: a folder missing for one start must lose no
-/// episode and no file.
+/// asked for by nobody, and the folder is held to the database — a staging
+/// file and a file no stored episode names are removed, a file set aside by
+/// a write that never committed is put back, and a stored episode's file and
+/// a file that is not this server's are not touched. The database is never
+/// held to the folder: a stored episode whose file is not there stays
+/// stored, since a folder missing for one start must lose no episode.
 #[tokio::test]
 async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     let suite = suite(|_| {}, Limits::default()).await;
@@ -332,29 +332,40 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     // Stored in the database, and no file for it: every episode looks so
     // when the folder's disk is not mounted.
     let fileless = seed_episode(&suite, channel_id, "completed", mine, Some(4096), "/x").await;
+    let interrupted = seed_episode(&suite, channel_id, "completed", mine, Some(9), "/x").await;
+    let given_back = seed_episode(&suite, channel_id, "new", None, None, "/x").await;
 
     let dir = suite.podcast_dir();
-    let stored = dir.join(format!("{}.mp3", kept.simple()));
-    assert!(stored.exists());
-    let forgotten = dir.join(format!("{}.mp3", Uuid::new_v4().simple()));
-    // The file of an episode the database does not say is stored: what a
-    // repair that failed while the folder's disk was away leaves, once the
-    // disk is back.
-    let unlisted = dir.join(format!("{}.mp3", running.simple()));
-    std::fs::write(&unlisted, b"the only copy").unwrap();
-    // A give-back or a deletion the last process did not live to commit: the
-    // row still says stored, and its file waits under its own name.
-    let home = dir.join(format!("{}.mp3", fileless.simple()));
-    let set_aside = dir.join(format!("{}.mp3.aside", fileless.simple()));
-    std::fs::write(&set_aside, b"set aside").unwrap();
-    // One whose write did commit: no stored episode names it any more.
-    let settled_aside = dir.join(format!("{}.mp3.aside", running.simple()));
-    std::fs::write(&settled_aside, b"given back").unwrap();
+    let named = |id: Uuid, tail: &str| dir.join(format!("{}.mp3{tail}", id.simple()));
+    let stored = named(kept, "");
+    let bytes = std::fs::read(&stored).unwrap();
+    // The file of an episode that is not stored, and of no episode at all:
+    // a publication the last process did not live to record, a channel
+    // removed whose file would not go.
+    let unrecorded = named(running, "");
+    let forgotten = named(Uuid::new_v4(), "");
     let staging = dir.join(format!("{}.part", Uuid::new_v4().simple()));
     let foreign = dir.join("notes.txt");
-    for path in [&forgotten, &staging, &foreign] {
+    // Set aside by a give-back or a deletion the last process did not live
+    // to commit: the row still says stored, and nothing is at its name.
+    let set_aside = named(interrupted, ".aside");
+    // Set aside by one that did commit, and never removed: its episode is
+    // not stored any more.
+    let settled_aside = named(given_back, ".aside");
+    // A copy set aside by an earlier run, beside an episode that has its
+    // file: it must not be written over that file.
+    let older_aside = named(kept, ".aside");
+    for path in [
+        &unrecorded,
+        &forgotten,
+        &staging,
+        &foreign,
+        &settled_aside,
+        &older_aside,
+    ] {
         std::fs::write(path, b"bytes").unwrap();
     }
+    std::fs::write(&set_aside, b"set aside").unwrap();
 
     suite.state.services.reconcile_podcasts().await.unwrap();
 
@@ -364,14 +375,21 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     );
     assert_eq!(asked_by(&suite, kept).await.0, "completed");
     assert_eq!(asked_by(&suite, fileless).await.0, "completed");
-    assert!(stored.exists(), "a stored episode keeps its file");
-    assert!(!forgotten.exists(), "the file of no episode is removed");
-    assert!(unlisted.exists(), "an episode that exists keeps its file");
-    assert_eq!(std::fs::read(&home).unwrap(), b"set aside");
-    assert!(!set_aside.exists());
-    assert!(!settled_aside.exists(), "what was to be removed is removed");
+    assert_eq!(
+        std::fs::read(&stored).unwrap(),
+        bytes,
+        "a stored file is kept"
+    );
+    assert!(!unrecorded.exists(), "a file no stored episode names goes");
+    assert!(!forgotten.exists());
     assert!(!staging.exists());
     assert!(foreign.exists(), "not this server's to touch");
+    assert_eq!(std::fs::read(named(interrupted, "")).unwrap(), b"set aside");
+    assert!(!set_aside.exists());
+    assert!(!settled_aside.exists(), "what was to be removed is removed");
+    assert!(!named(given_back, "").exists());
+    assert!(!older_aside.exists());
+    assert!(!named(fileless, "").exists());
 }
 
 /// Decision 5: the bytes are given back only if the file is gone. A copy
@@ -421,117 +439,47 @@ async fn a_copy_whose_file_would_not_go_is_not_given_back() {
     assert_eq!(files(&suite), 0);
 }
 
-/// Decision 5: an episode the database says is stored and whose file is not
-/// on disk — what a write that failed, and could not put its file back,
-/// leaves — is fetched again by whoever asks for it, under that account's
-/// name and bounds, instead of answering `202` for ever and playing for
-/// nobody.
+/// Decision 5: the database is not held to the folder. An episode the row
+/// says is stored answers `202` and is not fetched again, whether or not its
+/// file is there: a folder missing for a while must not have rows give up
+/// their files. One whose file is really gone is given back by the account
+/// that asked for it, or by a manager, and can then be asked for again.
 #[tokio::test]
-async fn a_stored_episode_with_no_file_is_fetched_again_when_asked() {
+async fn a_stored_episode_is_not_fetched_again_because_its_file_is_missing() {
     let suite = suite(|_| {}, Limits::default()).await;
     let channel = followed(&suite, &suite.listener).await;
     let id = uuid_of(episode(&channel, "Through a redirect"));
     ask(&suite, &suite.listener, id).await;
     settled(&suite.state, suite.listener_id, id).await;
     let file = suite.podcast_dir().join(format!("{}.mp3", id.simple()));
-    let (other_id, other) = another_listener(&suite, "dl-fileless").await;
-
-    // On disk: asking again fetches nothing, whoever asks.
     let fetched = suite.feeds.count("/audio.mp3");
-    ask(&suite, &other, id).await;
-    assert_eq!(suite.feeds.count("/audio.mp3"), fetched);
-    assert_eq!(read(&suite, &other, id).await["can_download"], false);
+    let (_, other) = another_listener(&suite, "dl-fileless").await;
 
     std::fs::remove_file(&file).unwrap();
-    // A client is told it may ask, in a listing as for the one episode: it
-    // would otherwise show no way to get the episode back.
-    let seen = read(&suite, &other, id).await;
-    assert_eq!(seen["status"], "completed");
-    assert_eq!(seen["can_download"], true, "{seen}");
-    let listed = channel_of(&suite, &other, channel["id"].as_str().unwrap()).await;
-    assert_eq!(episode(&listed, "Through a redirect")["can_download"], true);
-    let (status, body) = ask(&suite, &other, id).await;
-    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
-    let ended = settled(&suite.state, other_id, id).await;
-    assert_eq!(ended["status"], "completed", "{ended}");
-    assert_eq!(suite.feeds.count("/audio.mp3"), fetched + 1);
-    assert_eq!(std::fs::read(&file).unwrap(), audio());
-    let (_, by, role, _) = asked_by(&suite, id).await;
-    assert_eq!(by, Some(other_id.to_string()));
-    assert_eq!(role.as_deref(), Some("listener"));
-    let (_, overview) = get(&suite, &suite.listener, "/api/v2/podcasts").await;
-    assert_eq!(overview["downloads"]["used_bytes"], 0);
-}
+    for token in [&suite.listener, &other, &suite.admin] {
+        let (status, _) = ask(&suite, token, id).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(read(&suite, token, id).await["can_download"], false);
+    }
+    assert_eq!(suite.feeds.count("/audio.mp3"), fetched);
+    let (status, by, _, _) = asked_by(&suite, id).await;
+    assert_eq!(status, "completed");
+    assert_eq!(by, Some(suite.listener_id.to_string()));
 
-/// Decision 5: the bytes of a stored episode whose file is gone are on no
-/// disk, and are not held against the request that fetches it again. With a
-/// share exactly one episode wide, the account that filled it with that
-/// episode has it back, where counting it would refuse with a `409` the one
-/// request that repairs it.
-#[tokio::test]
-async fn the_bytes_of_a_missing_file_do_not_refuse_its_repair() {
-    let size = audio().len() as u64;
-    let suite = suite(
-        |config| config.podcasts.account_quota_bytes = size,
-        Limits::default(),
-    )
-    .await;
-    let channel = followed(&suite, &suite.listener).await;
-    let channel_id = channel["id"].as_str().unwrap();
-    let id = uuid_of(episode(&channel, "Through a redirect"));
-    ask(&suite, &suite.listener, id).await;
-    settled(&suite.state, suite.listener_id, id).await;
-    // The share is full: another episode is refused.
-    let other = seed_episode(&suite, channel_id, "new", None, None, "/audio.mp3").await;
-    let (status, body) = ask(&suite, &suite.listener, other).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-
-    std::fs::remove_file(suite.podcast_dir().join(format!("{}.mp3", id.simple()))).unwrap();
+    // The way back: the copy is given back, though there is no file to
+    // remove, and the episode is asked for again.
+    assert_eq!(
+        read(&suite, &suite.listener, id).await["can_remove_download"],
+        true
+    );
+    assert_eq!(
+        give_back(&suite, &suite.listener, id).await,
+        StatusCode::NO_CONTENT
+    );
     let (status, body) = ask(&suite, &suite.listener, id).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     let ended = settled(&suite.state, suite.listener_id, id).await;
     assert_eq!(ended["status"], "completed", "{ended}");
-    // And it is counted again once it is back.
-    let (status, body) = ask(&suite, &suite.listener, other).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-}
-
-/// Decision 5: a row can forget a file that exists — an episode asked for
-/// again while its folder's disk was away, whose fetch failed, and the disk
-/// back since. Giving the copy back, or deleting the episode, removes that
-/// file all the same: its name is the episode's own id, and the row is not
-/// needed to find it.
-#[tokio::test]
-async fn giving_back_or_deleting_takes_a_file_the_row_forgot() {
-    let suite = suite(|_| {}, Limits::default()).await;
-    let channel = followed(&suite, &suite.listener).await;
-    for (title, by_deletion) in [
-        ("A page, not audio", false),
-        ("Behind a private address", true),
-    ] {
-        let id = uuid_of(episode(&channel, title));
-        ask(&suite, &suite.listener, id).await;
-        let ended = settled(&suite.state, suite.listener_id, id).await;
-        assert_eq!(ended["status"], "error", "{title}: {ended}");
-        let forgotten = suite.podcast_dir().join(format!("{}.mp3", id.simple()));
-        std::fs::create_dir_all(suite.podcast_dir()).unwrap();
-        std::fs::write(&forgotten, b"an older copy").unwrap();
-
-        let status = if by_deletion {
-            send_json(
-                &suite.router,
-                "DELETE",
-                &format!("/api/v2/podcast-episodes/{id}"),
-                &suite.admin,
-                None,
-            )
-            .await
-            .status()
-        } else {
-            give_back(&suite, &suite.listener, id).await
-        };
-        assert_eq!(status, StatusCode::NO_CONTENT, "{title}");
-        assert!(!forgotten.exists(), "{title}");
-    }
-    assert_eq!(files(&suite), 0);
+    assert_eq!(suite.feeds.count("/audio.mp3"), fetched + 1);
+    assert_eq!(std::fs::read(&file).unwrap(), audio());
 }
