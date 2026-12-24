@@ -74,29 +74,39 @@ export function ChannelEpisodes({
   // copy given back changes. Its key is the channel's prefix.
   const reload = useReload(podcastsQuery().queryKey);
   const [message, setMessage] = useState<string | null>(null);
+  // One request at a time: a second click on a button whose first is still
+  // on its way would be answered for an episode that has already changed,
+  // and say that what just worked did not.
+  const acting = useRef(false);
+  const [busy, setBusy] = useState(false);
   // The episode in the bar, if it is one; whether it plays is the player's.
   const current =
     player.aside?.kind === "episode" ? player.aside.episode : null;
 
-  // A download that ends, well or not, changes what this account's copies
-  // occupy: the share is read again when fewer episodes are on their way.
-  // And once when a channel is opened by an account that has a share: a
-  // download that ended while another channel was open was seen by nobody.
-  const downloading = downloadingIn(channel?.episodes);
-  const before = useRef(
-    downloads.limit_bytes === undefined
-      ? downloading
-      : Number.POSITIVE_INFINITY,
-  );
+  // What this account's copies occupy changes with the state of an episode,
+  // and the share is read apart from the episodes: it is read again each
+  // time a state here differs from the one before. Not only when a download
+  // seen on its way ends: a short one can end between the two reads, and
+  // the episodes then say stored beside a share that does not count it. The
+  // first read of a channel counts as a change, for a download that ended
+  // while another channel was open.
+  const held = downloads.limit_bytes !== undefined;
+  const states = channel
+    ? (channel.episodes ?? [])
+        .map((episode) => `${episode.id}:${episode.status}`)
+        .join("|")
+    : null;
+  const before = useRef<string | null>(null);
   useEffect(() => {
-    if (downloading < before.current) {
+    if (!held || states === null) return;
+    if (states !== before.current) {
       void queryClient.invalidateQueries({
         queryKey: podcastsQuery().queryKey,
         exact: true,
       });
     }
-    before.current = downloading;
-  }, [downloading, queryClient]);
+    before.current = states;
+  }, [held, states, queryClient]);
 
   async function act(
     action: () => Promise<void>,
@@ -105,6 +115,9 @@ export function ChannelEpisodes({
       code: string | undefined,
     ) => TranslationKey,
   ) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
     setMessage(null);
     try {
       await action();
@@ -118,16 +131,24 @@ export function ChannelEpisodes({
       );
     }
     // Read again after a refusal too: what the episode may be asked has
-    // changed, or the request would have gone through.
-    reload();
+    // changed, or the request would have gone through. The buttons come
+    // back with what was read, so that none is pressed for a state gone.
+    try {
+      await queryClient.invalidateQueries({
+        queryKey: podcastsQuery().queryKey,
+      });
+    } finally {
+      acting.current = false;
+      setBusy(false);
+    }
   }
 
   if (!channel) return <Loading error={error} />;
   const episodes = channel.episodes ?? [];
+  // Shown whenever the server gives the figures, downloads closed or not:
+  // an account keeps the copies it asked for, and may still give them back.
   const share =
-    downloads.allowed &&
-    downloads.used_bytes !== undefined &&
-    downloads.limit_bytes !== undefined
+    downloads.used_bytes !== undefined && downloads.limit_bytes !== undefined
       ? t("podcasts.download.share", {
           used: formatBytes(downloads.used_bytes, locale),
           limit: formatBytes(downloads.limit_bytes, locale),
@@ -217,6 +238,7 @@ export function ChannelEpisodes({
                 ) : episode.can_download ? (
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() =>
                       void act(
                         () => downloadPodcastEpisode(episode.id),
@@ -235,6 +257,7 @@ export function ChannelEpisodes({
                   {episode.can_remove_download ? (
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         // Out of the bar, playing or paused: its file is going.
                         player.stopAside(episode.id);
@@ -251,6 +274,7 @@ export function ChannelEpisodes({
                     <button
                       type="button"
                       className="danger"
+                      disabled={busy}
                       onClick={() => {
                         player.stopAside(episode.id);
                         void act(

@@ -179,6 +179,11 @@ class SmartAndPodcastState {
   podcastWrites: string[] = [];
   /** RFC-035: whether an account that is not an administrator may download. */
   listenerDownloads = false;
+  /**
+   * Answers the next read of the overview with nothing used: the read that
+   * began before a short download ended, beside episodes read after it.
+   */
+  staleShareOnce = false;
   /** What asking for a download is refused with, when it is. */
   downloadRefusal: { status: number; code: string } | null = null;
   /** RFC-034: whether the directory is on, off by default as on a server. */
@@ -312,6 +317,9 @@ async function mockApi(page: Page) {
       return;
     }
     if (path === "/api/v2/podcasts") {
+      // Taken once: the read that began before a download ended.
+      const staleShare = method === "GET" && state.staleShareOnce;
+      if (staleShare) state.staleShareOnce = false;
       if (method === "POST") {
         const body = request.postDataJSON();
         state.podcastWrites.push(`subscribe ${body.url}`);
@@ -348,16 +356,18 @@ async function mockApi(page: Page) {
           can_manage: state.canManage,
           downloads: state.canManage
             ? { allowed: true }
-            : state.listenerDownloads
-              ? {
-                  allowed: true,
-                  used_bytes: state.channels
-                    .flatMap((channel) => channel.episodes)
-                    .filter((item) => item.requested_by_me)
-                    .reduce((sum, item) => sum + (item.size ?? 0), 0),
-                  limit_bytes: LISTENER_SHARE,
-                }
-              : { allowed: false },
+            : {
+                // The figures are given whether or not downloads are open,
+                // as the server gives them.
+                allowed: state.listenerDownloads,
+                used_bytes: staleShare
+                  ? 0
+                  : state.channels
+                      .flatMap((channel) => channel.episodes)
+                      .filter((item) => item.requested_by_me)
+                      .reduce((sum, item) => sum + (item.size ?? 0), 0),
+                limit_bytes: LISTENER_SHARE,
+              },
           channels: state.channels.map(
             ({ episodes: _episodes, ...channel }) => channel,
           ),
@@ -583,6 +593,7 @@ export const resetAndMockSmartAndPodcastApi = async ({
   state.podcastWrites = [];
   state.listenerDownloads = false;
   state.downloadRefusal = null;
+  state.staleShareOnce = false;
   state.directoryAvailable = false;
   state.directoryShows = [];
   state.directoryAsks = [];

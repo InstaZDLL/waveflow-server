@@ -235,6 +235,85 @@ test("shows an episode ready, and the share it takes, once its download ends", a
   );
 });
 
+test("counts a download that ended before the share was read again", async ({
+  page,
+}) => {
+  state.canManage = false;
+  state.listenerDownloads = true;
+  follow([episode("episode-1", "First night")], true);
+  await page.goto("/podcasts?channel=channel-1");
+  const first = row(page, "First night");
+  await expect(page.locator(".podcast-share")).toHaveText(
+    "Your downloads use 0 kB of 2 GB.",
+  );
+
+  // The share is read while the download runs, the episodes once it ended.
+  state.staleShareOnce = true;
+  await first.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(
+    first.getByRole("button", { name: "Play First night" }),
+  ).toBeVisible();
+  await expect(page.locator(".podcast-share")).toHaveText(
+    "Your downloads use 7.9 kB of 2 GB.",
+  );
+});
+
+test("shows a listener its share, and its copy to give back, when downloads are closed", async ({
+  page,
+}) => {
+  state.canManage = false;
+  follow(
+    [
+      episode("episode-1", "First night", {
+        status: "completed",
+        suffix: "wav",
+        size: 8044,
+        requested_by_me: true,
+      }),
+      episode("episode-2", "Second night"),
+    ],
+    true,
+  );
+  await page.goto("/podcasts?channel=channel-1");
+
+  await expect(page.locator(".podcast-share")).toHaveText(
+    "Your downloads use 7.9 kB of 2 GB.",
+  );
+  await expect(
+    row(page, "First night").getByRole("button", {
+      name: "Remove the download",
+    }),
+  ).toBeVisible();
+  await expect(
+    row(page, "Second night").getByRole("button", {
+      name: "Download",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+});
+
+test("sends one removal for a button pressed twice", async ({ page }) => {
+  follow(
+    [
+      episode("episode-1", "First night", {
+        status: "completed",
+        suffix: "wav",
+        size: 8044,
+      }),
+    ],
+    false,
+  );
+  await page.goto("/podcasts?channel=channel-1");
+  const first = row(page, "First night");
+  await first.getByRole("button", { name: "Remove the download" }).dblclick();
+  await expect(first).toContainText("not downloaded");
+  await expect(
+    first.getByRole("button", { name: "Download", exact: true }),
+  ).toBeEnabled();
+  expect(state.podcastWrites).toEqual(["give back episode-1"]);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("keeps an administrator's two removals in one cell of the row", async ({
   page,
 }) => {
