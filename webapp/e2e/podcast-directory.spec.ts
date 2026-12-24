@@ -37,7 +37,7 @@ test("an account that manages nothing subscribes from the directory, for everybo
   await expect(
     page.getByRole("heading", { name: "Top shows in France" }),
   ).toBeVisible();
-  expect(state.directoryAsks).toEqual(["chart"]);
+  await expect.poll(() => state.directoryAsks).toEqual(["chart"]);
 
   const shows = page.getByRole("list", { name: "Shows in the directory" });
   const night = shows.getByRole("listitem").filter({ hasText: "Night Shift" });
@@ -97,6 +97,40 @@ test("a manager is not told to wait for an administrator", async ({ page }) => {
   await expect(
     page.locator(".podcast-directory").getByRole("status"),
   ).not.toContainText("administrator");
+});
+
+test("a show followed from a search is followed in the chart, until it is removed", async ({
+  page,
+}) => {
+  await page.goto("/podcasts?view=discover");
+  const directory = page.locator(".podcast-directory");
+  await expect(
+    directory.getByRole("button", { name: "Subscribe to Night Shift" }),
+  ).toBeVisible();
+  await page.getByLabel("Search shows").fill("night");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Shows found for “night”" }),
+  ).toBeVisible();
+  await directory
+    .getByRole("button", { name: "Subscribe to Night Shift" })
+    .click();
+  await expect(directory.getByRole("status")).toContainText("Night Shift");
+  // The chart was read before the subscription, and is not read again.
+  await page.getByRole("button", { name: "Back to the top shows" }).click();
+  await expect(
+    directory.getByRole("button", { name: "Open Night Shift" }),
+  ).toBeVisible();
+  expect(state.directoryAsks).toEqual(["chart", "search night"]);
+
+  // Removed from the shows, it is offered again rather than opened.
+  await page.getByRole("button", { name: "Shows", exact: true }).click();
+  await page.getByRole("button", { name: "Unsubscribe" }).click();
+  await expect(page.getByText("No podcasts yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Discover" }).click();
+  await expect(
+    directory.getByRole("button", { name: "Subscribe to Night Shift" }),
+  ).toBeVisible();
 });
 
 test("searches the directory, and narrows the chart to a genre", async ({

@@ -14,6 +14,7 @@ import {
   unsubscribePodcast,
 } from "../../api";
 import {
+  PODCAST_DIRECTORY_LISTINGS,
   podcastChannelQuery,
   podcastDirectoryStatusQuery,
   podcastsQuery,
@@ -93,6 +94,9 @@ export function PodcastsPage({
   // without it: the channels are what the page is for.
   const { data: directory } = useQuery(podcastDirectoryStatusQuery());
   const reload = useReload(podcastsQuery().queryKey);
+  // A listing says which of its shows are followed, and is held for a
+  // while: a channel removed is one it must not go on offering to open.
+  const reloadListings = useReload(PODCAST_DIRECTORY_LISTINGS);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -151,6 +155,7 @@ export function PodcastsPage({
       // no longer exists.
       if (channel === gone.id) choose(null, true);
       reload();
+      reloadListings();
     } catch {
       setMessage(t("podcasts.mutationError"));
     } finally {

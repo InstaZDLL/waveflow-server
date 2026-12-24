@@ -406,6 +406,9 @@ async function mockApi(page: Page) {
       if (method === "DELETE") {
         state.podcastWrites.push(`unsubscribe ${id}`);
         state.channels = state.channels.filter((channel) => channel.id !== id);
+        for (const show of state.directoryShows) {
+          if (show.channel_id === id) show.channel_id = null;
+        }
         await route.fulfill({ status: 204, body: "" });
         return;
       }

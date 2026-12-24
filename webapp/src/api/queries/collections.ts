@@ -59,12 +59,15 @@ export const podcastDirectoryStatusQuery = () =>
  * each question is counted against the account, so one is not asked again
  * for coming back to it.
  */
+/** Every listing held, whatever it asked: what a channel's change reaches. */
+export const PODCAST_DIRECTORY_LISTINGS = ["podcast-directory", "listing"];
+
 export const podcastDirectoryListingQuery = (
   term: string,
   genre: number | null,
 ) =>
   queryOptions({
-    queryKey: ["podcast-directory", "listing", term, term ? null : genre],
+    queryKey: [...PODCAST_DIRECTORY_LISTINGS, term, term ? null : genre],
     queryFn: () =>
       term ? searchPodcastDirectory(term) : getPodcastDirectoryChart(genre),
     staleTime: 5 * 60 * 1000,

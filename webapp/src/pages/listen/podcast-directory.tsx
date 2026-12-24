@@ -10,7 +10,11 @@ import {
   sessionGeneration,
   subscribeDirectoryShow,
 } from "../../api";
-import { podcastDirectoryListingQuery, podcastsQuery } from "../../api/queries";
+import {
+  PODCAST_DIRECTORY_LISTINGS,
+  podcastDirectoryListingQuery,
+  podcastsQuery,
+} from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
 import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { Icon } from "../../components/layout/icons";
@@ -23,7 +27,7 @@ import {
 import { useI18n } from "../../state/i18n";
 
 /** The longest term the server reads. */
-const TERM_LENGTH = 200;
+const TERM_LENGTH = 100;
 
 /**
  * The podcast directory (RFC-034): the chart of the server's country, the
@@ -110,10 +114,11 @@ export function PodcastDirectory({
     try {
       const channel = await subscribeDirectoryShow(show.id);
       if (generation !== sessionGeneration) return;
-      // Followed at once in the list shown, without asking the directory
-      // again for a question the account is counted for.
-      queryClient.setQueryData<PodcastDirectoryListing>(
-        listing.queryKey,
+      // Followed at once in every list held, the one shown and the ones
+      // come back to, without asking the directory again for a question the
+      // account is counted for.
+      queryClient.setQueriesData<PodcastDirectoryListing>(
+        { queryKey: PODCAST_DIRECTORY_LISTINGS },
         (known) =>
           known && {
             shows: known.shows.map((listed) =>
@@ -199,7 +204,11 @@ export function PodcastDirectory({
       ) : null}
       {results.isError ? (
         <p className="error" role="alert">
-          {refusal(results.error)}{" "}
+          {/* A list is refused for a budget or not answered; the other
+              refusals are a subscription's. */}
+          {results.error instanceof ApiError && results.error.status === 429
+            ? refusal(results.error)
+            : t("podcasts.discover.unreached")}{" "}
           <button
             type="button"
             disabled={results.isFetching}
