@@ -646,14 +646,16 @@ impl Engine {
         // The picture first: one already held is served whether or not the
         // show that named it is still remembered, unless the show now names
         // another.
-        let named = lock(&self.shows).picture(id);
-        let absence = self.limits.failure_ttl;
-        if let Some(kept) = lock(&self.kept_pictures).get(id, named.as_deref(), absence) {
+        let (named, kept) = self.held_picture(id);
+        if let Some(kept) = kept {
             return kept.ok_or(PictureError::Missing);
         }
         // Judged on the address the listing named, before any test listener
         // takes its place, and before a permit is waited for.
-        if !named.as_deref().is_some_and(on_image_host) {
+        if !named
+            .as_ref()
+            .is_some_and(|named| on_image_host(&named.address))
+        {
             return Err(PictureError::Missing);
         }
         let _permit = tokio::time::timeout(self.limits.slot_wait, self.picture_permits.acquire())
@@ -663,11 +665,13 @@ impl Engine {
         // Read again: while this one waited, another request may have
         // fetched it, and a listing may have named the show another picture,
         // which is then the one to fetch and the one to judge.
-        let source = lock(&self.shows).picture(id).or(named);
-        if let Some(kept) = lock(&self.kept_pictures).get(id, source.as_deref(), absence) {
+        let (again, kept) = self.held_picture(id);
+        if let Some(kept) = kept {
             return kept.ok_or(PictureError::Missing);
         }
-        let source = source
+        let source = again
+            .or(named)
+            .map(|named| named.address)
             .filter(|source| on_image_host(source))
             .ok_or(PictureError::Missing)?;
         let named = url::Url::parse(&source).map_err(|_| PictureError::Missing)?;
@@ -710,11 +714,23 @@ impl Engine {
             .put(
                 id,
                 &source,
-                named.as_deref(),
+                judged(named.as_ref()),
                 picture,
                 self.picture_bounds(),
             )
             .ok_or(PictureError::Missing)
+    }
+
+    /// The address `id`'s picture is named at, and what is held for it,
+    /// read under the one lock: between two looks a listing could name the
+    /// show another picture and a request keep it, and the first address
+    /// would then drop the picture the second brought.
+    fn held_picture(&self, id: u64) -> (Option<Named>, Option<Option<Arc<Picture>>>) {
+        let shows = lock(&self.shows);
+        let named = shows.picture(id);
+        let absence = self.limits.failure_ttl;
+        let kept = lock(&self.kept_pictures).get(id, judged(named.as_ref()), absence);
+        (named, kept)
     }
 }
 
@@ -761,7 +777,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod listing;
 mod memory;
 use listing::detailed;
-use memory::{PictureBounds, Pictures, Remembered, Slots};
+use memory::{judged, Named, PictureBounds, Pictures, Remembered, Slots};
 
 #[cfg(test)]
 mod tests;

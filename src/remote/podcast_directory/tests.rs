@@ -13,6 +13,10 @@ fn show(id: u64, feed: Option<&str>, picture: Option<&str>) -> DirectoryShow {
     }
 }
 
+fn named(remembered: &Remembered, id: u64) -> Option<String> {
+    remembered.picture(id).map(|named| named.address)
+}
+
 fn picture(bytes: usize) -> Option<Arc<Picture>> {
     Some(Arc::new(Picture {
         bytes: vec![0; bytes],
@@ -65,7 +69,7 @@ fn a_show_listed_again_without_a_feed_keeps_the_feed_it_had() {
         Some("https://feeds.example/7")
     );
     assert_eq!(
-        remembered.picture(7).as_deref(),
+        named(&remembered, 7).as_deref(),
         Some("https://is1-ssl.mzstatic.com/7.jpg")
     );
 }
@@ -94,7 +98,7 @@ fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
         Some("https://feeds.example/new")
     );
     assert_eq!(
-        remembered.picture(7).as_deref(),
+        named(&remembered, 7).as_deref(),
         Some("https://is1-ssl.mzstatic.com/new.jpg")
     );
     // A chart's lookup, later still, gives its feed; its picture is the
@@ -106,7 +110,7 @@ fn an_older_answer_read_again_does_not_take_a_shows_feed_back() {
         Some("https://feeds.example/old")
     );
     assert_eq!(
-        remembered.picture(7).as_deref(),
+        named(&remembered, 7).as_deref(),
         Some("https://is1-ssl.mzstatic.com/new.jpg")
     );
     remembered.put(&new, latest, latest, 10);
@@ -173,6 +177,47 @@ fn an_answer_older_than_a_feed_that_left_gives_a_show_no_feed() {
         remembered.feed(7).as_deref(),
         Some("https://feeds.example/old")
     );
+}
+
+#[test]
+fn a_picture_named_before_one_that_left_drops_nothing_and_is_still_fetched() {
+    let mut remembered = Remembered::default();
+    let mut pictures = Pictures::default();
+    let chart = Instant::now();
+    let search = chart + Duration::from_secs(60);
+    let old = show(7, None, Some("https://is1-ssl.mzstatic.com/old.jpg"));
+    let new = "https://is1-ssl.mzstatic.com/new.jpg";
+    remembered.put(&old, chart, chart, 1);
+    remembered.put(&show(7, None, Some(new)), search, search, 1);
+    let sure = remembered.picture(7);
+    assert_eq!(judged(sure.as_ref()), Some(new));
+    pictures.put(7, new, judged(sure.as_ref()), picture(40), bounds(100, 10));
+    // Another show is listed, and 7 leaves with the date of its picture.
+    remembered.put(&show(8, None, None), search, search, 1);
+    // The chart is read again: it may be older than the picture 7 had. It
+    // still names one, to fetch when none is held, and drops none that is.
+    remembered.put(&old, chart, chart, 1);
+    let unsure = remembered.picture(7);
+    assert_eq!(
+        unsure.as_ref().map(|named| named.address.as_str()),
+        Some("https://is1-ssl.mzstatic.com/old.jpg")
+    );
+    assert_eq!(judged(unsure.as_ref()), None);
+    let absence = Duration::from_secs(60);
+    let held = pictures.get(7, judged(unsure.as_ref()), absence).flatten();
+    assert_eq!(held.map(|held| held.bytes.len()), Some(40));
+    // Read once more, it is no surer for being held already.
+    remembered.put(&old, chart, chart, 1);
+    assert_eq!(judged(remembered.picture(7).as_ref()), None);
+    // An answer no older than what left is believed, and the picture
+    // fetched from another address goes.
+    remembered.put(&old, search, search, 1);
+    let sure = remembered.picture(7);
+    assert_eq!(
+        judged(sure.as_ref()),
+        Some("https://is1-ssl.mzstatic.com/old.jpg")
+    );
+    assert!(pictures.get(7, judged(sure.as_ref()), absence).is_none());
 }
 
 #[test]

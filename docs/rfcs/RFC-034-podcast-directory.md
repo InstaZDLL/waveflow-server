@@ -154,7 +154,13 @@ any other bad setting does.
   hours and read again does not put back the feed a show had before a later
   answer named another. A show that left the 2,000 took that date with it,
   so an answer older than a feed that left gives such a show no feed, and
-  subscribing to it asks the directory.
+  subscribing to it asks the directory. A picture has no directory to be
+  asked again: an answer older than a picture that left still names the
+  show's, which is fetched when none is held and replaces none that is.
+  A listing says a show is followed by the feed remembered now, and a
+  subscription whose feed the directory replaced while it was fetched stores
+  nothing and answers `409`, so that asking again follows the feed the show
+  has.
 - **Whether a show is followed is never kept.** `channel_id` is read from the
   database for each answer, so a listing from memory does not go on saying
   *Subscribe* for a show somebody followed since.

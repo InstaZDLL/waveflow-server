@@ -71,6 +71,10 @@ pub(super) struct Remembered {
     /// older than this may be older than the feed it had, so it gives a
     /// show that has none no feed, and a subscription asks the directory.
     forgotten: Option<Instant>,
+    /// The same for the pictures that left. A picture has no directory to
+    /// be asked again, so an answer older than this still names one, as
+    /// [`Named::sure`] says it is not.
+    undrawn: Option<Instant>,
 }
 
 /// A remembered show: its feed and its picture's address, each with the
@@ -79,14 +83,42 @@ struct Show {
     tick: u64,
     feed: Option<(Instant, String)>,
     picture: Option<(Instant, String)>,
+    /// Whether the picture was named by an answer older than one that left
+    /// this record, which may have named a later one.
+    unsure: bool,
+}
+
+/// The address a show's picture is at, as far as this record knows.
+#[derive(Clone)]
+pub(super) struct Named {
+    pub(super) address: String,
+    /// `false` when a later answer may have named another before the show
+    /// left this record: good enough to fetch from when nothing is held,
+    /// and no reason to drop a picture that is.
+    pub(super) sure: bool,
+}
+
+/// The address a picture already held is judged against: the one a show is
+/// known to have now, and none when that is not known.
+pub(super) fn judged(named: Option<&Named>) -> Option<&str> {
+    named
+        .filter(|named| named.sure)
+        .map(|named| named.address.as_str())
 }
 
 /// `held`, unless `said` names something the directory said no earlier.
-fn newer(held: &mut Option<(Instant, String)>, said: Option<&String>, learned: Instant) {
-    let Some(said) = said else { return };
-    if held.as_ref().is_none_or(|(at, _)| learned >= *at) {
+/// Whether it took its place.
+fn newer(held: &mut Option<(Instant, String)>, said: Option<&String>, learned: Instant) -> bool {
+    let Some(said) = said else { return false };
+    let takes = held.as_ref().is_none_or(|(at, _)| learned >= *at);
+    if takes {
         *held = Some((learned, said.clone()));
     }
+    takes
+}
+
+fn latest(held: Option<Instant>, at: Instant) -> Option<Instant> {
+    Some(held.map_or(at, |before| before.max(at)))
 }
 
 impl Remembered {
@@ -114,8 +146,13 @@ impl Remembered {
                 .min_by_key(|(_, entry)| entry.tick)
                 .map(|(id, _)| *id)
             {
-                if let Some((at, _)) = self.shows.remove(&oldest).and_then(|left| left.feed) {
-                    self.forgotten = Some(self.forgotten.map_or(at, |before| before.max(at)));
+                if let Some(left) = self.shows.remove(&oldest) {
+                    if let Some((at, _)) = left.feed {
+                        self.forgotten = latest(self.forgotten, at);
+                    }
+                    if let Some((at, _)) = left.picture {
+                        self.undrawn = latest(self.undrawn, at);
+                    }
                 }
             }
         }
@@ -123,6 +160,7 @@ impl Remembered {
             tick,
             feed: None,
             picture: None,
+            unsure: false,
         });
         entry.tick = tick;
         // A chart names no feed: it must not forget the one a search gave.
@@ -130,7 +168,12 @@ impl Remembered {
         if !doubtful {
             newer(&mut entry.feed, show.feed_url.as_ref(), learned);
         }
-        newer(&mut entry.picture, show.artwork_url.as_ref(), drawn);
+        // One that takes the place of a picture this record is sure of is
+        // no older than it, and as sure.
+        let unknown = entry.picture.is_none() || entry.unsure;
+        if newer(&mut entry.picture, show.artwork_url.as_ref(), drawn) {
+            entry.unsure = unknown && self.undrawn.is_some_and(|at| drawn < at);
+        }
     }
 
     pub(super) fn feed(&self, id: u64) -> Option<String> {
@@ -138,9 +181,13 @@ impl Remembered {
         Some(feed.clone())
     }
 
-    pub(super) fn picture(&self, id: u64) -> Option<String> {
-        let (_, picture) = self.shows.get(&id)?.picture.as_ref()?;
-        Some(picture.clone())
+    pub(super) fn picture(&self, id: u64) -> Option<Named> {
+        let show = self.shows.get(&id)?;
+        let (_, picture) = show.picture.as_ref()?;
+        Some(Named {
+            address: picture.clone(),
+            sure: !show.unsure,
+        })
     }
 }
 
