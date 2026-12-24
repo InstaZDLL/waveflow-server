@@ -191,6 +191,15 @@ main.workspace {
   gap: var(--space-2);
 }
 
+/* What takes an episode's copy away, in one cell of its row: an
+   administrator has two buttons there, and the row is laid out for three. */
+.podcast-episode-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 /* The podcasts page's two views: the shows followed, and the directory. */
 .podcast-views {
   display: flex;

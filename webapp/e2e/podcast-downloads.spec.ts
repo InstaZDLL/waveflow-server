@@ -193,6 +193,71 @@ test("gives an administrator the removal beside the deletion, and reads a share 
   await expect(first.getByRole("button", { name: "Download" })).toBeVisible();
 });
 
+test("shows an episode ready, and the share it takes, once its download ends", async ({
+  page,
+}) => {
+  state.canManage = false;
+  state.listenerDownloads = true;
+  const waiting = episode("episode-1", "First night", {
+    status: "downloading",
+    requested_by_me: true,
+  });
+  follow([waiting], true);
+  await page.goto("/podcasts?channel=channel-1");
+
+  const first = row(page, "First night");
+  await expect(first).toContainText("downloading");
+  await expect(page.locator(".podcast-share")).toHaveText(
+    "Your downloads use 0 kB of 2 GB.",
+  );
+  // Nothing to play or ask for yet; the asker may give it up.
+  await expect(first.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(
+    first.getByRole("button", { name: "Remove the download" }),
+  ).toBeVisible();
+
+  // The server finishes it. Nobody touches the page: it reads again.
+  Object.assign(waiting, { status: "completed", suffix: "wav", size: 8044 });
+  await expect(
+    first.getByRole("button", { name: "Play First night" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".podcast-share")).toHaveText(
+    "Your downloads use 7.9 kB of 2 GB.",
+  );
+});
+
+test("keeps an administrator's two removals in one cell of the row", async ({
+  page,
+}) => {
+  follow(
+    [
+      episode("episode-1", "First night", {
+        status: "completed",
+        suffix: "wav",
+        size: 8044,
+      }),
+    ],
+    false,
+  );
+  await page.goto("/podcasts?channel=channel-1");
+  const first = row(page, "First night");
+  const play = await first
+    .getByRole("button", { name: "Play First night" })
+    .boundingBox();
+  const remove = await first
+    .getByRole("button", { name: "Remove the download" })
+    .boundingBox();
+  const gone = await first
+    .getByRole("button", { name: "Delete" })
+    .boundingBox();
+  // On one line, in reading order: none wrapped under the title.
+  expect(play && remove && gone).toBeTruthy();
+  if (!play || !remove || !gone) return;
+  expect(Math.abs(remove.y - gone.y)).toBeLessThan(2);
+  expect(remove.x).toBeGreaterThan(play.x);
+  expect(gone.x).toBeGreaterThan(remove.x);
+});
+
 test("tells a listener that an administrator downloads only when it may not itself", async ({
   page,
 }) => {

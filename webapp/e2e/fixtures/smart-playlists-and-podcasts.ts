@@ -92,7 +92,8 @@ export const LISTENER_SHARE = 2 * 1024 ** 3;
 /**
  * What the account may do with an episode, as `EpisodeViewer::rights` works
  * it out on the server: a manager anything, a listener a download from a
- * channel the directory knows and the give-back of what it asked for.
+ * channel the directory knows and the give-back of what it asked for, which
+ * it keeps when the shares are closed.
  */
 const withRights = (item: Episode, fromDirectory: boolean) => {
   const manager = state.canManage;
@@ -107,7 +108,7 @@ const withRights = (item: Episode, fromDirectory: boolean) => {
       ? fresh || item.status === "deleted"
       : state.listenerDownloads && fromDirectory && fresh,
     can_remove_download:
-      held && (manager || (state.listenerDownloads && item.requested_by_me)),
+      held && (manager || item.requested_by_me),
   };
 };
 
@@ -517,7 +518,7 @@ async function mockApi(page: Page) {
               status: "completed",
               suffix: "wav",
               size: 8044,
-              requested_by_me: !state.canManage,
+              requested_by_me: true,
             });
           }
         }

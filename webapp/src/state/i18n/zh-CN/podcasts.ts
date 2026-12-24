@@ -51,7 +51,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
     "你的下载已占满一个账号可用的空间。移除一个即可腾出空间。",
   "podcasts.download.listenersFull":
     "此服务器已没有可用于下载的空间。有下载被移除后才会恢复。",
-  "podcasts.download.busy": "等待下载的单集太多。请稍后再试。",
+  "podcasts.download.busy": "等待下载的单集太多。请稍等片刻再试。",
   "podcasts.download.hourSpent":
     "你在这一小时内请求的下载已达上限。请稍后再试。",
   "podcasts.download.gone": "此单集已无法下载。",

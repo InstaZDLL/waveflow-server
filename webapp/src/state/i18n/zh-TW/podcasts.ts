@@ -50,7 +50,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
     "你的下載已佔滿一個帳號可用的空間。移除一個即可騰出空間。",
   "podcasts.download.listenersFull":
     "此伺服器已沒有可用於下載的空間。有下載被移除後才會恢復。",
-  "podcasts.download.busy": "等待下載的單集太多。請稍後再試。",
+  "podcasts.download.busy": "等待下載的單集太多。請稍等片刻再試。",
   "podcasts.download.hourSpent":
     "你在這一小時內請求的下載已達上限。請稍後再試。",
   "podcasts.download.gone": "這個單集已無法下載。",

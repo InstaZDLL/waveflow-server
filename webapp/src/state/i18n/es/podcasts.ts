@@ -50,7 +50,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.download.accountFull":
     "Tus descargas ocupan todo el espacio que puede tener una cuenta. Quita una para liberar espacio.",
   "podcasts.download.listenersFull":
-    "No queda espacio para descargas en este servidor. Vuelve cuando se quita una descarga.",
+    "No queda espacio para descargas en este servidor. Se libera cuando se quita una descarga.",
   "podcasts.download.busy":
     "Hay demasiados episodios esperando a descargarse. Inténtalo de nuevo en un momento.",
   "podcasts.download.hourSpent":

@@ -80,8 +80,14 @@ export function ChannelEpisodes({
 
   // A download that ends, well or not, changes what this account's copies
   // occupy: the share is read again when fewer episodes are on their way.
+  // And once when a channel is opened by an account that has a share: a
+  // download that ended while another channel was open was seen by nobody.
   const downloading = downloadingIn(channel?.episodes);
-  const before = useRef(downloading);
+  const before = useRef(
+    downloads.limit_bytes === undefined
+      ? downloading
+      : Number.POSITIVE_INFINITY,
+  );
   useEffect(() => {
     if (downloading < before.current) {
       void queryClient.invalidateQueries({
@@ -223,36 +229,40 @@ export function ChannelEpisodes({
                 ) : (
                   <span />
                 )}
-                {episode.can_remove_download ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Out of the bar, playing or paused: its file is going.
-                      player.stopAside(episode.id);
-                      void act(
-                        () => removePodcastDownload(episode.id),
-                        removalRefusal,
-                      );
-                    }}
-                  >
-                    {t("podcasts.removeDownload")}
-                  </button>
-                ) : null}
-                {canManage && episode.status === "completed" ? (
-                  <button
-                    type="button"
-                    className="danger"
-                    onClick={() => {
-                      player.stopAside(episode.id);
-                      void act(
-                        () => deletePodcastEpisode(episode.id),
-                        () => "podcasts.mutationError",
-                      );
-                    }}
-                  >
-                    {t("common.delete")}
-                  </button>
-                ) : null}
+                {/* One cell for what takes the copy away, so that a row
+                    holds three whoever reads it: an administrator has both. */}
+                <span className="podcast-episode-actions">
+                  {episode.can_remove_download ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Out of the bar, playing or paused: its file is going.
+                        player.stopAside(episode.id);
+                        void act(
+                          () => removePodcastDownload(episode.id),
+                          removalRefusal,
+                        );
+                      }}
+                    >
+                      {t("podcasts.removeDownload")}
+                    </button>
+                  ) : null}
+                  {canManage && episode.status === "completed" ? (
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        player.stopAside(episode.id);
+                        void act(
+                          () => deletePodcastEpisode(episode.id),
+                          () => "podcasts.mutationError",
+                        );
+                      }}
+                    >
+                      {t("common.delete")}
+                    </button>
+                  ) : null}
+                </span>
               </li>
             );
           })}
