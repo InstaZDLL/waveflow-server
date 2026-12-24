@@ -247,6 +247,9 @@ test("counts a download that ended before the share was read again", async ({
     "Your downloads use 0 kB of 2 GB.",
   );
 
+  // Every read the page made on arriving has been answered: the one that
+  // is answered late is the one the request below sets off.
+  await page.waitForLoadState("networkidle");
   // The share is read while the download runs, the episodes once it ended.
   state.staleShareOnce = true;
   await first.getByRole("button", { name: "Download", exact: true }).click();
@@ -294,14 +297,21 @@ test("shows a listener its share, and its copy to give back, when downloads are 
   );
   await page.goto("/podcasts?channel=channel-1");
 
+  // No share to speak of while downloads are closed: what its copy takes.
   await expect(page.locator(".podcast-share")).toHaveText(
-    "Your downloads use 7.9 kB of 2 GB.",
+    "Your downloads use 7.9 kB.",
   );
   await expect(
     row(page, "First night").getByRole("button", {
       name: "Remove the download",
     }),
   ).toBeVisible();
+  // Given back, it holds nothing, and nothing is said of a share.
+  await row(page, "First night")
+    .getByRole("button", { name: "Remove the download" })
+    .click();
+  await expect(row(page, "First night")).toContainText("not downloaded");
+  await expect(page.locator(".podcast-share")).toHaveCount(0);
   await expect(
     row(page, "Second night").getByRole("button", {
       name: "Download",

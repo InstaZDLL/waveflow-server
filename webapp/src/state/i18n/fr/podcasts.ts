@@ -46,6 +46,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   // Downloads asked by any account (RFC-035).
   "podcasts.removeDownload": "Retirer le téléchargement",
   "podcasts.download.share": "Vos téléchargements occupent {used} sur {limit}.",
+  "podcasts.download.held": "Vos téléchargements occupent {used}.",
   "podcasts.download.accountFull":
     "Vos téléchargements occupent toute la place accordée à un compte. Retirez-en un pour en libérer.",
   "podcasts.download.listenersFull":

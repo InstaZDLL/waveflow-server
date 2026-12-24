@@ -47,6 +47,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.removeDownload": "다운로드 제거",
   "podcasts.download.share":
     "내 다운로드가 {limit} 중 {used}를 사용하고 있어요.",
+  "podcasts.download.held": "내 다운로드가 {used}를 사용하고 있어요.",
   "podcasts.download.accountFull":
     "내 다운로드가 한 계정에 허용된 공간을 모두 차지하고 있어요. 공간을 만들려면 하나를 제거하세요.",
   "podcasts.download.listenersFull":

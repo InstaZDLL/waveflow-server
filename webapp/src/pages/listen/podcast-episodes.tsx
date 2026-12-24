@@ -151,15 +151,24 @@ export function ChannelEpisodes({
 
   if (!channel) return <Loading error={error} />;
   const episodes = channel.episodes ?? [];
-  // Shown whenever the server gives the figures, downloads closed or not:
-  // an account keeps the copies it asked for, and may still give them back.
+  // The server gives the figures to an account that is not an
+  // administrator, downloads closed or not. Open, it reads what it uses of
+  // what it may. Closed, there is no share to speak of, and the limit may be
+  // nothing at all: only what the copies it kept take is said, since it may
+  // still give them back, and nothing when it kept none.
+  const used = downloads.used_bytes;
+  const limit = downloads.limit_bytes;
   const share =
-    downloads.used_bytes !== undefined && downloads.limit_bytes !== undefined
-      ? t("podcasts.download.share", {
-          used: formatBytes(downloads.used_bytes, locale),
-          limit: formatBytes(downloads.limit_bytes, locale),
-        })
-      : null;
+    used === undefined || limit === undefined
+      ? null
+      : downloads.allowed
+        ? t("podcasts.download.share", {
+            used: formatBytes(used, locale),
+            limit: formatBytes(limit, locale),
+          })
+        : used > 0
+          ? t("podcasts.download.held", { used: formatBytes(used, locale) })
+          : null;
 
   return (
     <section

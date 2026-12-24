@@ -47,6 +47,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   // Downloads asked by any account (RFC-035).
   "podcasts.removeDownload": "移除下载",
   "podcasts.download.share": "你的下载占用了 {limit} 中的 {used}。",
+  "podcasts.download.held": "你的下载占用了 {used}。",
   "podcasts.download.accountFull":
     "你的下载已占满一个账号可用的空间。移除一个即可腾出空间。",
   "podcasts.download.listenersFull":

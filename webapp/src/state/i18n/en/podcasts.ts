@@ -44,6 +44,7 @@ export const podcasts = {
   // Downloads asked by any account (RFC-035).
   "podcasts.removeDownload": "Remove the download",
   "podcasts.download.share": "Your downloads use {used} of {limit}.",
+  "podcasts.download.held": "Your downloads use {used}.",
   "podcasts.download.accountFull":
     "Your downloads take as much room as one account may. Remove one to make room.",
   "podcasts.download.listenersFull":

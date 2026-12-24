@@ -47,6 +47,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.removeDownload": "ダウンロードを削除",
   "podcasts.download.share":
     "あなたのダウンロードは {limit} のうち {used} を使用しています。",
+  "podcasts.download.held": "あなたのダウンロードは {used} を使用しています。",
   "podcasts.download.accountFull":
     "あなたのダウンロードは、1つのアカウントに許された容量をすべて使っています。空きを作るには、どれかを削除してください。",
   "podcasts.download.listenersFull":

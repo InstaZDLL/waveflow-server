@@ -1001,7 +1001,7 @@ minute for the whole instance, and at most six times a minute by one account;
 past either, a search answers `429` with `Retry-After`.
 
 **What is downloaded, and where.** Nothing on its own: an episode is fetched
-when an administrator asks for it, one at a time, into `podcasts/` in the data
+when an account that may asks for it, one at a time, into `podcasts/` in the data
 directory, named `<episode id>.<format>`. Only audio is kept — the format is
 read from the file's first bytes. **Back the directory up with the rest of the
 data directory** if you want the episodes back after a restore; otherwise they
