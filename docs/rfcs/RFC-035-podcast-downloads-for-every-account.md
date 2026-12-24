@@ -1,8 +1,10 @@
 # RFC-035 — Podcast episodes downloaded for an account that is not a manager
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The *Status* field above never flips in this
-  project; this line is the one that says what is running.
+- **Implemented by**: [#577](https://github.com/InstaZDLL/waveflow-server/pull/577)
+  (the server: decisions 1 to 8 and 10). The web client of decision 9 is not
+  written yet. The *Status* field above never flips in this project; this
+  line is the one that says what is running.
 - **Date**: 2026-12-24
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-025](RFC-025-smart-playlists-and-podcasts.md) (podcasts:
