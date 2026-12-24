@@ -65,10 +65,14 @@ export function markShowFollowed(
   if (arriving.size) {
     const stop = cache.subscribe((event) => {
       if (!arriving.has(event.query.queryHash)) return;
+      // A read given up answers nothing: it goes back to what it held, and
+      // is no longer being read.
       const settled =
         event.type === "removed" ||
         (event.type === "updated" &&
-          (event.action.type === "success" || event.action.type === "error"));
+          (event.action.type === "success" ||
+            event.action.type === "error" ||
+            event.query.state.fetchStatus === "idle"));
       if (!settled) return;
       // A write of this client's own into a listing still being read is not
       // its answer.

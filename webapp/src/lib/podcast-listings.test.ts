@@ -114,9 +114,9 @@ describe("the directory listings held", () => {
           answer = resolve;
         }),
     });
-    markShowFollowed(client, 2, "channel-2");
+    markShowFollowed(client, 2, "channel-removed");
     // Removed while the listing is still on its way.
-    forgetChannel(client, "channel-2");
+    forgetChannel(client, "channel-removed");
     answer({ shows: [show(2)] });
     await reading;
     await Promise.resolve();
