@@ -47,6 +47,16 @@ impl DomainServices {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), ServiceError> {
+        // In a task of its own: the file goes before the write is committed,
+        // and a request dropped between the two would leave an episode
+        // stored in the database and gone from the disk.
+        let this = self.clone();
+        tokio::spawn(async move { this.forget_episode(user_id, id).await })
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn forget_episode(&self, user_id: Uuid, id: Uuid) -> Result<(), ServiceError> {
         self.require_podcast_manager(user_id).await?;
         {
             let _writer = self.db.writer_guard().await;

@@ -247,7 +247,10 @@ A new route gives back the bytes and nothing else:
   asked again. And the folder is held to the database: when the server
   starts, **every file in the podcast folder that no `completed` episode
   names is removed**, a final file as well as a staging one, and one that
-  will not go is logged.
+  will not go is logged. The other way round too: a stored episode whose
+  file is not there, which a process killed between the unlink and the
+  commit leaves, goes back to `new`. It could otherwise be neither played
+  nor asked for again, and would hold a share for bytes that do not exist.
 - **A command line reconciles nothing.** Resetting the episodes left
   `downloading` and sweeping the folder belong to a server that starts.
   `database backup`, or any other command, may run beside a server whose

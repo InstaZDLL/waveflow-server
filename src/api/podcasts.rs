@@ -214,7 +214,7 @@ pub async fn download_podcast_episode(
 /// every manager; the episode's `can_remove_download` says so. Not a
 /// deletion: an episode a manager deleted answers 404 here, and so does one
 /// with nothing to give back.
-#[utoipa::path(delete, path = "/api/v2/podcast-episodes/{episode_id}/download", tag = "podcasts", params(("episode_id" = Uuid, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(delete, path = "/api/v2/podcast-episodes/{episode_id}/download", tag = "podcasts", params(("episode_id" = Uuid, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 503, description = "The file could not be removed; nothing was changed", body = ErrorResponse)))]
 pub async fn remove_podcast_download(
     State(state): State<AppState>,
     Path(episode_id): Path<Uuid>,
@@ -298,7 +298,7 @@ impl IntoResponse for DownloadRejection {
 
 /// Removes the episode's file and marks it deleted, so a refresh does not
 /// bring it back.
-#[utoipa::path(delete, path = "/api/v2/podcast-episodes/{episode_id}", tag = "podcasts", params(("episode_id" = Uuid, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)))]
+#[utoipa::path(delete, path = "/api/v2/podcast-episodes/{episode_id}", tag = "podcasts", params(("episode_id" = Uuid, Path)), responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 503, description = "The file could not be removed; nothing was changed", body = ErrorResponse)))]
 pub async fn delete_podcast_episode(
     State(state): State<AppState>,
     Path(episode_id): Path<Uuid>,

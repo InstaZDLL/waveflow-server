@@ -315,7 +315,8 @@ async fn a_change_of_role_or_a_deleted_account_moves_no_episode() {
 /// Decisions 2 and 5: at boot a download the last process left running is
 /// asked for by nobody, and the folder is held to the database — a staging
 /// file and a copy no stored episode names are removed, a stored episode's
-/// file and a file that is not this server's are not.
+/// file and a file that is not this server's are not; and a stored episode
+/// whose file is gone is `new` again, counted in no share.
 #[tokio::test]
 async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     let suite = suite(|_| {}, Limits::default()).await;
@@ -326,6 +327,9 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     settled(&suite.state, suite.listener_id, kept).await;
     let mine = Some(("listener", Some(suite.listener_id)));
     let running = seed_episode(&suite, channel_id, "downloading", mine, None, "/x").await;
+    // Stored in the database, and no file for it: what a deletion killed
+    // between its unlink and its commit leaves.
+    let fileless = seed_episode(&suite, channel_id, "completed", mine, Some(4096), "/x").await;
 
     let dir = suite.podcast_dir();
     let stored = dir.join(format!("{}.mp3", kept.simple()));
@@ -344,6 +348,16 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
         ("new".to_owned(), None, None, None)
     );
     assert_eq!(asked_by(&suite, kept).await.0, "completed");
+    assert_eq!(
+        asked_by(&suite, fileless).await,
+        ("new".to_owned(), None, None, None)
+    );
+    let (_, overview) = get(&suite, &suite.listener, "/api/v2/podcasts").await;
+    assert_eq!(overview["downloads"]["used_bytes"], audio().len());
+    assert_eq!(
+        read(&suite, &suite.listener, fileless).await["can_download"],
+        true
+    );
     assert!(stored.exists(), "a stored episode keeps its file");
     assert!(!forgotten.exists(), "a copy no episode names is removed");
     assert!(!staging.exists());

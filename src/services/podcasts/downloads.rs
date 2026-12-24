@@ -634,6 +634,17 @@ impl DomainServices {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), ServiceError> {
+        // In a task of its own, as queueing is: the file goes before the
+        // write is committed, and a request dropped between the two — a
+        // client gone, the route's timeout — would leave an episode stored
+        // in the database and gone from the disk.
+        let this = self.clone();
+        tokio::spawn(async move { this.give_copy_back(user_id, id).await })
+            .await
+            .map_err(|_| ServiceError::Unavailable)?
+    }
+
+    async fn give_copy_back(&self, user_id: Uuid, id: Uuid) -> Result<(), ServiceError> {
         let viewer = self.episode_viewer(user_id).await?;
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
