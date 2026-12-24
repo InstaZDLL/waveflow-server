@@ -669,12 +669,12 @@ impl Engine {
         if let Some(kept) = kept {
             return kept.ok_or(PictureError::Missing);
         }
-        let source = again
+        let from = again
             .or(named)
-            .map(|named| named.address)
-            .filter(|source| on_image_host(source))
+            .filter(|named| on_image_host(&named.address))
             .ok_or(PictureError::Missing)?;
-        let named = url::Url::parse(&source).map_err(|_| PictureError::Missing)?;
+        let source = from.address.as_str();
+        let named = url::Url::parse(source).map_err(|_| PictureError::Missing)?;
         let target = match &self.host {
             None => named,
             Some(host) => moved_to(host, &named).ok_or(PictureError::Missing)?,
@@ -713,7 +713,7 @@ impl Engine {
         lock(&self.kept_pictures)
             .put(
                 id,
-                &source,
+                &from,
                 judged(named.as_ref()),
                 picture,
                 self.picture_bounds(),

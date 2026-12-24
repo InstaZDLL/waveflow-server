@@ -96,6 +96,8 @@ pub(super) struct Named {
     /// left this record: good enough to fetch from when nothing is held,
     /// and no reason to drop a picture that is.
     pub(super) sure: bool,
+    /// The moment the directory said it.
+    pub(super) at: Instant,
 }
 
 /// The address a picture already held is judged against: the one a show is
@@ -183,10 +185,11 @@ impl Remembered {
 
     pub(super) fn picture(&self, id: u64) -> Option<Named> {
         let show = self.shows.get(&id)?;
-        let (_, picture) = show.picture.as_ref()?;
+        let (at, picture) = show.picture.as_ref()?;
         Some(Named {
             address: picture.clone(),
             sure: !show.unsure,
+            at: *at,
         })
     }
 }
@@ -207,6 +210,8 @@ struct Kept {
     at: Instant,
     /// The address it was fetched from, or failed to be.
     source: String,
+    /// The moment the directory said that address.
+    drawn: Instant,
     picture: Option<Arc<Picture>>,
 }
 
@@ -245,8 +250,8 @@ impl Pictures {
         Some(entry.picture.clone())
     }
 
-    /// Keeps what a fetch from `source` gave for `id`, and answers what is
-    /// held for it afterwards.
+    /// Keeps what a fetch from the address `fetched` gave for `id`, and
+    /// answers what is held for it afterwards.
     ///
     /// That is not always what was given: of two fetches of one picture, the
     /// one that failed may end last, and it does not take away the picture
@@ -254,16 +259,18 @@ impl Pictures {
     /// another picture (`named`, as for [`Self::get`]): what it brought is
     /// the cover the show had, and is neither kept nor answered. When the
     /// record is not sure which picture the show has (`named` is `None`),
-    /// a fetch cannot say it brought the later one: a picture another
-    /// fetch kept meanwhile from another address stays.
+    /// of two fetches from two addresses the one that ends last is not
+    /// the one to keep: the address the directory said last is, and a
+    /// picture kept from one said no earlier stays.
     pub(super) fn put(
         &mut self,
         id: u64,
-        source: &str,
+        fetched: &Named,
         named: Option<&str>,
         picture: Option<Arc<Picture>>,
         bounds: PictureBounds,
     ) -> Option<Arc<Picture>> {
+        let source = fetched.address.as_str();
         if named.is_some_and(|named| named != source) {
             return self.get(id, named, bounds.absence).flatten();
         }
@@ -271,7 +278,7 @@ impl Pictures {
         if picture.is_none() || named.is_none() {
             if let Some(entry) = self.kept.get_mut(&id) {
                 let failed = picture.is_none() && entry.source == source;
-                let unsure = named.is_none() && entry.source != source;
+                let unsure = named.is_none() && entry.source != source && entry.drawn >= fetched.at;
                 if (failed || unsure) && entry.picture.is_some() {
                     entry.tick = self.tick;
                     return entry.picture.clone();
@@ -310,6 +317,7 @@ impl Pictures {
                 tick: self.tick,
                 at: Instant::now(),
                 source: source.to_owned(),
+                drawn: fetched.at,
                 picture: picture.clone(),
             },
         );
