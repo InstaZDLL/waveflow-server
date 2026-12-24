@@ -20,15 +20,19 @@ find a show, follow it, and play nothing of it until an administrator
 downloads episodes. RFC-034 says so and has the web client announce it; it
 does not solve it.
 
-Four things the issue left to decide were decided on 2026-12-24, and this RFC
-is written around them:
+Six things were decided on 2026-12-24, four the issue left open and two a
+review of this document raised, and this RFC is written around them:
 
 - **every enabled account may ask** for an episode to be downloaded, not a
   role an administrator grants;
 - **a full quota refuses**: nothing is ever deleted to make room;
 - **an episode an account asked for is removed by that account or by a
   manager**;
-- **Subsonic is unchanged.**
+- **Subsonic is unchanged**;
+- **a listener downloads from a show the directory knows, never from a feed a
+  manager pasted**;
+- **a manager's download goes ahead of listeners'**, in this RFC and not
+  later.
 
 In this document a **manager** is an account `can_manage_podcasts` holds for,
 an enabled administrator while podcasts are on, and a **listener** is any
@@ -50,27 +54,68 @@ rules every feed and enclosure is held to. Nothing is relayed (decision 7).
   a manager fetch a `deleted` episode again; a listener asking for one is
   answered `404`, as for an episode that does not exist. A manager removed it
   on purpose, and a listener must not be the way it comes back.
+- **Only from a channel the directory knows.** A listener may ask for an
+  episode of a channel that carries a directory id
+  (`podcast_channel.directory_id`, RFC-034 decision 7), and of no other. A
+  feed a manager pasted may be a private one — Patreon, Supercast, Substack,
+  which RFC-025 decision 8 names — paid for by one person and carrying that
+  person's token; its manager chose which of its episodes the instance
+  stores, and that stays the manager's choice. A listener asking for an
+  episode of such a channel is answered `404`, as today, so **an instance
+  that exists changes in nothing for the channels it already follows**. A
+  show of the directory is public by what it is. A pasted channel becomes one
+  the directory knows the way RFC-034 already has it: when somebody
+  subscribes to that show from the directory and the feeds are the same.
 - With podcasts off the route answers what it answers today.
 
 ## Decision 2 — an episode remembers who asked, and as what
 
-Two new nullable columns on `podcast_episode`, written when a download is
-queued and cleared when the episode goes back to `new`:
+Three new nullable columns on `podcast_episode`, written when a download is
+queued and cleared together whenever the episode goes back to `new` — given
+back (decision 5), or found `downloading` at boot, where RFC-025 already
+returns it to `new`:
 
 - `requested_by`, the account, `ON DELETE SET NULL`;
 - `requested_as`, `manager` or `listener`: what the account was **when it
   asked**, written once and never worked out again from its role. This is the
   rule RFC-034 gave a channel's origin, for the same reason: `requested_by`
   goes to `NULL` with its account, and a promotion or a demotion must move no
-  episode from one count to the other.
+  episode from one count to the other;
+- `download_id`, a UUID drawn for **this attempt**.
+
+**A download answers for its own attempt and no other.** Today the write that
+ends a download looks for the episode by its id and `status='downloading'`.
+Once a copy can be given back that is not enough: an account asks, gives the
+episode back, another account asks for it, and the first download, still
+running, would find the episode `downloading` and record its file under the
+second account's name and share. So every write a download makes — stored or
+failed — also names its `download_id`, and one that matches nothing has lost
+its episode: it removes what it wrote and records nothing. Three things
+follow, and each has a test:
+
+- a download reads its `download_id` again **once it holds the turn and
+  before it reaches out**; an attempt given back while it waited makes no
+  request at all;
+- the staging file is named after the attempt, not the episode, so an old
+  attempt that cleans up cannot remove the file a new one is writing;
+- an old attempt that finishes after a new one stored its file does not
+  unlink that file: the final name is the episode's, so it removes its own
+  staging file and nothing else.
 
 Every episode stored today was asked for by a manager, and the migration says
 so. A manager who asks again for an episode in `error` takes it over: the
 episode is then a manager's.
 
-An episode's item gains one field for the caller, `requested_by_me`, and
-never the asker's identity: which account asked for what is not shown to
-another account.
+An episode's item gains three fields for the caller, and never the asker's
+identity: which account asked for what is not shown to another account.
+
+- `requested_by_me`;
+- `can_download` and `can_remove_download`, **worked out by the server** from
+  the rules of decisions 1, 3 and 5. A client shows its buttons from these two
+  and re-derives nothing: `requested_by_me` alone would mislead it, since an
+  administrator who had an episode downloaded and was then demoted still
+  asked for it and may no longer remove it. `can_download` says the caller is
+  allowed to ask, not that the request will pass its counts.
 
 ## Decision 3 — what a listener may spend
 
@@ -90,9 +135,12 @@ to these as well.
   the ones whose account is gone included. Neither is a reservation: both are
   inside `WAVEFLOW_PODCAST_QUOTA_BYTES`, read above it as that quota, and a
   manager's episodes can still fill the instance before any listener asks.
-- **`WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES=0` closes this RFC.** The route then
-  answers a listener `404` as it does today, and the web client shows no
-  button. It is the operator's switch; there is no other.
+- **Either setting at zero closes this RFC.** The route then answers a
+  listener `404` as it does today, `downloads.allowed` is false and the web
+  client shows no button. `WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES=0` is the
+  operator's switch; a listeners' share of zero leaves nothing to spend and
+  is read as the same thing rather than as a share that is always full.
+  Copies listeners already had stored stay, play, and can be given back.
 - **The size of an episode is not known before it is fetched**, and a feed's
   `length` is a claim. So the bound is applied where RFC-025 applies the
   quota, on the bytes as they arrive: the ceiling of a listener's download is
@@ -118,10 +166,9 @@ to these as well.
   deleted (`404`), the shares (`409`), the counts (`429`), the hour (`429`).
   An hour is spent only by a request that queued.
 
-**What these bounds do not do.** One download runs at a time and may take
-`WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS`, thirty minutes by default. Ten
-episodes of listeners can therefore stand ahead of a manager's for hours. A
-manager is not given a lane of its own here; it is in *What is still open*.
+One download still runs at a time, and may take
+`WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS`, thirty minutes by default. Who goes
+next is decision 10.
 
 ## Decision 4 — a full quota refuses
 
@@ -142,15 +189,32 @@ empty a show's list for all the others.
 A new route gives back the bytes and nothing else:
 `DELETE /api/v2/podcast-episodes/{episode_id}/download`.
 
-- The file is removed and the episode goes back to `new`, its `requested_by`
-  and `requested_as` cleared. It stays in the list, and anybody may ask for it
-  again under their own bounds.
+- The file is removed and the episode goes back to `new`, its `requested_by`,
+  `requested_as` and `download_id` cleared. It stays in the list, and anybody
+  may ask for it again under their own bounds.
 - **It is allowed to the listener who asked, for an episode it asked for as a
   listener, and to every manager for any episode.** Any other account is
   answered `404`, as for an episode that does not exist.
-- An episode being downloaded can be given back: the write that would have
-  marked it `completed` finds it is no longer `downloading` and removes the
-  file, which is what RFC-025 already does for an episode deleted meanwhile.
+- **What it does depends on where the episode is, and on nothing else:**
+
+  | Status | Giving the copy back |
+  |---|---|
+  | `new` | `404`: there is nothing to give back |
+  | `downloading` | the attempt is abandoned, the episode is `new` |
+  | `completed` | the file is removed, the episode is `new` |
+  | `error` | the error is cleared, the episode is `new` |
+  | `deleted` | `404`, for a manager too |
+
+  **`deleted` never comes back through this route.** A manager's deletion is
+  final for everybody; the only way an episode leaves `deleted` is the one
+  RFC-025 gave, a manager asking for it to be downloaded again.
+- **Who may, and the change, are one write.** The status, `requested_by` and
+  `requested_as` are read inside the transaction that changes them, under the
+  writer gate: a permission checked before and a status changed after would
+  let an episode a manager deleted in between be set back to `new`.
+- An episode being downloaded can be given back: its attempt no longer
+  matches (decision 2), so what it was writing is removed and nothing of it
+  is recorded.
 - **An episode whose account is gone** counts against the listeners' share
   and no account's, and only a manager can remove its copy.
 - Other accounts may be listening to it. The copy was one account's to spend
@@ -163,9 +227,16 @@ A new route gives back the bytes and nothing else:
 `downloadPodcastEpisode` and `deletePodcastEpisode` stay held to it: a
 listener's Subsonic client is refused as it is today, whatever its account
 could do through `/api/v2`. The contract is frozen, and the clients validated
-against it read `podcastRole` to decide what to show. The façade checks the
-role itself before it calls the service the native route calls, so the two
-surfaces still share one download.
+against it read `podcastRole` to decide what to show.
+
+**The check moves, and a test holds it where it lands.** Today the façade
+checks nothing: it calls the service, and the service refuses whoever is not
+a manager. This RFC opens that very service method. So the façade asks
+`can_manage_podcasts` itself before it calls the service the native route
+calls — the two surfaces still share one download — and a test of the
+Subsonic target has a listener call both methods, on an episode it could
+download natively, and be refused. Without that test the façade would open
+with the service and nothing would say so.
 
 `getPodcasts` reports an episode a listener had downloaded exactly as one a
 manager did: `status` and `streamId` say nothing of who asked. A Subsonic
@@ -198,16 +269,20 @@ they are its own share and what it has spent of it, and `allowed` is false
 when the setting is zero. The listeners' share together is not reported: it
 would tell one account what the others stored.
 
-The OpenAPI document and the native guide carry both routes, the new field,
-the new refusals and `share_exceeded`.
+An episode's item gains `requested_by_me`, `can_download` and
+`can_remove_download` (decision 2), wherever an episode is answered.
+
+The OpenAPI document and the native guide carry both routes, the new fields,
+the new refusals and `share_exceeded`. The release notes say what changes for
+an instance that exists: every account may now have episodes of the
+directory's shows downloaded, within its share, and nothing changes for a
+channel added by its feed address.
 
 ## Decision 9 — the web client
 
-- An episode in `new` or `error` shows **Download** to a listener when
-  `downloads.allowed` is true, as it does to a manager.
-- An episode the caller asked for (`requested_by_me`) shows **Remove the
-  download** to a listener. A manager keeps **Delete**, and gains the same
-  **Remove the download** for any stored episode.
+- An episode shows **Download** when its `can_download` is true and **Remove
+  the download** when its `can_remove_download` is; the client works neither
+  out. A manager keeps **Delete** beside them.
 - A listener sees its share where the episodes are listed: how much is used
   of how much.
 - Each refusal of decision 3 has a sentence of its own, and `share_exceeded`
@@ -217,8 +292,56 @@ the new refusals and `share_exceeded`.
   `downloads.allowed` is false.
 - Nine locales, as everywhere.
 
+## Decision 10 — one download at a time, and a manager's goes first
+
+Ten episodes of listeners, thirty minutes each, could stand ahead of an
+administrator's for five hours. A second download running beside the first
+would answer it and break what the single one gives: a quota read against
+everything on disk and nothing half written. So there is still **one download
+at a time**, and what changes is who is next.
+
+- **Two lines, one turn.** A waiting download stands in the managers' line or
+  in the listeners', by its `requested_as`. When a download ends, the next is
+  the oldest of the managers' line, or the oldest of the listeners' when no
+  manager waits.
+- **Listeners are not left waiting for ever.** After two downloads of
+  managers in a row while a listener waited, the next turn is the
+  listeners'. A manager queueing a whole show slows listeners to one turn in
+  three and never stops them.
+- **A download already running is never interrupted.** A manager waits for at
+  most the one that runs.
+- The lines are in memory, as the single permit is today; at boot every
+  `downloading` episode goes back to `new` (decision 2) and the lines start
+  empty.
+- An attempt given back while it waits keeps its place and spends nothing
+  when its turn comes: it finds its `download_id` gone and makes no request
+  (decision 2).
+
+## What the tests hold
+
+Beside one test for each refusal and each row of the table of decision 5:
+
+- **two attempts on one episode**: asked, given back, asked by another
+  account, and the first download ending last — nothing of the first is
+  recorded, the second's file is intact and counted against the second
+  account;
+- **an attempt given back while it waits makes no request**;
+- **two requests at once** do not both pass the count of waiting episodes;
+- **a change of role**: an administrator demoted cannot remove what it asked
+  for as a manager, and what it asked for as a listener before a promotion
+  still counts as a listener's;
+- **a deleted account**: its episodes count against the listeners' share and
+  no account's, and a manager removes them;
+- **a pasted channel** refuses a listener, and stops refusing once the
+  directory knows it;
+- **Subsonic** refuses a listener both methods (decision 6);
+- **the order of the turns**: a manager ahead of listeners, and a listener
+  after two managers.
+
 ## Left out
 
+- **A switch on each pasted channel**, by which a manager would open one to
+  listeners. A pasted channel is the managers'.
 - **Automatic downloads** of new episodes, for anybody (RFC-025 left it out
   too).
 - **A role an administrator grants.** Every account or none, by the setting.
@@ -235,12 +358,7 @@ the new refusals and `share_exceeded`.
 
 ## What is still open
 
-- **A manager behind listeners' downloads.** With one download at a time, an
-  administrator's episode can wait behind ten of listeners'. A second permit
-  kept for managers would answer it and would break the property the single
-  permit gives, a quota read against nothing half written; it would need the
-  quota reserved before a download starts. Not decided.
-- **The figures of decision 3** — 2 GiB, 10 GiB, ten an hour, two and ten
-  waiting — are chosen here, not measured.
+- **The figures** — 2 GiB, 10 GiB, ten an hour, two and ten waiting, and two
+  managers' turns before a listener's — are chosen here, not measured.
 - **An hour kept in memory is forgotten by a restart**, as RFC-034's is. The
   shares in bytes are not: they are read from the database.
