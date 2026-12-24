@@ -29,6 +29,7 @@ import {
 } from "../../components/layout/page-shell";
 import { resumeSeconds } from "../../lib/aside";
 import { onMediaChange } from "../../lib/media-query";
+import { forgetChannel } from "../../lib/podcast-listings";
 import { usePlayer } from "../../player/player";
 import { type TranslationKey, useI18n } from "../../state/i18n";
 import { PodcastDirectory } from "./podcast-directory";
@@ -94,8 +95,6 @@ export function PodcastsPage({
   // without it: the channels are what the page is for.
   const { data: directory } = useQuery(podcastDirectoryStatusQuery());
   const reload = useReload(podcastsQuery().queryKey);
-  // A listing says which of its shows are followed, and is held for a
-  // while: a channel removed is one it must not go on offering to open.
   const reloadListings = useReload(PODCAST_DIRECTORY_LISTINGS);
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
@@ -158,7 +157,9 @@ export function PodcastsPage({
       // no longer exists.
       if (channel === gone.id) choose(null, true);
       reload();
-      reloadListings();
+      // A listing says which of its shows are followed, and is held for a
+      // while: it stops offering to open this one now, and is read again.
+      forgetChannel(queryClient, gone.id);
     } catch {
       setMessage(t("podcasts.mutationError"));
     } finally {
@@ -175,11 +176,17 @@ export function PodcastsPage({
   // A listing can name a channel this page has not read: one another account
   // subscribed to since. The channels are read again before it is opened, or
   // the panel would show another show's episodes, or none.
+  // And one it still does not hold after that is gone: the listing that
+  // named it is read again, and nothing is opened in its place.
   const openFollowed = async (id: string) => {
     if (!overview.channels.some((entry) => entry.id === id)) {
-      await queryClient.invalidateQueries({
-        queryKey: podcastsQuery().queryKey,
-      });
+      const read = await queryClient
+        .fetchQuery({ ...podcastsQuery(), staleTime: 0 })
+        .catch(() => null);
+      if (!read?.channels.some((entry) => entry.id === id)) {
+        forgetChannel(queryClient, id);
+        return;
+      }
     }
     choose(id);
   };

@@ -3,18 +3,13 @@ import { type FormEvent, useId, useRef, useState } from "react";
 
 import {
   ApiError,
-  type PodcastDirectoryListing,
   type PodcastDirectoryShow,
   type PodcastDirectoryStatus,
   podcastShowArtworkId,
   sessionGeneration,
   subscribeDirectoryShow,
 } from "../../api";
-import {
-  PODCAST_DIRECTORY_LISTINGS,
-  podcastDirectoryListingQuery,
-  podcastsQuery,
-} from "../../api/queries";
+import { podcastDirectoryListingQuery, podcastsQuery } from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
 import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { Icon } from "../../components/layout/icons";
@@ -24,6 +19,7 @@ import {
   directoryRefusal,
   GENRE_NAMES,
 } from "../../lib/podcast-directory";
+import { markShowFollowed } from "../../lib/podcast-listings";
 import { useI18n } from "../../state/i18n";
 
 /** The longest term the server reads. */
@@ -114,20 +110,8 @@ export function PodcastDirectory({
     try {
       const channel = await subscribeDirectoryShow(show.id);
       if (generation !== sessionGeneration) return;
-      // Followed at once in every list held, the one shown and the ones
-      // come back to, without asking the directory again for a question the
-      // account is counted for.
-      queryClient.setQueriesData<PodcastDirectoryListing>(
-        { queryKey: PODCAST_DIRECTORY_LISTINGS },
-        (known) =>
-          known && {
-            shows: known.shows.map((listed) =>
-              listed.id === show.id
-                ? { ...listed, channel_id: channel.id }
-                : listed,
-            ),
-          },
-      );
+      await markShowFollowed(queryClient, show.id, channel.id);
+      if (generation !== sessionGeneration) return;
       reloadChannels();
       setNotice({
         text: canManage
