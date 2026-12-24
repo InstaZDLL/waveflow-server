@@ -32,16 +32,20 @@ const TERM_LENGTH = 100;
  * Every account sees it while podcasts are on. Subscribing is not a private
  * act — the show joins the server's one list, for everybody — so the page
  * says so before the button and again once it is done, and tells an account
- * that manages nothing that the episodes play once an administrator has
- * downloaded them.
+ * that may have nothing downloaded that the episodes play once an
+ * administrator has downloaded them.
  */
 export function PodcastDirectory({
   status,
-  canManage,
+  canListen,
   onOpen,
 }: {
   status: PodcastDirectoryStatus;
-  canManage: boolean;
+  /**
+   * Whether this account may have an episode downloaded (RFC-035). When it
+   * may not, it is told that the show plays once an administrator has.
+   */
+  canListen: boolean;
   /** Opens a channel's episodes, on the page's other view. */
   onOpen: (channelId: string) => void;
 }) {
@@ -113,7 +117,7 @@ export function PodcastDirectory({
       markShowFollowed(queryClient, show.id, channel.id);
       reloadChannels();
       setNotice({
-        text: canManage
+        text: canListen
           ? t("podcasts.discover.added", { title: show.title })
           : `${t("podcasts.discover.added", { title: show.title })} ${t("podcasts.discover.listener")}`,
         error: false,
@@ -175,7 +179,7 @@ export function PodcastDirectory({
       {/* Said before the button: what it does is not for this account alone. */}
       <p id={`${ids}-shared`} className="muted">
         {t("podcasts.discover.shared")}
-        {canManage ? "" : ` ${t("podcasts.discover.listener")}`}
+        {canListen ? "" : ` ${t("podcasts.discover.listener")}`}
       </p>
       {notice ? (
         <p

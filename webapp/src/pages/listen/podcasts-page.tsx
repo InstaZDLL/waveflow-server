@@ -4,11 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import {
   ApiError,
-  deletePodcastEpisode,
-  downloadPodcastEpisode,
-  formatDuration,
   type PodcastChannel,
-  type PodcastEpisode,
   refreshPodcasts,
   sessionGeneration,
   subscribePodcast,
@@ -16,7 +12,6 @@ import {
 } from "../../api";
 import {
   PODCAST_DIRECTORY_LISTINGS,
-  podcastChannelQuery,
   podcastDirectoryStatusQuery,
   podcastsQuery,
 } from "../../api/queries";
@@ -28,15 +23,11 @@ import {
   PageHeader,
   useReload,
 } from "../../components/layout/page-shell";
-import { resumeSeconds } from "../../lib/aside";
 import { onMediaChange } from "../../lib/media-query";
 import { forgetChannel } from "../../lib/podcast-listings";
-import { usePlayer } from "../../player/player";
-import { type TranslationKey, useI18n } from "../../state/i18n";
+import { useI18n } from "../../state/i18n";
 import { PodcastDirectory } from "./podcast-directory";
-
-const statusKey = (status: PodcastEpisode["status"]) =>
-  `podcasts.status.${status}` as TranslationKey;
+import { ChannelEpisodes } from "./podcast-episodes";
 
 /**
  * From this window width the channels and the open channel's episodes sit
@@ -301,7 +292,7 @@ export function PodcastsPage({
       {discovering && directory ? (
         <PodcastDirectory
           status={directory}
-          canManage={overview.can_manage}
+          canListen={overview.downloads.allowed}
           onOpen={(id) => void openFollowed(id)}
         />
       ) : overview.channels.length ? (
@@ -374,6 +365,7 @@ export function PodcastsPage({
               key={open.id}
               channelId={open.id}
               canManage={overview.can_manage}
+              downloads={overview.downloads}
             />
           ) : null}
         </div>
@@ -408,143 +400,6 @@ export function PodcastsPage({
           ? t("podcasts.showing", { title: open.title })
           : ""}
       </p>
-    </section>
-  );
-}
-
-function ChannelEpisodes({
-  channelId,
-  canManage,
-}: {
-  channelId: string;
-  canManage: boolean;
-}) {
-  const { t } = useI18n();
-  const player = usePlayer();
-  const { data: channel, error } = useQuery(podcastChannelQuery(channelId));
-  const reload = useReload(podcastChannelQuery(channelId).queryKey);
-  const [message, setMessage] = useState<string | null>(null);
-  // The episode in the bar, if it is one; whether it plays is the player's.
-  const current =
-    player.aside?.kind === "episode" ? player.aside.episode : null;
-
-  async function act(action: () => Promise<void>) {
-    setMessage(null);
-    try {
-      await action();
-      reload();
-    } catch {
-      setMessage(t("podcasts.mutationError"));
-    }
-  }
-
-  if (!channel) return <Loading error={error} />;
-  const episodes = channel.episodes ?? [];
-
-  return (
-    <section
-      id="podcast-panel"
-      className="collection podcast-episodes"
-      aria-labelledby="podcast-title"
-    >
-      <header className="collection-header">
-        <div className="resource-with-cover podcast-heading">
-          <Artwork
-            artworkId={channel.artwork_hash}
-            title={channel.title}
-            className="podcast-cover"
-            placeholder={<Icon name="podcasts" size={32} />}
-          />
-          <div className="resource-copy">
-            <h3 id="podcast-title">{channel.title}</h3>
-            {channel.description ? (
-              <p className="muted">{channel.description}</p>
-            ) : null}
-          </div>
-        </div>
-        {canManage ? (
-          <button type="button" onClick={() => reload()}>
-            {t("podcasts.reload")}
-          </button>
-        ) : null}
-      </header>
-      {message ? <p className="error">{message}</p> : null}
-      {current?.channel_id === channelId && player.asideError ? (
-        <p className="error">{t("podcasts.playbackError")}</p>
-      ) : null}
-      {episodes.length ? (
-        <ul className="resource-list">
-          {episodes.map((episode) => {
-            const isPlaying = current?.id === episode.id && player.asidePlaying;
-            const resume = resumeSeconds(episode);
-            return (
-              <li key={episode.id}>
-                <div>
-                  <strong>{episode.title}</strong>
-                  <span className="muted">
-                    {episode.published_at
-                      ? new Date(episode.published_at).toLocaleDateString()
-                      : ""}
-                    {episode.duration_ms
-                      ? ` · ${formatDuration(episode.duration_ms)}`
-                      : ""}
-                    {` · ${t(statusKey(episode.status))}`}
-                    {episode.status === "error" && episode.error
-                      ? ` (${episode.error})`
-                      : ""}
-                    {resume > 0
-                      ? ` · ${t("podcasts.resumeAt", { time: formatDuration(resume * 1000) })}`
-                      : ""}
-                  </span>
-                </div>
-                {episode.status === "completed" ? (
-                  <button
-                    type="button"
-                    aria-label={
-                      isPlaying
-                        ? t("podcasts.pause", { title: episode.title })
-                        : t("podcasts.play", { title: episode.title })
-                    }
-                    onClick={() =>
-                      isPlaying
-                        ? player.toggleAside()
-                        : player.playEpisode(episode)
-                    }
-                  >
-                    <Icon name={isPlaying ? "pause" : "play"} />
-                  </button>
-                ) : canManage && episode.status !== "downloading" ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void act(() => downloadPodcastEpisode(episode.id))
-                    }
-                  >
-                    {t("podcasts.download")}
-                  </button>
-                ) : (
-                  <span />
-                )}
-                {canManage && episode.status === "completed" ? (
-                  <button
-                    type="button"
-                    className="danger"
-                    onClick={() => {
-                      // Out of the bar, playing or paused: its file is going.
-                      player.stopAside(episode.id);
-                      void act(() => deletePodcastEpisode(episode.id));
-                    }}
-                  >
-                    {t("common.delete")}
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <EmptyState message={t("podcasts.noEpisodes")} />
-      )}
     </section>
   );
 }

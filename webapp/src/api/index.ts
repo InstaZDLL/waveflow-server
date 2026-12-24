@@ -302,6 +302,7 @@ export {
 } from "./podcast-directory";
 export type {
   PodcastChannel,
+  PodcastDownloads,
   PodcastEpisode,
   PodcastEpisodeStatus,
   PodcastOverview,
@@ -312,6 +313,7 @@ export {
   getPodcastChannel,
   getPodcastOverview,
   refreshPodcasts,
+  removePodcastDownload,
   subscribePodcast,
   unsubscribePodcast,
 } from "./podcasts";

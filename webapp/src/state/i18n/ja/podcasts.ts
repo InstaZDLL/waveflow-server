@@ -43,6 +43,25 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "フィードを追加できませんでした。",
   "podcasts.mutationError": "うまくいきませんでした。もう一度お試しください。",
   "podcasts.playbackError": "このエピソードを再生できませんでした。",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "ダウンロードを削除",
+  "podcasts.download.share":
+    "あなたのダウンロードは {limit} のうち {used} を使用しています。",
+  "podcasts.download.accountFull":
+    "あなたのダウンロードは、1つのアカウントに許された容量をすべて使っています。空きを作るには、どれかを削除してください。",
+  "podcasts.download.listenersFull":
+    "このサーバーにはダウンロード用の空きがもうありません。ダウンロードが削除されると空きが戻ります。",
+  "podcasts.download.busy":
+    "ダウンロード待ちのエピソードが多すぎます。しばらくしてからもう一度お試しください。",
+  "podcasts.download.hourSpent":
+    "1時間に許されるダウンロードの回数に達しました。後でもう一度お試しください。",
+  "podcasts.download.gone": "このエピソードはもうダウンロードできません。",
+  "podcasts.download.notRemoved":
+    "ダウンロードを今は削除できませんでした。もう一度お試しください。",
+  "podcasts.download.noCopy":
+    "このエピソードには、削除できるダウンロードがもうありません。",
+  "podcasts.error.shareExceeded":
+    "ダウンロード用の残り容量に収まりませんでした",
   // The directory (RFC-034).
   "podcasts.discover": "見つける",
   "podcasts.discover.browse": "ディレクトリで番組を探す",

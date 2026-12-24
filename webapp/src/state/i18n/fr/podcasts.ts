@@ -43,6 +43,24 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "Le flux n’a pas pu être ajouté.",
   "podcasts.mutationError": "Cela n’a pas fonctionné. Réessayez.",
   "podcasts.playbackError": "Cet épisode n’a pas pu être lu.",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "Retirer le téléchargement",
+  "podcasts.download.share": "Vos téléchargements occupent {used} sur {limit}.",
+  "podcasts.download.accountFull":
+    "Vos téléchargements occupent toute la place accordée à un compte. Retirez-en un pour en libérer.",
+  "podcasts.download.listenersFull":
+    "Il n’y a plus de place pour les téléchargements sur ce serveur. Elle revient quand un téléchargement est retiré.",
+  "podcasts.download.busy":
+    "Trop d’épisodes attendent d’être téléchargés. Réessayez dans un instant.",
+  "podcasts.download.hourSpent":
+    "Vous avez demandé autant de téléchargements qu’une heure en permet. Réessayez plus tard.",
+  "podcasts.download.gone": "Cet épisode ne peut plus être téléchargé.",
+  "podcasts.download.notRemoved":
+    "Le téléchargement n’a pas pu être retiré pour l’instant. Réessayez.",
+  "podcasts.download.noCopy":
+    "Il n’y a plus de téléchargement de cet épisode à retirer.",
+  "podcasts.error.shareExceeded":
+    "il ne tenait pas dans la place restante pour les téléchargements",
   // The directory (RFC-034).
   "podcasts.discover": "Découvrir",
   "podcasts.discover.browse": "Chercher une émission dans l’annuaire",

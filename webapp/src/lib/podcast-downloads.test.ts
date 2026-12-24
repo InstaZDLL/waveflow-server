@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+
+import { en } from "../state/i18n/en";
+import {
+  downloadRefusal,
+  episodeErrorSentence,
+  formatBytes,
+  removalRefusal,
+} from "./podcast-downloads";
+
+describe("downloadRefusal", () => {
+  it("says whose share is full", () => {
+    expect(downloadRefusal(409, "podcast_download_share_full")).toBe(
+      "podcasts.download.accountFull",
+    );
+    expect(downloadRefusal(409, "podcast_downloads_share_full")).toBe(
+      "podcasts.download.listenersFull",
+    );
+  });
+
+  it("tells a moment's wait from the hour's", () => {
+    expect(downloadRefusal(429, "podcast_downloads_busy")).toBe(
+      "podcasts.download.busy",
+    );
+    expect(downloadRefusal(429, "podcast_downloads_hour_spent")).toBe(
+      "podcasts.download.hourSpent",
+    );
+    // A limit it does not know is still a wait, and the short one.
+    expect(downloadRefusal(429, undefined)).toBe("podcasts.download.busy");
+  });
+
+  it("reads an episode that may not be asked for, and the rest", () => {
+    expect(downloadRefusal(404, "not_found")).toBe("podcasts.download.gone");
+    expect(downloadRefusal(409, "conflict")).toBe("podcasts.mutationError");
+    expect(downloadRefusal(500, undefined)).toBe("podcasts.mutationError");
+    expect(downloadRefusal(null, undefined)).toBe("podcasts.mutationError");
+  });
+
+  it("names only sentences the catalogue holds", () => {
+    const keys = [
+      downloadRefusal(409, "podcast_download_share_full"),
+      downloadRefusal(409, "podcast_downloads_share_full"),
+      downloadRefusal(429, "podcast_downloads_busy"),
+      downloadRefusal(429, "podcast_downloads_hour_spent"),
+      downloadRefusal(404, undefined),
+      removalRefusal(503),
+      removalRefusal(404),
+      episodeErrorSentence("share_exceeded"),
+    ];
+    for (const key of keys) {
+      expect(key && en[key], String(key)).toBeTruthy();
+    }
+  });
+});
+
+describe("removalRefusal", () => {
+  it("tells a file that would not go from a copy that is not there", () => {
+    expect(removalRefusal(503)).toBe("podcasts.download.notRemoved");
+    expect(removalRefusal(404)).toBe("podcasts.download.noCopy");
+    expect(removalRefusal(500)).toBe("podcasts.mutationError");
+    expect(removalRefusal(null)).toBe("podcasts.mutationError");
+  });
+});
+
+describe("episodeErrorSentence", () => {
+  it("has a sentence for a share, and leaves the other words as they are", () => {
+    expect(episodeErrorSentence("share_exceeded")).toBe(
+      "podcasts.error.shareExceeded",
+    );
+    expect(episodeErrorSentence("quota_exceeded")).toBeNull();
+    expect(episodeErrorSentence("http_404")).toBeNull();
+  });
+});
+
+describe("formatBytes", () => {
+  it("counts in steps of 1,024, as the server's settings do", () => {
+    expect(formatBytes(2 * 1024 ** 3, "en")).toBe("2 GB");
+    expect(formatBytes(10 * 1024 ** 3, "en")).toBe("10 GB");
+    expect(formatBytes(1536 * 1024 ** 2, "en")).toBe("1.5 GB");
+    expect(formatBytes(350 * 1024 ** 2, "en")).toBe("350 MB");
+    expect(formatBytes(0, "en")).toBe("0 kB");
+  });
+
+  it("never reads a negative size, and writes in the reader's language", () => {
+    expect(formatBytes(-5, "en")).toBe("0 kB");
+    expect(formatBytes(1536 * 1024 ** 2, "fr")).toMatch(/^1,5\s?Go$/);
+  });
+});

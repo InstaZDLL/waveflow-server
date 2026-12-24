@@ -82,6 +82,33 @@ export type Episode = {
   content_type: string | null;
   position_ms: number | null;
   created_at: number;
+  /** Whether the account the mock answers asked for the copy. */
+  requested_by_me: boolean;
+};
+
+/** The share an account that is not an administrator is held to, in the mock. */
+export const LISTENER_SHARE = 2 * 1024 ** 3;
+
+/**
+ * What the account may do with an episode, as `EpisodeViewer::rights` works
+ * it out on the server: a manager anything, a listener a download from a
+ * channel the directory knows and the give-back of what it asked for.
+ */
+const withRights = (item: Episode, fromDirectory: boolean) => {
+  const manager = state.canManage;
+  const fresh = item.status === "new" || item.status === "error";
+  const held =
+    item.status === "downloading" ||
+    item.status === "completed" ||
+    item.status === "error";
+  return {
+    ...item,
+    can_download: manager
+      ? fresh || item.status === "deleted"
+      : state.listenerDownloads && fromDirectory && fresh,
+    can_remove_download:
+      held && (manager || (state.listenerDownloads && item.requested_by_me)),
+  };
 };
 
 export const episode = (
@@ -104,6 +131,7 @@ export const episode = (
   content_type: null,
   position_ms: null,
   created_at: 1_704_448_800_000,
+  requested_by_me: false,
   ...extra,
 });
 
@@ -149,6 +177,10 @@ class SmartAndPodcastState {
     Record<string, unknown> & { id: string; episodes: Episode[] }
   > = [];
   podcastWrites: string[] = [];
+  /** RFC-035: whether an account that is not an administrator may download. */
+  listenerDownloads = false;
+  /** What asking for a download is refused with, when it is. */
+  downloadRefusal: { status: number; code: string } | null = null;
   /** RFC-034: whether the directory is on, off by default as on a server. */
   directoryAvailable = false;
   directoryShows: DirectoryShow[] = [];
@@ -314,6 +346,18 @@ async function mockApi(page: Page) {
         json: {
           enabled: true,
           can_manage: state.canManage,
+          downloads: state.canManage
+            ? { allowed: true }
+            : state.listenerDownloads
+              ? {
+                  allowed: true,
+                  used_bytes: state.channels
+                    .flatMap((channel) => channel.episodes)
+                    .filter((item) => item.requested_by_me)
+                    .reduce((sum, item) => sum + (item.size ?? 0), 0),
+                  limit_bytes: LISTENER_SHARE,
+                }
+              : { allowed: false },
           channels: state.channels.map(
             ({ episodes: _episodes, ...channel }) => channel,
           ),
@@ -397,6 +441,8 @@ async function mockApi(page: Page) {
         created_at: 1,
         refreshed_at: 1,
         episode_count: 1,
+        // What lets an account that is not an administrator download from it.
+        from_directory: true,
         episodes: [episode(`episode-show-${show.id}`, "Pilot")],
       };
       show.channel_id = channel.id;
@@ -423,7 +469,14 @@ async function mockApi(page: Page) {
       const channel = state.channels.find((candidate) => candidate.id === id);
       await route.fulfill(
         channel
-          ? { json: channel }
+          ? {
+              json: {
+                ...channel,
+                episodes: channel.episodes.map((item) =>
+                  withRights(item, channel.from_directory === true),
+                ),
+              },
+            }
           : { status: 404, json: { code: "not_found" } },
       );
       return;
@@ -431,8 +484,32 @@ async function mockApi(page: Page) {
     const download = path.match(
       /^\/api\/v2\/podcast-episodes\/([^/]+)\/download$/,
     );
+    if (download && method === "DELETE") {
+      state.podcastWrites.push(`give back ${download[1]}`);
+      for (const channel of state.channels) {
+        for (const item of channel.episodes) {
+          if (item.id === download[1]) {
+            Object.assign(item, {
+              status: "new",
+              suffix: null,
+              size: null,
+              requested_by_me: false,
+            });
+          }
+        }
+      }
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
     if (download) {
       state.podcastWrites.push(`download ${download[1]}`);
+      if (state.downloadRefusal) {
+        await route.fulfill({
+          status: state.downloadRefusal.status,
+          json: { code: state.downloadRefusal.code, message: "refused" },
+        });
+        return;
+      }
       for (const channel of state.channels) {
         for (const item of channel.episodes) {
           if (item.id === download[1]) {
@@ -440,6 +517,7 @@ async function mockApi(page: Page) {
               status: "completed",
               suffix: "wav",
               size: 8044,
+              requested_by_me: !state.canManage,
             });
           }
         }
@@ -503,6 +581,8 @@ export const resetAndMockSmartAndPodcastApi = async ({
   state.canManage = true;
   state.channels = [];
   state.podcastWrites = [];
+  state.listenerDownloads = false;
+  state.downloadRefusal = null;
   state.directoryAvailable = false;
   state.directoryShows = [];
   state.directoryAsks = [];

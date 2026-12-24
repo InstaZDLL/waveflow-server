@@ -936,8 +936,9 @@ and plays what is stored.
 
 **Who may have an episode downloaded.** Every account, since
 [RFC-035](../rfcs/RFC-035-podcast-downloads-for-every-account.md), through
-`/api/v2`. The podcasts page of the web client still shows the button to
-administrators only; it follows. Subsonic is unchanged, and
+`/api/v2`, and on the podcasts page of the web client, which shows each
+account the buttons the server says it may use and, to one that is not an
+administrator, how much of its share its downloads take. Subsonic is unchanged, and
 `downloadPodcastEpisode` stays an administrator's there. An account that is
 not an administrator:
 

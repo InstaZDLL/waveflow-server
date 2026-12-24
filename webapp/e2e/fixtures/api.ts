@@ -809,7 +809,12 @@ async function mockAuthenticatedApi(page: Page) {
     }
     if (url.pathname === "/api/v2/podcasts") {
       await route.fulfill({
-        json: { enabled: false, can_manage: false, channels: [] },
+        json: {
+          enabled: false,
+          can_manage: false,
+          downloads: { allowed: false },
+          channels: [],
+        },
       });
       return;
     }

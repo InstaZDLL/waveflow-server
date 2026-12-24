@@ -43,6 +43,24 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "피드를 추가할 수 없어요.",
   "podcasts.mutationError": "실패했어요. 다시 시도하세요.",
   "podcasts.playbackError": "이 에피소드를 재생할 수 없어요.",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "다운로드 제거",
+  "podcasts.download.share":
+    "내 다운로드가 {limit} 중 {used}를 사용하고 있어요.",
+  "podcasts.download.accountFull":
+    "내 다운로드가 한 계정에 허용된 공간을 모두 차지하고 있어요. 공간을 만들려면 하나를 제거하세요.",
+  "podcasts.download.listenersFull":
+    "이 서버에는 다운로드할 공간이 더 이상 없어요. 다운로드가 제거되면 공간이 다시 생겨요.",
+  "podcasts.download.busy":
+    "다운로드를 기다리는 에피소드가 너무 많아요. 잠시 후 다시 시도하세요.",
+  "podcasts.download.hourSpent":
+    "한 시간에 허용된 만큼 다운로드를 요청했어요. 나중에 다시 시도하세요.",
+  "podcasts.download.gone": "이 에피소드는 더 이상 다운로드할 수 없어요.",
+  "podcasts.download.notRemoved":
+    "지금은 다운로드를 제거할 수 없었어요. 다시 시도하세요.",
+  "podcasts.download.noCopy":
+    "이 에피소드에는 제거할 다운로드가 더 이상 없어요.",
+  "podcasts.error.shareExceeded": "다운로드에 남은 공간에 들어가지 않았어요",
   // The directory (RFC-034).
   "podcasts.discover": "둘러보기",
   "podcasts.discover.browse": "디렉터리에서 프로그램 찾기",

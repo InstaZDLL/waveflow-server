@@ -43,6 +43,20 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "無法新增這個訂閱來源。",
   "podcasts.mutationError": "操作失敗，請再試一次。",
   "podcasts.playbackError": "無法播放這個單集。",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "移除下載",
+  "podcasts.download.share": "你的下載佔用了 {limit} 中的 {used}。",
+  "podcasts.download.accountFull":
+    "你的下載已佔滿一個帳號可用的空間。移除一個即可騰出空間。",
+  "podcasts.download.listenersFull":
+    "此伺服器已沒有可用於下載的空間。有下載被移除後才會恢復。",
+  "podcasts.download.busy": "等待下載的單集太多。請稍後再試。",
+  "podcasts.download.hourSpent":
+    "你在這一小時內請求的下載已達上限。請稍後再試。",
+  "podcasts.download.gone": "這個單集已無法下載。",
+  "podcasts.download.notRemoved": "暫時無法移除下載。請再試一次。",
+  "podcasts.download.noCopy": "這個單集已沒有可移除的下載。",
+  "podcasts.error.shareExceeded": "超出了下載的剩餘空間",
   // The directory (RFC-034).
   "podcasts.discover": "探索",
   "podcasts.discover.browse": "在目錄中尋找節目",

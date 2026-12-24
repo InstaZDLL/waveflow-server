@@ -51,6 +51,9 @@ const episode: PodcastEpisode = {
   content_type: "audio/mpeg",
   position_ms: null,
   created_at: 1,
+  requested_by_me: false,
+  can_download: false,
+  can_remove_download: false,
 };
 
 describe("the cover an aside shows", () => {

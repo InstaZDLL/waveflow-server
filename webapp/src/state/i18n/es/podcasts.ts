@@ -44,6 +44,24 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "No se pudo añadir el feed.",
   "podcasts.mutationError": "No funcionó. Vuelve a intentarlo.",
   "podcasts.playbackError": "No se pudo reproducir este episodio.",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "Quitar la descarga",
+  "podcasts.download.share": "Tus descargas ocupan {used} de {limit}.",
+  "podcasts.download.accountFull":
+    "Tus descargas ocupan todo el espacio que puede tener una cuenta. Quita una para liberar espacio.",
+  "podcasts.download.listenersFull":
+    "No queda espacio para descargas en este servidor. Vuelve cuando se quita una descarga.",
+  "podcasts.download.busy":
+    "Hay demasiados episodios esperando a descargarse. Inténtalo de nuevo en un momento.",
+  "podcasts.download.hourSpent":
+    "Has pedido tantas descargas como permite una hora. Inténtalo más tarde.",
+  "podcasts.download.gone": "Este episodio ya no se puede descargar.",
+  "podcasts.download.notRemoved":
+    "No se pudo quitar la descarga ahora mismo. Inténtalo de nuevo.",
+  "podcasts.download.noCopy":
+    "Ya no hay ninguna descarga de este episodio que quitar.",
+  "podcasts.error.shareExceeded":
+    "no cabía en el espacio que quedaba para descargas",
   // The directory (RFC-034).
   "podcasts.discover": "Descubrir",
   "podcasts.discover.browse": "Buscar un programa en el directorio",

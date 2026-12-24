@@ -44,6 +44,20 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "无法添加该订阅源。",
   "podcasts.mutationError": "操作失败，请重试。",
   "podcasts.playbackError": "无法播放此单集。",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "移除下载",
+  "podcasts.download.share": "你的下载占用了 {limit} 中的 {used}。",
+  "podcasts.download.accountFull":
+    "你的下载已占满一个账号可用的空间。移除一个即可腾出空间。",
+  "podcasts.download.listenersFull":
+    "此服务器已没有可用于下载的空间。有下载被移除后才会恢复。",
+  "podcasts.download.busy": "等待下载的单集太多。请稍后再试。",
+  "podcasts.download.hourSpent":
+    "你在这一小时内请求的下载已达上限。请稍后再试。",
+  "podcasts.download.gone": "此单集已无法下载。",
+  "podcasts.download.notRemoved": "暂时无法移除下载。请再试一次。",
+  "podcasts.download.noCopy": "此单集已没有可移除的下载。",
+  "podcasts.error.shareExceeded": "超出了下载的剩余空间",
   // The directory (RFC-034).
   "podcasts.discover": "发现",
   "podcasts.discover.browse": "在目录中查找节目",
