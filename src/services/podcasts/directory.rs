@@ -346,11 +346,12 @@ impl DomainServices {
             .map(|listed| {
                 let show = &listed.show;
                 // By the feed a subscription would store: the one remembered
-                // now, which an answer kept since before may not name.
+                // now, which an answer kept since before may not name. With
+                // none remembered a subscription asks the directory, and
+                // the listing's own feed says nothing of what it would get.
                 let channel_id = by_show.get(&show.id).copied().or_else(|| {
                     directory
                         .remembered_feed(show.id)
-                        .or_else(|| show.feed_url.clone())
                         .and_then(|feed| self.stored_feed(&feed))
                         .and_then(|feed| by_feed.get(feed.as_str()).copied())
                 });
@@ -512,15 +513,30 @@ impl DomainServices {
             // Looked for again here: of two accounts subscribing to the same
             // show at once, one stores the channel and the other is answered
             // that same channel.
-            let existing: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM podcast_channel WHERE directory_id=? OR feed_url=? \
-                 ORDER BY directory_id IS NULL LIMIT 1",
+            // The channel that carries this show's id comes before one that
+            // only follows the same feed, whatever id that one carries.
+            let existing: Option<(String, Option<i64>)> = sqlx::query_as(
+                "SELECT id, directory_id FROM podcast_channel \
+                 WHERE directory_id=?1 OR feed_url=?2 \
+                 ORDER BY COALESCE(directory_id=?1, 0) DESC LIMIT 1",
             )
             .bind(stored_show)
             .bind(url.as_str())
             .fetch_optional(&mut *tx)
             .await?;
-            if let Some(existing) = existing {
+            // While the feed was fetched the directory may have said the
+            // show has another, or one no channel may follow: this one is
+            // then the feed it left, and storing it, or writing the show's
+            // id onto the channel that follows it, would follow that for the
+            // whole instance. Asking again subscribes to the one it has.
+            let moved = directory
+                .remembered_feed(show_id)
+                .is_some_and(|feed| self.stored_feed(&feed).as_ref() != Some(&url));
+            if let Some((existing, carried)) = existing {
+                if moved && carried != Some(stored_show) {
+                    tx.rollback().await?;
+                    return Err(ServiceError::Conflict.into());
+                }
                 sqlx::query(
                     "UPDATE OR IGNORE podcast_channel SET directory_id=? \
                      WHERE id=? AND directory_id IS NULL",
@@ -533,14 +549,6 @@ impl DomainServices {
                 let channel = parse_uuid(existing)?;
                 return Ok((self.podcast_channel(user_id, channel).await?, false));
             }
-            // While the feed was fetched the directory may have said the
-            // show has another: this one is then the feed it left, and
-            // storing it would follow that for the whole instance. Asking
-            // again subscribes to the one it has.
-            let moved = directory
-                .remembered_feed(show_id)
-                .and_then(|feed| self.stored_feed(&feed))
-                .is_some_and(|feed| feed != url);
             if moved {
                 tx.rollback().await?;
                 return Err(ServiceError::Conflict.into());

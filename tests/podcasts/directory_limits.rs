@@ -354,6 +354,87 @@ async fn a_feed_its_show_left_while_it_was_fetched_is_not_stored() {
     assert!(feed.ends_with("show=107&moved=1"), "{feed}");
 }
 
+/// Follows 107 as the listener, and does `during` while its feed is held.
+async fn follow_while(
+    suite: &Suite,
+    during: impl std::future::Future<Output = ()>,
+) -> (StatusCode, serde_json::Value) {
+    get(
+        suite,
+        &suite.listener,
+        "/api/v2/podcasts/directory/search?term=night",
+    )
+    .await;
+    suite.directory.feeds_held.store(true, Ordering::SeqCst);
+    let (answer, ()) = tokio::join!(follow(suite, &suite.listener, 107), async {
+        feed_in_flight(suite).await;
+        during.await;
+        suite.directory.release_feeds();
+    });
+    answer
+}
+
+async fn search_later(suite: &Suite) {
+    let (status, _) = get(
+        suite,
+        &suite.admin,
+        "/api/v2/podcasts/directory/search?term=later",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+async fn seed_channel(suite: &Suite, feed: &str, show: Option<i64>) -> String {
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO podcast_channel (id, feed_url, title, status, created_at, updated_at, \
+           added_by, directory_id) VALUES (?, ?, 'Pasted', 'completed', 0, 0, 'manager', ?)",
+    )
+    .bind(&id)
+    .bind(feed)
+    .bind(show)
+    .execute(suite.state.db.pool())
+    .await
+    .unwrap();
+    id
+}
+
+/// A channel that follows the feed the show left does not learn the show's
+/// id for it.
+#[tokio::test]
+async fn a_channel_following_a_feed_its_show_left_does_not_learn_the_shows_id() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let left = format!("{}/slow-feed.xml?show=107", suite.directory.base);
+    let (status, body) = follow_while(&suite, async {
+        seed_channel(&suite, &left, None).await;
+        suite.directory.feeds_moved.store(true, Ordering::SeqCst);
+        search_later(&suite).await;
+    })
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let learned: Option<i64> = sqlx::query_scalar("SELECT directory_id FROM podcast_channel")
+        .fetch_one(suite.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(learned, None);
+}
+
+/// Of a channel that carries the show's id and one that follows its feed
+/// under another id, the first is the show's.
+#[tokio::test]
+async fn the_channel_carrying_the_shows_id_comes_before_one_following_its_feed() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let feed = format!("{}/slow-feed.xml?show=107", suite.directory.base);
+    let mut carrying = String::new();
+    let (status, body) = follow_while(&suite, async {
+        seed_channel(&suite, &feed, Some(999)).await;
+        carrying = seed_channel(&suite, "https://seeded.example/107.xml", Some(107)).await;
+    })
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], carrying.as_str(), "{body}");
+}
+
 /// A listing kept since before a show's feed moved says the show is
 /// followed by the feed a subscription would store, not by the one it
 /// named then.

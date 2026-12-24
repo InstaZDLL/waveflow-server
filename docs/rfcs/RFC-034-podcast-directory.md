@@ -157,10 +157,14 @@ any other bad setting does.
   subscribing to it asks the directory. A picture has no directory to be
   asked again: an answer older than a picture that left still names the
   show's, which is fetched when none is held and replaces none that is.
-  A listing says a show is followed by the feed remembered now, and a
-  subscription whose feed the directory replaced while it was fetched stores
-  nothing and answers `409`, so that asking again follows the feed the show
-  has.
+  A listing says a show is followed by its directory id or by the feed
+  remembered now, and by nothing else when none is. A subscription whose feed
+  the directory replaced while it was fetched stores nothing, writes the
+  show's id onto no channel that follows the feed it left, and answers `409`,
+  so that asking again follows the feed the show has. Asking again is one
+  more of the account's twenty an hour, and is refused as any other past
+  them. The feed is judged as the write begins: one the directory names
+  after that is as one named after the subscription, which no channel learns.
 - **Whether a show is followed is never kept.** `channel_id` is read from the
   database for each answer, so a listing from memory does not go on saying
   *Subscribe* for a show somebody followed since.
