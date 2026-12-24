@@ -18,10 +18,8 @@
 //!
 //! **One download at a time**, so that what is left of each bound is read
 //! against everything on disk and nothing half written. Who is next is
-//! [`DownloadLine`]'s: a manager's download ahead of listeners', and a
-//! listener's after two of managers'.
-
-use std::collections::VecDeque;
+//! [`super::download_line::DownloadLine`]'s: a manager's download ahead of
+//! listeners', and a listener's after two of managers'.
 
 use super::*;
 
@@ -34,10 +32,6 @@ const ACCOUNT_WAITING: i64 = 2;
 
 /// How many episodes all listeners may have waiting or running.
 const LISTENERS_WAITING: i64 = 10;
-
-/// How many downloads of managers may follow one another while a listener
-/// waits.
-const MANAGER_TURNS: u32 = 2;
 
 /// How often a running download asks whether its episode still names it. A
 /// copy given back, or an episode or a channel deleted, while the bytes
@@ -149,99 +143,6 @@ impl EpisodeViewer {
     }
 }
 
-/// One download at a time, and who is next.
-///
-/// Two lines and one turn. When a download ends the turn goes to the oldest
-/// of the managers' line, or to the oldest of the listeners' when no manager
-/// waits or when [`MANAGER_TURNS`] downloads of managers followed one another
-/// while a listener waited. In memory: at boot every `downloading` episode is
-/// back to `new` and the lines start empty.
-#[derive(Clone, Default)]
-pub(super) struct DownloadLine {
-    state: Arc<std::sync::Mutex<LineState>>,
-}
-
-#[derive(Default)]
-struct LineState {
-    running: bool,
-    managers: VecDeque<tokio::sync::oneshot::Sender<()>>,
-    listeners: VecDeque<tokio::sync::oneshot::Sender<()>>,
-    /// Downloads of managers that started while a listener waited, since the
-    /// last listener's.
-    managers_in_a_row: u32,
-}
-
-/// The turn to download. Dropping it passes the turn on.
-pub(super) struct Turn {
-    state: Arc<std::sync::Mutex<LineState>>,
-}
-
-impl DownloadLine {
-    /// Waits for the turn.
-    pub(super) async fn turn(&self, manager: bool) -> Turn {
-        let waiting = {
-            let mut state = self.state.lock().unwrap_or_else(|held| held.into_inner());
-            if state.running {
-                let (sender, receiver) = tokio::sync::oneshot::channel();
-                if manager {
-                    state.managers.push_back(sender);
-                } else {
-                    state.listeners.push_back(sender);
-                }
-                Some(receiver)
-            } else {
-                state.running = true;
-                None
-            }
-        };
-        if let Some(receiver) = waiting {
-            // The sender is dropped only with the line itself, and then no
-            // other download runs either.
-            let _ = receiver.await;
-        }
-        Turn {
-            state: self.state.clone(),
-        }
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        let mut state = self.state.lock().unwrap_or_else(|held| held.into_inner());
-        loop {
-            let listeners_turn = !state.listeners.is_empty()
-                && (state.managers.is_empty() || state.managers_in_a_row >= MANAGER_TURNS);
-            let next = if listeners_turn {
-                state.managers_in_a_row = 0;
-                state.listeners.pop_front()
-            } else if let Some(next) = state.managers.pop_front() {
-                if state.listeners.is_empty() {
-                    state.managers_in_a_row = 0;
-                } else {
-                    state.managers_in_a_row += 1;
-                }
-                Some(next)
-            } else {
-                None
-            };
-            match next {
-                // Its task is gone, and nobody will take the turn it was
-                // handed: the next one, then.
-                Some(sender) => {
-                    if sender.send(()).is_ok() {
-                        return;
-                    }
-                }
-                None => {
-                    state.running = false;
-                    state.managers_in_a_row = 0;
-                    return;
-                }
-            }
-        }
-    }
-}
-
 /// A file a download wrote and has not named yet.
 struct Staged {
     path: std::path::PathBuf,
@@ -327,15 +228,49 @@ impl DomainServices {
         // a client gone, the route's timeout — would otherwise leave the
         // episode `downloading` with no download started for it, answering
         // `202` to everybody after and holding a place in the counts.
+        self.start_download(user_id, id, false).await
+    }
+
+    /// The same, for a surface that gives it to managers only: Subsonic,
+    /// whose `downloadPodcastEpisode` stays held to `podcastRole` (RFC-035
+    /// decision 6). The role is asked of the one reading that decides
+    /// everything else, so an account demoted between a check made by the
+    /// caller and this one is not queued as the listener it has become.
+    pub async fn download_podcast_episode_as_manager(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+    ) -> Result<(), ServiceError> {
+        match self.start_download(user_id, id, true).await {
+            Ok(()) => Ok(()),
+            Err(DownloadFailure::Service(error)) => Err(error),
+            // A listener's bounds, which a manager is never held to.
+            Err(DownloadFailure::Full(_) | DownloadFailure::Rate(_)) => {
+                Err(ServiceError::Forbidden)
+            }
+        }
+    }
+
+    async fn start_download(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+        managers_only: bool,
+    ) -> Result<(), DownloadFailure> {
         let this = self.clone();
-        tokio::spawn(async move { this.queue_download(user_id, id).await })
+        tokio::spawn(async move { this.queue_download(user_id, id, managers_only).await })
             .await
             .map_err(|_| ServiceError::Unavailable)?
     }
 
-    async fn queue_download(&self, user_id: Uuid, id: Uuid) -> Result<(), DownloadFailure> {
+    async fn queue_download(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+        managers_only: bool,
+    ) -> Result<(), DownloadFailure> {
         let viewer = self.episode_viewer(user_id).await?;
-        if !viewer.manager && !viewer.listener {
+        if !viewer.manager && (managers_only || !viewer.listener) {
             return Err(ServiceError::Forbidden.into());
         }
         let attempt = Uuid::new_v4();
@@ -732,12 +667,18 @@ impl DomainServices {
         .bind(id.to_string())
         .execute(&mut *tx)
         .await?;
-        tx.commit().await?;
-        // Under the gate still: the next attempt names its file after this
-        // episode too, and must not have it unlinked from under it.
+        // The file before the commit: a copy whose file would not go is not
+        // given back, and stays stored and counted, to be given back again.
+        // Committed first, the bytes would leave the account's share and
+        // stay on disk, named by no row. Under the gate, since the next
+        // attempt names its file after this episode too.
         if let Some(file) = file {
-            self.remove_episode_file(&file).await;
+            if !self.remove_episode_file(&file).await {
+                tx.rollback().await?;
+                return Err(ServiceError::Unavailable);
+            }
         }
+        tx.commit().await?;
         Ok(())
     }
 }

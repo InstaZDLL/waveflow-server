@@ -263,6 +263,29 @@ async fn serve(State(host): State<Host>, request: Request<Body>) -> Response {
             }
             ([(header::CONTENT_TYPE, "audio/mpeg")], audio()).into_response()
         }
+        // An episode whose first bytes arrive and whose rest waits for the
+        // gate: a download stopped meanwhile has a file half written.
+        "/half-audio.mp3" => {
+            let bytes = audio();
+            let (head, tail) = bytes.split_at(16 * 1024);
+            let (head, tail) = (head.to_vec(), tail.to_vec());
+            let gate = host.gate_open.clone();
+            let rest = futures_util::stream::once(async move {
+                for _ in 0..2_000 {
+                    if gate.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                Ok::<_, std::io::Error>(tail)
+            });
+            let first = futures_util::stream::once(async move { Ok::<_, std::io::Error>(head) });
+            (
+                [(header::CONTENT_TYPE, "audio/mpeg")],
+                Body::from_stream(futures_util::StreamExt::chain(first, rest)),
+            )
+                .into_response()
+        }
         // An episode that never says how long it is: a bound has to be met
         // on the bytes as they arrive.
         "/streamed-audio.mp3" => {

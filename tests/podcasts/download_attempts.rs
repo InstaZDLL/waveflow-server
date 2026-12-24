@@ -36,10 +36,11 @@ async fn asked_for(suite: &Suite, path: &str, times: usize) {
 }
 
 /// Decision 2: an account asks, gives the episode back while its download
-/// runs, and another account asks for it. The first download ends and finds
-/// the episode `downloading` — for the other account. It records nothing and
-/// puts no file under the episode's name; the copy that is stored is the one
-/// the second attempt fetched, counted against the account that asked for it.
+/// runs, and another account asks for it. The episode is `downloading` again
+/// — for the other account — and what tells the two downloads apart is the
+/// attempt each one names. The first records nothing and puts no file under
+/// the episode's name; the copy that is stored is the one the second attempt
+/// fetched, counted against the account that asked for it.
 #[tokio::test]
 async fn an_attempt_that_lost_its_episode_records_nothing_under_the_next_one() {
     let suite = suite(|_| {}, Limits::default()).await;
@@ -68,8 +69,6 @@ async fn an_attempt_that_lost_its_episode_records_nothing_under_the_next_one() {
     assert_eq!(by, Some(second_id.to_string()));
     assert_eq!(role.as_deref(), Some("listener"));
     assert_ne!(first_attempt, second_attempt, "each request draws its own");
-    // One download at a time: the second waits for the first to end.
-    assert_eq!(suite.feeds.count("/gated-audio.mp3"), 1);
 
     suite.feeds.gate_open.store(true, Ordering::SeqCst);
     let ended = settled(&suite.state, second_id, id).await;
@@ -95,17 +94,36 @@ async fn an_attempt_that_lost_its_episode_records_nothing_under_the_next_one() {
 }
 
 /// Decisions 2 and 5: a copy given back while its download runs stops the
-/// download. The host here never answers within the test: the one turn is
-/// free again all the same, for the next episode, and the episode given back
-/// is `new` with nothing on disk.
+/// download. The host sent the first bytes and holds the rest for longer
+/// than the test: the one turn is free again all the same, for the next
+/// episode, the half-written file is gone, and the episode given back is
+/// `new`.
 #[tokio::test]
 async fn a_download_given_back_while_it_runs_stores_nothing() {
     let suite = suite(|_| {}, Limits::default()).await;
     let channel = followed(&suite, &suite.listener).await;
     let id = uuid_of(episode(&channel, "Through a redirect"));
-    point_at(&suite, id, "/gated-audio.mp3").await;
+    point_at(&suite, id, "/half-audio.mp3").await;
     ask(&suite, &suite.listener, id).await;
-    asked_for(&suite, "/gated-audio.mp3", 1).await;
+    // Bytes are on disk, in the attempt's own file.
+    let mut written = 0;
+    for _ in 0..1_000 {
+        written = std::fs::read_dir(suite.podcast_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "part"))
+            // Read, not asked of the directory: a size listed for a file
+            // still open is not kept up to date everywhere.
+            .filter_map(|entry| std::fs::read(entry.path()).ok())
+            .map(|bytes| bytes.len())
+            .sum();
+        if written > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(written > 0, "the download never wrote anything");
     assert_eq!(
         read(&suite, &suite.listener, id).await["can_remove_download"],
         true
@@ -330,4 +348,51 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     assert!(!forgotten.exists(), "a copy no episode names is removed");
     assert!(!staging.exists());
     assert!(foreign.exists(), "not this server's to touch");
+}
+
+/// Decision 5: the bytes are given back only if the file is gone. A copy
+/// whose file cannot be removed is not given back: the episode stays stored
+/// and counted against the account that asked, and the same request works
+/// once the file can go. A manager's deletion is held to the same.
+#[tokio::test]
+async fn a_copy_whose_file_would_not_go_is_not_given_back() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let channel = followed(&suite, &suite.listener).await;
+    let id = uuid_of(episode(&channel, "Through a redirect"));
+    ask(&suite, &suite.listener, id).await;
+    settled(&suite.state, suite.listener_id, id).await;
+    let file = suite.podcast_dir().join(format!("{}.mp3", id.simple()));
+    let bytes = std::fs::read(&file).unwrap();
+    // A directory that is not empty, where the file was: nothing unlinks it.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    std::fs::write(file.join("held"), b"held").unwrap();
+
+    assert_eq!(
+        give_back(&suite, &suite.listener, id).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let deletion = send_json(
+        &suite.router,
+        "DELETE",
+        &format!("/api/v2/podcast-episodes/{id}"),
+        &suite.admin,
+        None,
+    )
+    .await;
+    assert_eq!(deletion.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let (status, by, _, _) = asked_by(&suite, id).await;
+    assert_eq!(status, "completed");
+    assert_eq!(by, Some(suite.listener_id.to_string()));
+    let (_, overview) = get(&suite, &suite.listener, "/api/v2/podcasts").await;
+    assert_eq!(overview["downloads"]["used_bytes"], bytes.len());
+
+    std::fs::remove_dir_all(&file).unwrap();
+    std::fs::write(&file, &bytes).unwrap();
+    assert_eq!(
+        give_back(&suite, &suite.listener, id).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(asked_by(&suite, id).await.0, "new");
+    assert_eq!(files(&suite), 0);
 }

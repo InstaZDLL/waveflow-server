@@ -935,8 +935,9 @@ client, where `podcastRole` is true for them. Every account reads the channels
 and plays what is stored.
 
 **Who may have an episode downloaded.** Every account, since
-[RFC-035](../rfcs/RFC-035-podcast-downloads-for-every-account.md), on the
-podcasts page and through `/api/v2`; Subsonic is unchanged, and
+[RFC-035](../rfcs/RFC-035-podcast-downloads-for-every-account.md), through
+`/api/v2`. The podcasts page of the web client still shows the button to
+administrators only; it follows. Subsonic is unchanged, and
 `downloadPodcastEpisode` stays an administrator's there. An account that is
 not an administrator:
 
@@ -953,9 +954,12 @@ not an administrator:
 Nothing is removed to make room: a full share or a full quota refuses.
 `WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES=0` puts things back as they were before,
 downloads for administrators only. One download runs at a time, and an
-administrator's goes ahead of the others'. At boot the server removes from
-`<data dir>/podcasts` any episode file no stored episode names, so do not
-keep files of your own under names of that form there.
+administrator's goes ahead of the others'. When it starts, the server
+removes from `<data dir>/podcasts` any episode file no stored episode names,
+so do not keep files of your own under names of that form there; a command
+line such as `database backup` does not, and can be run beside a running
+server without touching its downloads. A file that cannot be removed is
+logged, and the request that asked for it to go answers `503`.
 
 **The directory, and who may add from it.** With podcasts on, every account
 can find a show by name or on the chart of

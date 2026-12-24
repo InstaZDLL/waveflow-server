@@ -12,15 +12,16 @@
 //! subscribe, refresh, download or delete, and anyone else is answered error
 //! 50.
 //!
-//! **`downloadPodcastEpisode` checks the role here.** The service it calls is
-//! every enabled account's natively (RFC-035); this contract is frozen, and
-//! the clients validated against it read `podcastRole` to decide what to
-//! show. So the façade asks `can_manage_podcasts` itself, and a test of the
-//! Subsonic target holds it there.
+//! **`downloadPodcastEpisode` asks for the managers' download.** Natively the
+//! download is every enabled account's (RFC-035); this contract is frozen,
+//! and the clients validated against it read `podcastRole` to decide what to
+//! show. So the façade calls `download_podcast_episode_as_manager`, where the
+//! role is part of the request itself, and a test of this target holds a
+//! listener refused.
 
 use super::*;
 
-use crate::services::{DownloadFailure, PodcastChannelItem, PodcastEpisodeItem, PodcastFailure};
+use crate::services::{PodcastChannelItem, PodcastEpisodeItem, PodcastFailure};
 
 pub(super) async fn podcasts(
     state: &AppState,
@@ -98,27 +99,11 @@ pub(super) async fn podcasts(
             Ok(Node::new("deletePodcastEpisode"))
         }
         "downloadPodcastEpisode" => {
-            let id = params.uuid("id")?;
-            if !state
-                .services
-                .can_manage_podcasts(principal.id)
-                .await
-                .map_err(service_protocol)?
-            {
-                return Err(service_protocol(ServiceError::Forbidden));
-            }
             state
                 .services
-                .download_podcast_episode(principal.id, id)
+                .download_podcast_episode_as_manager(principal.id, params.uuid("id")?)
                 .await
-                .map_err(|failure| match failure {
-                    DownloadFailure::Service(error) => service_protocol(error),
-                    // The bounds of an account that is not a manager, which
-                    // this caller is not held to.
-                    DownloadFailure::Full(_) | DownloadFailure::Rate(_) => {
-                        service_protocol(ServiceError::Forbidden)
-                    }
-                })?;
+                .map_err(service_protocol)?;
             Ok(Node::new("downloadPodcastEpisode"))
         }
         _ => unreachable!("podcast method dispatch is exhaustive"),

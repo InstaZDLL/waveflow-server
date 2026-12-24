@@ -146,6 +146,12 @@ async fn serve(
     // The eighth. A queue that never forgets grows by a row per listen and per
     // destination, for ever — RFC-010's retention section.
     state.services.spawn_scrobble_purge();
+    // A podcast download the last process left running has no task any more
+    // (RFC-025): it goes back to `new`, and the folder is held to the
+    // database (RFC-035 decision 5). Here and not in `initialize`, which
+    // every command line runs too: `database backup` beside a running server
+    // would otherwise take that server's downloads from under it.
+    state.services.reconcile_podcasts().await?;
     // Off unless WAVEFLOW_PODCASTS says otherwise, and then the first pass
     // waits one interval: a boot fetches nothing (RFC-025 decision 9).
     state.services.spawn_podcast_refresher();

@@ -241,14 +241,20 @@ A new route gives back the bytes and nothing else:
   forgets the file in the database and then ignores an unlink that fails, and
   boot sweeps staging files only: a copy could stay on disk, counted by
   nobody and named by nothing. From here a share is what an account is held
-  to, so the folder is held to the database: an unlink that fails is logged,
-  and at boot **every file in the podcast folder that no `completed` episode
-  names is removed**, a final file as well as a staging one. A copy the
-  database forgot does not outlive a restart. The sweep, and the list of
-  stored files it reads, are inside one write transaction: every command
-  line runs the same boot, some beside a running server, and it is the
-  database's write lock, which two processes share, that keeps it from
-  taking a file a download named an instant ago and has not yet recorded.
+  to, so the file is removed **before** the write is committed, by this route
+  and by a manager's deletion alike: when it will not go the request answers
+  `503`, nothing is changed, and the episode stays stored and counted, to be
+  asked again. And the folder is held to the database: when the server
+  starts, **every file in the podcast folder that no `completed` episode
+  names is removed**, a final file as well as a staging one, and one that
+  will not go is logged.
+- **A command line reconciles nothing.** Resetting the episodes left
+  `downloading` and sweeping the folder belong to a server that starts.
+  `database backup`, or any other command, may run beside a server whose
+  downloads are alive, and would take them from under it. The sweep and the
+  list it reads are inside one write transaction all the same, so that a
+  second server started by mistake on the same data is kept by the
+  database's write lock from taking a file a download named an instant ago.
 - **An episode whose account is gone** counts against the listeners' share
   and no account's, and only a manager can remove its copy.
 - Other accounts may be listening to it. The copy was one account's to spend

@@ -186,7 +186,7 @@ pub(super) struct PodcastRuntime {
     /// One download at a time, so the quota is computed against everything
     /// that is on disk and nothing that is half written; a manager's goes
     /// ahead of listeners' (RFC-035 decision 10).
-    line: downloads::DownloadLine,
+    line: download_line::DownloadLine,
     /// The downloads each account that is not a manager queued this hour.
     download_hours: remote_artwork::FetchBudget,
     /// One refresh pass at a time; a second asked for while one runs is
@@ -226,7 +226,7 @@ impl PodcastRuntime {
         };
         Self {
             settings,
-            line: downloads::DownloadLine::default(),
+            line: download_line::DownloadLine::default(),
             download_hours: remote_artwork::FetchBudget::per_hour(downloads::DOWNLOADS_PER_HOUR),
             refreshing: Arc::new(tokio::sync::Mutex::new(())),
             covers: Arc::new(tokio::sync::RwLock::new(())),
@@ -267,6 +267,7 @@ macro_rules! channel_columns {
 mod channels;
 mod covers;
 mod directory;
+mod download_line;
 mod downloads;
 mod episodes;
 

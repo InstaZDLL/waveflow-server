@@ -308,8 +308,11 @@ guide the routes.
   back and asked for again while the first download runs is never recorded
   under the wrong account, and a download whose copy was given back, or whose
   episode was deleted, stops within a second instead of running to its end.
-  At boot the server removes from the podcast folder
-  any episode file no stored episode names. Subsonic is unchanged:
+  When it starts, the server removes from the podcast folder
+  any episode file no stored episode names; a command line no longer resets
+  the downloads of a server running beside it. Giving a copy back, and
+  deleting an episode, answer `503` and change nothing when the file cannot
+  be removed. Subsonic is unchanged:
   `downloadPodcastEpisode` and `deletePodcastEpisode` stay held to
   `podcastRole`.
 

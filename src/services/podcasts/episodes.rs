@@ -69,12 +69,18 @@ impl DomainServices {
             .bind(id.to_string())
             .execute(&mut *tx)
             .await?;
-            tx.commit().await?;
-            // Under the gate still: a manager may ask for this episode again
-            // at once, and that attempt names its file as this one was.
+            // The file before the commit, and under the gate: an episode
+            // whose file would not go stays stored, to be deleted again,
+            // rather than leave bytes on disk that no row names; and a
+            // manager who asks for this episode again at once names its file
+            // as this one was.
             if let Some(file) = file {
-                self.remove_episode_file(&file).await;
+                if !self.remove_episode_file(&file).await {
+                    tx.rollback().await?;
+                    return Err(ServiceError::Unavailable);
+                }
             }
+            tx.commit().await?;
         }
         Ok(())
     }
@@ -82,17 +88,21 @@ impl DomainServices {
     /// Unlinks a stored episode by the name the database holds for it, which
     /// this code derived. Checked again here anyway: a name that is not one
     /// this code could have produced is not unlinked.
-    pub(super) async fn remove_episode_file(&self, file_name: &str) {
+    ///
+    /// Answers whether the file is gone, one that was never there included.
+    /// A caller that gives bytes back to a share waits for `true`: a file
+    /// still on disk with no row naming it would be counted by nobody.
+    #[must_use]
+    pub(super) async fn remove_episode_file(&self, file_name: &str) -> bool {
         if !is_episode_file_name(file_name) {
-            return;
+            return true;
         }
         match tokio::fs::remove_file(self.podcasts.settings.dir.join(file_name)).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            // The bytes are still there and no row names them: the sweep at
-            // boot takes them (RFC-035 decision 5).
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
             Err(error) => {
-                tracing::warn!(error = %error, "a podcast episode's file could not be removed")
+                tracing::warn!(error = %error, "a podcast episode's file could not be removed");
+                false
             }
         }
     }

@@ -221,7 +221,9 @@ impl DomainServices {
             files
         };
         for file in files.into_iter().flatten() {
-            self.remove_episode_file(&file).await;
+            // The rows are gone with the channel; a file that would not go
+            // is logged there and taken by the sweep at the next start.
+            let _ = self.remove_episode_file(&file).await;
         }
         Ok(())
     }
@@ -353,7 +355,9 @@ impl DomainServices {
             .map_err(podcast::FeedError::code)
     }
 
-    /// At boot: a download the last process left running is not running any
+    /// When the server starts — not for a command line, which may run beside
+    /// a server whose downloads are very much alive: a download the last
+    /// process left running is not running any
     /// more. It goes back to `new`, asked for by nobody, and the folder is
     /// held to the database: a staging file, and a file no stored episode
     /// names, are removed (RFC-035 decision 5). A copy the database forgot —
@@ -362,11 +366,10 @@ impl DomainServices {
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
         let _writer = self.db.writer_guard().await;
         // One write transaction around the reset, the list of stored files
-        // and the sweep. Every command line goes through here, some of them
-        // beside a running server, and the writer gate is one process's: it
-        // is the database's own write lock that keeps the sweep from seeing
-        // a file a download just named and has not yet recorded, since the
-        // rename and that record are made inside one write too.
+        // and the sweep: the list is then the one the sweep is held to, and
+        // a second server started by mistake on the same data is kept by the
+        // database's own write lock, which two processes share, from seeing
+        // a file a download just named and has not yet recorded.
         let mut tx = self.db.begin_write(&_writer).await?;
         sqlx::query(
             "UPDATE podcast_episode SET status='new', requested_by=NULL, \
@@ -395,7 +398,14 @@ impl DomainServices {
                 let forgotten =
                     super::episodes::is_episode_file_name(name) && !named.contains(name);
                 if staging || forgotten {
-                    let _ = tokio::fs::remove_file(entry.path()).await;
+                    if let Err(error) = tokio::fs::remove_file(entry.path()).await {
+                        // Said, not swallowed: these bytes are counted by no
+                        // share, and the next start tries again.
+                        tracing::warn!(
+                            error = %error,
+                            "a file left in the podcast folder could not be removed"
+                        );
+                    }
                 }
             }
         }

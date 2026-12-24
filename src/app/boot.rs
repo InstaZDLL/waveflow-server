@@ -179,9 +179,6 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
     // `complete = 0` it would hold its account's next search at 429 until its
     // deadline passed (RFC-013 decision 4).
     services.forget_unfinished_image_searches().await?;
-    // A podcast download the last process left running has no task any more
-    // (RFC-025): it goes back to `new`, and its staging file goes.
-    services.reconcile_podcasts().await?;
     // Off unless the operator named a provider, and then it still makes no
     // request until somebody asks about an artist (RFC-011 decisions 3 and 6).
     services.use_enrichment(enrichment::Enrichment::new(

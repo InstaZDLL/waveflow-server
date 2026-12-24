@@ -1,5 +1,5 @@
 use super::covers::{cover_plan, CoverPlan, KnownCover, COVER_TTL_MS};
-use super::downloads::DownloadLine;
+use super::download_line::DownloadLine;
 use super::*;
 
 /// RFC-035 decision 10: one download at a time, a manager's ahead of

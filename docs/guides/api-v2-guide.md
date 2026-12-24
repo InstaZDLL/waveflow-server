@@ -1426,8 +1426,10 @@ Both routes take a writing credential.
 - `DELETE /api/v2/podcast-episodes/{id}/download` gives the copy back: the
   file is removed and the episode is `new` again, **still in the list**, for
   anybody to ask for. `204`. It is not `DELETE /api/v2/podcast-episodes/{id}`,
-  which stays an administrator's and marks the episode `deleted` for everybody
-  and for good.
+  which stays an administrator's and marks the episode `deleted` for
+  everybody: a refresh does not bring it back, and only an administrator
+  asking for its download again does. Either answers `503` when the file
+  could not be removed, and has then changed nothing.
 
 **A client shows its buttons from the episode, and works nothing out.** Every
 episode carries, for the caller:
