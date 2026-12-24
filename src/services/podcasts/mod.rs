@@ -28,8 +28,6 @@
 //! the store, or one older than [`COVER_TTL_MS`]. It is stored in the artwork
 //! store and handed out by hash; the address is shown to managers only.
 
-use std::path::Path;
-
 use super::*;
 use crate::remote::podcast::{self, FetchPolicy};
 use crate::remote::podcast_directory::PodcastDirectory;
@@ -268,6 +266,7 @@ mod channels;
 mod covers;
 mod directory;
 mod download_line;
+mod download_write;
 mod downloads;
 mod episodes;
 

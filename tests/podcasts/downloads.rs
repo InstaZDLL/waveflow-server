@@ -419,6 +419,11 @@ async fn each_bound_of_a_listener_refuses_with_its_own_answer() {
     // A refusal spent nothing, and an episode somebody already had stored
     // still answers 202 to an account whose hour is spent.
     let stored = seed_episode(&suite, channel_id, "completed", nobodys, Some(10), "/x").await;
+    std::fs::write(
+        suite.podcast_dir().join(format!("{}.mp3", stored.simple())),
+        b"0123456789",
+    )
+    .unwrap();
     let (status, _) = ask(&suite, &suite.listener, stored).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     // Another account has its own hour, and a manager none.

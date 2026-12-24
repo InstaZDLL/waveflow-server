@@ -249,10 +249,14 @@ A new route gives back the bytes and nothing else:
   disagree for longer than one hold of the writer gate. And the folder is held to the database: when the server
   starts, **every file in the podcast folder that no `completed` episode
   names is removed**, a final file as well as a staging one, and one that
-  will not go is logged. The other way round too: a stored episode whose
-  file is not there, which a process killed between the unlink and the
-  commit leaves, goes back to `new`. It could otherwise be neither played
-  nor asked for again, and would hold a share for bytes that do not exist.
+  will not go is logged. **Never the other way round**: a stored episode
+  whose file is not there is not reset at start. A folder missing for one
+  start, its disk not mounted, would have every episode forgotten, and the
+  start after it would sweep every file as one no episode names. Such an
+  episode — which a write that failed and could not put its file back
+  leaves — is fetched again by whoever asks for its download: that request
+  is the one case where a stored episode does not answer `202` and cost
+  nothing.
 - **A command line reconciles nothing.** Resetting the episodes left
   `downloading` and sweeping the folder belong to a server that starts.
   `database backup`, or any other command, may run beside a server whose

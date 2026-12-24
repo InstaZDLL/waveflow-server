@@ -47,9 +47,10 @@ impl DomainServices {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), ServiceError> {
-        // In a task of its own: the file goes before the write is committed,
-        // and a request dropped between the two would leave an episode
-        // stored in the database and gone from the disk.
+        // In a task of its own: the file is set aside, the write committed
+        // and the file removed, and a request dropped part of the way would
+        // leave an episode stored in the database and its file under
+        // another name.
         let this = self.clone();
         tokio::spawn(async move { this.forget_episode(user_id, id).await })
             .await
@@ -170,8 +171,9 @@ impl DomainServices {
             (Err(error), aside) => {
                 if let Some((aside, stored)) = aside {
                     if let Err(error) = tokio::fs::rename(&aside, &stored).await {
-                        // The row still says stored; the next start finds no
-                        // file for it and returns it to `new`.
+                        // The row still says stored and its file is under
+                        // a staging name: whoever asks for the episode next
+                        // has it fetched again.
                         tracing::error!(error = %error, "a podcast episode's file could not be put back");
                     }
                 }

@@ -21,6 +21,7 @@
 //! [`super::download_line::DownloadLine`]'s: a manager's download ahead of
 //! listeners', and a listener's after two of managers'.
 
+use super::download_write::write_bounded;
 use super::*;
 
 /// How many downloads one listener may queue in an hour, whatever became of
@@ -300,7 +301,7 @@ impl DomainServices {
         }
         let attempt = Uuid::new_v4();
         let now = now_ms();
-        {
+        let manager = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
             // Asked again, now that nothing can change it: the refusal above
@@ -311,7 +312,7 @@ impl DomainServices {
                 return Err(ServiceError::Forbidden.into());
             }
             let row = sqlx::query(
-                "SELECT e.status, c.directory_id FROM podcast_episode e \
+                "SELECT e.status, e.file_name, c.directory_id FROM podcast_episode e \
                  JOIN podcast_channel c ON c.id=e.channel_id WHERE e.id=?",
             )
             .bind(id.to_string())
@@ -319,21 +320,28 @@ impl DomainServices {
             .await?
             .ok_or(ServiceError::NotFound)?;
             let status: String = row.try_get("status")?;
+            let file: Option<String> = row.try_get("file_name")?;
             let known = row.try_get::<Option<i64>, _>("directory_id")?.is_some();
             // A pasted feed's episodes are its manager's to choose, and what
             // a manager deleted does not come back through a listener.
             if !viewer.manager && (!known || status == "deleted") {
                 return Err(ServiceError::NotFound.into());
             }
-            if matches!(status.as_str(), "completed" | "downloading") {
+            if status == "downloading" || (status == "completed" && self.is_stored(file).await) {
                 return Ok(());
             }
+            // From here the episode is fetched: new, failed, deleted for a
+            // manager, or stored in the database with no file on disk, which
+            // a write that failed and could not put its file back leaves. It
+            // is repaired here, by whoever asks, and not at start for every
+            // episode at once.
             if !viewer.manager {
                 self.listener_may_queue(&mut tx, user_id, now).await?;
             }
             let queued: Result<(), sqlx::Error> = async {
                 sqlx::query(
                     "UPDATE podcast_episode SET status='downloading', error_code=NULL, \
+                       file_name=NULL, file_size=NULL, content_hash=NULL, suffix=NULL, \
                        requested_by=?, requested_as=?, download_id=?, updated_at=? WHERE id=?",
                 )
                 .bind(user_id.to_string())
@@ -357,11 +365,27 @@ impl DomainServices {
                 }
                 return Err(error.into());
             }
-        }
+            // The reading made inside the write, which is the one the row
+            // was marked from: the line the download stands in is its
+            // `requested_as`.
+            viewer.manager
+        };
         let this = self.clone();
-        let manager = viewer.manager;
         tokio::spawn(async move { this.run_download(id, attempt, manager).await });
         Ok(())
+    }
+
+    /// Whether the file a stored episode names is on disk. Anything but a
+    /// plain "it is not there" counts as stored: a folder that cannot be
+    /// read is no reason to fetch an episode again.
+    async fn is_stored(&self, file_name: Option<String>) -> bool {
+        match file_name {
+            Some(name) => !matches!(
+                tokio::fs::try_exists(self.podcasts.settings.dir.join(name)).await,
+                Ok(false)
+            ),
+            None => false,
+        }
     }
 
     /// The bounds of RFC-035 decision 3, in its order: the shares, the
@@ -666,10 +690,10 @@ impl DomainServices {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), ServiceError> {
-        // In a task of its own, as queueing is: the file goes before the
-        // write is committed, and a request dropped between the two — a
-        // client gone, the route's timeout — would leave an episode stored
-        // in the database and gone from the disk.
+        // In a task of its own, as queueing is: the file is set aside, the
+        // write committed and the file removed, and a request dropped part
+        // of the way — a client gone, the route's timeout — would leave an
+        // episode stored in the database and its file under another name.
         let this = self.clone();
         tokio::spawn(async move { this.give_copy_back(user_id, id).await })
             .await
@@ -725,54 +749,4 @@ impl DomainServices {
         let committed = tx.commit().await;
         self.settle_episode_file(aside, committed).await
     }
-}
-
-/// Streams the answer at `url` into `staging`, at most `ceiling` bytes,
-/// answering its size, its BLAKE3 and its first bytes.
-async fn write_bounded(
-    url: &url::Url,
-    policy: FetchPolicy,
-    staging: &Path,
-    ceiling: u64,
-    over: &'static str,
-) -> Result<(u64, String, Vec<u8>), String> {
-    use tokio::io::AsyncWriteExt;
-
-    let mut response = podcast::open(url, policy)
-        .await
-        .map_err(podcast::FetchError::code)?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > ceiling)
-    {
-        return Err(over.to_owned());
-    }
-    let mut file = tokio::fs::File::create(staging)
-        .await
-        .map_err(|_| "unavailable".to_owned())?;
-    let mut hasher = blake3::Hasher::new();
-    let mut head = Vec::with_capacity(16);
-    let mut total: u64 = 0;
-    while let Some(chunk) = response.chunk().await.map_err(|_| "unreached".to_owned())? {
-        total += chunk.len() as u64;
-        if total > ceiling {
-            return Err(over.to_owned());
-        }
-        if head.len() < 16 {
-            let take = (16 - head.len()).min(chunk.len());
-            head.extend_from_slice(&chunk[..take]);
-        }
-        hasher.update(&chunk);
-        file.write_all(&chunk)
-            .await
-            .map_err(|_| "unavailable".to_owned())?;
-    }
-    file.flush().await.map_err(|_| "unavailable".to_owned())?;
-    file.sync_all()
-        .await
-        .map_err(|_| "unavailable".to_owned())?;
-    if total == 0 {
-        return Err("not_audio".to_owned());
-    }
-    Ok((total, hasher.finalize().to_hex().to_string(), head))
 }

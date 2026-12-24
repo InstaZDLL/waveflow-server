@@ -360,9 +360,12 @@ impl DomainServices {
     /// process left running is not running any
     /// more. It goes back to `new`, asked for by nobody, and the folder is
     /// held to the database: a staging file, and a file no stored episode
-    /// names, are removed (RFC-035 decision 5); and a stored episode whose
-    /// file is not there goes back to `new`, since it can be neither played
-    /// nor asked for again while it says it is stored. A copy the database forgot —
+    /// names, are removed (RFC-035 decision 5). Never the other way round: a
+    /// stored episode whose file is not there is left as it is. A folder
+    /// that is missing for one start — a disk not mounted — would otherwise
+    /// have every episode forgotten, and the start after it, the disk back,
+    /// would sweep every file as one no episode names. Such an episode is
+    /// fetched again when somebody asks for it. A copy the database forgot —
     /// an unlink that failed — does not outlive a restart, and neither does
     /// the share it would otherwise hold for nobody.
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
@@ -388,33 +391,6 @@ impl DomainServices {
                 .into_iter()
                 .collect();
         let dir = &self.podcasts.settings.dir;
-        // The other way round first: a row that names a file that is not
-        // there. A deletion removes the file and then commits, so a process
-        // killed between the two leaves exactly that; the episode would
-        // answer `202` to every request for it, play for nobody, and hold a
-        // share for bytes that do not exist.
-        let mut lost = 0u32;
-        for name in &named {
-            if matches!(tokio::fs::try_exists(dir.join(name)).await, Ok(false)) {
-                sqlx::query(
-                    "UPDATE podcast_episode SET status='new', error_code=NULL, \
-                       file_name=NULL, file_size=NULL, content_hash=NULL, suffix=NULL, \
-                       requested_by=NULL, requested_as=NULL, download_id=NULL, updated_at=? \
-                     WHERE status='completed' AND file_name=?",
-                )
-                .bind(now_ms())
-                .bind(name)
-                .execute(&mut *tx)
-                .await?;
-                lost += 1;
-            }
-        }
-        if lost > 0 {
-            tracing::warn!(
-                episodes = lost,
-                "stored podcast episodes had no file and can be downloaded again"
-            );
-        }
         if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 let name = entry.file_name();

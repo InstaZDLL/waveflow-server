@@ -315,8 +315,9 @@ async fn a_change_of_role_or_a_deleted_account_moves_no_episode() {
 /// Decisions 2 and 5: at boot a download the last process left running is
 /// asked for by nobody, and the folder is held to the database — a staging
 /// file and a copy no stored episode names are removed, a stored episode's
-/// file and a file that is not this server's are not; and a stored episode
-/// whose file is gone is `new` again, counted in no share.
+/// file and a file that is not this server's are not. A stored episode whose
+/// file is not there is left alone: a folder missing for one start must not
+/// have every episode forgotten.
 #[tokio::test]
 async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     let suite = suite(|_| {}, Limits::default()).await;
@@ -327,8 +328,8 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     settled(&suite.state, suite.listener_id, kept).await;
     let mine = Some(("listener", Some(suite.listener_id)));
     let running = seed_episode(&suite, channel_id, "downloading", mine, None, "/x").await;
-    // Stored in the database, and no file for it: what a deletion killed
-    // between its unlink and its commit leaves.
+    // Stored in the database, and no file for it: every episode looks so
+    // when the folder's disk is not mounted.
     let fileless = seed_episode(&suite, channel_id, "completed", mine, Some(4096), "/x").await;
 
     let dir = suite.podcast_dir();
@@ -348,16 +349,7 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
         ("new".to_owned(), None, None, None)
     );
     assert_eq!(asked_by(&suite, kept).await.0, "completed");
-    assert_eq!(
-        asked_by(&suite, fileless).await,
-        ("new".to_owned(), None, None, None)
-    );
-    let (_, overview) = get(&suite, &suite.listener, "/api/v2/podcasts").await;
-    assert_eq!(overview["downloads"]["used_bytes"], audio().len());
-    assert_eq!(
-        read(&suite, &suite.listener, fileless).await["can_download"],
-        true
-    );
+    assert_eq!(asked_by(&suite, fileless).await.0, "completed");
     assert!(stored.exists(), "a stored episode keeps its file");
     assert!(!forgotten.exists(), "a copy no episode names is removed");
     assert!(!staging.exists());
@@ -409,4 +401,38 @@ async fn a_copy_whose_file_would_not_go_is_not_given_back() {
     );
     assert_eq!(asked_by(&suite, id).await.0, "new");
     assert_eq!(files(&suite), 0);
+}
+
+/// Decision 5: an episode the database says is stored and whose file is not
+/// on disk — what a write that failed, and could not put its file back,
+/// leaves — is fetched again by whoever asks for it, under that account's
+/// name and bounds, instead of answering `202` for ever and playing for
+/// nobody.
+#[tokio::test]
+async fn a_stored_episode_with_no_file_is_fetched_again_when_asked() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let channel = followed(&suite, &suite.listener).await;
+    let id = uuid_of(episode(&channel, "Through a redirect"));
+    ask(&suite, &suite.listener, id).await;
+    settled(&suite.state, suite.listener_id, id).await;
+    let file = suite.podcast_dir().join(format!("{}.mp3", id.simple()));
+    let (other_id, other) = another_listener(&suite, "dl-fileless").await;
+
+    // On disk: asking again fetches nothing, whoever asks.
+    let fetched = suite.feeds.count("/audio.mp3");
+    ask(&suite, &other, id).await;
+    assert_eq!(suite.feeds.count("/audio.mp3"), fetched);
+
+    std::fs::remove_file(&file).unwrap();
+    let (status, body) = ask(&suite, &other, id).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let ended = settled(&suite.state, other_id, id).await;
+    assert_eq!(ended["status"], "completed", "{ended}");
+    assert_eq!(suite.feeds.count("/audio.mp3"), fetched + 1);
+    assert_eq!(std::fs::read(&file).unwrap(), audio());
+    let (_, by, role, _) = asked_by(&suite, id).await;
+    assert_eq!(by, Some(other_id.to_string()));
+    assert_eq!(role.as_deref(), Some("listener"));
+    let (_, overview) = get(&suite, &suite.listener, "/api/v2/podcasts").await;
+    assert_eq!(overview["downloads"]["used_bytes"], 0);
 }
