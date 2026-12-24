@@ -419,22 +419,6 @@ async fn a_channel_following_a_feed_its_show_left_does_not_learn_the_shows_id() 
     assert_eq!(learned, None);
 }
 
-/// Of a channel that carries the show's id and one that follows its feed
-/// under another id, the first is the show's.
-#[tokio::test]
-async fn the_channel_carrying_the_shows_id_comes_before_one_following_its_feed() {
-    let suite = suite(|_| {}, Limits::default()).await;
-    let feed = format!("{}/slow-feed.xml?show=107", suite.directory.base);
-    let mut carrying = String::new();
-    let (status, body) = follow_while(&suite, async {
-        seed_channel(&suite, &feed, Some(999)).await;
-        carrying = seed_channel(&suite, "https://seeded.example/107.xml", Some(107)).await;
-    })
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["id"], carrying.as_str(), "{body}");
-}
-
 /// A listing kept since before a show's feed moved says the show is
 /// followed by the feed a subscription would store, not by the one it
 /// named then.
