@@ -76,7 +76,12 @@ async function mockApi(page: Page) {
       },
       "/api/v2/playlists": [],
       "/api/v2/smart-playlists": [],
-      "/api/v2/podcasts": { enabled: false, can_manage: false, channels: [] },
+      "/api/v2/podcasts": {
+        enabled: false,
+        can_manage: false,
+        downloads: { allowed: false },
+        channels: [],
+      },
       "/api/v2/radio-stations": [],
       "/api/v2/now-playing": [],
       "/api/v2/bookmarks": [],

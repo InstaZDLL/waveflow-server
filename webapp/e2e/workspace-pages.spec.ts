@@ -180,6 +180,7 @@ async function mockApi(page: Page) {
         json: {
           enabled: true,
           can_manage: canManage,
+          downloads: { allowed: canManage },
           channels: channels.map(
             ({ episodes: _episodes, ...listed }) => listed,
           ),
