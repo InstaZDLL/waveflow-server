@@ -125,11 +125,16 @@ impl EpisodeViewer {
         requested_by: Option<&str>,
         requested_as: Option<&str>,
         directory_known: bool,
+        on_disk: bool,
     ) -> EpisodeRights {
         let by_me = requested_by.is_some_and(|account| account == self.user.to_string());
         let mine_as_listener = by_me && requested_as == Some("listener");
         let can_download = match status {
             "new" | "error" => self.manager || (self.listener && directory_known),
+            // Stored in the database and gone from the disk: asking fetches
+            // it again, and a client has to be told it may ask, or it shows
+            // neither a way to play the episode nor one to get it back.
+            "completed" if !on_disk => self.manager || (self.listener && directory_known),
             // A manager fetches again what a manager deleted; nobody else.
             "deleted" => self.manager,
             _ => false,
@@ -336,7 +341,7 @@ impl DomainServices {
             // is repaired here, by whoever asks, and not at start for every
             // episode at once.
             if !viewer.manager {
-                self.listener_may_queue(&mut tx, user_id, now).await?;
+                self.listener_may_queue(&mut tx, user_id, id, now).await?;
             }
             let queued: Result<(), sqlx::Error> = async {
                 sqlx::query(
@@ -397,15 +402,21 @@ impl DomainServices {
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         user_id: Uuid,
+        asked: Uuid,
         now: i64,
     ) -> Result<(), DownloadFailure> {
         let settings = &self.podcasts.settings;
+        // Not the episode asked for: it is counted only when it is stored
+        // with no file, about to be fetched again, and those bytes are on no
+        // disk. Counted, they would refuse the one request that repairs it.
         let (mine, all): (i64, i64) = sqlx::query_as(
             "SELECT COALESCE(SUM(CASE WHEN requested_by=? THEN file_size END), 0), \
                     COALESCE(SUM(file_size), 0) \
-             FROM podcast_episode WHERE status='completed' AND requested_as='listener'",
+             FROM podcast_episode \
+             WHERE status='completed' AND requested_as='listener' AND id<>?",
         )
         .bind(user_id.to_string())
+        .bind(asked.to_string())
         .fetch_one(&mut **tx)
         .await?;
         let spent = |used: i64, limit: u64| u64::try_from(used).unwrap_or(u64::MAX) >= limit;
@@ -720,6 +731,9 @@ impl DomainServices {
             row.try_get::<Option<String>, _>("requested_by")?.as_deref(),
             row.try_get::<Option<String>, _>("requested_as")?.as_deref(),
             row.try_get::<Option<i64>, _>("directory_id")?.is_some(),
+            // Whether the file is there changes nothing to who may give it
+            // back.
+            true,
         );
         if !rights.can_remove_download {
             return Err(ServiceError::NotFound);

@@ -245,7 +245,7 @@ macro_rules! episode_columns {
         "SELECT e.id, e.channel_id, c.title AS channel_title, c.artwork_hash, e.title, \
                 e.description, \
                 e.published_at, e.duration_ms, e.status, e.error_code, e.file_size, e.suffix, \
-                e.created_at, b.position_ms, e.requested_by, e.requested_as, \
+                e.created_at, b.position_ms, e.requested_by, e.requested_as, e.file_name, \
                 c.directory_id \
          FROM podcast_episode e JOIN podcast_channel c ON c.id=e.channel_id \
          LEFT JOIN podcast_bookmark b ON b.episode_id=e.id AND b.user_id=? "
@@ -351,6 +351,7 @@ fn channel_from_row(
 fn episode_from_row(
     row: sqlx::sqlite::SqliteRow,
     viewer: &downloads::EpisodeViewer,
+    files: &episodes::StoredFiles,
 ) -> Result<PodcastEpisodeItem, sqlx::Error> {
     let suffix: Option<String> = row.try_get("suffix")?;
     let status: String = row.try_get("status")?;
@@ -359,6 +360,8 @@ fn episode_from_row(
         row.try_get::<Option<String>, _>("requested_by")?.as_deref(),
         row.try_get::<Option<String>, _>("requested_as")?.as_deref(),
         row.try_get::<Option<i64>, _>("directory_id")?.is_some(),
+        row.try_get::<Option<String>, _>("file_name")?
+            .is_some_and(|name| files.has(&name)),
     );
     Ok(PodcastEpisodeItem {
         id: parse_uuid(row.try_get("id")?)?,

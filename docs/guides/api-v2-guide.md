@@ -1423,7 +1423,8 @@ Both routes take a writing credential.
   answers `202` at once; the episode's `status` moves to `downloading`, then to
   `completed` or `error`. **An episode already stored or on its way answers
   `202` and costs the caller nothing.** One the server lists as stored and
-  whose file it no longer has is fetched again, as the caller's own.
+  whose file it no longer has is fetched again, as the caller's own; its
+  `can_download` is then `true` though its `status` is `completed`.
 - `DELETE /api/v2/podcast-episodes/{id}/download` gives the copy back: the
   file is removed and the episode is `new` again, **still in the list**, for
   anybody to ask for. `204`. It is not `DELETE /api/v2/podcast-episodes/{id}`,

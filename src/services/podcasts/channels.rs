@@ -61,8 +61,9 @@ impl DomainServices {
             .fetch_all(&mut *connection)
             .await?;
             let mut by_channel: HashMap<Uuid, Vec<PodcastEpisodeItem>> = HashMap::new();
+            let files = self.stored_files().await;
             for row in rows {
-                let episode = episode_from_row(row, &viewer)?;
+                let episode = episode_from_row(row, &viewer, &files)?;
                 by_channel
                     .entry(episode.channel_id)
                     .or_default()

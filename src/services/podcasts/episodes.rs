@@ -20,8 +20,9 @@ impl DomainServices {
         .fetch_all(self.db.pool())
         .await?;
         let viewer = self.episode_viewer(user_id).await?;
+        let files = self.stored_files().await;
         rows.into_iter()
-            .map(|row| episode_from_row(row, &viewer))
+            .map(|row| episode_from_row(row, &viewer, &files))
             .collect::<Result<Vec<_>, _>>()
             .map_err(ServiceError::from)
     }
@@ -37,7 +38,11 @@ impl DomainServices {
             .fetch_optional(self.db.pool())
             .await?
             .ok_or(ServiceError::NotFound)?;
-        Ok(episode_from_row(row, &self.episode_viewer(user_id).await?)?)
+        Ok(episode_from_row(
+            row,
+            &self.episode_viewer(user_id).await?,
+            &self.stored_files().await,
+        )?)
     }
 
     /// Removes an episode's file and marks it deleted, so the next refresh
@@ -107,6 +112,27 @@ impl DomainServices {
             };
             let committed = tx.commit().await;
             self.settle_episode_file(aside, committed).await
+        }
+    }
+
+    /// The names in the podcast folder, read once for a whole listing: which
+    /// of its stored episodes have their file.
+    pub(super) async fn stored_files(&self) -> StoredFiles {
+        let mut names = std::collections::HashSet::new();
+        match tokio::fs::read_dir(&self.podcasts.settings.dir).await {
+            Ok(mut entries) => {
+                while let Ok(Some(entry)) = entries.next_entry().await {
+                    if let Some(name) = entry.file_name().to_str() {
+                        names.insert(name.to_owned());
+                    }
+                }
+                StoredFiles::Listed(names)
+            }
+            // No folder: nothing was ever stored, or everything is gone.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                StoredFiles::Listed(names)
+            }
+            Err(_) => StoredFiles::Unread,
         }
     }
 
@@ -342,8 +368,9 @@ impl DomainServices {
         .collect::<Result<_, sqlx::Error>>()?;
         let mut bookmarks = Vec::with_capacity(rows.len());
         let viewer = self.episode_viewer(user_id).await?;
+        let files = self.stored_files().await;
         for row in rows {
-            let episode = episode_from_row(row, &viewer)?;
+            let episode = episode_from_row(row, &viewer, &files)?;
             let (comment, created_at, updated_at) = details
                 .get(&episode.id.to_string())
                 .cloned()
@@ -370,4 +397,20 @@ pub(super) fn is_episode_file_name(file_name: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
     })
+}
+
+/// What the podcast folder holds, as far as it could be read.
+pub(super) enum StoredFiles {
+    Listed(std::collections::HashSet<String>),
+    /// The folder could not be read: nothing is said to be missing on that.
+    Unread,
+}
+
+impl StoredFiles {
+    pub(super) fn has(&self, file_name: &str) -> bool {
+        match self {
+            Self::Listed(names) => names.contains(file_name),
+            Self::Unread => true,
+        }
+    }
 }

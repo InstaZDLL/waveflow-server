@@ -422,8 +422,16 @@ async fn a_stored_episode_with_no_file_is_fetched_again_when_asked() {
     let fetched = suite.feeds.count("/audio.mp3");
     ask(&suite, &other, id).await;
     assert_eq!(suite.feeds.count("/audio.mp3"), fetched);
+    assert_eq!(read(&suite, &other, id).await["can_download"], false);
 
     std::fs::remove_file(&file).unwrap();
+    // A client is told it may ask, in a listing as for the one episode: it
+    // would otherwise show no way to get the episode back.
+    let seen = read(&suite, &other, id).await;
+    assert_eq!(seen["status"], "completed");
+    assert_eq!(seen["can_download"], true, "{seen}");
+    let listed = channel_of(&suite, &other, channel["id"].as_str().unwrap()).await;
+    assert_eq!(episode(&listed, "Through a redirect")["can_download"], true);
     let (status, body) = ask(&suite, &other, id).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     let ended = settled(&suite.state, other_id, id).await;
@@ -435,4 +443,37 @@ async fn a_stored_episode_with_no_file_is_fetched_again_when_asked() {
     assert_eq!(role.as_deref(), Some("listener"));
     let (_, overview) = get(&suite, &suite.listener, "/api/v2/podcasts").await;
     assert_eq!(overview["downloads"]["used_bytes"], 0);
+}
+
+/// Decision 5: the bytes of a stored episode whose file is gone are on no
+/// disk, and are not held against the request that fetches it again. With a
+/// share exactly one episode wide, the account that filled it with that
+/// episode has it back, where counting it would refuse with a `409` the one
+/// request that repairs it.
+#[tokio::test]
+async fn the_bytes_of_a_missing_file_do_not_refuse_its_repair() {
+    let size = audio().len() as u64;
+    let suite = suite(
+        |config| config.podcasts.account_quota_bytes = size,
+        Limits::default(),
+    )
+    .await;
+    let channel = followed(&suite, &suite.listener).await;
+    let channel_id = channel["id"].as_str().unwrap();
+    let id = uuid_of(episode(&channel, "Through a redirect"));
+    ask(&suite, &suite.listener, id).await;
+    settled(&suite.state, suite.listener_id, id).await;
+    // The share is full: another episode is refused.
+    let other = seed_episode(&suite, channel_id, "new", None, None, "/audio.mp3").await;
+    let (status, body) = ask(&suite, &suite.listener, other).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    std::fs::remove_file(suite.podcast_dir().join(format!("{}.mp3", id.simple()))).unwrap();
+    let (status, body) = ask(&suite, &suite.listener, id).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let ended = settled(&suite.state, suite.listener_id, id).await;
+    assert_eq!(ended["status"], "completed", "{ended}");
+    // And it is counted again once it is back.
+    let (status, body) = ask(&suite, &suite.listener, other).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
 }
