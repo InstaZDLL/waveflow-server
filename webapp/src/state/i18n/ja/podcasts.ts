@@ -43,4 +43,63 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "フィードを追加できませんでした。",
   "podcasts.mutationError": "うまくいきませんでした。もう一度お試しください。",
   "podcasts.playbackError": "このエピソードを再生できませんでした。",
+  // The directory (RFC-034).
+  "podcasts.discover": "見つける",
+  "podcasts.discover.browse": "ディレクトリで番組を探す",
+  "podcasts.discover.chart": "人気の番組：{country}",
+  "podcasts.discover.resultsFor": "「{term}」で見つかった番組",
+  "podcasts.discover.detail":
+    "Apple Podcasts のディレクトリから取得します。問い合わせるのはこのサーバーで、ブラウザーではありません。",
+  "podcasts.discover.search": "番組を検索",
+  "podcasts.discover.find": "検索",
+  "podcasts.discover.genre": "ジャンル",
+  "podcasts.discover.allGenres": "すべてのジャンル",
+  "podcasts.discover.backToChart": "ランキングに戻る",
+  "podcasts.discover.shared":
+    "登録すると、このサーバーの全員に番組が追加されます。",
+  "podcasts.discover.listener":
+    "エピソードは、管理者がダウンロードした後に再生できます。",
+  "podcasts.discover.added":
+    "{title} はこのサーバーで、すべてのアカウント向けにフォローされました。",
+  "podcasts.discover.loading": "ディレクトリに問い合わせ中…",
+  "podcasts.discover.none": "番組が見つかりませんでした。",
+  "podcasts.discover.results": "ディレクトリの番組",
+  "podcasts.discover.explicit": "露骨な表現",
+  "podcasts.discover.open": "開く",
+  "podcasts.discover.openNamed": "{title} を開く",
+  "podcasts.discover.subscribeTo": "{title} を登録",
+  "podcasts.discover.subscribing": "登録中…",
+  "podcasts.discover.retry": "再試行",
+  "podcasts.discover.busy":
+    "ディレクトリへの問い合わせが多すぎます。少ししてからもう一度お試しください。",
+  "podcasts.discover.hourSpent":
+    "この 1 時間はこれ以上ポッドキャストを追加できません。後でもう一度お試しください。",
+  "podcasts.discover.full":
+    "ポッドキャストのリストがいっぱいです。先に管理者が 1 つ削除する必要があります。",
+  "podcasts.discover.accountFull":
+    "1 つのアカウントで追加できる上限に達しました。",
+  "podcasts.discover.changed":
+    "追加中に番組のフィードが変わりました。もう一度お試しください。",
+  "podcasts.discover.gone": "この番組はもうディレクトリにありません。",
+  "podcasts.discover.unreached": "ディレクトリから応答がありませんでした。",
+  // Its genres, as the directory names them.
+  "podcasts.genre.arts": "アート",
+  "podcasts.genre.comedy": "コメディ",
+  "podcasts.genre.education": "教育",
+  "podcasts.genre.kids": "キッズ／ファミリー",
+  "podcasts.genre.tvFilm": "テレビ／映画",
+  "podcasts.genre.music": "ミュージック",
+  "podcasts.genre.religion": "宗教／スピリチュアル",
+  "podcasts.genre.technology": "テクノロジー",
+  "podcasts.genre.business": "ビジネス",
+  "podcasts.genre.society": "社会／文化",
+  "podcasts.genre.fiction": "フィクション",
+  "podcasts.genre.history": "歴史",
+  "podcasts.genre.trueCrime": "犯罪ドキュメンタリー",
+  "podcasts.genre.news": "ニュース",
+  "podcasts.genre.leisure": "レジャー",
+  "podcasts.genre.government": "行政",
+  "podcasts.genre.health": "健康／フィットネス",
+  "podcasts.genre.science": "科学",
+  "podcasts.genre.sports": "スポーツ",
 };

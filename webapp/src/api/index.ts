@@ -286,6 +286,18 @@ export {
   setPlaylistPublic,
 } from "./playlists";
 export type {
+  PodcastDirectoryListing,
+  PodcastDirectoryShow,
+  PodcastDirectoryStatus,
+} from "./podcast-directory";
+export {
+  getPodcastDirectoryChart,
+  getPodcastDirectoryStatus,
+  podcastShowArtworkId,
+  searchPodcastDirectory,
+  subscribeDirectoryShow,
+} from "./podcast-directory";
+export type {
   PodcastChannel,
   PodcastEpisode,
   PodcastEpisodeStatus,

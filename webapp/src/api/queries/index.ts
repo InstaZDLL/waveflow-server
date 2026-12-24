@@ -44,6 +44,8 @@ export {
   playlistQuery,
   playlistsQuery,
   podcastChannelQuery,
+  podcastDirectoryListingQuery,
+  podcastDirectoryStatusQuery,
   podcastsQuery,
   radioDirectoryCountriesQuery,
   radioDirectoryStatusQuery,

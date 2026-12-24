@@ -7,6 +7,7 @@ import {
   sessionGeneration,
   settledArtworkUrls,
 } from "./client";
+import { podcastShowOfArtworkId } from "./podcast-directory";
 
 /** What is already held for this artwork, or `null` if nothing is yet. */
 export function cachedArtworkUrl(id: string | null): string | null {
@@ -21,12 +22,14 @@ async function loadArtworkUrl(
   if (session) headers.set("authorization", `Bearer ${session.access_token}`);
   // Whose session this attempt speaks for; see `renewFor`.
   const generation = sessionGeneration;
-  const response = await fetch(
-    serverUrl(`/api/v2/artwork/${encodeURIComponent(id)}`),
-    {
-      headers,
-    },
-  );
+  // A directory show's picture is not in the artwork store: it has a route
+  // of its own, named by the show.
+  const show = podcastShowOfArtworkId(id);
+  const path =
+    show === null
+      ? `/api/v2/artwork/${encodeURIComponent(id)}`
+      : `/api/v2/podcasts/directory/shows/${encodeURIComponent(show)}/artwork`;
+  const response = await fetch(serverUrl(path), { headers });
   if (response.status === 401 && retry && (await renewFor(generation))) {
     return loadArtworkUrl(id, false);
   }
@@ -39,9 +42,12 @@ async function loadArtworkUrl(
   // An id here is a content hash — every caller passes `artwork_hash` — so a
   // 404 is about immutable content and is worth keeping. Re-asking it on every
   // mount would put back the request storm lazy loading exists to prevent.
-  if (response.status === 404) return null;
+  //
+  // A show's picture is neither: the server holds its absence for a minute
+  // and then tries again, so its 404 is not remembered here either.
+  if (response.status === 404 && show === null) return null;
   if (!response.ok) {
-    throw new ApiError(response.status, `GET /api/v2/artwork/${id}`);
+    throw new ApiError(response.status, `GET ${path}`);
   }
   return URL.createObjectURL(await response.blob());
 }

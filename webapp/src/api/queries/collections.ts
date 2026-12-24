@@ -4,6 +4,8 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   getPlaylist,
   getPodcastChannel,
+  getPodcastDirectoryChart,
+  getPodcastDirectoryStatus,
   getPodcastOverview,
   getRadioDirectoryStatus,
   getSmartPlaylist,
@@ -14,6 +16,7 @@ import {
   listRadioStations,
   listShares,
   listSmartPlaylists,
+  searchPodcastDirectory,
 } from "../index";
 
 /**
@@ -41,6 +44,32 @@ export const bookmarksQuery = () =>
 
 export const radioStationsQuery = () =>
   queryOptions({ queryKey: ["radio-stations"], queryFn: listRadioStations });
+
+/** Whether the podcast directory is on, and its country: read once a session. */
+export const podcastDirectoryStatusQuery = () =>
+  queryOptions({
+    queryKey: ["podcast-directory", "status"],
+    queryFn: getPodcastDirectoryStatus,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * What the directory lists: a search when there is a term, else the chart of
+ * the genre, or of the country. The server keeps its answers for a while, and
+ * each question is counted against the account, so one is not asked again
+ * for coming back to it.
+ */
+export const podcastDirectoryListingQuery = (
+  term: string,
+  genre: number | null,
+) =>
+  queryOptions({
+    queryKey: ["podcast-directory", "listing", term, term ? null : genre],
+    queryFn: () =>
+      term ? searchPodcastDirectory(term) : getPodcastDirectoryChart(genre),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
 
 /** Whether the radio directory is on: a setting, so read once a session. */
 export const radioDirectoryStatusQuery = () =>

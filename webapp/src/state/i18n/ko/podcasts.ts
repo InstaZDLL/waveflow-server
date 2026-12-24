@@ -43,4 +43,63 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "피드를 추가할 수 없어요.",
   "podcasts.mutationError": "실패했어요. 다시 시도하세요.",
   "podcasts.playbackError": "이 에피소드를 재생할 수 없어요.",
+  // The directory (RFC-034).
+  "podcasts.discover": "둘러보기",
+  "podcasts.discover.browse": "디렉터리에서 프로그램 찾기",
+  "podcasts.discover.chart": "인기 프로그램: {country}",
+  "podcasts.discover.resultsFor": "“{term}” 검색 결과",
+  "podcasts.discover.detail":
+    "Apple Podcasts 디렉터리에서 가져옵니다. 디렉터리에 묻는 것은 이 서버이며, 브라우저가 아닙니다.",
+  "podcasts.discover.search": "프로그램 검색",
+  "podcasts.discover.find": "검색",
+  "podcasts.discover.genre": "장르",
+  "podcasts.discover.allGenres": "모든 장르",
+  "podcasts.discover.backToChart": "순위로 돌아가기",
+  "podcasts.discover.shared":
+    "구독하면 이 서버의 모든 사람에게 프로그램이 추가됩니다.",
+  "podcasts.discover.listener":
+    "에피소드는 관리자가 다운로드한 뒤에 재생할 수 있습니다.",
+  "podcasts.discover.added":
+    "이제 이 서버가 모든 계정을 위해 {title}을(를) 팔로우합니다.",
+  "podcasts.discover.loading": "디렉터리에 묻는 중…",
+  "podcasts.discover.none": "프로그램을 찾지 못했습니다.",
+  "podcasts.discover.results": "디렉터리의 프로그램",
+  "podcasts.discover.explicit": "수위 높음",
+  "podcasts.discover.open": "열기",
+  "podcasts.discover.openNamed": "{title} 열기",
+  "podcasts.discover.subscribeTo": "{title} 구독",
+  "podcasts.discover.subscribing": "구독 중…",
+  "podcasts.discover.retry": "다시 시도",
+  "podcasts.discover.busy":
+    "디렉터리 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+  "podcasts.discover.hourSpent":
+    "이번 시간에는 팟캐스트를 더 추가할 수 없습니다. 나중에 다시 시도하세요.",
+  "podcasts.discover.full":
+    "팟캐스트 목록이 가득 찼습니다. 관리자가 먼저 하나를 제거해야 합니다.",
+  "podcasts.discover.accountFull":
+    "한 계정이 추가할 수 있는 만큼 추가했습니다.",
+  "podcasts.discover.changed":
+    "추가하는 동안 프로그램의 피드가 바뀌었습니다. 다시 시도하세요.",
+  "podcasts.discover.gone": "디렉터리에 이 프로그램이 더 이상 없습니다.",
+  "podcasts.discover.unreached": "디렉터리가 응답하지 않았습니다.",
+  // Its genres, as the directory names them.
+  "podcasts.genre.arts": "예술",
+  "podcasts.genre.comedy": "코미디",
+  "podcasts.genre.education": "교육",
+  "podcasts.genre.kids": "어린이 및 가족",
+  "podcasts.genre.tvFilm": "TV 및 영화",
+  "podcasts.genre.music": "음악",
+  "podcasts.genre.religion": "종교 및 영성",
+  "podcasts.genre.technology": "기술",
+  "podcasts.genre.business": "비즈니스",
+  "podcasts.genre.society": "사회 및 문화",
+  "podcasts.genre.fiction": "픽션",
+  "podcasts.genre.history": "역사",
+  "podcasts.genre.trueCrime": "범죄 실화",
+  "podcasts.genre.news": "뉴스",
+  "podcasts.genre.leisure": "여가",
+  "podcasts.genre.government": "정부",
+  "podcasts.genre.health": "건강 및 피트니스",
+  "podcasts.genre.science": "과학",
+  "podcasts.genre.sports": "스포츠",
 };

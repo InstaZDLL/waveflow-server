@@ -41,4 +41,63 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "Non è stato possibile aggiungere il feed.",
   "podcasts.mutationError": "Non ha funzionato. Riprova.",
   "podcasts.playbackError": "Impossibile riprodurre questo episodio.",
+  // The directory (RFC-034).
+  "podcasts.discover": "Scopri",
+  "podcasts.discover.browse": "Cerca un programma nell’elenco",
+  "podcasts.discover.chart": "I programmi più ascoltati: {country}",
+  "podcasts.discover.resultsFor": "Programmi trovati per «{term}»",
+  "podcasts.discover.detail":
+    "Dall’elenco di Apple Podcasts. Lo interroga questo server, mai il tuo browser.",
+  "podcasts.discover.search": "Cerca programmi",
+  "podcasts.discover.find": "Cerca",
+  "podcasts.discover.genre": "Genere",
+  "podcasts.discover.allGenres": "Tutti i generi",
+  "podcasts.discover.backToChart": "Torna alla classifica",
+  "podcasts.discover.shared":
+    "Abbonarsi aggiunge il programma per tutti su questo server.",
+  "podcasts.discover.listener":
+    "I suoi episodi si potranno ascoltare dopo che un amministratore li avrà scaricati.",
+  "podcasts.discover.added":
+    "{title} è ora seguito da questo server, per tutti gli account.",
+  "podcasts.discover.loading": "Interrogazione dell’elenco…",
+  "podcasts.discover.none": "Nessun programma trovato.",
+  "podcasts.discover.results": "Programmi dell’elenco",
+  "podcasts.discover.explicit": "esplicito",
+  "podcasts.discover.open": "Apri",
+  "podcasts.discover.openNamed": "Apri {title}",
+  "podcasts.discover.subscribeTo": "Abbonati a {title}",
+  "podcasts.discover.subscribing": "Abbonamento…",
+  "podcasts.discover.retry": "Riprova",
+  "podcasts.discover.busy":
+    "L’elenco riceve troppe richieste. Riprova tra un momento.",
+  "podcasts.discover.hourSpent":
+    "In quest’ora non si possono aggiungere altri podcast. Riprova più tardi.",
+  "podcasts.discover.full":
+    "L’elenco dei podcast è pieno. Un amministratore deve prima rimuoverne uno.",
+  "podcasts.discover.accountFull":
+    "Hai aggiunto tanti podcast quanti ne può un account.",
+  "podcasts.discover.changed":
+    "Il programma ha cambiato feed mentre veniva aggiunto. Riprova.",
+  "podcasts.discover.gone": "L’elenco non riporta più questo programma.",
+  "podcasts.discover.unreached": "L’elenco non ha risposto.",
+  // Its genres, as the directory names them.
+  "podcasts.genre.arts": "Arte",
+  "podcasts.genre.comedy": "Umorismo",
+  "podcasts.genre.education": "Istruzione",
+  "podcasts.genre.kids": "Bambini e famiglia",
+  "podcasts.genre.tvFilm": "TV e cinema",
+  "podcasts.genre.music": "Musica",
+  "podcasts.genre.religion": "Religione e spiritualità",
+  "podcasts.genre.technology": "Tecnologia",
+  "podcasts.genre.business": "Economia",
+  "podcasts.genre.society": "Cultura e società",
+  "podcasts.genre.fiction": "Narrativa",
+  "podcasts.genre.history": "Storia",
+  "podcasts.genre.trueCrime": "True crime",
+  "podcasts.genre.news": "Notizie",
+  "podcasts.genre.leisure": "Tempo libero",
+  "podcasts.genre.government": "Governo",
+  "podcasts.genre.health": "Salute e benessere",
+  "podcasts.genre.science": "Scienze",
+  "podcasts.genre.sports": "Sport",
 };

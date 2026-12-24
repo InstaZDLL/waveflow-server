@@ -43,4 +43,63 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "Der Feed konnte nicht hinzugefügt werden.",
   "podcasts.mutationError": "Das hat nicht geklappt. Versuch es noch einmal.",
   "podcasts.playbackError": "Diese Folge konnte nicht abgespielt werden.",
+  // The directory (RFC-034).
+  "podcasts.discover": "Entdecken",
+  "podcasts.discover.browse": "Eine Sendung im Verzeichnis suchen",
+  "podcasts.discover.chart": "Die meistgehörten Sendungen: {country}",
+  "podcasts.discover.resultsFor": "Gefundene Sendungen für „{term}“",
+  "podcasts.discover.detail":
+    "Aus dem Verzeichnis von Apple Podcasts. Dieser Server fragt es ab, niemals Ihr Browser.",
+  "podcasts.discover.search": "Sendungen suchen",
+  "podcasts.discover.find": "Suchen",
+  "podcasts.discover.genre": "Genre",
+  "podcasts.discover.allGenres": "Alle Genres",
+  "podcasts.discover.backToChart": "Zurück zur Rangliste",
+  "podcasts.discover.shared":
+    "Ein Abonnement fügt die Sendung für alle auf diesem Server hinzu.",
+  "podcasts.discover.listener":
+    "Ihre Folgen lassen sich abspielen, sobald ein Administrator sie heruntergeladen hat.",
+  "podcasts.discover.added":
+    "{title} wird jetzt von diesem Server verfolgt, für alle Konten.",
+  "podcasts.discover.loading": "Das Verzeichnis wird abgefragt …",
+  "podcasts.discover.none": "Keine Sendung gefunden.",
+  "podcasts.discover.results": "Sendungen im Verzeichnis",
+  "podcasts.discover.explicit": "explizit",
+  "podcasts.discover.open": "Öffnen",
+  "podcasts.discover.openNamed": "{title} öffnen",
+  "podcasts.discover.subscribeTo": "{title} abonnieren",
+  "podcasts.discover.subscribing": "Wird abonniert …",
+  "podcasts.discover.retry": "Erneut versuchen",
+  "podcasts.discover.busy":
+    "Das Verzeichnis wird zu oft abgefragt. Versuchen Sie es gleich noch einmal.",
+  "podcasts.discover.hourSpent":
+    "In dieser Stunde können keine weiteren Podcasts hinzugefügt werden. Versuchen Sie es später noch einmal.",
+  "podcasts.discover.full":
+    "Die Liste der Podcasts ist voll. Ein Administrator muss zuerst einen entfernen.",
+  "podcasts.discover.accountFull":
+    "Sie haben so viele Podcasts hinzugefügt, wie ein Konto darf.",
+  "podcasts.discover.changed":
+    "Die Sendung hat ihren Feed gewechselt, während sie hinzugefügt wurde. Versuchen Sie es noch einmal.",
+  "podcasts.discover.gone": "Das Verzeichnis führt diese Sendung nicht mehr.",
+  "podcasts.discover.unreached": "Das Verzeichnis hat nicht geantwortet.",
+  // Its genres, as the directory names them.
+  "podcasts.genre.arts": "Kunst",
+  "podcasts.genre.comedy": "Comedy",
+  "podcasts.genre.education": "Bildung",
+  "podcasts.genre.kids": "Kinder und Familie",
+  "podcasts.genre.tvFilm": "TV und Film",
+  "podcasts.genre.music": "Musik",
+  "podcasts.genre.religion": "Religion und Spiritualität",
+  "podcasts.genre.technology": "Technologie",
+  "podcasts.genre.business": "Wirtschaft",
+  "podcasts.genre.society": "Gesellschaft und Kultur",
+  "podcasts.genre.fiction": "Fiktion",
+  "podcasts.genre.history": "Geschichte",
+  "podcasts.genre.trueCrime": "True Crime",
+  "podcasts.genre.news": "Nachrichten",
+  "podcasts.genre.leisure": "Freizeit",
+  "podcasts.genre.government": "Regierung",
+  "podcasts.genre.health": "Gesundheit und Fitness",
+  "podcasts.genre.science": "Wissenschaft",
+  "podcasts.genre.sports": "Sport",
 };
