@@ -8,6 +8,13 @@ import { PODCAST_DIRECTORY_LISTINGS } from "../api/queries";
 
 const LISTINGS = { queryKey: PODCAST_DIRECTORY_LISTINGS };
 
+/**
+ * The channels each client was told are gone. A channel's id is drawn once
+ * and never given again, so one named here stays gone: a listing that
+ * arrives late is not marked with it.
+ */
+const removed = new WeakMap<QueryClient, Set<string>>();
+
 /** Writes into every listing held, leaving as stale the ones that were. */
 function rewrite(
   client: QueryClient,
@@ -82,13 +89,15 @@ export async function markShowFollowed(
       if (!arriving.size) stop();
       if (event.type === "updated" && event.action.type === "success") {
         const { queryKey } = event.query;
-        // Once the cache has finished telling of this answer.
-        queueMicrotask(() =>
+        // Once the cache has finished telling of this answer, and unless
+        // the channel was removed while it was on its way.
+        queueMicrotask(() => {
+          if (removed.get(client)?.has(channelId)) return;
           client.setQueryData<PodcastDirectoryListing>(
             queryKey,
             (known) => known && { shows: known.shows.map(followed) },
-          ),
-        );
+          );
+        });
       }
     });
   }
@@ -100,6 +109,8 @@ export async function markShowFollowed(
  * them to be read again: until they are, none offers to open it.
  */
 export function forgetChannel(client: QueryClient, channelId: string): void {
+  const gone = removed.get(client) ?? new Set<string>();
+  removed.set(client, gone.add(channelId));
   rewrite(client, (show) =>
     show.channel_id === channelId ? { ...show, channel_id: null } : show,
   );

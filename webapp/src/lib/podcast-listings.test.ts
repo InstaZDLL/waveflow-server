@@ -100,6 +100,25 @@ describe("the directory listings held", () => {
     expect(held(client, search)).toEqual([null]);
   });
 
+  it("mark nothing in a late listing once the channel was removed", async () => {
+    const client = new QueryClient();
+    let answer: (listing: PodcastDirectoryListing) => void = () => {};
+    const reading = client.fetchQuery({
+      queryKey: search,
+      queryFn: () =>
+        new Promise<PodcastDirectoryListing>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await markShowFollowed(client, 2, "channel-2");
+    // Removed while the listing is still on its way.
+    forgetChannel(client, "channel-2");
+    answer({ shows: [show(2)] });
+    await reading;
+    await Promise.resolve();
+    expect(held(client, search)).toEqual([null]);
+  });
+
   it("let a listing read for the first time arrive", async () => {
     const client = new QueryClient();
     let answer: (listing: PodcastDirectoryListing) => void = () => {};
