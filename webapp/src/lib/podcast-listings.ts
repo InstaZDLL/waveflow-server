@@ -48,7 +48,13 @@ export async function markShowFollowed(
   showId: number,
   channelId: string,
 ): Promise<void> {
-  await client.cancelQueries(LISTINGS);
+  // Only one that holds a listing already: given up, it goes back to what
+  // it held. One read for the first time would go back to nothing, and stay
+  // there with nobody to ask for it again.
+  await client.cancelQueries({
+    ...LISTINGS,
+    predicate: (query) => query.state.data !== undefined,
+  });
   rewrite(client, (show) =>
     show.id === showId ? { ...show, channel_id: channelId } : show,
   );

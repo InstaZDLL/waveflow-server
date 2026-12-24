@@ -77,4 +77,20 @@ describe("the directory listings held", () => {
     await reading;
     expect(held(client, chart)).toEqual(["channel-2"]);
   });
+
+  it("let a listing read for the first time arrive", async () => {
+    const client = new QueryClient();
+    let answer: (listing: PodcastDirectoryListing) => void = () => {};
+    const reading = client.fetchQuery({
+      queryKey: search,
+      queryFn: () =>
+        new Promise<PodcastDirectoryListing>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await markShowFollowed(client, 2, "channel-2");
+    answer({ shows: [show(2, "channel-2")] });
+    await expect(reading).resolves.toEqual({ shows: [show(2, "channel-2")] });
+    expect(client.getQueryState(search)?.status).toBe("success");
+  });
 });

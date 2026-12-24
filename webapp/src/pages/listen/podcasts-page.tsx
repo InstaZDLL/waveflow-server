@@ -10,6 +10,7 @@ import {
   type PodcastChannel,
   type PodcastEpisode,
   refreshPodcasts,
+  sessionGeneration,
   subscribePodcast,
   unsubscribePodcast,
 } from "../../api";
@@ -97,6 +98,16 @@ export function PodcastsPage({
   const reload = useReload(podcastsQuery().queryKey);
   const reloadListings = useReload(PODCAST_DIRECTORY_LISTINGS);
   const queryClient = useQueryClient();
+  // A channel being read before it is opened, and whether this page is
+  // still the one on screen when that read answers.
+  const opening = useRef(false);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -178,14 +189,32 @@ export function PodcastsPage({
   // the panel would show another show's episodes, or none.
   // And one it still does not hold after that is gone: the listing that
   // named it is read again, and nothing is opened in its place.
+  // A read that failed says nothing of the channel: it is said, and the
+  // listing is left as it is.
   const openFollowed = async (id: string) => {
+    if (opening.current) return;
     if (!overview.channels.some((entry) => entry.id === id)) {
-      const read = await queryClient
-        .fetchQuery({ ...podcastsQuery(), staleTime: 0 })
-        .catch(() => null);
-      if (!read?.channels.some((entry) => entry.id === id)) {
-        forgetChannel(queryClient, id);
+      opening.current = true;
+      setMessage(null);
+      const generation = sessionGeneration;
+      try {
+        const read = await queryClient.fetchQuery({
+          ...podcastsQuery(),
+          staleTime: 0,
+        });
+        // Answered for an account, or a page, no longer here.
+        if (generation !== sessionGeneration || !shown.current) return;
+        if (!read.channels.some((entry) => entry.id === id)) {
+          forgetChannel(queryClient, id);
+          return;
+        }
+      } catch {
+        if (generation === sessionGeneration && shown.current) {
+          setMessage(t("podcasts.mutationError"));
+        }
         return;
+      } finally {
+        opening.current = false;
       }
     }
     choose(id);
