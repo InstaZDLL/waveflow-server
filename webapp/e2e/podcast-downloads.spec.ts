@@ -329,19 +329,19 @@ test("keeps an administrator's two removals in one cell of the row", async ({
   );
   await page.goto("/podcasts?channel=channel-1");
   const first = row(page, "First night");
-  const play = await first
-    .getByRole("button", { name: "Play First night" })
-    .boundingBox();
-  const remove = await first
-    .getByRole("button", { name: "Remove the download" })
-    .boundingBox();
-  const gone = await first
-    .getByRole("button", { name: "Delete" })
-    .boundingBox();
-  // On one line, in reading order: none wrapped under the title.
-  expect(play && remove && gone).toBeTruthy();
-  if (!play || !remove || !gone) return;
-  expect(Math.abs(remove.y - gone.y)).toBeLessThan(2);
+  await expect(first.getByRole("button", { name: "Delete" })).toBeVisible();
+  // Read in one pass: the page settles into place as it arrives, and three
+  // boxes read one after the other are three moments of it.
+  const [play, remove, gone] = await first.evaluate((item) =>
+    Array.from(item.querySelectorAll("button"), (button) => {
+      const box = button.getBoundingClientRect();
+      return { x: box.x, y: box.y, height: box.height };
+    }),
+  );
+  // On one line, in reading order: none wrapped under the title. A button
+  // on a second line would sit a whole button lower.
+  expect(Math.abs(remove.y - gone.y)).toBeLessThan(remove.height / 2);
+  expect(Math.abs(play.y - remove.y)).toBeLessThan(remove.height);
   expect(remove.x).toBeGreaterThan(play.x);
   expect(gone.x).toBeGreaterThan(remove.x);
 });
