@@ -372,12 +372,18 @@ is checked before it is contacted:
   `WAVEFLOW_PODCAST_FEED_TIMEOUT_SECS` (20); an episode at most
   `WAVEFLOW_PODCAST_MAX_EPISODE_BYTES` (1 GiB) within
   `WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS` (1800), and every stored episode
-  together at most `WAVEFLOW_PODCAST_QUOTA_BYTES` (20 GiB).
+  together at most `WAVEFLOW_PODCAST_QUOTA_BYTES` (20 GiB). An account that
+  is not an administrator has an episode fetched only from a show of the
+  directory, never from a feed an administrator pasted, and within
+  `WAVEFLOW_PODCAST_ACCOUNT_QUOTA_BYTES` (2 GiB) and ten downloads an hour.
 
 **When.** When an administrator subscribes (the feed is read once before it is
 stored), when one asks for a refresh, every
 `WAVEFLOW_PODCAST_REFRESH_INTERVAL_SECS` (six hours; `0` for never) — the first
-one interval after boot, not at boot — and when one asks for an episode.
+one interval after boot, not at boot — and when an account asks for an
+episode: an administrator for any, any other account for one of a show of the
+directory (RFC-035). Which account asked for which episode is kept by the
+server and shown to no other account.
 **Never while somebody listens**: an episode is downloaded once and played from
 the server's disk, so the podcast host sees the server, once, and no listener.
 

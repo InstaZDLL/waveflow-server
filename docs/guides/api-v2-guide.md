@@ -1410,10 +1410,69 @@ minutes, the same chart within six hours. A chart whose lookup failed is the
 exception: it is kept as long, but reading it again a minute later tries the
 lookup again, which is a question like any other. A question refused for want
 of a slot (`podcast_directory_busy`) is not counted against the account.
-**Subscribing downloads no
-episode**, and downloading stays an administrator's, so a client should say
-that a show an account just followed plays once an administrator has had its
-episodes downloaded.
+**Subscribing downloads no episode.** An episode plays once the server holds
+a copy of it, and who may have one made is the next section.
+
+### A podcast episode downloaded, and its copy given back
+
+An episode is played from the server's copy, and any enabled account may have
+one made ([RFC-035](../rfcs/RFC-035-podcast-downloads-for-every-account.md)).
+Both routes take a writing credential.
+
+- `POST /api/v2/podcast-episodes/{id}/download` queues the download and
+  answers `202` at once; the episode's `status` moves to `downloading`, then to
+  `completed` or `error`. **An episode already stored or on its way answers
+  `202` and costs the caller nothing.**
+- `DELETE /api/v2/podcast-episodes/{id}/download` gives the copy back: the
+  file is removed and the episode is `new` again, **still in the list**, for
+  anybody to ask for. `204`. It is not `DELETE /api/v2/podcast-episodes/{id}`,
+  which stays an administrator's and marks the episode `deleted` for everybody
+  and for good.
+
+**A client shows its buttons from the episode, and works nothing out.** Every
+episode carries, for the caller:
+
+| Field | Meaning |
+| --- | --- |
+| `can_download` | The caller may ask for this episode to be downloaded |
+| `can_remove_download` | The caller may give this episode's copy back |
+| `requested_by_me` | The caller asked for the download that stored it, is running or failed. Never who did |
+
+An administrator may do both with any episode. Any other account:
+
+- asks only for an episode of **a channel the podcast directory knows**. A
+  channel added by its feed address may be a private feed, and its episodes
+  stay its administrator's to choose: asking answers `404`, as it always did,
+  until somebody subscribes to that show from the directory;
+- is never given back an episode an administrator deleted: `404`;
+- gives back only what it asked for while it was not an administrator.
+  `requested_by_me` alone does not say so, which is why `can_remove_download`
+  exists: an administrator demoted since still asked, and may no longer.
+
+`GET /api/v2/podcasts` gains `downloads`, for the caller:
+`{"allowed": true, "used_bytes": 0, "limit_bytes": 2147483648}`. `used_bytes`
+and `limit_bytes` are the account's own share and are absent for an
+administrator, whom no share holds. `allowed` is `false` when the operator
+closed these downloads, and every episode's `can_download` is then `false`
+for such an account.
+
+What the download route refuses an account that is not an administrator with:
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| `409` | `podcast_download_share_full` | The episodes this account had stored fill its share (2 GiB by default) |
+| `409` | `podcast_downloads_share_full` | Those of all such accounts fill theirs (10 GiB by default) |
+| `429` | `podcast_downloads_busy` | The account has two episodes waiting or running, or such accounts have ten together |
+| `429` | `podcast_downloads_hour_spent` | The account queued ten downloads this hour, whatever became of them |
+| `404` | `not_found` | No such episode, one of a channel added by its feed, one an administrator deleted, or downloads closed to such accounts |
+
+A `429` carries `Retry-After`; a `409` carries none, since only giving a copy
+back makes room. An episode's size is not known before it is fetched, so a
+share can also stop a download as it arrives: the episode then ends in `error`
+with `share_exceeded`, beside `quota_exceeded` for the instance's quota. One
+download runs at a time for the whole server; an administrator's goes ahead
+of the others', and after two of administrators' the next is another
+account's.
 
 ## External scrobbling
 
