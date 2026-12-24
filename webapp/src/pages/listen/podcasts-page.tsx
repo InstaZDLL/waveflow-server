@@ -102,6 +102,10 @@ export function PodcastsPage({
   // still the one on screen when that read answers.
   const opening = useRef(false);
   const shown = useRef(true);
+  // Where the page is, as the address says: what a read that began
+  // elsewhere must not act on.
+  const where = useRef("");
+  where.current = `${view ?? ""}|${channel ?? ""}`;
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -197,13 +201,16 @@ export function PodcastsPage({
       opening.current = true;
       setMessage(null);
       const generation = sessionGeneration;
+      const from = where.current;
       try {
         const read = await queryClient.fetchQuery({
           ...podcastsQuery(),
           staleTime: 0,
         });
-        // Answered for an account, or a page, no longer here.
+        // Answered for an account, or a page, no longer here, or for a
+        // reader who went on to something else on this one meanwhile.
         if (generation !== sessionGeneration || !shown.current) return;
+        if (from !== where.current) return;
         if (!read.channels.some((entry) => entry.id === id)) {
           forgetChannel(queryClient, id);
           return;

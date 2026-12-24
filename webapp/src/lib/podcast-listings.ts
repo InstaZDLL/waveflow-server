@@ -55,9 +55,44 @@ export async function markShowFollowed(
     ...LISTINGS,
     predicate: (query) => query.state.data !== undefined,
   });
-  rewrite(client, (show) =>
-    show.id === showId ? { ...show, channel_id: channelId } : show,
+  const followed = (show: PodcastDirectoryListing["shows"][number]) =>
+    show.id === showId ? { ...show, channel_id: channelId } : show;
+  // A listing read for the first time was asked before the subscription
+  // too, and may answer without it: it is left to arrive, and marked then.
+  const cache = client.getQueryCache();
+  const arriving = new Set(
+    cache
+      .findAll({
+        ...LISTINGS,
+        predicate: (query) =>
+          query.state.data === undefined &&
+          query.state.fetchStatus === "fetching",
+      })
+      .map((query) => query.queryHash),
   );
+  if (arriving.size) {
+    const stop = cache.subscribe((event) => {
+      if (!arriving.has(event.query.queryHash)) return;
+      const settled =
+        event.type === "removed" ||
+        (event.type === "updated" &&
+          (event.action.type === "success" || event.action.type === "error"));
+      if (!settled) return;
+      arriving.delete(event.query.queryHash);
+      if (!arriving.size) stop();
+      if (event.type === "updated" && event.action.type === "success") {
+        const { queryKey } = event.query;
+        // Once the cache has finished telling of this answer.
+        queueMicrotask(() =>
+          client.setQueryData<PodcastDirectoryListing>(
+            queryKey,
+            (known) => known && { shows: known.shows.map(followed) },
+          ),
+        );
+      }
+    });
+  }
+  rewrite(client, followed);
 }
 
 /**

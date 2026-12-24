@@ -27,7 +27,12 @@ function expire(id: string): void {
     return;
   }
   showPicturesAsked.delete(id);
-  // Not revoked: a row still on screen is drawing it.
+  // Its bytes are let go with it, or a tab left open would hold a picture
+  // more for each show and each day. A row still on screen goes on drawing
+  // the image it has loaded: revoking an address takes nothing from what
+  // was already read through it.
+  const held = settledArtworkUrls.get(id);
+  if (held) URL.revokeObjectURL(held);
   artworkUrls.delete(id);
   settledArtworkUrls.delete(id);
 }

@@ -29,6 +29,7 @@ describe("artworkUrl", () => {
       made += 1;
       return `blob:${made}`;
     });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -70,7 +71,10 @@ describe("artworkUrl", () => {
     expect(await artworkUrl(show)).toBe("blob:1");
     vi.advanceTimersByTime(1);
     // The show may name another picture by now: it is asked for again.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     expect(cachedArtworkUrl(show)).toBeNull();
+    // And the bytes of the one it had are let go.
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:1");
     expect(await artworkUrl(show)).toBe("blob:3");
     expect(cachedArtworkUrl("abc123")).toBe("blob:2");
     expect(await artworkUrl("abc123")).toBe("blob:2");

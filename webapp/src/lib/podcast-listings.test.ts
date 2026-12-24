@@ -78,6 +78,28 @@ describe("the directory listings held", () => {
     expect(held(client, chart)).toEqual(["channel-2"]);
   });
 
+  it("mark a show followed in a listing that answers, late, without it", async () => {
+    const client = new QueryClient();
+    let answer: (listing: PodcastDirectoryListing) => void = () => {};
+    const reading = client.fetchQuery({
+      queryKey: search,
+      queryFn: () =>
+        new Promise<PodcastDirectoryListing>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await markShowFollowed(client, 2, "channel-2");
+    // Asked before the subscription, answered after it.
+    answer({ shows: [show(1), show(2)] });
+    await reading;
+    await Promise.resolve();
+    expect(held(client, search)).toEqual([null, "channel-2"]);
+    // Only that answer: one read later is the server's word.
+    client.setQueryData(search, { shows: [show(2)] });
+    await Promise.resolve();
+    expect(held(client, search)).toEqual([null]);
+  });
+
   it("let a listing read for the first time arrive", async () => {
     const client = new QueryClient();
     let answer: (listing: PodcastDirectoryListing) => void = () => {};
