@@ -168,9 +168,14 @@ to these as well.
   The counts of waiting episodes are read in the database, inside the write
   that queues, under the writer gate, so that two requests sent at once do not
   both pass a count made before either wrote.
-- **The order of the refusals** is the order above: stored or running (`202`),
-  deleted (`404`), the shares (`409`), the counts (`429`), the hour (`429`).
-  An hour is spent only by a request that queued.
+- **The order of the answers**, for a listener: this RFC closed by a setting
+  at zero (`404`), a channel the directory does not know (`404`), an episode
+  that does not exist or is deleted (`404`), one stored or running (`202`),
+  the shares (`409`), the counts (`429`), the hour (`429`). So the `202` of
+  decision 1 is promised where a listener may ask at all: with the setting at
+  zero, or on a pasted channel, a listener is answered `404` for a stored
+  episode as for any other, which is what it is answered today. An hour is
+  spent only by a request that queued.
 
 One download still runs at a time, and may take
 `WAVEFLOW_PODCAST_DOWNLOAD_TIMEOUT_SECS`, thirty minutes by default. Who goes
@@ -221,6 +226,18 @@ A new route gives back the bytes and nothing else:
 - An episode being downloaded can be given back: its attempt no longer
   matches (decision 2), so what it was writing is removed and nothing of it
   is recorded.
+- **A manager's deletion clears them too.** `DELETE
+  /podcast-episodes/{id}` also empties `requested_by`, `requested_as` and
+  `download_id`, so a deleted episode belongs to nobody and counts against no
+  share.
+- **The bytes are given back only if the file is gone.** Today a deletion
+  forgets the file in the database and then ignores an unlink that fails, and
+  boot sweeps staging files only: a copy could stay on disk, counted by
+  nobody and named by nothing. From here a share is what an account is held
+  to, so the folder is held to the database: an unlink that fails is logged,
+  and at boot **every file in the podcast folder that no `completed` episode
+  names is removed**, a final file as well as a staging one. A copy the
+  database forgot does not outlive a restart.
 - **An episode whose account is gone** counts against the listeners' share
   and no account's, and only a manager can remove its copy.
 - Other accounts may be listening to it. The copy was one account's to spend
