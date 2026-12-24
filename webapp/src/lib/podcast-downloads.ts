@@ -1,6 +1,7 @@
 // What a podcast download's refusals mean to a reader, and how much room
 // its copies take (RFC-035).
 
+import type { PodcastEpisode } from "../api";
 import type { TranslationKey } from "../state/i18n";
 
 /**
@@ -74,4 +75,27 @@ export function formatBytes(bytes: number, locale: string): string {
   } catch {
     return `${value.toFixed(digits)} ${FALLBACK[unit]}`;
   }
+}
+
+/**
+ * Whether an open channel is worth reading again soon: an episode of it is
+ * downloading, or one was asked for a moment ago and has not been seen to
+ * start. `asked` forgets what has started, ended or waited long enough.
+ */
+export function awaitsDownload(
+  episodes: Pick<PodcastEpisode, "id" | "status">[] | undefined,
+  asked: Map<string, number>,
+  now: number,
+): boolean {
+  let waiting = false;
+  for (const episode of episodes ?? []) {
+    if (episode.status === "downloading") waiting = true;
+    if (episode.status === "downloading" || episode.status === "completed") {
+      asked.delete(episode.id);
+    }
+  }
+  for (const [id, until] of asked) {
+    if (now > until) asked.delete(id);
+  }
+  return waiting || asked.size > 0;
 }

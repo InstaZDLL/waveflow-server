@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { en } from "../state/i18n/en";
 import {
+  awaitsDownload,
   downloadRefusal,
   episodeErrorSentence,
   formatBytes,
@@ -84,5 +85,39 @@ describe("formatBytes", () => {
   it("never reads a negative size, and writes in the reader's language", () => {
     expect(formatBytes(-5, "en")).toBe("0 kB");
     expect(formatBytes(1536 * 1024 ** 2, "fr")).toMatch(/^1,5\s?Go$/);
+  });
+});
+
+describe("awaitsDownload", () => {
+  const at = (status: "new" | "downloading" | "completed" | "error") => [
+    { id: "episode-1", status },
+  ];
+
+  it("reads again while an episode downloads, and not otherwise", () => {
+    expect(awaitsDownload(at("downloading"), new Map(), 0)).toBe(true);
+    expect(awaitsDownload(at("completed"), new Map(), 0)).toBe(false);
+    expect(awaitsDownload(undefined, new Map(), 0)).toBe(false);
+  });
+
+  it("looks for a download that was accepted and has not been seen", () => {
+    const asked = new Map([["episode-1", 1000]]);
+    // The read after the request failed: the episode still reads as it was.
+    expect(awaitsDownload(at("new"), asked, 10)).toBe(true);
+    expect(awaitsDownload(at("error"), asked, 10)).toBe(true);
+    expect(asked.has("episode-1")).toBe(true);
+  });
+
+  it("forgets what it asked for once it started, ended or waited too long", () => {
+    const started = new Map([["episode-1", 1000]]);
+    expect(awaitsDownload(at("downloading"), started, 10)).toBe(true);
+    expect(started.size).toBe(0);
+
+    const ended = new Map([["episode-1", 1000]]);
+    expect(awaitsDownload(at("completed"), ended, 10)).toBe(false);
+    expect(ended.size).toBe(0);
+
+    const late = new Map([["episode-1", 1000]]);
+    expect(awaitsDownload(at("new"), late, 1001)).toBe(false);
+    expect(late.size).toBe(0);
   });
 });

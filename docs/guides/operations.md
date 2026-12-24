@@ -992,9 +992,11 @@ administrator is not:
 
 Only an administrator removes a channel, so the 250 are what such accounts can
 ever hold: the other half of the list stays an administrator's to fill.
-**Subscribing downloads nothing.** An account that subscribes cannot listen to
-the show until an administrator has had episodes downloaded; the web client
-says so where it subscribes. The directory is asked at most fifteen times a
+**Subscribing downloads nothing.** An account that subscribes then asks for
+the episodes it wants, within its share (see *Who may have an episode
+downloaded* above). Where the shares are closed, it cannot listen to the show
+until an administrator has had episodes downloaded, and the web client says
+so where it subscribes. The directory is asked at most fifteen times a
 minute for the whole instance, and at most six times a minute by one account;
 past either, a search answers `429` with `Retry-After`.
 

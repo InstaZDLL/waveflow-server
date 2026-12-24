@@ -20,6 +20,7 @@ import {
 } from "../../components/layout/page-shell";
 import { resumeSeconds } from "../../lib/aside";
 import {
+  awaitsDownload,
   downloadRefusal,
   episodeErrorSentence,
   formatBytes,
@@ -34,8 +35,12 @@ const statusKey = (status: PodcastEpisode["status"]) =>
 /** How often an open channel is read again while one of its episodes downloads. */
 const DOWNLOADING_POLL_MS = 4000;
 
-const downloadingIn = (episodes: PodcastEpisode[] | undefined) =>
-  (episodes ?? []).filter((episode) => episode.status === "downloading").length;
+/**
+ * How long the page looks for a download the server accepted and that no
+ * read has shown yet: the read after the request can fail, and nothing in
+ * the episodes it holds then says that one is on its way.
+ */
+const ASKED_WATCH_MS = 60_000;
 
 /**
  * The episodes of the open channel, and what this account may do with each.
@@ -63,10 +68,11 @@ export function ChannelEpisodes({
   // A download is asked for and answered at once; the episode is ready
   // later. While one is on its way the channel is read again, so that it
   // becomes playable without the reader asking.
+  const asked = useRef(new Map<string, number>());
   const { data: channel, error } = useQuery({
     ...podcastChannelQuery(channelId),
     refetchInterval: (query) =>
-      downloadingIn(query.state.data?.episodes) > 0
+      awaitsDownload(query.state.data?.episodes, asked.current, Date.now())
         ? DOWNLOADING_POLL_MS
         : false,
   });
@@ -240,10 +246,14 @@ export function ChannelEpisodes({
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      void act(
-                        () => downloadPodcastEpisode(episode.id),
-                        downloadRefusal,
-                      )
+                      void act(async () => {
+                        await downloadPodcastEpisode(episode.id);
+                        // Accepted: looked for until a read shows it.
+                        asked.current.set(
+                          episode.id,
+                          Date.now() + ASKED_WATCH_MS,
+                        );
+                      }, downloadRefusal)
                     }
                   >
                     {t("podcasts.download")}

@@ -184,6 +184,8 @@ class SmartAndPodcastState {
    * began before a short download ended, beside episodes read after it.
    */
   staleShareOnce = false;
+  /** Fails the next read of a channel, as a server in trouble for a moment. */
+  failChannelReadOnce = false;
   /** What asking for a download is refused with, when it is. */
   downloadRefusal: { status: number; code: string } | null = null;
   /** RFC-034: whether the directory is on, off by default as on a server. */
@@ -476,6 +478,11 @@ async function mockApi(page: Page) {
         await route.fulfill({ status: 204, body: "" });
         return;
       }
+      if (state.failChannelReadOnce) {
+        state.failChannelReadOnce = false;
+        await route.fulfill({ status: 500, json: { code: "internal" } });
+        return;
+      }
       const channel = state.channels.find((candidate) => candidate.id === id);
       await route.fulfill(
         channel
@@ -594,6 +601,7 @@ export const resetAndMockSmartAndPodcastApi = async ({
   state.listenerDownloads = false;
   state.downloadRefusal = null;
   state.staleShareOnce = false;
+  state.failChannelReadOnce = false;
   state.directoryAvailable = false;
   state.directoryShows = [];
   state.directoryAsks = [];

@@ -258,6 +258,24 @@ test("counts a download that ended before the share was read again", async ({
   );
 });
 
+test("still shows an episode ready when the read after its request failed", async ({
+  page,
+}) => {
+  follow([episode("episode-1", "First night")], false);
+  await page.goto("/podcasts?channel=channel-1");
+  const first = row(page, "First night");
+  await expect(first).toContainText("not downloaded");
+
+  // Accepted, and the read that follows fails: the episodes the page holds
+  // say nothing of a download. It looks again all the same.
+  state.failChannelReadOnce = true;
+  await first.getByRole("button", { name: "Download", exact: true }).click();
+  await expect.poll(() => state.failChannelReadOnce).toBe(false);
+  await expect(
+    first.getByRole("button", { name: "Play First night" }),
+  ).toBeVisible({ timeout: 15_000 });
+});
+
 test("shows a listener its share, and its copy to give back, when downloads are closed", async ({
   page,
 }) => {
