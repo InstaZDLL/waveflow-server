@@ -41,6 +41,8 @@ mod channels;
 mod covers;
 mod directory;
 mod directory_limits;
+mod download_attempts;
+mod downloads;
 
 /// The episode the fake host serves: an ID3 header, then bytes.
 fn audio() -> Vec<u8> {
@@ -251,6 +253,16 @@ async fn serve(State(host): State<Host>, request: Request<Body>) -> Response {
         "/redirect-audio" => redirect("/audio.mp3"),
         "/to-private" => redirect("http://[::ffff:192.168.1.1]/audio.mp3"),
         "/audio.mp3" => ([(header::CONTENT_TYPE, "audio/mpeg")], audio()).into_response(),
+        // An episode whose host answers only once the test opens the gate.
+        "/gated-audio.mp3" => {
+            for _ in 0..2_000 {
+                if host.gate_open.load(Ordering::SeqCst) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            ([(header::CONTENT_TYPE, "audio/mpeg")], audio()).into_response()
+        }
         "/page.html" => (
             [(header::CONTENT_TYPE, "audio/mpeg")],
             "<html><body>not an episode</body></html>",

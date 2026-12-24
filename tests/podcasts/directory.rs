@@ -200,6 +200,13 @@ pub(super) struct Suite {
     pub(super) listener_id: Uuid,
 }
 
+impl Suite {
+    /// Where the server under test stores its episodes.
+    pub(super) fn podcast_dir(&self) -> std::path::PathBuf {
+        self._temp.path().join("data").join("podcasts")
+    }
+}
+
 /// A server with podcasts on, its directory aimed at the suite's, an
 /// administrator and an account that is not one.
 pub(super) async fn suite(
@@ -533,8 +540,9 @@ async fn an_account_that_is_no_manager_subscribes_for_everybody() {
     assert_eq!(listed(&list, 101)["channel_id"], channel["id"]);
     assert!(listed(&list, 102)["channel_id"].is_null());
 
-    // What RFC-025 gave managers is still theirs: a pasted feed, a download,
-    // a removal.
+    // What RFC-025 gave managers is still theirs: a pasted feed, deleting an
+    // episode, a removal. Having an episode downloaded is every account's
+    // since RFC-035, and `downloads` holds it.
     let (status, _) = subscribe(
         &suite.router,
         &suite.listener,
@@ -543,15 +551,15 @@ async fn an_account_that_is_no_manager_subscribes_for_everybody() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let episode = uuid_of(&channel["episodes"][0]);
-    let download = send_json(
+    let deletion = send_json(
         &suite.router,
-        "POST",
-        &format!("/api/v2/podcast-episodes/{episode}/download"),
+        "DELETE",
+        &format!("/api/v2/podcast-episodes/{episode}"),
         &suite.listener,
         None,
     )
     .await;
-    assert_eq!(download.status(), StatusCode::NOT_FOUND);
+    assert_eq!(deletion.status(), StatusCode::NOT_FOUND);
     let removal = send_json(
         &suite.router,
         "DELETE",

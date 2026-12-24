@@ -373,9 +373,9 @@ pub use musicbrainz::{
 };
 pub use podcasts::{
     DirectoryFailure, DirectoryFull, DirectoryRate, DirectoryShowItem, DirectoryShowList,
-    EpisodeBookmark, PodcastChannelItem, PodcastDirectoryStatus, PodcastEpisodeItem,
-    PodcastFailure, PodcastOverview, DIRECTORY_ROUTE_BUDGET, MAX_EPISODES_LISTED,
-    NEWEST_EPISODES_DEFAULT,
+    DownloadFailure, DownloadFull, DownloadRate, EpisodeBookmark, PodcastChannelItem,
+    PodcastDirectoryStatus, PodcastDownloads, PodcastEpisodeItem, PodcastFailure, PodcastOverview,
+    DIRECTORY_ROUTE_BUDGET, MAX_EPISODES_LISTED, NEWEST_EPISODES_DEFAULT,
 };
 pub use quality::{
     AnalysisState, QualityAnalysis, QualitySummary, QualityTrack, QualityVerdict,

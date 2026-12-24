@@ -7,10 +7,11 @@ use super::*;
 impl DomainServices {
     /// The podcasts page: the switch, this account's role, the channels.
     pub async fn podcast_overview(&self, user_id: Uuid) -> Result<PodcastOverview, ServiceError> {
-        let can_manage = self.can_manage_podcasts(user_id).await?;
+        let viewer = self.episode_viewer(user_id).await?;
         Ok(PodcastOverview {
             enabled: self.podcasts.settings.enabled,
-            can_manage,
+            can_manage: viewer.manager,
+            downloads: self.podcast_downloads(&viewer).await?,
             channels: self.podcast_channels(user_id, None, false).await?,
         })
     }
@@ -23,7 +24,8 @@ impl DomainServices {
         only: Option<Uuid>,
         with_episodes: bool,
     ) -> Result<Vec<PodcastChannelItem>, ServiceError> {
-        let can_manage = self.can_manage_podcasts(user_id).await?;
+        let viewer = self.episode_viewer(user_id).await?;
+        let can_manage = viewer.manager;
         let only = only.map(|id| id.to_string());
         let mut connection = self.db.pool().acquire().await?;
         let rows = sqlx::query(concat!(
@@ -60,7 +62,7 @@ impl DomainServices {
             .await?;
             let mut by_channel: HashMap<Uuid, Vec<PodcastEpisodeItem>> = HashMap::new();
             for row in rows {
-                let episode = episode_from_row(row)?;
+                let episode = episode_from_row(row, &viewer)?;
                 by_channel
                     .entry(episode.channel_id)
                     .or_default()
@@ -352,22 +354,43 @@ impl DomainServices {
     }
 
     /// At boot: a download the last process left running is not running any
-    /// more. It goes back to `new`, and its staging file is removed.
+    /// more. It goes back to `new`, asked for by nobody, and the folder is
+    /// held to the database: a staging file, and a file no stored episode
+    /// names, are removed (RFC-035 decision 5). A copy the database forgot —
+    /// an unlink that failed — does not outlive a restart, and neither does
+    /// the share it would otherwise hold for nobody.
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
         {
             let _writer = self.db.writer_guard().await;
             let mut connection = self.db.pool().acquire().await?;
             sqlx::query(
-                "UPDATE podcast_episode SET status='new', updated_at=? WHERE status='downloading'",
+                "UPDATE podcast_episode SET status='new', requested_by=NULL, \
+                   requested_as=NULL, download_id=NULL, updated_at=? \
+                 WHERE status='downloading'",
             )
             .bind(now_ms())
             .execute(&mut *connection)
             .await?;
         }
+        let named: std::collections::HashSet<String> =
+            sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE status='completed'")
+                .fetch_all(self.db.pool())
+                .await?
+                .into_iter()
+                .collect();
         let dir = &self.podcasts.settings.dir;
         if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
-                if entry.path().extension().is_some_and(|ext| ext == "part") {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    continue;
+                };
+                // Only what this code names: a staging file, or a stored
+                // episode's. Anything else in the folder is not its to touch.
+                let staging = entry.path().extension().is_some_and(|ext| ext == "part");
+                let forgotten =
+                    super::episodes::is_episode_file_name(name) && !named.contains(name);
+                if staging || forgotten {
                     let _ = tokio::fs::remove_file(entry.path()).await;
                 }
             }

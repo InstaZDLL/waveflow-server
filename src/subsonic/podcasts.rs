@@ -11,10 +11,16 @@
 //! `podcastRole` — the switch is on and the account is an administrator — may
 //! subscribe, refresh, download or delete, and anyone else is answered error
 //! 50.
+//!
+//! **`downloadPodcastEpisode` checks the role here.** The service it calls is
+//! every enabled account's natively (RFC-035); this contract is frozen, and
+//! the clients validated against it read `podcastRole` to decide what to
+//! show. So the façade asks `can_manage_podcasts` itself, and a test of the
+//! Subsonic target holds it there.
 
 use super::*;
 
-use crate::services::{PodcastChannelItem, PodcastEpisodeItem, PodcastFailure};
+use crate::services::{DownloadFailure, PodcastChannelItem, PodcastEpisodeItem, PodcastFailure};
 
 pub(super) async fn podcasts(
     state: &AppState,
@@ -92,11 +98,27 @@ pub(super) async fn podcasts(
             Ok(Node::new("deletePodcastEpisode"))
         }
         "downloadPodcastEpisode" => {
+            let id = params.uuid("id")?;
+            if !state
+                .services
+                .can_manage_podcasts(principal.id)
+                .await
+                .map_err(service_protocol)?
+            {
+                return Err(service_protocol(ServiceError::Forbidden));
+            }
             state
                 .services
-                .download_podcast_episode(principal.id, params.uuid("id")?)
+                .download_podcast_episode(principal.id, id)
                 .await
-                .map_err(service_protocol)?;
+                .map_err(|failure| match failure {
+                    DownloadFailure::Service(error) => service_protocol(error),
+                    // The bounds of an account that is not a manager, which
+                    // this caller is not held to.
+                    DownloadFailure::Full(_) | DownloadFailure::Rate(_) => {
+                        service_protocol(ServiceError::Forbidden)
+                    }
+                })?;
             Ok(Node::new("downloadPodcastEpisode"))
         }
         _ => unreachable!("podcast method dispatch is exhaustive"),

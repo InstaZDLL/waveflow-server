@@ -14,6 +14,11 @@
 //! own id and a suffix chosen from its bytes, so nothing a feed says can name a
 //! path, and the downloads share a quota.
 //!
+//! **Any enabled account may have an episode downloaded** (RFC-035), from a
+//! channel the directory knows and within a share of its own; see
+//! [`downloads`]. Pasting a feed, refreshing, and deleting a channel or an
+//! episode stay the managers'.
+//!
 //! **Network I/O never holds the writer gate.** A fetch runs first; the gate is
 //! taken for the rows it produced, after.
 //!
@@ -28,6 +33,8 @@ use std::path::Path;
 use super::*;
 use crate::remote::podcast::{self, FetchPolicy};
 use crate::remote::podcast_directory::PodcastDirectory;
+
+pub use downloads::{DownloadFailure, DownloadFull, DownloadRate, PodcastDownloads};
 
 pub use directory::{
     DirectoryFailure, DirectoryFull, DirectoryRate, DirectoryShowItem, DirectoryShowList,
@@ -114,6 +121,18 @@ pub struct PodcastEpisodeItem {
     /// Where this account stopped, from its bookmark, in milliseconds.
     pub position_ms: Option<i64>,
     pub created_at: i64,
+    /// Whether this account asked for the download that stored the episode,
+    /// or that is running or failed. Never who did: which account asked for
+    /// what is not shown to another (RFC-035 decision 2).
+    pub requested_by_me: bool,
+    /// Whether this account may ask for the episode to be downloaded:
+    /// `POST /api/v2/podcast-episodes/{id}/download`. Worked out here so that
+    /// no client derives it. It says the account is allowed to ask, not that
+    /// the request will pass its counts.
+    pub can_download: bool,
+    /// Whether this account may give the copy back:
+    /// `DELETE /api/v2/podcast-episodes/{id}/download`.
+    pub can_remove_download: bool,
 }
 
 /// The podcasts page in one answer: whether the feature is on, whether this
@@ -122,6 +141,8 @@ pub struct PodcastEpisodeItem {
 pub struct PodcastOverview {
     pub enabled: bool,
     pub can_manage: bool,
+    /// What this account may have downloaded, and its share (RFC-035).
+    pub downloads: PodcastDownloads,
     pub channels: Vec<PodcastChannelItem>,
 }
 
@@ -163,8 +184,11 @@ impl From<sqlx::Error> for PodcastFailure {
 pub(super) struct PodcastRuntime {
     pub(super) settings: crate::config::PodcastSettings,
     /// One download at a time, so the quota is computed against everything
-    /// that is on disk and nothing that is half written.
-    downloads: Arc<tokio::sync::Semaphore>,
+    /// that is on disk and nothing that is half written; a manager's goes
+    /// ahead of listeners' (RFC-035 decision 10).
+    line: downloads::DownloadLine,
+    /// The downloads each account that is not a manager queued this hour.
+    download_hours: remote_artwork::FetchBudget,
     /// One refresh pass at a time; a second asked for while one runs is
     /// answered by the one that runs.
     refreshing: Arc<tokio::sync::Mutex<()>>,
@@ -202,7 +226,8 @@ impl PodcastRuntime {
         };
         Self {
             settings,
-            downloads: Arc::new(tokio::sync::Semaphore::new(1)),
+            line: downloads::DownloadLine::default(),
+            download_hours: remote_artwork::FetchBudget::per_hour(downloads::DOWNLOADS_PER_HOUR),
             refreshing: Arc::new(tokio::sync::Mutex::new(())),
             covers: Arc::new(tokio::sync::RwLock::new(())),
             directory: Arc::new(std::sync::RwLock::new(directory)),
@@ -222,7 +247,8 @@ macro_rules! episode_columns {
         "SELECT e.id, e.channel_id, c.title AS channel_title, c.artwork_hash, e.title, \
                 e.description, \
                 e.published_at, e.duration_ms, e.status, e.error_code, e.file_size, e.suffix, \
-                e.created_at, b.position_ms \
+                e.created_at, b.position_ms, e.requested_by, e.requested_as, \
+                c.directory_id \
          FROM podcast_episode e JOIN podcast_channel c ON c.id=e.channel_id \
          LEFT JOIN podcast_bookmark b ON b.episode_id=e.id AND b.user_id=? "
     };
@@ -241,6 +267,7 @@ macro_rules! channel_columns {
 mod channels;
 mod covers;
 mod directory;
+mod downloads;
 mod episodes;
 
 impl DomainServices {
@@ -321,8 +348,18 @@ fn channel_from_row(
     })
 }
 
-fn episode_from_row(row: sqlx::sqlite::SqliteRow) -> Result<PodcastEpisodeItem, sqlx::Error> {
+fn episode_from_row(
+    row: sqlx::sqlite::SqliteRow,
+    viewer: &downloads::EpisodeViewer,
+) -> Result<PodcastEpisodeItem, sqlx::Error> {
     let suffix: Option<String> = row.try_get("suffix")?;
+    let status: String = row.try_get("status")?;
+    let rights = viewer.rights(
+        &status,
+        row.try_get::<Option<String>, _>("requested_by")?.as_deref(),
+        row.try_get::<Option<String>, _>("requested_as")?.as_deref(),
+        row.try_get::<Option<i64>, _>("directory_id")?.is_some(),
+    );
     Ok(PodcastEpisodeItem {
         id: parse_uuid(row.try_get("id")?)?,
         channel_id: parse_uuid(row.try_get("channel_id")?)?,
@@ -332,7 +369,7 @@ fn episode_from_row(row: sqlx::sqlite::SqliteRow) -> Result<PodcastEpisodeItem, 
         description: row.try_get("description")?,
         published_at: row.try_get("published_at")?,
         duration_ms: row.try_get("duration_ms")?,
-        status: row.try_get("status")?,
+        status,
         error: row.try_get("error_code")?,
         size: row.try_get("file_size")?,
         content_type: suffix
@@ -341,6 +378,9 @@ fn episode_from_row(row: sqlx::sqlite::SqliteRow) -> Result<PodcastEpisodeItem, 
         suffix,
         position_ms: row.try_get("position_ms")?,
         created_at: row.try_get("created_at")?,
+        requested_by_me: rights.requested_by_me,
+        can_download: rights.can_download,
+        can_remove_download: rights.can_remove_download,
     })
 }
 
