@@ -965,7 +965,8 @@ it again. The same rule means that **a database restored from a backup
 older than the folder** has the files of episodes downloaded since removed
 at its first start; they can be downloaded again. While a download is
 removed its file is briefly called `<name>.aside`; a server killed at that
-instant puts it back at its next start. A release that does not have these
+instant settles it at its next start, put back if the removal had not been
+recorded and removed if it had. A release that does not have these
 downloads does not know that name, so before going back to one, let this
 server start once more after a crash, or restore the folder with the
 database. A command line such as `database backup` sweeps nothing, and can be run beside
