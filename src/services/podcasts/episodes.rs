@@ -61,6 +61,18 @@ impl DomainServices {
         {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // Asked again inside the write: a role is changed under this
+            // gate, and the reading above may be one a demotion replaced
+            // while the request waited for it.
+            let manager: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM account WHERE id=? AND role='admin' AND disabled=0",
+            )
+            .bind(user_id.to_string())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if manager.is_none() {
+                return Err(ServiceError::Forbidden);
+            }
             let file: Option<Option<String>> =
                 sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE id=?")
                     .bind(id.to_string())
@@ -79,20 +91,93 @@ impl DomainServices {
             .bind(id.to_string())
             .execute(&mut *tx)
             .await?;
-            // The file before the commit, and under the gate: an episode
-            // whose file would not go stays stored, to be deleted again,
-            // rather than leave bytes on disk that no row names; and a
-            // manager who asks for this episode again at once names its file
-            // as this one was.
-            if let Some(file) = file {
-                if !self.remove_episode_file(&file).await {
+            // The file is set aside before the commit and removed after
+            // it, under the gate: an episode whose file would not move stays
+            // stored, to be deleted again, rather than leave bytes on disk
+            // that no row names; a commit that fails has its file put back;
+            // and a manager who asks for this episode again at once names
+            // its file as this one was.
+            let aside = match self.set_episode_file_aside(file.as_deref()).await {
+                Ok(aside) => aside,
+                Err(error) => {
                     tx.rollback().await?;
-                    return Err(ServiceError::Unavailable);
+                    return Err(error);
                 }
-            }
-            tx.commit().await?;
+            };
+            let committed = tx.commit().await;
+            self.settle_episode_file(aside, committed).await
         }
-        Ok(())
+    }
+
+    /// Moves a stored episode's file out of its name, to a staging name
+    /// beside it, and answers where it went and what it was called; `None`
+    /// when there is no file to move. The first half of forgetting a file:
+    /// the write that forgets it is committed next, and
+    /// [`Self::settle_episode_file`] then removes the file, or puts it back
+    /// if that write failed. Removing it outright before the commit would
+    /// leave, on a commit that fails, an episode stored in the database and
+    /// gone from the disk.
+    ///
+    /// A name that will not move — or that is not a regular file, which this
+    /// code never wrote — refuses the whole operation: nothing is changed.
+    pub(super) async fn set_episode_file_aside(
+        &self,
+        file_name: Option<&str>,
+    ) -> Result<Option<(std::path::PathBuf, std::path::PathBuf)>, ServiceError> {
+        let Some(file_name) = file_name.filter(|name| is_episode_file_name(name)) else {
+            return Ok(None);
+        };
+        let dir = &self.podcasts.settings.dir;
+        let stored = dir.join(file_name);
+        match tokio::fs::symlink_metadata(&stored).await {
+            Ok(found) if found.is_file() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Ok(_) | Err(_) => {
+                tracing::warn!("a podcast episode's file is not one that can be removed");
+                return Err(ServiceError::Unavailable);
+            }
+        }
+        // A staging name: the sweep at start takes it if this process dies
+        // before it does.
+        let aside = dir.join(format!("{}.part", Uuid::new_v4().simple()));
+        match tokio::fs::rename(&stored, &aside).await {
+            Ok(()) => Ok(Some((aside, stored))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => {
+                tracing::warn!(error = %error, "a podcast episode's file could not be removed");
+                Err(ServiceError::Unavailable)
+            }
+        }
+    }
+
+    /// The second half: the write is committed and the file goes, or it
+    /// failed and the file is put back under its name.
+    pub(super) async fn settle_episode_file(
+        &self,
+        aside: Option<(std::path::PathBuf, std::path::PathBuf)>,
+        committed: Result<(), sqlx::Error>,
+    ) -> Result<(), ServiceError> {
+        match (committed, aside) {
+            (Ok(()), None) => Ok(()),
+            (Ok(()), Some((aside, _))) => {
+                if let Err(error) = tokio::fs::remove_file(&aside).await {
+                    // Forgotten by the database and still on disk, under a
+                    // staging name: the sweep at start takes it.
+                    tracing::warn!(error = %error, "a podcast episode's file could not be removed");
+                }
+                Ok(())
+            }
+            (Err(error), aside) => {
+                if let Some((aside, stored)) = aside {
+                    if let Err(error) = tokio::fs::rename(&aside, &stored).await {
+                        // The row still says stored; the next start finds no
+                        // file for it and returns it to `new`.
+                        tracing::error!(error = %error, "a podcast episode's file could not be put back");
+                    }
+                }
+                Err(error.into())
+            }
+        }
     }
 
     /// Unlinks a stored episode by the name the database holds for it, which

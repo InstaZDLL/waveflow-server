@@ -165,21 +165,46 @@ impl DomainServices {
         &self,
         user_id: Uuid,
     ) -> Result<EpisodeViewer, ServiceError> {
-        let settings = &self.podcasts.settings;
-        let account = self
-            .db
-            .account_by_id(user_id)
-            .await?
-            .filter(|account| settings.enabled && !account.disabled);
-        let manager = account
-            .as_ref()
-            .is_some_and(|account| account.role == AccountRole::Admin);
-        Ok(EpisodeViewer {
-            user: user_id,
+        let account = self.db.account_by_id(user_id).await?;
+        Ok(self.viewer_of(
+            user_id,
+            account.map(|account| (account.role == AccountRole::Admin, account.disabled)),
+        ))
+    }
+
+    /// The same, read inside a write. A role is changed, and an account
+    /// disabled, under the writer gate; a viewer read before the gate was
+    /// taken may be one a demotion has replaced while the request waited
+    /// for it, and a write must not be decided, nor an episode marked as a
+    /// manager's, on that.
+    async fn episode_viewer_in(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        user_id: Uuid,
+    ) -> Result<EpisodeViewer, ServiceError> {
+        let account: Option<(String, i64)> =
+            sqlx::query_as("SELECT role, disabled FROM account WHERE id=?")
+                .bind(user_id.to_string())
+                .fetch_optional(&mut **tx)
+                .await?;
+        Ok(self.viewer_of(
+            user_id,
+            account.map(|(role, disabled)| (role == "admin", disabled != 0)),
+        ))
+    }
+
+    /// What an account is to podcasts, from whether it is an administrator
+    /// and whether it is disabled; `None` for an account that does not exist.
+    fn viewer_of(&self, user: Uuid, account: Option<(bool, bool)>) -> EpisodeViewer {
+        let enabled =
+            self.podcasts.settings.enabled && account.is_some_and(|(_, disabled)| !disabled);
+        let manager = enabled && account.is_some_and(|(admin, _)| admin);
+        EpisodeViewer {
+            user,
             manager,
-            listener: account.is_some() && !manager && self.listeners_may_download(),
-            enabled: account.is_some(),
-        })
+            listener: enabled && !manager && self.listeners_may_download(),
+            enabled,
+        }
     }
 
     /// Whether RFC-035 is open: either share at zero closes it.
@@ -278,6 +303,13 @@ impl DomainServices {
         {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // Asked again, now that nothing can change it: the refusal above
+            // spares the gate to a request that had no chance, and decides
+            // nothing.
+            let viewer = self.episode_viewer_in(&mut tx, user_id).await?;
+            if !viewer.manager && (managers_only || !viewer.listener) {
+                return Err(ServiceError::Forbidden.into());
+            }
             let row = sqlx::query(
                 "SELECT e.status, c.directory_id FROM podcast_episode e \
                  JOIN podcast_channel c ON c.id=e.channel_id WHERE e.id=?",
@@ -645,9 +677,9 @@ impl DomainServices {
     }
 
     async fn give_copy_back(&self, user_id: Uuid, id: Uuid) -> Result<(), ServiceError> {
-        let viewer = self.episode_viewer(user_id).await?;
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        let viewer = self.episode_viewer_in(&mut tx, user_id).await?;
         // Who may, and the change, are one write: a status read before the
         // gate could be one a manager's deletion has replaced since.
         let row = sqlx::query(
@@ -678,19 +710,20 @@ impl DomainServices {
         .bind(id.to_string())
         .execute(&mut *tx)
         .await?;
-        // The file before the commit: a copy whose file would not go is not
-        // given back, and stays stored and counted, to be given back again.
-        // Committed first, the bytes would leave the account's share and
-        // stay on disk, named by no row. Under the gate, since the next
-        // attempt names its file after this episode too.
-        if let Some(file) = file {
-            if !self.remove_episode_file(&file).await {
+        // The file is set aside before the commit and removed after it: a
+        // copy whose file would not move is not given back, and stays stored
+        // and counted, to be given back again; and a commit that fails has
+        // its file put back. Under the gate, since the next attempt names
+        // its file after this episode too.
+        let aside = match self.set_episode_file_aside(file.as_deref()).await {
+            Ok(aside) => aside,
+            Err(error) => {
                 tx.rollback().await?;
-                return Err(ServiceError::Unavailable);
+                return Err(error);
             }
-        }
-        tx.commit().await?;
-        Ok(())
+        };
+        let committed = tx.commit().await;
+        self.settle_episode_file(aside, committed).await
     }
 }
 

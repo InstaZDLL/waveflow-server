@@ -241,10 +241,12 @@ A new route gives back the bytes and nothing else:
   forgets the file in the database and then ignores an unlink that fails, and
   boot sweeps staging files only: a copy could stay on disk, counted by
   nobody and named by nothing. From here a share is what an account is held
-  to, so the file is removed **before** the write is committed, by this route
-  and by a manager's deletion alike: when it will not go the request answers
-  `503`, nothing is changed, and the episode stays stored and counted, to be
-  asked again. And the folder is held to the database: when the server
+  to, so the file is **set aside before the write is committed and removed
+  after it**, by this route and by a manager's deletion alike: when it will
+  not move the request answers `503`, nothing is changed, and the episode
+  stays stored and counted, to be asked again; and a write that fails has its
+  file put back under its name, so that the database and the folder never
+  disagree for longer than one hold of the writer gate. And the folder is held to the database: when the server
   starts, **every file in the podcast folder that no `completed` episode
   names is removed**, a final file as well as a staging one, and one that
   will not go is logged. The other way round too: a stored episode whose
@@ -404,5 +406,11 @@ Beside one test for each refusal and each row of the table of decision 5:
 
 - **The figures** — 2 GiB, 10 GiB, ten an hour, two and ten waiting, and two
   managers' turns before a listener's — are chosen here, not measured.
+- **A copy given back while somebody plays it.** Where an open file can lose
+  its name, the bytes stay on disk until the last listener's stream closes,
+  and they are in no share meanwhile. It is bounded by the streams open at
+  that moment and ends with them; counting the handles the media service
+  holds would close it, and is not done here. A manager's deletion has
+  always had the same gap.
 - **An hour kept in memory is forgotten by a restart**, as RFC-034's is. The
   shares in bytes are not: they are read from the database.
