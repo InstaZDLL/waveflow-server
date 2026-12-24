@@ -360,15 +360,18 @@ impl DomainServices {
     /// a server whose downloads are very much alive: a download the last
     /// process left running is not running any
     /// more. It goes back to `new`, asked for by nobody, and the folder is
-    /// held to the database: a staging file, and a file no stored episode
-    /// names, are removed (RFC-035 decision 5). Never the other way round: a
-    /// stored episode whose file is not there is left as it is. A folder
-    /// that is missing for one start — a disk not mounted — would otherwise
-    /// have every episode forgotten, and the start after it, the disk back,
-    /// would sweep every file as one no episode names. Such an episode is
-    /// fetched again when somebody asks for it. A copy the database forgot —
-    /// an unlink that failed — does not outlive a restart, and neither does
-    /// the share it would otherwise hold for nobody.
+    /// swept of what belongs to nothing: a staging file, and a file named
+    /// after an episode that no longer exists, which a removed channel whose
+    /// files would not go leaves (RFC-035 decision 5).
+    ///
+    /// **The file of an episode that still exists is never removed here**,
+    /// whatever the episode's status, and a stored episode whose file is
+    /// not there is left as it is. The folder and the database can disagree
+    /// for a reason that passes — a disk not mounted for one start — and a
+    /// sweep that trusted the database then would delete, the disk back,
+    /// the only copy of an episode its feed may no longer carry. Such an
+    /// episode is fetched again when somebody asks for it, and that
+    /// download writes over the file it finds.
     pub async fn reconcile_podcasts(&self) -> Result<(), ServiceError> {
         let _writer = self.db.writer_guard().await;
         // One write transaction around the reset, the list of stored files
@@ -385,11 +388,12 @@ impl DomainServices {
         .bind(now_ms())
         .execute(&mut *tx)
         .await?;
-        let named: std::collections::HashSet<String> =
-            sqlx::query_scalar("SELECT file_name FROM podcast_episode WHERE status='completed'")
+        let episodes: std::collections::HashSet<Uuid> =
+            sqlx::query_scalar::<_, String>("SELECT id FROM podcast_episode")
                 .fetch_all(&mut *tx)
                 .await?
                 .into_iter()
+                .filter_map(|id| Uuid::parse_str(&id).ok())
                 .collect();
         let dir = &self.podcasts.settings.dir;
         if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
@@ -398,11 +402,14 @@ impl DomainServices {
                 let Some(name) = name.to_str() else {
                     continue;
                 };
-                // Only what this code names: a staging file, or a stored
+                // Only what this code names: a staging file, or an
                 // episode's. Anything else in the folder is not its to touch.
                 let staging = entry.path().extension().is_some_and(|ext| ext == "part");
-                let forgotten =
-                    super::episodes::is_episode_file_name(name) && !named.contains(name);
+                let forgotten = super::episodes::is_episode_file_name(name)
+                    && name
+                        .split_once('.')
+                        .and_then(|(stem, _)| Uuid::parse_str(stem).ok())
+                        .is_some_and(|id| !episodes.contains(&id));
                 if staging || forgotten {
                     if let Err(error) = tokio::fs::remove_file(entry.path()).await {
                         // Said, not swallowed: these bytes are counted by no

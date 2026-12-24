@@ -246,17 +246,22 @@ A new route gives back the bytes and nothing else:
   not move the request answers `503`, nothing is changed, and the episode
   stays stored and counted, to be asked again; and a write that fails has its
   file put back under its name, so that the database and the folder never
-  disagree for longer than one hold of the writer gate. And the folder is held to the database: when the server
-  starts, **every file in the podcast folder that no `completed` episode
-  names is removed**, a final file as well as a staging one, and one that
-  will not go is logged. **Never the other way round**: a stored episode
-  whose file is not there is not reset at start. A folder missing for one
-  start, its disk not mounted, would have every episode forgotten, and the
-  start after it would sweep every file as one no episode names. Such an
-  episode — which a write that failed and could not put its file back
-  leaves — is fetched again by whoever asks for its download: that request
-  is the one case where a stored episode does not answer `202` and cost
-  nothing.
+  disagree for longer than one hold of the writer gate.
+- **A start sweeps what belongs to nothing, and nothing else.** A staging
+  file, and a file named after an episode that no longer exists — which a
+  removed channel whose files would not go leaves — are removed when the
+  server starts, and one that will not go is logged. **The file of an
+  episode that still exists is never removed there, and a stored episode
+  whose file is not there is not reset.** The folder and the database can
+  disagree for a reason that passes: a disk not mounted for one start. A
+  sweep that trusted the database then would have every episode forgotten,
+  or, the disk back, delete the only copy of an episode its feed no longer
+  carries. A stored episode with no file — which a write that failed and
+  could not put its file back also leaves — is fetched again by whoever asks
+  for its download, and that download writes over whatever file it finds:
+  that request is the one case where a stored episode does not answer `202`
+  and cost nothing, its `can_download` says so, and its old bytes are not
+  held against it.
 - **A command line reconciles nothing.** Resetting the episodes left
   `downloading` and sweeping the folder belong to a server that starts.
   `database backup`, or any other command, may run beside a server whose

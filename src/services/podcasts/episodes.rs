@@ -120,14 +120,19 @@ impl DomainServices {
     pub(super) async fn stored_files(&self) -> StoredFiles {
         let mut names = std::collections::HashSet::new();
         match tokio::fs::read_dir(&self.podcasts.settings.dir).await {
-            Ok(mut entries) => {
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    if let Some(name) = entry.file_name().to_str() {
-                        names.insert(name.to_owned());
+            Ok(mut entries) => loop {
+                match entries.next_entry().await {
+                    Ok(Some(entry)) => {
+                        if let Some(name) = entry.file_name().to_str() {
+                            names.insert(name.to_owned());
+                        }
                     }
+                    Ok(None) => break StoredFiles::Listed(names),
+                    // Half a listing would call missing every file it did
+                    // not reach.
+                    Err(_) => break StoredFiles::Unread,
                 }
-                StoredFiles::Listed(names)
-            }
+            },
             // No folder: nothing was ever stored, or everything is gone.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 StoredFiles::Listed(names)

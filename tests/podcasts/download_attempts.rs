@@ -313,11 +313,12 @@ async fn a_change_of_role_or_a_deleted_account_moves_no_episode() {
 }
 
 /// Decisions 2 and 5: at boot a download the last process left running is
-/// asked for by nobody, and the folder is held to the database — a staging
-/// file and a copy no stored episode names are removed, a stored episode's
-/// file and a file that is not this server's are not. A stored episode whose
-/// file is not there is left alone: a folder missing for one start must not
-/// have every episode forgotten.
+/// asked for by nobody, and the folder is swept of what belongs to nothing —
+/// a staging file, and a file named after an episode that does not exist.
+/// The file of an episode that exists is kept whatever its status, a file
+/// that is not this server's is not touched, and a stored episode whose file
+/// is not there is left alone: a folder missing for one start must lose no
+/// episode and no file.
 #[tokio::test]
 async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     let suite = suite(|_| {}, Limits::default()).await;
@@ -336,6 +337,11 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     let stored = dir.join(format!("{}.mp3", kept.simple()));
     assert!(stored.exists());
     let forgotten = dir.join(format!("{}.mp3", Uuid::new_v4().simple()));
+    // The file of an episode the database does not say is stored: what a
+    // repair that failed while the folder's disk was away leaves, once the
+    // disk is back.
+    let unlisted = dir.join(format!("{}.mp3", running.simple()));
+    std::fs::write(&unlisted, b"the only copy").unwrap();
     let staging = dir.join(format!("{}.part", Uuid::new_v4().simple()));
     let foreign = dir.join("notes.txt");
     for path in [&forgotten, &staging, &foreign] {
@@ -351,7 +357,8 @@ async fn a_restart_clears_what_was_running_and_what_the_database_forgot() {
     assert_eq!(asked_by(&suite, kept).await.0, "completed");
     assert_eq!(asked_by(&suite, fileless).await.0, "completed");
     assert!(stored.exists(), "a stored episode keeps its file");
-    assert!(!forgotten.exists(), "a copy no episode names is removed");
+    assert!(!forgotten.exists(), "the file of no episode is removed");
+    assert!(unlisted.exists(), "an episode that exists keeps its file");
     assert!(!staging.exists());
     assert!(foreign.exists(), "not this server's to touch");
 }
