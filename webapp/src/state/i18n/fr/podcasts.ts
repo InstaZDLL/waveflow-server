@@ -43,4 +43,63 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.subscribeError": "Le flux n’a pas pu être ajouté.",
   "podcasts.mutationError": "Cela n’a pas fonctionné. Réessayez.",
   "podcasts.playbackError": "Cet épisode n’a pas pu être lu.",
+  // The directory (RFC-034).
+  "podcasts.discover": "Découvrir",
+  "podcasts.discover.browse": "Chercher une émission dans l’annuaire",
+  "podcasts.discover.chart": "Les émissions les plus écoutées : {country}",
+  "podcasts.discover.resultsFor": "Émissions trouvées pour « {term} »",
+  "podcasts.discover.detail":
+    "Depuis l’annuaire Apple Podcasts. C’est ce serveur qui l’interroge, jamais votre navigateur.",
+  "podcasts.discover.search": "Chercher une émission",
+  "podcasts.discover.find": "Chercher",
+  "podcasts.discover.genre": "Genre",
+  "podcasts.discover.allGenres": "Tous les genres",
+  "podcasts.discover.backToChart": "Revenir au classement",
+  "podcasts.discover.shared":
+    "S’abonner ajoute l’émission pour tout le monde sur ce serveur.",
+  "podcasts.discover.listener":
+    "Ses épisodes pourront être écoutés une fois téléchargés par un administrateur.",
+  "podcasts.discover.added":
+    "{title} est maintenant suivie par ce serveur, pour tous les comptes.",
+  "podcasts.discover.loading": "Interrogation de l’annuaire…",
+  "podcasts.discover.none": "Aucune émission trouvée.",
+  "podcasts.discover.results": "Émissions de l’annuaire",
+  "podcasts.discover.explicit": "explicite",
+  "podcasts.discover.open": "Ouvrir",
+  "podcasts.discover.openNamed": "Ouvrir {title}",
+  "podcasts.discover.subscribeTo": "S’abonner à {title}",
+  "podcasts.discover.subscribing": "Abonnement…",
+  "podcasts.discover.retry": "Réessayer",
+  "podcasts.discover.busy":
+    "L’annuaire est trop sollicité. Réessayez dans un instant.",
+  "podcasts.discover.hourSpent":
+    "Plus aucun podcast ne peut être ajouté cette heure-ci. Réessayez plus tard.",
+  "podcasts.discover.full":
+    "La liste des podcasts est pleine. Un administrateur doit d’abord en retirer un.",
+  "podcasts.discover.accountFull":
+    "Vous avez ajouté autant de podcasts qu’un compte le peut.",
+  "podcasts.discover.changed":
+    "L’émission a changé de flux pendant son ajout. Réessayez.",
+  "podcasts.discover.gone": "L’annuaire ne liste plus cette émission.",
+  "podcasts.discover.unreached": "L’annuaire n’a pas répondu.",
+  // Its genres, as the directory names them.
+  "podcasts.genre.arts": "Arts",
+  "podcasts.genre.comedy": "Humour",
+  "podcasts.genre.education": "Éducation",
+  "podcasts.genre.kids": "Enfants et famille",
+  "podcasts.genre.tvFilm": "Télévision et cinéma",
+  "podcasts.genre.music": "Musique",
+  "podcasts.genre.religion": "Religion et spiritualité",
+  "podcasts.genre.technology": "Technologies",
+  "podcasts.genre.business": "Affaires",
+  "podcasts.genre.society": "Culture et société",
+  "podcasts.genre.fiction": "Fiction",
+  "podcasts.genre.history": "Histoire",
+  "podcasts.genre.trueCrime": "Faits divers",
+  "podcasts.genre.news": "Actualités",
+  "podcasts.genre.leisure": "Loisirs",
+  "podcasts.genre.government": "Gouvernement",
+  "podcasts.genre.health": "Forme et santé",
+  "podcasts.genre.science": "Sciences",
+  "podcasts.genre.sports": "Sports",
 };

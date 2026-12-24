@@ -38,11 +38,15 @@ export const podcastsRoute = createRoute({
   path: "/podcasts",
   staticData: { layout: "workspace", libraryFree: true },
   // The channel whose episodes are open, so Back and a reload keep it.
-  validateSearch: (search: Record<string, unknown>): { channel?: string } => ({
+  // And the directory, which is the page's other view (RFC-034).
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { channel?: string; view?: "discover" } => ({
     channel: typeof search.channel === "string" ? search.channel : undefined,
+    view: search.view === "discover" ? "discover" : undefined,
   }),
   component: function PodcastsRoute() {
-    const { channel } = podcastsRoute.useSearch();
-    return <PodcastsPage channel={channel} />;
+    const { channel, view } = podcastsRoute.useSearch();
+    return <PodcastsPage channel={channel} view={view} />;
   },
 });

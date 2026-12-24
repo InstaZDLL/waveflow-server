@@ -191,6 +191,32 @@ main.workspace {
   gap: var(--space-2);
 }
 
+/* The podcasts page's two views: the shows followed, and the directory. */
+.podcast-views {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.podcast-views button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.podcast-directory {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.podcast-directory > h2,
+.podcast-directory > p {
+  margin: 0;
+}
+
+/* A show: its picture, what it is, and the one thing to do with it. */
+.podcast-show {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
 /* A card's "⋯": quiet until it is pointed at, a full target all the same. */
 .action-menu-button {
   display: grid;

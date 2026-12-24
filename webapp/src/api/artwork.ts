@@ -7,10 +7,41 @@ import {
   sessionGeneration,
   settledArtworkUrls,
 } from "./client";
+import { podcastShowOfArtworkId } from "./podcast-directory";
+
+/**
+ * How long a directory show's picture is held: the private lifetime the
+ * server gives the route. A content hash names its bytes for ever; a show
+ * names whichever picture it has now, and a tab left open for days would
+ * otherwise keep the one it had.
+ */
+const SHOW_PICTURE_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
+/** When each directory show's picture was asked for, by its artwork id. */
+const showPicturesAsked = new Map<string, number>();
+
+/** Drops a directory show's picture once its lifetime is over. */
+function expire(id: string): void {
+  const asked = showPicturesAsked.get(id);
+  if (asked === undefined || Date.now() - asked < SHOW_PICTURE_LIFETIME_MS) {
+    return;
+  }
+  showPicturesAsked.delete(id);
+  // Its bytes are let go with it, or a tab left open would hold a picture
+  // more for each show and each day. A row still on screen goes on drawing
+  // the image it has loaded: revoking an address takes nothing from what
+  // was already read through it.
+  const held = settledArtworkUrls.get(id);
+  if (held) URL.revokeObjectURL(held);
+  artworkUrls.delete(id);
+  settledArtworkUrls.delete(id);
+}
 
 /** What is already held for this artwork, or `null` if nothing is yet. */
 export function cachedArtworkUrl(id: string | null): string | null {
-  return id ? (settledArtworkUrls.get(id) ?? null) : null;
+  if (!id) return null;
+  expire(id);
+  return settledArtworkUrls.get(id) ?? null;
 }
 
 async function loadArtworkUrl(
@@ -21,12 +52,14 @@ async function loadArtworkUrl(
   if (session) headers.set("authorization", `Bearer ${session.access_token}`);
   // Whose session this attempt speaks for; see `renewFor`.
   const generation = sessionGeneration;
-  const response = await fetch(
-    serverUrl(`/api/v2/artwork/${encodeURIComponent(id)}`),
-    {
-      headers,
-    },
-  );
+  // A directory show's picture is not in the artwork store: it has a route
+  // of its own, named by the show.
+  const show = podcastShowOfArtworkId(id);
+  const path =
+    show === null
+      ? `/api/v2/artwork/${encodeURIComponent(id)}`
+      : `/api/v2/podcasts/directory/shows/${encodeURIComponent(show)}/artwork`;
+  const response = await fetch(serverUrl(path), { headers });
   if (response.status === 401 && retry && (await renewFor(generation))) {
     return loadArtworkUrl(id, false);
   }
@@ -39,9 +72,12 @@ async function loadArtworkUrl(
   // An id here is a content hash — every caller passes `artwork_hash` — so a
   // 404 is about immutable content and is worth keeping. Re-asking it on every
   // mount would put back the request storm lazy loading exists to prevent.
-  if (response.status === 404) return null;
+  //
+  // A show's picture is neither: the server holds its absence for a minute
+  // and then tries again, so its 404 is not remembered here either.
+  if (response.status === 404 && show === null) return null;
   if (!response.ok) {
-    throw new ApiError(response.status, `GET /api/v2/artwork/${id}`);
+    throw new ApiError(response.status, `GET ${path}`);
   }
   return URL.createObjectURL(await response.blob());
 }
@@ -49,8 +85,11 @@ async function loadArtworkUrl(
 /** Resolve authenticated artwork to a browser-safe object URL for <img>. */
 export function artworkUrl(id: string | null): Promise<string | null> {
   if (!id) return Promise.resolve(null);
+  expire(id);
   const cached = artworkUrls.get(id);
   if (cached) return cached;
+  if (podcastShowOfArtworkId(id) !== null)
+    showPicturesAsked.set(id, Date.now());
   const pending: Promise<string | null> = loadArtworkUrl(id).then(
     (url) => {
       // Only while this is still the request being waited on. A session change

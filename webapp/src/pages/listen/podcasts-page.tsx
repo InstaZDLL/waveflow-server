@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
@@ -10,10 +10,16 @@ import {
   type PodcastChannel,
   type PodcastEpisode,
   refreshPodcasts,
+  sessionGeneration,
   subscribePodcast,
   unsubscribePodcast,
 } from "../../api";
-import { podcastChannelQuery, podcastsQuery } from "../../api/queries";
+import {
+  PODCAST_DIRECTORY_LISTINGS,
+  podcastChannelQuery,
+  podcastDirectoryStatusQuery,
+  podcastsQuery,
+} from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
 import { Icon } from "../../components/layout/icons";
 import {
@@ -24,8 +30,10 @@ import {
 } from "../../components/layout/page-shell";
 import { resumeSeconds } from "../../lib/aside";
 import { onMediaChange } from "../../lib/media-query";
+import { forgetChannel } from "../../lib/podcast-listings";
 import { usePlayer } from "../../player/player";
 import { type TranslationKey, useI18n } from "../../state/i18n";
+import { PodcastDirectory } from "./podcast-directory";
 
 const statusKey = (status: PodcastEpisode["status"]) =>
   `podcasts.status.${status}` as TranslationKey;
@@ -72,12 +80,38 @@ function useTwoPanels(): boolean {
  * channel named, or one that is gone, it shows the first. On a narrow one the
  * episodes open under the list, and only when asked for, as they always have.
  */
-export function PodcastsPage({ channel }: { channel?: string }) {
+export function PodcastsPage({
+  channel,
+  view,
+}: {
+  channel?: string;
+  /** `discover` for the directory (RFC-034); the channels otherwise. */
+  view?: "discover";
+}) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const wide = useTwoPanels();
   const { data: overview, error } = useQuery(podcastsQuery());
+  // Not knowing whether the directory is on leaves the page as it was
+  // without it: the channels are what the page is for.
+  const { data: directory } = useQuery(podcastDirectoryStatusQuery());
   const reload = useReload(podcastsQuery().queryKey);
+  const reloadListings = useReload(PODCAST_DIRECTORY_LISTINGS);
+  const queryClient = useQueryClient();
+  // A channel being read before it is opened, and whether this page is
+  // still the one on screen when that read answers.
+  const opening = useRef(false);
+  const shown = useRef(true);
+  // Where the page is, as the address says: what a read that began
+  // elsewhere must not act on.
+  const where = useRef("");
+  where.current = `${view ?? ""}|${channel ?? ""}`;
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -94,6 +128,8 @@ export function PodcastsPage({ channel }: { channel?: string }) {
       setUrl("");
       choose(created.id);
       reload();
+      // The feed may be one of a show a listing held offers to subscribe to.
+      reloadListings();
     } catch (failure) {
       setMessage(
         failure instanceof ApiError && failure.status === 409
@@ -136,6 +172,9 @@ export function PodcastsPage({ channel }: { channel?: string }) {
       // no longer exists.
       if (channel === gone.id) choose(null, true);
       reload();
+      // A listing says which of its shows are followed, and is held for a
+      // while: it stops offering to open this one now, and is read again.
+      forgetChannel(queryClient, gone.id);
     } catch {
       setMessage(t("podcasts.mutationError"));
     } finally {
@@ -145,6 +184,55 @@ export function PodcastsPage({ channel }: { channel?: string }) {
 
   if (!overview) return <Loading error={error} />;
 
+  const discoverable = overview.enabled && directory?.available === true;
+  const discovering = discoverable && view === "discover";
+  const discover = () =>
+    void navigate({ to: "/podcasts", search: { view: "discover" } });
+  // A listing can name a channel this page has not read: one another account
+  // subscribed to since. The channels are read again before it is opened, or
+  // the panel would show another show's episodes, or none.
+  // And one it still does not hold after that is gone: the listing that
+  // named it is read again, and nothing is opened in its place.
+  // A read that failed says nothing of the channel: it is said, and the
+  // listing is left as it is.
+  const openFollowed = async (id: string) => {
+    if (opening.current) return;
+    if (!overview.channels.some((entry) => entry.id === id)) {
+      opening.current = true;
+      setMessage(null);
+      const generation = sessionGeneration;
+      const from = where.current;
+      try {
+        // A read already on its way began before this was asked, and may
+        // not know of the channel: it is given up, so that the one judged
+        // is one made for this.
+        await queryClient.cancelQueries({
+          queryKey: podcastsQuery().queryKey,
+          exact: true,
+        });
+        const read = await queryClient.fetchQuery({
+          ...podcastsQuery(),
+          staleTime: 0,
+        });
+        // Answered for an account, or a page, no longer here, or for a
+        // reader who went on to something else on this one meanwhile.
+        if (generation !== sessionGeneration || !shown.current) return;
+        if (from !== where.current) return;
+        if (!read.channels.some((entry) => entry.id === id)) {
+          forgetChannel(queryClient, id);
+          return;
+        }
+      } catch {
+        if (generation === sessionGeneration && shown.current) {
+          setMessage(t("podcasts.mutationError"));
+        }
+        return;
+      } finally {
+        opening.current = false;
+      }
+    }
+    choose(id);
+  };
   const named = overview.channels.find((entry) => entry.id === channel);
   const open = named ?? (wide ? overview.channels[0] : undefined);
   const selected = open?.id ?? null;
@@ -163,7 +251,21 @@ export function PodcastsPage({ channel }: { channel?: string }) {
         ) : null}
       </PageHeader>
       {overview.enabled ? null : <p className="muted">{t("podcasts.off")}</p>}
-      {overview.can_manage ? (
+      {discoverable ? (
+        <div className="podcast-views">
+          <button
+            type="button"
+            aria-pressed={!discovering}
+            onClick={() => choose(channel ?? null)}
+          >
+            {t("podcasts.channels")}
+          </button>
+          <button type="button" aria-pressed={discovering} onClick={discover}>
+            {t("podcasts.discover")}
+          </button>
+        </div>
+      ) : null}
+      {overview.can_manage && !discovering ? (
         <>
           <form
             className="inline-form"
@@ -196,7 +298,13 @@ export function PodcastsPage({ channel }: { channel?: string }) {
           {message}
         </p>
       ) : null}
-      {overview.channels.length ? (
+      {discovering && directory ? (
+        <PodcastDirectory
+          status={directory}
+          canManage={overview.can_manage}
+          onOpen={(id) => void openFollowed(id)}
+        />
+      ) : overview.channels.length ? (
         <div className="podcast-workspace">
           <ul
             className="resource-list podcast-channels"
@@ -286,12 +394,19 @@ export function PodcastsPage({ channel }: { channel?: string }) {
               {t("podcasts.addFirst")}
             </button>
           ) : null}
+          {discoverable ? (
+            <button type="button" onClick={discover}>
+              {t("podcasts.discover.browse")}
+            </button>
+          ) : null}
         </EmptyState>
       )}
       {/* Said once the panel changes: a channel chosen from the list keeps
           focus on its button, so the new episodes are announced instead. */}
       <p className="visually-hidden" role="status">
-        {open ? t("podcasts.showing", { title: open.title }) : ""}
+        {open && !discovering
+          ? t("podcasts.showing", { title: open.title })
+          : ""}
       </p>
     </section>
   );

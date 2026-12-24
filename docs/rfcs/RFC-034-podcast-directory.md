@@ -3,8 +3,9 @@
 - **Status**: Proposed
 - **Implemented by**: [#573](https://github.com/InstaZDLL/waveflow-server/pull/573)
   (the core pin) and
-  [#574](https://github.com/InstaZDLL/waveflow-server/pull/574) (the server: decisions 1 to 9 and 11). The web
-  client of decision 10 is not written yet. The *Status* field above never
+  [#574](https://github.com/InstaZDLL/waveflow-server/pull/574) (the server: decisions 1 to 9 and 11) and
+  [#575](https://github.com/InstaZDLL/waveflow-server/pull/575) (the web
+  client of decision 10). The *Status* field above never
   flips in this project; this line is the one that says what is running.
 - **Date**: 2026-12-23
 - **Authors**: the WaveFlow project

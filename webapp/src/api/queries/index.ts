@@ -41,9 +41,12 @@ export {
 } from "./catalog";
 export {
   bookmarksQuery,
+  PODCAST_DIRECTORY_LISTINGS,
   playlistQuery,
   playlistsQuery,
   podcastChannelQuery,
+  podcastDirectoryListingQuery,
+  podcastDirectoryStatusQuery,
   podcastsQuery,
   radioDirectoryCountriesQuery,
   radioDirectoryStatusQuery,

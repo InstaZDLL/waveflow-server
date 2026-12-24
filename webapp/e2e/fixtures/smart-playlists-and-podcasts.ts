@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 
 import { session } from "./catalogue";
-import { silentWav } from "./media";
+import { PIXEL, silentWav } from "./media";
 
 /**
  * Smart playlists and podcasts (RFC-025), against a mock that keeps what it is
@@ -107,6 +107,34 @@ export const episode = (
   ...extra,
 });
 
+/** A show as the podcast directory lists it (RFC-034). */
+export type DirectoryShow = {
+  id: number;
+  title: string;
+  author: string | null;
+  genre_id: number | null;
+  episode_count: number | null;
+  explicit: boolean | null;
+  has_artwork: boolean;
+  channel_id: string | null;
+};
+
+export const directoryShow = (
+  id: number,
+  title: string,
+  extra: Partial<DirectoryShow> = {},
+): DirectoryShow => ({
+  id,
+  title,
+  author: "The Suite",
+  genre_id: 1310,
+  episode_count: 12,
+  explicit: false,
+  has_artwork: false,
+  channel_id: null,
+  ...extra,
+});
+
 /**
  * What the mock keeps between requests, which the tests read, replace and
  * reset. Fields of one object rather than module-level `let`s, because a
@@ -121,6 +149,13 @@ class SmartAndPodcastState {
     Record<string, unknown> & { id: string; episodes: Episode[] }
   > = [];
   podcastWrites: string[] = [];
+  /** RFC-034: whether the directory is on, off by default as on a server. */
+  directoryAvailable = false;
+  directoryShows: DirectoryShow[] = [];
+  /** What the directory was asked, in order: `chart`, `chart 1310`, `search night`. */
+  directoryAsks: string[] = [];
+  /** What a subscription from the directory is refused with, when it is. */
+  directoryRefusal: { status: number; code: string } | null = null;
   bookmarkWrites: Array<{ id: string; body: unknown }> = [];
   /** Held open by the tests that need a request in flight; instant otherwise. */
   bookmarkGate: Promise<void> = Promise.resolve();
@@ -286,6 +321,89 @@ async function mockApi(page: Page) {
       });
       return;
     }
+    if (path === "/api/v2/podcasts/directory") {
+      await route.fulfill({
+        json: {
+          available: state.directoryAvailable,
+          country: "fr",
+          genres: [1310, 1318, 1489],
+        },
+      });
+      return;
+    }
+    if (path === "/api/v2/podcasts/directory/chart") {
+      const genre = url.searchParams.get("genre");
+      state.directoryAsks.push(genre ? `chart ${genre}` : "chart");
+      await route.fulfill({
+        json: {
+          shows: state.directoryShows.filter(
+            (show) => !genre || show.genre_id === Number(genre),
+          ),
+        },
+      });
+      return;
+    }
+    if (path === "/api/v2/podcasts/directory/search") {
+      const term = url.searchParams.get("term") ?? "";
+      state.directoryAsks.push(`search ${term}`);
+      await route.fulfill({
+        json: {
+          shows: state.directoryShows.filter((show) =>
+            show.title.toLowerCase().includes(term.toLowerCase()),
+          ),
+        },
+      });
+      return;
+    }
+    const pictured = path.match(
+      /^\/api\/v2\/podcasts\/directory\/shows\/(\d+)\/artwork$/,
+    );
+    if (pictured) {
+      state.directoryAsks.push(`artwork ${pictured[1]}`);
+      await route.fulfill({ contentType: "image/png", body: PIXEL });
+      return;
+    }
+    const followed = path.match(
+      /^\/api\/v2\/podcasts\/directory\/shows\/(\d+)\/subscription$/,
+    );
+    if (followed && method === "POST") {
+      const show = state.directoryShows.find(
+        (candidate) => candidate.id === Number(followed[1]),
+      );
+      if (state.directoryRefusal || !show) {
+        const refusal = state.directoryRefusal ?? {
+          status: 404,
+          code: "not_found",
+        };
+        await route.fulfill({
+          status: refusal.status,
+          json: { code: refusal.code },
+        });
+        return;
+      }
+      state.podcastWrites.push(`follow ${show.id}`);
+      const channel = {
+        id: `channel-show-${show.id}`,
+        // A listing never gives the feed, and neither does the channel to an
+        // account that manages nothing.
+        url: null,
+        title: show.title,
+        description: null,
+        site_url: null,
+        image_url: null,
+        artwork_hash: null,
+        status: "completed",
+        error: null,
+        created_at: 1,
+        refreshed_at: 1,
+        episode_count: 1,
+        episodes: [episode(`episode-show-${show.id}`, "Pilot")],
+      };
+      show.channel_id = channel.id;
+      state.channels = [...state.channels, channel];
+      await route.fulfill({ status: 201, json: channel });
+      return;
+    }
     if (path === "/api/v2/podcasts/refresh") {
       state.podcastWrites.push("refresh");
       await route.fulfill({ status: 202, body: "" });
@@ -296,6 +414,9 @@ async function mockApi(page: Page) {
       if (method === "DELETE") {
         state.podcastWrites.push(`unsubscribe ${id}`);
         state.channels = state.channels.filter((channel) => channel.id !== id);
+        for (const show of state.directoryShows) {
+          if (show.channel_id === id) show.channel_id = null;
+        }
         await route.fulfill({ status: 204, body: "" });
         return;
       }
@@ -382,6 +503,10 @@ export const resetAndMockSmartAndPodcastApi = async ({
   state.canManage = true;
   state.channels = [];
   state.podcastWrites = [];
+  state.directoryAvailable = false;
+  state.directoryShows = [];
+  state.directoryAsks = [];
+  state.directoryRefusal = null;
   state.bookmarkWrites = [];
   state.bookmarkGate = Promise.resolve();
   state.ticketGate = Promise.resolve();
