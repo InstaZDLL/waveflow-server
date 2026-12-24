@@ -225,7 +225,12 @@ A new route gives back the bytes and nothing else:
   let an episode a manager deleted in between be set back to `new`.
 - An episode being downloaded can be given back: its attempt no longer
   matches (decision 2), so what it was writing is removed and nothing of it
-  is recorded.
+  is recorded. **The download itself is stopped**: while the bytes arrive it
+  asks every second whether its episode still names it, and gives up the
+  turn when it does not. Left to run, it would hold the one turn for up to
+  the download timeout, ahead of every manager, for bytes nobody keeps; and
+  an account asking and giving back in turns would have more downloads
+  running than the two it is allowed.
 - **A manager's deletion clears them too.** `DELETE
   /podcast-episodes/{id}` also empties `requested_by`, `requested_as` and
   `download_id`, so a deleted episode belongs to nobody and counts against no
@@ -237,7 +242,11 @@ A new route gives back the bytes and nothing else:
   to, so the folder is held to the database: an unlink that fails is logged,
   and at boot **every file in the podcast folder that no `completed` episode
   names is removed**, a final file as well as a staging one. A copy the
-  database forgot does not outlive a restart.
+  database forgot does not outlive a restart. The sweep, and the list of
+  stored files it reads, are inside one write transaction: every command
+  line runs the same boot, some beside a running server, and it is the
+  database's write lock, which two processes share, that keeps it from
+  taking a file a download named an instant ago and has not yet recorded.
 - **An episode whose account is gone** counts against the listeners' share
   and no account's, and only a manager can remove its copy.
 - Other accounts may be listening to it. The copy was one account's to spend

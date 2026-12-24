@@ -306,7 +306,9 @@ guide the routes.
   One download still runs at a time, and an administrator's now goes ahead of
   the others'. Each download answers for its own attempt, so a copy given
   back and asked for again while the first download runs is never recorded
-  under the wrong account. At boot the server removes from the podcast folder
+  under the wrong account, and a download whose copy was given back, or whose
+  episode was deleted, stops within a second instead of running to its end.
+  At boot the server removes from the podcast folder
   any episode file no stored episode names. Subsonic is unchanged:
   `downloadPodcastEpisode` and `deletePodcastEpisode` stay held to
   `podcastRole`.
