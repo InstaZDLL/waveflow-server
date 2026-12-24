@@ -130,19 +130,36 @@ impl DomainServices {
         };
         let dir = &self.podcasts.settings.dir;
         let stored = dir.join(file_name);
-        match tokio::fs::symlink_metadata(&stored).await {
-            Ok(found) if found.is_file() => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Ok(_) | Err(_) => {
-                tracing::warn!("a podcast episode's file is not one that can be removed");
-                return Err(ServiceError::Unavailable);
-            }
-        }
         // Its own name and a suffix that says where it is. A process that
         // dies before the commit leaves the row saying the episode is
         // stored: the next start finds this file, knows whose it is from its
         // name, and puts it back (`reconcile_podcasts`).
         let aside = dir.join(format!("{file_name}.{ASIDE}"));
+        match tokio::fs::symlink_metadata(&stored).await {
+            Ok(found) if found.is_file() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Not under its name, and perhaps still set aside: an
+                // earlier write that failed to commit and then could not put
+                // the file back leaves it there. It is this episode's file
+                // all the same, and it is settled with this write as one
+                // moved just now would be, rather than left on disk, named by
+                // no row, until the next start.
+                return match tokio::fs::symlink_metadata(&aside).await {
+                    Ok(found) if found.is_file() => Ok(Some((aside, stored))),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Ok(_) | Err(_) => {
+                        tracing::warn!(
+                            "a podcast episode's file set aside is not one that can be removed"
+                        );
+                        Err(ServiceError::Unavailable)
+                    }
+                };
+            }
+            Ok(_) | Err(_) => {
+                tracing::warn!("a podcast episode's file is not one that can be removed");
+                return Err(ServiceError::Unavailable);
+            }
+        }
         match tokio::fs::rename(&stored, &aside).await {
             Ok(()) => Ok(Some((aside, stored))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

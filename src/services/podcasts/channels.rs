@@ -393,8 +393,31 @@ impl DomainServices {
                 .into_iter()
                 .collect();
         let dir = &self.podcasts.settings.dir;
-        if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
-            while let Ok(Some(entry)) = entries.next_entry().await {
+        // A folder that cannot be listed, or a listing cut short, is said:
+        // a file set aside that this pass did not reach is not put back
+        // until a start that reads the folder through. A folder that is not
+        // there yet has nothing to sweep.
+        let mut listing = match tokio::fs::read_dir(dir).await {
+            Ok(entries) => Some(entries),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!(error = %error, "the podcast folder could not be read at start");
+                None
+            }
+        };
+        if let Some(entries) = listing.as_mut() {
+            loop {
+                let entry = match entries.next_entry().await {
+                    Ok(Some(entry)) => entry,
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error,
+                            "the listing of the podcast folder was cut short at start"
+                        );
+                        break;
+                    }
+                };
                 let name = entry.file_name();
                 let Some(name) = name.to_str() else {
                     continue;

@@ -482,3 +482,42 @@ async fn a_stored_episode_is_not_fetched_again_because_its_file_is_missing() {
     assert_eq!(suite.feeds.count("/audio.mp3"), fetched + 1);
     assert_eq!(std::fs::read(&file).unwrap(), audio());
 }
+
+/// A write that failed to commit and then could not put the file back
+/// leaves it set aside, under a row that still says stored. The give-back
+/// that follows takes that file with it, rather than leave it on disk, named
+/// by no row, until the next start; and one that cannot go refuses the
+/// give-back as the file itself would.
+#[tokio::test]
+async fn a_copy_given_back_takes_its_file_set_aside_with_it() {
+    let suite = suite(|_| {}, Limits::default()).await;
+    let channel = followed(&suite, &suite.listener).await;
+    let id = uuid_of(episode(&channel, "Through a redirect"));
+    ask(&suite, &suite.listener, id).await;
+    settled(&suite.state, suite.listener_id, id).await;
+    let file = suite.podcast_dir().join(format!("{}.mp3", id.simple()));
+    let aside = suite
+        .podcast_dir()
+        .join(format!("{}.mp3.aside", id.simple()));
+    let bytes = std::fs::read(&file).unwrap();
+
+    // Nothing unlinks a directory that is not empty.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&aside).unwrap();
+    std::fs::write(aside.join("held"), b"held").unwrap();
+    assert_eq!(
+        give_back(&suite, &suite.listener, id).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(asked_by(&suite, id).await.0, "completed");
+
+    std::fs::remove_dir_all(&aside).unwrap();
+    std::fs::write(&aside, &bytes).unwrap();
+    assert_eq!(
+        give_back(&suite, &suite.listener, id).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(asked_by(&suite, id).await.0, "new");
+    assert!(!aside.exists(), "the file set aside went with the copy");
+    assert_eq!(files(&suite), 0);
+}

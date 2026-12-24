@@ -963,7 +963,12 @@ stored episode's file is really gone, remove its download on the podcasts
 page, or with `DELETE /api/v2/podcast-episodes/{id}/download`, and ask for
 it again. The same rule means that **a database restored from a backup
 older than the folder** has the files of episodes downloaded since removed
-at its first start; they can be downloaded again. A command line such as `database backup` sweeps nothing, and can be run beside
+at its first start; they can be downloaded again. While a download is
+removed its file is briefly called `<name>.aside`; a server killed at that
+instant puts it back at its next start. A release that does not have these
+downloads does not know that name, so before going back to one, let this
+server start once more after a crash, or restore the folder with the
+database. A command line such as `database backup` sweeps nothing, and can be run beside
 a running server without touching its downloads. A file that cannot be removed is
 logged, and the request that asked for it to go answers `503`.
 
