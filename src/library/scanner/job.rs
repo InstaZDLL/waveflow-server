@@ -331,17 +331,28 @@ impl ScanManager {
             }
             self.db.mark_tracks_seen(&seen, scan_id).await?;
             self.db.backfill_track_pids(&hints).await?;
-            for outcome in self
+            let outcomes = self
                 .db
                 .apply_catalog_tracks(library.id, scan_id, &applies)
-                .await?
-            {
+                .await?;
+            for (apply, outcome) in applies.iter().zip(outcomes) {
                 match outcome {
                     ApplyOutcome::Added => progress.added += 1,
                     ApplyOutcome::Updated => progress.updated += 1,
                     ApplyOutcome::Moved => progress.moved += 1,
                     // A worker's publication makes this track itself.
                     ApplyOutcome::Reserved => {}
+                    // Said, and the scan goes on to the next file (#583).
+                    ApplyOutcome::Refused => {
+                        progress.errors += 1;
+                        // What was read was not written: the next scan reads
+                        // the file again, sidecars included.
+                        signatures.retain(|(path, _)| *path != apply.input.relative_path);
+                        errors.push((
+                            apply.input.relative_path.clone(),
+                            "the catalogue refused what this file's tags make".into(),
+                        ));
+                    }
                 }
             }
             self.db

@@ -72,7 +72,7 @@ impl DomainServices {
             return Ok(ArtistEnrichment::disabled());
         }
         let rows = engine.artist(name).await?;
-        let canonical = waveflow_core::scanner::canonical_name(name);
+        let canonical = crate::library::canonical_key::canonical_key(name);
         let similar = self
             .neighbours(user_id, &rows, &canonical, similar_limit)
             .await?;
@@ -186,7 +186,7 @@ impl DomainServices {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let canonical = waveflow_core::scanner::canonical_name(&artist.artist.name);
+        let canonical = crate::library::canonical_key::canonical_key(&artist.artist.name);
         let mut names = vec![canonical.clone()];
         // A configured provider's neighbours first (RFC-011 decision 7)...
         if engine.is_enabled() {
@@ -196,7 +196,7 @@ impl DomainServices {
                 .await?
             {
                 names.extend(similar.artists.iter().map(|neighbour| {
-                    waveflow_core::scanner::canonical_name(&neighbour.artist.name)
+                    crate::library::canonical_key::canonical_key(&neighbour.artist.name)
                 }));
             }
         }
@@ -340,7 +340,9 @@ impl DomainServices {
             // written together with it (`catalog::upsert_artist`), so it is
             // recomputed rather than projected.
             by_name
-                .entry(waveflow_core::scanner::canonical_name(&summary.artist.name))
+                .entry(crate::library::canonical_key::canonical_key(
+                    &summary.artist.name,
+                ))
                 .or_insert(summary);
         }
         Ok(ranked

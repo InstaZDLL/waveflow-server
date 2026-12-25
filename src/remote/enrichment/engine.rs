@@ -168,11 +168,11 @@ impl Engine {
         let similar = self
             .bounded(client.artist_get_similar(name, key, SIMILAR_LIMIT))
             .await?;
-        let own = waveflow_core::scanner::canonical_name(name);
+        let own = crate::library::canonical_key::canonical_key(name);
         let similar = similar
             .into_iter()
             .filter_map(|neighbour| {
-                let name_canonical = waveflow_core::scanner::canonical_name(&neighbour.name);
+                let name_canonical = crate::library::canonical_key::canonical_key(&neighbour.name);
                 (!name_canonical.is_empty() && name_canonical != own).then(|| CachedSimilar {
                     name: neighbour.name,
                     name_canonical,

@@ -70,7 +70,7 @@ impl DomainServices {
         // Canonical form, so "Hip-Hop" and "hip hop" are one genre — the key
         // `list_genres` groups by.
         let genre = match query.order {
-            SongOrder::ByGenre => Some(waveflow_core::scanner::canonical_name(
+            SongOrder::ByGenre => Some(crate::library::canonical_key::canonical_key(
                 query.genre.as_deref().ok_or(ServiceError::Invalid)?,
             )),
             _ => None,
@@ -181,7 +181,7 @@ impl DomainServices {
         page: BrowsePage,
     ) -> Result<Vec<SongItem>, ServiceError> {
         let folders = folder_filter(library_ids);
-        let canonical = waveflow_core::scanner::canonical_name(genre);
+        let canonical = crate::library::canonical_key::canonical_key(genre);
         let mut songs = sqlx::query(concat!(
             song_select!(),
             song_folder_clause!(),
@@ -277,7 +277,7 @@ impl DomainServices {
             return Err(ServiceError::Invalid);
         }
         let folders = folder_filter(library_ids);
-        let canonical = genre.map(waveflow_core::scanner::canonical_name);
+        let canonical = genre.map(crate::library::canonical_key::canonical_key);
         let from = from_year.unwrap_or(i64::MIN);
         let to = to_year.unwrap_or(i64::MAX);
         let bounded = from_year.is_some() || to_year.is_some();

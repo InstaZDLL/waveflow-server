@@ -26,6 +26,7 @@ mod lifecycle;
 mod music_videos;
 mod purges;
 mod scheduling;
+mod symbol_names;
 
 // ── An incremental scan that reads only what changed (RFC-018) ──
 /// A library of one owner's, holding the files `files` writes into its root.

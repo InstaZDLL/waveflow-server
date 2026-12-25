@@ -291,7 +291,7 @@ impl Enrichment {
         let Some(engine) = &self.engine else {
             return Ok(Vec::new());
         };
-        let canonical = waveflow_core::scanner::canonical_name(name);
+        let canonical = crate::library::canonical_key::canonical_key(name);
         if canonical.is_empty() {
             return Ok(Vec::new());
         }

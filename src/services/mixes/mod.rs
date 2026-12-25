@@ -93,7 +93,7 @@ impl MixKind {
             "recently-added" => Some(Self::RecentlyAdded),
             _ => {
                 if let Some(genre) = id.strip_prefix("genre:") {
-                    let canonical = waveflow_core::scanner::canonical_name(genre);
+                    let canonical = crate::library::canonical_key::canonical_key(genre);
                     (!canonical.is_empty()).then_some(Self::Genre(canonical))
                 } else if let Some(decade) = id.strip_prefix("decade:") {
                     let year: i64 = decade.parse().ok()?;

@@ -560,7 +560,7 @@ fn bind_condition(condition: &SmartCondition, now: i64) -> serde_json::Value {
             (
                 o,
                 Some(text.to_owned()),
-                Some(waveflow_core::scanner::canonical_name(text)),
+                Some(crate::library::canonical_key::canonical_key(text)),
                 None,
                 None,
             )
