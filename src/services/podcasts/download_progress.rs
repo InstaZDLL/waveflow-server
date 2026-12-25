@@ -2,9 +2,14 @@
 //!
 //! One download runs at a time ([`super::download_line`]), so there is one
 //! figure to keep, and it lives in memory: it is worth nothing once the
-//! download ends, and a server that stops loses the download with it. An
-//! episode that is `downloading` and is not the one named here is waiting
-//! for its turn, and has no figure.
+//! download ends, and a server that stops loses the download with it.
+//!
+//! The figure is kept for as long as the download holds its turn, to the
+//! write that records its end. So an episode that is `downloading` and has
+//! none has not had its turn yet — or, far more rarely, has had it and
+//! could not be recorded: a row left `downloading` by a database that
+//! refused both writes, which the next start resets. A reader is told what
+//! is known, that there is no measure, and not more.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -29,7 +34,7 @@ pub(super) struct Progress {
 pub(super) struct DownloadProgress(Arc<Mutex<Option<Progress>>>);
 
 impl DownloadProgress {
-    /// Names the episode whose download starts. The figure is this one's
+    /// Names the episode whose turn has come. The figure is this one's
     /// until what is returned is dropped, however the download ends.
     pub(super) fn begin(&self, episode: Uuid, attempt: Uuid) -> Running {
         self.write(Some(Progress {

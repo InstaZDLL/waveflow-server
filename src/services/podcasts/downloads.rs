@@ -420,7 +420,13 @@ impl DomainServices {
 
     async fn run_download(&self, id: Uuid, attempt: Uuid, manager: bool) {
         let _turn = self.podcasts.line.turn(manager).await;
-        let recorded = match self.fetch_episode(id, attempt).await {
+        // Held as long as the turn is, to the write that records how the
+        // download ended: an episode that has had its turn carries a figure
+        // until it is stored or failed, so that one without a figure has
+        // not yet been reached. Dropped before the write, the episode
+        // would read as waiting with every byte of it arrived.
+        let running = self.podcasts.progress.begin(id, attempt);
+        let recorded = match self.fetch_episode(id, attempt, &running).await {
             Fetched::Abandoned => return,
             Fetched::Staged(staged) => self.publish_episode(id, attempt, staged).await,
             Fetched::Failed(code) => {
@@ -465,7 +471,12 @@ impl DomainServices {
     /// bounded by the episode ceiling and what is left of the quota and, for
     /// a listener's, of the two shares; hashed as it is written and
     /// recognised from its first bytes.
-    async fn fetch_episode(&self, id: Uuid, attempt: Uuid) -> Fetched {
+    async fn fetch_episode(
+        &self,
+        id: Uuid,
+        attempt: Uuid,
+        running: &super::download_progress::Running,
+    ) -> Fetched {
         let settings = &self.podcasts.settings;
         // Read once the turn is held, and before anybody is contacted: an
         // attempt given back while it waited makes no request at all.
@@ -538,13 +549,10 @@ impl DomainServices {
         }
         let staging = settings.dir.join(format!("{}.part", attempt.simple()));
         let policy = self.podcast_policy(settings.download_timeout);
-        // Dropped when this function returns, whichever way: an episode that
-        // is no longer being fetched shows no figure.
-        let running = self.podcasts.progress.begin(id, attempt);
         let written = tokio::select! {
             written = tokio::time::timeout(
                 settings.download_timeout,
-                write_bounded(&url, policy, &staging, ceiling, over, &running),
+                write_bounded(&url, policy, &staging, ceiling, over, running),
             ) => written.unwrap_or_else(|_| Err("unreached".to_owned())),
             () = self.attempt_lost(id, attempt) => {
                 let _ = tokio::fs::remove_file(&staging).await;

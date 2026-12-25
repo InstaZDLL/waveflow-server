@@ -69,8 +69,8 @@ export type PodcastEpisode = {
   /**
    * What has arrived of the file while this episode is the one being
    * downloaded, in bytes, and how large its host said it is. One download
-   * runs at a time: a `downloading` episode with neither is waiting for its
-   * turn, and one with no total comes from a host that did not say.
+   * runs at a time: a `downloading` episode with neither has, as a rule, not
+   * had its turn, and one with no total comes from a host that did not say.
    */
   downloaded_bytes?: number;
   download_total_bytes?: number;

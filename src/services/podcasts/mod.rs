@@ -132,8 +132,10 @@ pub struct PodcastEpisodeItem {
     /// `DELETE /api/v2/podcast-episodes/{id}/download`.
     pub can_remove_download: bool,
     /// What has arrived of the file, in bytes, while this episode is the one
-    /// being downloaded. Absent otherwise: one download runs at a time, so a
-    /// `downloading` episode without it is waiting for its turn.
+    /// being downloaded, from its turn to the write that records its end.
+    /// Absent otherwise. One download runs at a time, so a `downloading`
+    /// episode without it has, as a rule, not had its turn; the field says
+    /// that there is no measure, not why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub downloaded_bytes: Option<u64>,
     /// How large the host said the file is, beside `downloaded_bytes`.
