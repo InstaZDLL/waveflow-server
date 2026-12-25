@@ -1,6 +1,7 @@
 use super::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -379,6 +380,54 @@ fn four_sources(directory: &Path) -> Vec<PathBuf> {
     ]
 }
 
+/// A megabyte in the cache under `name`, written `age` seconds ago.
+fn cached(cache: &Path, name: &str, age: u64) -> PathBuf {
+    let path = cache.join(name);
+    std::fs::write(&path, vec![0u8; 1024 * 1024]).unwrap();
+    let written = SystemTime::now() - std::time::Duration::from_secs(age);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(written)
+        .unwrap();
+    path
+}
+
+/// A cover shares the cache and its ceiling with the encodes, and its
+/// pruning leaves what was just written: an encode is published a moment
+/// before the listener it was made for opens it, and a cover composed in
+/// that moment must not be what removes it. The encode's own producer prunes
+/// with no such exception, after it has opened the file.
+#[tokio::test]
+async fn a_cover_does_not_prune_an_encode_just_published() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = crate::Config::for_data_dir(directory.path().join("data"));
+    // Room for a cover, and for neither of the encodes beside it.
+    config.transcode_cache_max_bytes = 512 * 1024;
+    let media = MediaService::initialize(&config).await.unwrap();
+    let old = cached(&config.transcode_cache_dir, "an-old-encode.mp3", 3_600);
+    let fresh = cached(&config.transcode_cache_dir, "a-fresh-encode.mp3", 0);
+
+    let red = source(directory.path(), "red.png", RED);
+    let cover = media
+        .playlist_cover(Uuid::new_v4(), "beside-encodes", vec![red], 1)
+        .await
+        .unwrap();
+    assert!(cover.whole);
+    assert!(!old.exists(), "the cover's pruning removed nothing");
+    assert!(
+        fresh.exists(),
+        "a cover's pruning removed an encode just published"
+    );
+    assert!(media.playlist_cover_path("beside-encodes").exists());
+
+    // The ceiling is still the ceiling: the next pass of a producer's own
+    // takes the encode, the least recently written of what is left.
+    super::super::transcode::prune_cache(&media.inner).await;
+    assert!(!fresh.exists());
+}
+
 /// A client that hangs up drops its request, and the cover it asked for is
 /// composed and kept all the same, with no staging file left behind: the
 /// pruning pass skips staging files, so one abandoned would stay for good.
@@ -413,8 +462,7 @@ async fn a_dropped_request_still_prunes_the_cache() {
     // Room for a cover, and not for what the cache already holds beside it.
     config.transcode_cache_max_bytes = 512 * 1024;
     let media = MediaService::initialize(&config).await.unwrap();
-    let old = config.transcode_cache_dir.join("an-old-encode.mp3");
-    std::fs::write(&old, vec![0u8; 1024 * 1024]).unwrap();
+    let old = cached(&config.transcode_cache_dir, "an-old-encode.mp3", 3_600);
 
     let sources = four_sources(directory.path());
     let version = dropped_while_composing(&media, Uuid::new_v4(), &sources).await;

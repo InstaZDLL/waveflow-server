@@ -65,6 +65,15 @@ const MAX_SOURCE_ALLOC: u64 = 128 * 1024 * 1024;
 /// narrowest cell, a third of the canvas, can show.
 const TALLEST: u32 = 4;
 
+/// How long ago a cached file must have been written for a cover's pruning
+/// to remove it. A cover shares the cache and its ceiling with the encodes,
+/// and must not be what takes an encode from under the listener it was just
+/// made for: see `prune_cache_sparing`. Far longer than the moment between an
+/// encode's publication and its opening. What it costs is a cache that may
+/// sit above its ceiling by what the last half minute wrote, until the next
+/// cover composed or the next encode prunes again.
+const FRESH: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// What a cover composed while a source could not be read is answered with:
 /// it is not the image its version names, so nothing may keep it as that.
 const PARTIAL_COVER_CACHE: &str = "private, no-store";
@@ -345,6 +354,7 @@ impl MediaService {
         // pruning itself: a cover kept for a request that is gone would
         // otherwise sit above the cache's ceiling until something else
         // pruned, and a page of covers left while it loads is many of them.
+        // That pruning spares what was just written, an encode above all.
         let inner = Arc::clone(&self.inner);
         let (bytes, whole) = tokio::spawn(async move {
             let kept = path.clone();
@@ -364,7 +374,7 @@ impl MediaService {
             .ok()??;
             if composed.1 {
                 inner.cache_access.insert(path, SystemTime::now());
-                super::transcode::prune_cache(&inner).await;
+                super::transcode::prune_cache_sparing(&inner, FRESH).await;
             }
             Some(composed)
         })

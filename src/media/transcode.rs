@@ -582,6 +582,24 @@ pub(super) fn mime_for_format(format: OutputFormat) -> &'static str {
 }
 
 pub(super) async fn prune_cache(inner: &MediaInner) {
+    prune_cache_sparing(inner, Duration::ZERO).await;
+}
+
+/// [`prune_cache`] for a caller that is not the one who just published an
+/// encode: files written less than `fresh` ago are left, whatever the ceiling
+/// says.
+///
+/// An encode is published by its renaming and opened a moment later, and the
+/// pass its own producer runs comes after that opening, on purpose: a file
+/// larger than the whole budget is still served to the request that made it,
+/// from the handle already held. A pass run by anything else has no such
+/// order to keep. Landing between the renaming and the opening, it would
+/// remove the file and the listener waiting on it would be answered a failure.
+/// Sparing what was just written closes that for a caller that asks for it,
+/// at the price of a cache that may sit above its ceiling by what the last
+/// moments published, until the next pass.
+pub(super) async fn prune_cache_sparing(inner: &MediaInner, fresh: Duration) {
+    let now = SystemTime::now();
     let Ok(mut directory) = tokio::fs::read_dir(&inner.cache_dir).await else {
         return;
     };
@@ -609,6 +627,22 @@ pub(super) async fn prune_cache(inner: &MediaInner) {
             .map(|value| *value)
             .or_else(|| metadata.modified().ok())
             .unwrap_or(SystemTime::UNIX_EPOCH);
+        // Written within `fresh` of now, either side of it: a file published
+        // while this pass was listing is dated just after `now`. One dated
+        // further ahead is a clock that moved, not a file just written, and
+        // is pruned like any other, or it would be out of reach until the
+        // clock caught up.
+        let just_written = !fresh.is_zero()
+            && metadata.modified().is_ok_and(|written| {
+                let apart = match now.duration_since(written) {
+                    Ok(age) => age,
+                    Err(ahead) => ahead.duration(),
+                };
+                apart < fresh
+            });
+        if just_written {
+            continue;
+        }
         files.push((accessed, path, metadata.len()));
     }
     files.sort_by_key(|(accessed, _, _)| *accessed);
