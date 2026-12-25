@@ -46,6 +46,7 @@ import { usePlayer } from "../../player/player";
 import { type TranslationKey, useI18n } from "../../state/i18n";
 import { useLibraryScope } from "../../state/library-scope";
 import { useReload } from "../layout/page-shell";
+import { PlaylistTile } from "./playlist-tile";
 
 type Editing = {
   /** `null` while creating. */
@@ -122,38 +123,39 @@ export function SmartPlaylistsSection({
     (playlist) => playlist.owner_id !== me,
   );
 
-  const card = (playlist: SmartPlaylist, mine: boolean) => (
-    <article className="collection smart-playlist" key={playlist.id}>
-      <header className="collection-header">
-        <div>
-          <h3>
-            {playlist.name}{" "}
-            <span className="smart-badge">{t("smart.badge")}</span>
-          </h3>
-          <span className="muted">
-            {/* A listing evaluates nothing: the count is from the last time
-                this account opened it, and absent before. */}
-            {playlist.song_count === null
-              ? t("smart.notCounted")
-              : t("common.tracks", { count: playlist.song_count })}
-            {playlist.duration_ms
-              ? ` · ${formatDuration(playlist.duration_ms)}`
-              : ""}
-            {mine
-              ? null
-              : ` · ${t("playlists.by", { owner: playlist.owner_username })}`}
-          </span>
-        </div>
-        <div className="actions">
-          <button type="button" onClick={() => void play(playlist)}>
-            {t("playlists.play")}
-          </button>
-          {mine ? (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
+  // A tile like an ordinary playlist's, with no cover of its own: a listing
+  // evaluates nothing, so there is no track yet to take one from. It has no
+  // page either, so the tile itself plays it.
+  const tile = (playlist: SmartPlaylist, mine: boolean) => (
+    <PlaylistTile
+      key={playlist.id}
+      className="smart-playlist"
+      name={playlist.name}
+      icon="random"
+      badge={t("smart.badge")}
+      coverId={null}
+      detail={[
+        // The count is from the last time this account opened it, and
+        // absent before.
+        playlist.song_count === null
+          ? t("smart.notCounted")
+          : t("common.tracks", { count: playlist.song_count }),
+        playlist.duration_ms ? formatDuration(playlist.duration_ms) : null,
+        mine ? null : t("playlists.by", { owner: playlist.owner_username }),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      onPlay={() => void play(playlist)}
+      // Held while a deletion is under way, as its buttons were: an entry
+      // that opened and then did nothing would read as one that is broken.
+      menuDisabled={busy}
+      menu={
+        mine
+          ? [
+              {
+                key: "edit",
+                label: t("smart.edit"),
+                run: () => {
                   setMessage(null);
                   setEditing({
                     id: playlist.id,
@@ -161,33 +163,24 @@ export function SmartPlaylistsSection({
                     isPublic: playlist.public,
                     rules: draftFromRules(playlist.rules),
                   });
-                }}
-              >
-                {t("smart.edit")}
-              </button>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={playlist.public}
-                  onChange={(event) =>
-                    void publish(playlist, event.target.checked)
-                  }
-                />
-                {t("playlists.public")}
-              </label>
-              <button
-                type="button"
-                className="danger"
-                disabled={busy}
-                onClick={() => void remove(playlist)}
-              >
-                {t("common.delete")}
-              </button>
-            </>
-          ) : null}
-        </div>
-      </header>
-    </article>
+                },
+              },
+              {
+                key: "public",
+                label: t("playlists.public"),
+                checked: playlist.public,
+                run: () => void publish(playlist, !playlist.public),
+              },
+              {
+                key: "delete",
+                label: t("common.delete"),
+                danger: true,
+                run: () => void remove(playlist),
+              },
+            ]
+          : []
+      }
+    />
   );
 
   return (
@@ -229,16 +222,16 @@ export function SmartPlaylistsSection({
       {message ? <p className="error">{message}</p> : null}
       {error ? <p className="error">{t("smart.loadError")}</p> : null}
       {own.length ? (
-        <div className="stack">
-          {own.map((playlist) => card(playlist, true))}
-        </div>
+        <ul className="grid playlist-grid">
+          {own.map((playlist) => tile(playlist, true))}
+        </ul>
       ) : playlists ? (
         <p className="muted">{t("smart.empty")}</p>
       ) : null}
       {others.length ? (
-        <div className="stack">
-          {others.map((playlist) => card(playlist, false))}
-        </div>
+        <ul className="grid playlist-grid">
+          {others.map((playlist) => tile(playlist, false))}
+        </ul>
       ) : null}
     </section>
   );

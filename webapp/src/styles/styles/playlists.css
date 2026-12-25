@@ -1,0 +1,106 @@
+/* The playlists: the grid of tiles, a playlist's own actions, and its rows
+   moved by dragging. */
+
+/* The grid is the albums' own (`.grid`). What differs is a tile's main
+   element, which is a link where the playlist has a page and a button where
+   it has none — a smart playlist, which the tile plays. Both are laid out as
+   `.grid a` lays a card out. */
+.playlist-grid {
+  margin-bottom: var(--space-8);
+}
+
+.playlist-grid .playlist-tile-main {
+  display: grid;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+/* `.grid span` is written for a card's line of text, and the cover's holder
+   is a span, as is the symbol an empty cover draws: neither is clipped — the
+   cover's lift and its shadow would be cut at the holder's edge — and
+   neither takes the line's margin, which set an empty cover lower than a
+   drawn one. Three classes deep, to outweigh that rule in the later sheets. */
+.playlist-grid .playlist-tile .mix-cover,
+.playlist-grid .playlist-tile .mix-cover > .cover {
+  overflow: visible;
+  margin-top: 0;
+}
+
+.playlist-grid .playlist-tile .mix-cover > .cover {
+  overflow: hidden;
+}
+
+/* The marker rides the cover as it lifts. It is a span too, and keeps its
+   own ink: `.grid span`'s muted colour, on the marker's light ground, was
+   text nobody could read. Two classes deep, to outweigh that rule in the
+   later sheets. */
+.playlist-grid .mix-badge {
+  margin-top: 0;
+  color: var(--bg);
+  transition: translate 240ms ease;
+}
+
+.playlist-grid li:hover .mix-badge {
+  translate: 0 -0.28rem;
+}
+
+/* The "⋯" on a cover is one of its buttons: it carries `.card-action` and
+   takes that class's material from every sheet. Only its own size, set for a
+   card's corner, has to give way. */
+.card-actions .action-menu-button {
+  width: 2.1rem;
+  min-height: 2.1rem;
+}
+
+/* A playlist's page borrows the album's head and its row of actions. Its
+   "⋯" is a round button there, not a third pill. */
+.album-actions .action-menu-button {
+  width: 2.9rem;
+  padding: 0;
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.playlist-grid li:is(:hover, :focus-within) .action-menu-button {
+  backdrop-filter: blur(0.5rem);
+}
+
+/* Focus is in the menu while it is open, and the menu is not in the tile:
+   the buttons stay, or the "⋯" would fade from under the menu it opened. */
+.playlist-grid li:has(.action-menu-button[aria-expanded="true"]) .card-actions {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playlist-grid .mix-badge {
+    transition: none;
+  }
+}
+
+.playlist-back {
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+/* A row its owner may drag to another place. The line says which side of the
+   row under the pointer the dragged one would land on; drawn inside the
+   cells, so it adds no height and the rows do not shift under the pointer. */
+.songs tr[draggable="true"] {
+  cursor: grab;
+}
+
+.songs tr.dragging {
+  opacity: 0.45;
+}
+
+.songs tr.drop-before td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.songs tr.drop-after td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

@@ -10,6 +10,9 @@ import {
 import { placeMenu } from "../../lib/menu-place";
 import { Icon, type IconName } from "../layout/icons";
 
+/** Every entry of a menu, an action or a setting, for the keys to walk. */
+const ENTRIES = '[role="menuitem"], [role="menuitemcheckbox"]';
+
 /** One entry of a menu. */
 export type PopupMenuItem = {
   key: string;
@@ -18,6 +21,12 @@ export type PopupMenuItem = {
   run: () => void;
   /** Drawn in the danger colour: the entry that destroys something. */
   danger?: boolean;
+  /**
+   * The entry is a setting that is on or off, and this is which: it is then a
+   * `menuitemcheckbox`, said as checked or not, and choosing it flips it. Left
+   * out, the entry is an action.
+   */
+  checked?: boolean;
   /**
    * The entry replaces the menu with a dialog of its own, which takes focus.
    * Such an entry closes the menu itself: closing it here would hand focus back
@@ -98,7 +107,7 @@ export function PopupMenu({
         viewport: { width: window.innerWidth, height: window.innerHeight },
       }),
     );
-    node.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    node.querySelector<HTMLElement>(ENTRIES)?.focus();
   }, [above, align, x, y]);
 
   // Anything outside the menu closes it: a click, the wheel or a finger
@@ -176,7 +185,7 @@ export function PopupMenu({
   // leaves, and leaving closes: a menu is not a place focus can stay.
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const entries = Array.from(
-      list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+      list.current?.querySelectorAll<HTMLElement>(ENTRIES) ?? [],
     );
     const at = entries.indexOf(document.activeElement as HTMLElement);
     const go = (index: number) => {
@@ -226,7 +235,11 @@ export function PopupMenu({
           key={item.key}
           type="button"
           className={`track-menu-item${item.danger ? " danger" : ""}`}
-          role="menuitem"
+          // The role and its state together: a setting says whether it is
+          // on, and an action has no such thing to say.
+          {...(item.checked === undefined
+            ? { role: "menuitem" }
+            : { role: "menuitemcheckbox", "aria-checked": item.checked })}
           tabIndex={-1}
           onClick={() => {
             item.run();
@@ -235,6 +248,11 @@ export function PopupMenu({
         >
           {item.icon ? <Icon name={item.icon} size={16} /> : null}
           <span>{item.label}</span>
+          {item.checked ? (
+            <span className="track-menu-check" aria-hidden="true">
+              ✓
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

@@ -66,10 +66,13 @@ test("writes a smart playlist's rules, previews them and keeps them", async ({
     .locator(".smart-playlist")
     .filter({ hasText: "With a y" });
   await expect(card).toContainText("2 tracks");
+  // The tile and its "Smart" marker read against their grounds.
+  await expectNoWcagViolations(page);
 
   // Edited: the stored rules come back into the form, and a save replaces
   // them whole.
-  await card.getByRole("button", { name: "Edit rules" }).click();
+  await card.getByRole("button", { name: "Actions for With a y" }).click();
+  await page.getByRole("menuitem", { name: "Edit rules" }).click();
   const again = page.getByRole("form", { name: "Edit rules" });
   await expect(again.getByLabel("Value of condition 1")).toHaveValue("y");
   await expect(again.getByLabel("Upper bound of condition 2")).toHaveValue(
@@ -87,7 +90,8 @@ test("writes a smart playlist's rules, previews them and keeps them", async ({
     },
   });
 
-  await card.getByRole("button", { name: "Delete" }).click();
+  await card.getByRole("button", { name: "Actions for With a y" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await expect(card).toHaveCount(0);
   expect(state.smartWrites[2]).toEqual({ method: "DELETE", body: "smart-1" });
 });
@@ -124,8 +128,10 @@ test("lists another account's smart playlist uncounted until it is opened", asyn
     .filter({ hasText: "Their y songs" });
   await expect(card).toContainText("Counted when opened");
   await expect(card).toContainText("By guest");
-  await expect(card.getByRole("button", { name: "Edit rules" })).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  // Another account's: a tile to play, and no menu of things to change.
+  await expect(card.getByRole("button", { name: /^Actions for/ })).toHaveCount(
+    0,
+  );
   await card.getByRole("button", { name: "Play" }).click();
   await expect(card).toContainText("2 tracks");
   await expect(page.locator(".player")).toContainText("Army of Me");
@@ -183,7 +189,8 @@ test("starts a fresh editor for each playlist, and drops a preview that no longe
   const first = page
     .locator(".smart-playlist")
     .filter({ hasText: "Playlist A" });
-  await first.getByRole("button", { name: "Edit rules" }).click();
+  await first.getByRole("button", { name: "Actions for Playlist A" }).click();
+  await page.getByRole("menuitem", { name: "Edit rules" }).click();
   const editor = page.getByRole("form", { name: "Edit rules" });
   await editor.getByRole("button", { name: "Preview" }).click();
   await expect(editor.getByRole("status")).toContainText("2 tracks match");
@@ -192,7 +199,8 @@ test("starts a fresh editor for each playlist, and drops a preview that no longe
   const second = page
     .locator(".smart-playlist")
     .filter({ hasText: "Playlist B" });
-  await second.getByRole("button", { name: "Edit rules" }).click();
+  await second.getByRole("button", { name: "Actions for Playlist B" }).click();
+  await page.getByRole("menuitem", { name: "Edit rules" }).click();
   await expect(editor.getByLabel("Name", { exact: true })).toHaveValue(
     "Playlist B",
   );
@@ -204,6 +212,45 @@ test("starts a fresh editor for each playlist, and drops a preview that no longe
   await expect(editor.getByRole("status")).toContainText("1 track matches");
   await editor.getByLabel("Value of condition 1").fill("Army");
   await expect(editor.getByRole("status")).toHaveCount(0);
+});
+
+/**
+ * One deletion at a time: while it is under way, the menus of the other
+ * smart playlists are held, as their buttons were. An entry that opened and
+ * then did nothing would read as one that is broken.
+ */
+test("holds the smart playlists' menus while one is being deleted", async ({
+  page,
+}) => {
+  state.smart = [
+    ownSmart("smart-a", "Playlist A", "y", 2),
+    ownSmart("smart-b", "Playlist B", "Iso", 1),
+  ];
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let deletions = 0;
+  await page.route("**/api/v2/smart-playlists/smart-a", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    deletions += 1;
+    await held;
+    return route.fallback();
+  });
+  await page.goto("/playlists");
+  const menuOf = (name: string) =>
+    page
+      .locator(".smart-playlist")
+      .filter({ hasText: name })
+      .getByRole("button", { name: `Actions for ${name}` });
+  await menuOf("Playlist A").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(() => deletions).toBe(1);
+  await expect(menuOf("Playlist B")).toBeDisabled();
+  answer();
+  await expect(menuOf("Playlist A")).toHaveCount(0);
+  await expect(menuOf("Playlist B")).toBeEnabled();
+  expect(deletions).toBe(1);
 });
 
 test("chooses a library for a condition, by name, and sends its id", async ({
