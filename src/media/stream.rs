@@ -6,7 +6,6 @@ use std::{
     io,
     path::{Component, Path, PathBuf},
     sync::Arc,
-    time::SystemTime,
 };
 
 use axum::{
@@ -112,11 +111,15 @@ impl MediaService {
             .cache_dir
             .join(format!("{key}.{}", extension(query.format)));
 
-        if query.offset_ms == 0 && tokio::fs::try_exists(&cache_path).await.unwrap_or(false) {
-            self.inner
-                .cache_access
-                .insert(cache_path.clone(), SystemTime::now());
-            return serve_file(&cache_path, range, mime_for_format(query.format)).await;
+        // Opened, never looked for and then opened: a pruning pass may remove
+        // the file between the two, and the request would be answered 404 for
+        // an encode it only had to make again. One that is gone falls through
+        // to the path that makes it; one that opened is read from the handle,
+        // whatever becomes of its name.
+        if query.offset_ms == 0 {
+            if let Some(file) = self.open_cached(&cache_path).await? {
+                return serve_opened(file, range, mime_for_format(query.format)).await;
+            }
         }
 
         // A seek a client probed is kept under a key of its own (see
@@ -131,11 +134,8 @@ impl MediaService {
             (key, path)
         });
         if let Some((_, seek_path)) = &seek {
-            if tokio::fs::try_exists(seek_path).await.unwrap_or(false) {
-                self.inner
-                    .cache_access
-                    .insert(seek_path.clone(), SystemTime::now());
-                return serve_file(seek_path, range, mime_for_format(query.format)).await;
+            if let Some(file) = self.open_cached(seek_path).await? {
+                return serve_opened(file, range, mime_for_format(query.format)).await;
             }
         }
 
@@ -205,15 +205,12 @@ impl MediaService {
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone();
         let guard = lock.lock_owned().await;
-        if tokio::fs::try_exists(&cache_path).await.unwrap_or(false) {
+        if let Some(file) = self.open_cached(&cache_path).await? {
             drop(guard);
-            self.inner
-                .cache_access
-                .insert(cache_path.clone(), SystemTime::now());
             // Whoever held the lock finished the transcode, so the range that
             // had no meaning a moment ago has one now, and the second caller
             // gets the same partial answer it would have got from the cache.
-            return serve_file(&cache_path, range, mime_for_format(query.format)).await;
+            return serve_opened(file, range, mime_for_format(query.format)).await;
         }
 
         self.stream_transcode(
