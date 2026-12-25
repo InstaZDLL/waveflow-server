@@ -242,7 +242,9 @@ impl Database {
 ///
 /// As [`Database::mark_tracks_seen`] sees one, with two differences. The
 /// sidecar signature is dropped, so that the next scan reads the file again
-/// whatever its size and date say: what was read was not written. And a track
+/// whatever its size and date say: what was read was not written. A file that
+/// then proves to be the very one the row describes is left at that, there
+/// being nothing to write. And a track
 /// that had been called missing is announced back, with the content its row
 /// still names, since the feed said it had gone.
 pub(super) async fn see_refused_track(
@@ -262,8 +264,9 @@ pub(super) async fn see_refused_track(
         return Ok(());
     };
     sqlx::query(
-        "UPDATE track SET is_available = 1, purged_at = NULL, last_seen_scan_id = ?, \
-         sidecar_signature = NULL, updated_at = ? WHERE id = ? AND library_id = ?",
+        "UPDATE track SET is_available = 1, unavailable_since = NULL, purged_at = NULL, \
+         last_seen_scan_id = ?, sidecar_signature = NULL, updated_at = ? \
+         WHERE id = ? AND library_id = ?",
     )
     .bind(scan_id.to_string())
     .bind(now)

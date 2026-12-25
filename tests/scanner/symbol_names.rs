@@ -178,10 +178,11 @@ async fn refused_again(
         .unwrap();
     state.db.start_scan_job(later, 1, false).await.unwrap();
     sqlx::query(
-        "UPDATE track SET sidecar_signature = 'read before', is_available = ?, purged_at = ? \
-         WHERE id = ?",
+        "UPDATE track SET sidecar_signature = 'read before', is_available = ?, purged_at = ?, \
+         unavailable_since = ? WHERE id = ?",
     )
     .bind(!gone)
+    .bind(gone.then_some(1_i64))
     .bind(gone.then_some(1_i64))
     .bind(&id)
     .execute(state.db.pool())
@@ -194,6 +195,8 @@ async fn refused_again(
     let mut changed = input.clone();
     changed.title = "Renamed".into();
     changed.duration_ms = -1;
+    // Not the content the row names: what is announced is the row's.
+    changed.full_hash = format!("{:064x}", 999);
     if moved {
         changed.relative_path = "elsewhere/track-0.flac".into();
     }
@@ -236,7 +239,7 @@ async fn events(state: &waveflow_server::AppState) -> Vec<(String, String, Strin
 }
 
 #[tokio::test]
-async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_read_again() {
+async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_keeps_no_signature() {
     let (_temp, state, id, later) = refused_again("refused-again", false, false).await;
 
     // Seen, so not called missing; as it was last written; and with no
@@ -264,6 +267,14 @@ async fn a_missing_track_whose_file_comes_back_refused_is_announced_back() {
     assert_eq!(seen, Some(later.to_string()));
     assert!(available);
     assert_eq!(purged, None);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM track WHERE unavailable_since IS NOT NULL"
+        )
+        .await,
+        0
+    );
     // A client was told it had gone: it is told it is back, with the content
     // the row still names.
     let full_hash = format!("{:064x}", 101);
