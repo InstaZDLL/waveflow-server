@@ -257,7 +257,9 @@ export function ChannelEpisodes({
                       aria-hidden="true"
                       max={1}
                       value={
-                        standing.kind === "measured" ? standing.share : undefined
+                        standing.kind === "measured"
+                          ? standing.share
+                          : undefined
                       }
                     />
                   ) : null}
