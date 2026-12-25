@@ -324,29 +324,27 @@ async fn an_account_composes_one_cover_at_a_time() {
     assert!(queued.await.unwrap().unwrap().whole);
 }
 
-/// A client that hangs up drops its request, and the cover it asked for is
-/// composed and kept all the same, with no staging file left behind: the
-/// pruning pass skips staging files, so one abandoned would stay for good.
-#[tokio::test]
-async fn a_cover_is_kept_though_its_request_is_dropped() {
-    let (directory, media) = media().await;
-    let sources = vec![
-        source(directory.path(), "a.png", RED),
-        source(directory.path(), "b.png", GREEN),
-        source(directory.path(), "c.png", BLUE),
-        source(directory.path(), "d.png", YELLOW),
-    ];
-    let account = Uuid::new_v4();
-    // Dropped once the work has begun, which is told by the account's turn
-    // staying taken after the request is gone: the work holds it. A request
-    // dropped before that composed nothing, and is asked again.
-    let mut begun = false;
-    for attempt in 0..50 {
+/// Asks for a cover and drops the request once its cover is being composed,
+/// and answers the version that was asked for.
+///
+/// That the work had begun is told by the account's turn staying taken after
+/// the request is gone: only the work can hold it then. A request dropped
+/// too early composed nothing, and one dropped too late has nothing left to
+/// show, so each attempt asks for a version of its own and waits a little
+/// longer than the last before it lets go: neither a slow machine nor a fast
+/// one ends the search, only a request caught in the act does.
+async fn dropped_while_composing(
+    media: &MediaService,
+    account: Uuid,
+    sources: &[PathBuf],
+) -> String {
+    for attempt in 0..200u64 {
+        let version = format!("dropped-{attempt}");
         let request = tokio::spawn({
-            let (media, sources) = (media.clone(), sources.clone());
-            async move { media.playlist_cover(account, "dropped", sources, 4).await }
+            let (media, sources, version) = (media.clone(), sources.to_vec(), version.clone());
+            async move { media.playlist_cover(account, &version, sources, 4).await }
         });
-        tokio::time::sleep(std::time::Duration::from_millis(5 * (attempt + 1))).await;
+        tokio::time::sleep(std::time::Duration::from_millis(attempt)).await;
         request.abort();
         let _ = request.await;
         let turn = media
@@ -355,23 +353,45 @@ async fn a_cover_is_kept_though_its_request_is_dropped() {
             .get(&account)
             .map(|turn| turn.clone());
         if turn.is_some_and(|turn| turn.available_permits() == 0) {
-            begun = true;
-            break;
-        }
-        if media.playlist_cover_path("dropped").exists() {
-            // Composed before it could be dropped: nothing left to show.
-            break;
+            return version;
         }
     }
-    assert!(begun, "no request was dropped while its cover was composed");
-    let kept = media.playlist_cover_path("dropped");
+    panic!("no request was dropped while its cover was composed");
+}
+
+/// Waits for `done`, for as long as a busy machine may take to compose.
+async fn eventually(done: impl Fn() -> bool) -> bool {
     for _ in 0..600 {
-        if kept.exists() {
-            break;
+        if done() {
+            return true;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert!(kept.exists(), "the cover of a dropped request was not kept");
+    done()
+}
+
+fn four_sources(directory: &Path) -> Vec<PathBuf> {
+    vec![
+        source(directory, "a.png", RED),
+        source(directory, "b.png", GREEN),
+        source(directory, "c.png", BLUE),
+        source(directory, "d.png", YELLOW),
+    ]
+}
+
+/// A client that hangs up drops its request, and the cover it asked for is
+/// composed and kept all the same, with no staging file left behind: the
+/// pruning pass skips staging files, so one abandoned would stay for good.
+#[tokio::test]
+async fn a_cover_is_kept_though_its_request_is_dropped() {
+    let (directory, media) = media().await;
+    let sources = four_sources(directory.path());
+    let version = dropped_while_composing(&media, Uuid::new_v4(), &sources).await;
+    let kept = media.playlist_cover_path(&version);
+    assert!(
+        eventually(|| kept.exists()).await,
+        "the cover of a dropped request was not kept"
+    );
     let cover = image::open(&kept).unwrap().to_rgb8();
     assert_eq!(cover.dimensions(), (CANVAS_PX, CANVAS_PX));
     let left = std::fs::read_dir(kept.parent().unwrap())
@@ -380,4 +400,31 @@ async fn a_cover_is_kept_though_its_request_is_dropped() {
         .filter(|name| name.contains(".part-"))
         .collect::<Vec<_>>();
     assert!(left.is_empty(), "staging files left behind: {left:?}");
+}
+
+/// The cover of a dropped request is counted against the cache's ceiling as
+/// any other: the pruning runs with the work, not with the request, or covers
+/// kept for requests that are gone would pile up above the ceiling until
+/// something else happened to prune.
+#[tokio::test]
+async fn a_dropped_request_still_prunes_the_cache() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut config = crate::Config::for_data_dir(directory.path().join("data"));
+    // Room for a cover, and not for what the cache already holds beside it.
+    config.transcode_cache_max_bytes = 512 * 1024;
+    let media = MediaService::initialize(&config).await.unwrap();
+    let old = config.transcode_cache_dir.join("an-old-encode.mp3");
+    std::fs::write(&old, vec![0u8; 1024 * 1024]).unwrap();
+
+    let sources = four_sources(directory.path());
+    let version = dropped_while_composing(&media, Uuid::new_v4(), &sources).await;
+    let kept = media.playlist_cover_path(&version);
+    assert!(
+        eventually(|| !old.exists()).await,
+        "the cache was not pruned after a dropped request's cover was kept"
+    );
+    // The older file went, and the cover just made stayed. Waited for: an
+    // earlier attempt whose work ran to its end prunes too, and may have
+    // done so before this one's cover was written.
+    assert!(eventually(|| kept.exists()).await);
 }

@@ -334,33 +334,42 @@ impl MediaService {
         if let Some(bytes) = self.cached_playlist_cover(&path).await {
             return Some(ComposedCover { bytes, whole: true });
         }
-        // The turn and the slot go with the work, not with this request: a
-        // client that hangs up drops this future, and the decoding it started
-        // runs on. Held here, they would be free again while that work was
-        // not, and requests abandoned one after the other would compose
-        // without any bound. The cover is kept by the same work, for the same
-        // reason: written from here, a request dropped between the staging
-        // file and its renaming would leave the staging file for good, since
-        // the pruning pass skips those.
-        let kept = path.clone();
-        let (bytes, whole) = tokio::task::spawn_blocking(move || {
-            let _held = (turn, slot);
-            let (bytes, used) = compose_jpeg(&sources)?;
-            // Short of a source, it is not the cover the version names: kept,
-            // it would be served as that for as long as the cache held it,
-            // and confirmed to whoever held a copy.
-            let whole = used >= named;
-            if whole {
-                keep(&kept, &bytes);
+        // The work is a task of its own, which this request only waits for:
+        // a client that hangs up drops this future, and the decoding it
+        // started runs on. So everything that must follow the decoding goes
+        // with it. The turn and the slot: free again while that work was
+        // not, requests abandoned one after the other would compose without
+        // any bound. The writing of the cover: done from here, a request
+        // dropped between the staging file and its renaming would leave the
+        // staging file for good, since the pruning pass skips those. And the
+        // pruning itself: a cover kept for a request that is gone would
+        // otherwise sit above the cache's ceiling until something else
+        // pruned, and a page of covers left while it loads is many of them.
+        let inner = Arc::clone(&self.inner);
+        let (bytes, whole) = tokio::spawn(async move {
+            let kept = path.clone();
+            let composed = tokio::task::spawn_blocking(move || {
+                let _held = (turn, slot);
+                let (bytes, used) = compose_jpeg(&sources)?;
+                // Short of a source, it is not the cover the version names:
+                // kept, it would be served as that for as long as the cache
+                // held it, and confirmed to whoever held a copy.
+                let whole = used >= named;
+                if whole {
+                    keep(&kept, &bytes);
+                }
+                Some((bytes, whole))
+            })
+            .await
+            .ok()??;
+            if composed.1 {
+                inner.cache_access.insert(path, SystemTime::now());
+                super::transcode::prune_cache(&inner).await;
             }
-            Some((bytes, whole))
+            Some(composed)
         })
         .await
         .ok()??;
-        if whole {
-            self.inner.cache_access.insert(path, SystemTime::now());
-            super::transcode::prune_cache(&self.inner).await;
-        }
         Some(ComposedCover { bytes, whole })
     }
 
