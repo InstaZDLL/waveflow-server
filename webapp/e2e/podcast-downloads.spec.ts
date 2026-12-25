@@ -279,6 +279,28 @@ test("still shows an episode ready when the read after its request failed", asyn
   ).toBeVisible({ timeout: 15_000 });
 });
 
+test("still shows an episode ready when its show was hidden and opened again after a failed read", async ({
+  page,
+}) => {
+  // Narrow enough for the episodes to open under the list, and to be hidden.
+  await page.setViewportSize({ width: 800, height: 900 });
+  follow([episode("episode-1", "First night")], false);
+  await page.goto("/podcasts?channel=channel-1");
+  const first = row(page, "First night");
+  await expect(first).toContainText("not downloaded");
+
+  state.failChannelReadOnce = true;
+  await first.getByRole("button", { name: "Download", exact: true }).click();
+  await expect.poll(() => state.failChannelReadOnce).toBe(false);
+  // The panel goes, and with it whatever it remembered of the request.
+  await page.getByRole("button", { name: "Hide" }).click();
+  await expect(page.locator("#podcast-panel")).toHaveCount(0);
+  await page.getByRole("button", { name: "Episodes" }).click();
+  await expect(
+    row(page, "First night").getByRole("button", { name: "Play First night" }),
+  ).toBeVisible({ timeout: 15_000 });
+});
+
 test("shows a listener its share, and its copy to give back, when downloads are closed", async ({
   page,
 }) => {
