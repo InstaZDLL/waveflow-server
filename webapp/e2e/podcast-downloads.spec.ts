@@ -213,7 +213,7 @@ test("shows an episode ready, and the share it takes, once its download ends", a
   await page.goto("/podcasts?channel=channel-1");
 
   const first = row(page, "First night");
-  await expect(first).toContainText("downloading");
+  await expect(first).toContainText("waiting to download");
   await expect(page.locator(".podcast-share")).toHaveText(
     "Your downloads use 0 kB of 2 GB.",
   );
@@ -362,6 +362,55 @@ test("sends one removal for a button pressed twice", async ({ page }) => {
   ).toBeEnabled();
   expect(state.podcastWrites).toEqual(["give back episode-1"]);
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("shows how far a download has got, and follows it", async ({ page }) => {
+  const running = episode("episode-1", "First night", {
+    status: "downloading",
+    downloaded_bytes: 512 * 1024,
+    download_total_bytes: 2048 * 1024,
+  });
+  follow(
+    [
+      running,
+      // Accepted, and behind the first: nothing has arrived of it.
+      episode("episode-2", "Second night", { status: "downloading" }),
+      // From a host that did not say how long its answer is.
+      episode("episode-3", "Third night", {
+        status: "downloading",
+        downloaded_bytes: 3 * 1024 * 1024,
+      }),
+    ],
+    false,
+  );
+  await page.goto("/podcasts?channel=channel-1");
+
+  const first = row(page, "First night");
+  await expect(first).toContainText("downloading · 25%");
+  await expect(first.locator("progress")).toHaveJSProperty("value", 0.25);
+  await expect(row(page, "Second night")).toContainText("waiting to download");
+  const third = row(page, "Third night");
+  await expect(third).toContainText("downloading · 3 MB");
+  // No share to show: the bar runs without one.
+  await expect(third.locator("progress")).toHaveJSProperty("position", -1);
+  await expectNoWcagViolations(page);
+
+  // More arrives. Nobody touches the page: it reads again.
+  running.downloaded_bytes = 1536 * 1024;
+  await expect(first).toContainText("downloading · 75%", { timeout: 15_000 });
+  await expect(first.locator("progress")).toHaveJSProperty("value", 0.75);
+
+  Object.assign(running, {
+    status: "completed",
+    suffix: "wav",
+    size: 2048 * 1024,
+    downloaded_bytes: undefined,
+    download_total_bytes: undefined,
+  });
+  await expect(
+    first.getByRole("button", { name: "Play First night" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(first.locator("progress")).toHaveCount(0);
 });
 
 test("keeps an administrator's two removals in one cell of the row", async ({

@@ -1,5 +1,6 @@
 use super::covers::{cover_plan, CoverPlan, KnownCover, COVER_TTL_MS};
 use super::download_line::DownloadLine;
+use super::download_progress::{DownloadProgress, Progress};
 use super::*;
 
 /// RFC-035 decision 10: one download at a time, a manager's ahead of
@@ -104,4 +105,27 @@ fn a_cover_is_fetched_when_it_is_new_changed_missing_or_stale() {
         cover_plan(None, &KnownCover::default(), false, now),
         CoverPlan::Keep
     );
+}
+
+/// The figure is the running download's and nobody else's: it follows what
+/// is reported, and it is gone the moment the download is, however it ended.
+#[test]
+fn a_download_s_figure_ends_with_it() {
+    let progress = DownloadProgress::default();
+    assert_eq!(progress.read(), None);
+    let (episode, attempt) = (Uuid::new_v4(), Uuid::new_v4());
+    let running = progress.begin(episode, attempt);
+    let figure = |received, expected| {
+        Some(Progress {
+            episode,
+            attempt,
+            received,
+            expected,
+        })
+    };
+    assert_eq!(progress.read(), figure(0, None));
+    running.report(512, Some(2048));
+    assert_eq!(progress.read(), figure(512, Some(2048)));
+    drop(running);
+    assert_eq!(progress.read(), None);
 }

@@ -4,8 +4,10 @@ import { en } from "../state/i18n/en";
 import {
   awaitsDownload,
   downloadRefusal,
+  downloadStanding,
   episodeErrorSentence,
   formatBytes,
+  formatShare,
   removalRefusal,
 } from "./podcast-downloads";
 
@@ -119,5 +121,68 @@ describe("awaitsDownload", () => {
     const late = new Map([["episode-1", 1000]]);
     expect(awaitsDownload(at("new"), late, 1001)).toBe(false);
     expect(late.size).toBe(0);
+  });
+});
+
+describe("downloadStanding", () => {
+  it("is nothing for an episode that is not downloading", () => {
+    expect(downloadStanding({ status: "new" })).toBeNull();
+    expect(
+      downloadStanding({ status: "completed", downloaded_bytes: 5 }),
+    ).toBeNull();
+  });
+
+  it("tells one that waits from one that arrives", () => {
+    expect(downloadStanding({ status: "downloading" })).toEqual({
+      kind: "waiting",
+    });
+    expect(
+      downloadStanding({ status: "downloading", downloaded_bytes: 0 }),
+    ).toEqual({ kind: "arriving", received: 0 });
+  });
+
+  it("measures a download against what its host announced", () => {
+    expect(
+      downloadStanding({
+        status: "downloading",
+        downloaded_bytes: 250,
+        download_total_bytes: 1000,
+      }),
+    ).toEqual({ kind: "measured", received: 250, share: 0.25 });
+  });
+
+  it("does not measure against a total that cannot be right", () => {
+    expect(
+      downloadStanding({
+        status: "downloading",
+        downloaded_bytes: 250,
+        download_total_bytes: 0,
+      }),
+    ).toEqual({ kind: "arriving", received: 250 });
+    expect(
+      downloadStanding({
+        status: "downloading",
+        downloaded_bytes: 1200,
+        download_total_bytes: 1000,
+      }),
+    ).toEqual({ kind: "arriving", received: 1200 });
+  });
+});
+
+describe("formatShare", () => {
+  it("rounds down, so that the end is said only at the end", () => {
+    expect(formatShare(0.25, "en")).toBe("25%");
+    expect(formatShare(0.999, "en")).toBe("99%");
+    // Shares that are not whole in binary read as what they are.
+    expect(formatShare(0.29, "en")).toBe("29%");
+    expect(formatShare(0.57, "en")).toBe("57%");
+    expect(formatShare(1, "en")).toBe("100%");
+    expect(formatShare(0, "en")).toBe("0%");
+  });
+
+  it("stays between nothing and everything, in the reader's language", () => {
+    expect(formatShare(-1, "en")).toBe("0%");
+    expect(formatShare(7, "en")).toBe("100%");
+    expect(formatShare(0.5, "fr")).toMatch(/^50\s?%$/);
   });
 });

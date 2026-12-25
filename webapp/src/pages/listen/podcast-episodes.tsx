@@ -22,8 +22,10 @@ import { resumeSeconds } from "../../lib/aside";
 import {
   awaitsDownload,
   downloadRefusal,
+  downloadStanding,
   episodeErrorSentence,
   formatBytes,
+  formatShare,
   removalRefusal,
 } from "../../lib/podcast-downloads";
 import { usePlayer } from "../../player/player";
@@ -33,7 +35,7 @@ const statusKey = (status: PodcastEpisode["status"]) =>
   `podcasts.status.${status}` as TranslationKey;
 
 /** How often an open channel is read again while one of its episodes downloads. */
-const DOWNLOADING_POLL_MS = 4000;
+const DOWNLOADING_POLL_MS = 2000;
 
 /**
  * How long the page looks for a download the server accepted and that no
@@ -211,6 +213,7 @@ export function ChannelEpisodes({
           {episodes.map((episode) => {
             const isPlaying = current?.id === episode.id && player.asidePlaying;
             const resume = resumeSeconds(episode);
+            const standing = downloadStanding(episode);
             const sentence = episode.error
               ? episodeErrorSentence(episode.error)
               : null;
@@ -225,7 +228,18 @@ export function ChannelEpisodes({
                     {episode.duration_ms
                       ? ` · ${formatDuration(episode.duration_ms)}`
                       : ""}
-                    {` · ${t(statusKey(episode.status))}`}
+                    {` · ${
+                      standing?.kind === "waiting"
+                        ? t("podcasts.status.waiting")
+                        : standing
+                          ? t("podcasts.status.downloadingPart", {
+                              progress:
+                                standing.kind === "measured"
+                                  ? formatShare(standing.share, locale)
+                                  : formatBytes(standing.received, locale),
+                            })
+                          : t(statusKey(episode.status))
+                    }`}
                     {episode.status === "error" && episode.error
                       ? ` (${sentence ? t(sentence) : episode.error})`
                       : ""}
@@ -233,6 +247,22 @@ export function ChannelEpisodes({
                       ? ` · ${t("podcasts.resumeAt", { time: formatDuration(resume * 1000) })}`
                       : ""}
                   </span>
+                  {/* The bar says nothing the line above does not: it is
+                      left out of what a screen reader announces, which
+                      would otherwise read each step of it. With no share
+                      to show it runs without one. */}
+                  {standing ? (
+                    <progress
+                      className="podcast-progress"
+                      aria-hidden="true"
+                      max={1}
+                      value={
+                        standing.kind === "measured"
+                          ? standing.share
+                          : undefined
+                      }
+                    />
+                  ) : null}
                 </div>
                 {episode.status === "completed" ? (
                   <button

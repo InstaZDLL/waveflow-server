@@ -99,3 +99,51 @@ export function awaitsDownload(
   }
   return waiting || asked.size > 0;
 }
+
+/** Where a download stands, for the line and the bar an episode shows. */
+export type DownloadStanding =
+  /** Accepted, and behind another: nothing has been asked of its host yet. */
+  | { kind: "waiting" }
+  /** Arriving from a host that did not say how much there is. */
+  | { kind: "arriving"; received: number }
+  /** Arriving, and this far through: a share between 0 and 1. */
+  | { kind: "measured"; received: number; share: number };
+
+/**
+ * Where the download of an episode stands, from what the server says has
+ * arrived; `null` for an episode that is not downloading.
+ *
+ * A total of nothing, or smaller than what has arrived, is a host that said
+ * the wrong thing: the download is then shown as one of unknown length
+ * rather than past its end.
+ */
+export function downloadStanding(
+  episode: Pick<
+    PodcastEpisode,
+    "status" | "downloaded_bytes" | "download_total_bytes"
+  >,
+): DownloadStanding | null {
+  if (episode.status !== "downloading") return null;
+  const received = episode.downloaded_bytes;
+  if (received === undefined) return { kind: "waiting" };
+  const total = episode.download_total_bytes;
+  if (total === undefined || total <= 0 || received > total) {
+    return { kind: "arriving", received };
+  }
+  return { kind: "measured", received, share: received / total };
+}
+
+/** A share between 0 and 1 as a whole percentage, in `locale`. */
+export function formatShare(share: number, locale: string): string {
+  // Rounded down: a download reads 100 % only once every byte has arrived.
+  // A hair is added first: 0.29 times 100 is a little under 29 in binary.
+  const whole = Math.floor(Math.min(1, Math.max(0, share)) * 100 + 1e-9) / 100;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "percent",
+      maximumFractionDigits: 0,
+    }).format(whole);
+  } catch {
+    return `${Math.round(whole * 100)}%`;
+  }
+}

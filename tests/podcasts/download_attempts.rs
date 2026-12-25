@@ -12,7 +12,7 @@ use super::*;
 
 use waveflow_server::remote::podcast_directory::Limits;
 
-async fn point_at(suite: &Suite, id: Uuid, enclosure: &str) {
+pub(super) async fn point_at(suite: &Suite, id: Uuid, enclosure: &str) {
     sqlx::query("UPDATE podcast_episode SET enclosure_url=? WHERE id=?")
         .bind(format!("{}{enclosure}", suite.feeds.base))
         .bind(id.to_string())
@@ -22,7 +22,7 @@ async fn point_at(suite: &Suite, id: Uuid, enclosure: &str) {
 }
 
 /// Waits until the suite's host has been asked for `path` `times` times.
-async fn asked_for(suite: &Suite, path: &str, times: usize) {
+pub(super) async fn asked_for(suite: &Suite, path: &str, times: usize) {
     for _ in 0..1_000 {
         if suite.feeds.count(path) >= times {
             return;

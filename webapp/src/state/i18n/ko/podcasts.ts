@@ -34,6 +34,8 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.resumeAt": "{time}부터 이어서 재생",
   "podcasts.status.new": "다운로드 안 됨",
   "podcasts.status.downloading": "다운로드 중",
+  "podcasts.status.waiting": "다운로드 대기 중",
+  "podcasts.status.downloadingPart": "다운로드 중 · {progress}",
   "podcasts.status.completed": "재생 가능",
   "podcasts.status.error": "다운로드 실패",
   "podcasts.status.deleted": "삭제됨",
