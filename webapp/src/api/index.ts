@@ -282,6 +282,7 @@ export {
   listPlaylistSummaries,
   listPlaylists,
   movePlaylistEntry,
+  playlistCoverArtworkId,
   removePlaylistEntry,
   setPlaylistPublic,
 } from "./playlists";

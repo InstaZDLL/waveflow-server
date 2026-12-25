@@ -15,8 +15,41 @@ export type Playlist = {
   public: boolean;
   created_at: number;
   updated_at: number;
+  /**
+   * Names the cover the server composes for this account, from the covers of
+   * the playlist's first albums: it changes when the image would. `null` when
+   * no entry this account is shown has a cover; absent from a server older
+   * than the route, which is read as `null`.
+   */
+  cover_version?: string | null;
   songs: Song[];
 };
+
+/**
+ * What `Artwork` is handed for a playlist's cover: a name of this client's
+ * own, which `artworkUrl` reads as the playlist's cover route. The version is
+ * part of the name, so a playlist whose first albums change is another image
+ * to every cache here, and the one it replaces is simply never asked again.
+ */
+const PLAYLIST_COVER = "playlist-cover:";
+
+/** The artwork id of a playlist's cover, or `null` when it has none. */
+export function playlistCoverArtworkId(playlist: {
+  id: string;
+  cover_version?: string | null;
+}): string | null {
+  return playlist.cover_version
+    ? `${PLAYLIST_COVER}${playlist.id}:${playlist.cover_version}`
+    : null;
+}
+
+/** The playlist whose cover an artwork id names, or `null` for any other id. */
+export function playlistOfCoverArtworkId(id: string): string | null {
+  if (!id.startsWith(PLAYLIST_COVER)) return null;
+  const named = id.slice(PLAYLIST_COVER.length);
+  const end = named.lastIndexOf(":");
+  return end > 0 ? named.slice(0, end) : null;
+}
 
 /**
  * A playlist as the list of playlists shows it: counted, not loaded.

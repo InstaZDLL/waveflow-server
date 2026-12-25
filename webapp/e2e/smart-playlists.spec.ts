@@ -69,7 +69,8 @@ test("writes a smart playlist's rules, previews them and keeps them", async ({
 
   // Edited: the stored rules come back into the form, and a save replaces
   // them whole.
-  await card.getByRole("button", { name: "Edit rules" }).click();
+  await card.getByRole("button", { name: "Actions for With a y" }).click();
+  await page.getByRole("menuitem", { name: "Edit rules" }).click();
   const again = page.getByRole("form", { name: "Edit rules" });
   await expect(again.getByLabel("Value of condition 1")).toHaveValue("y");
   await expect(again.getByLabel("Upper bound of condition 2")).toHaveValue(
@@ -87,7 +88,8 @@ test("writes a smart playlist's rules, previews them and keeps them", async ({
     },
   });
 
-  await card.getByRole("button", { name: "Delete" }).click();
+  await card.getByRole("button", { name: "Actions for With a y" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await expect(card).toHaveCount(0);
   expect(state.smartWrites[2]).toEqual({ method: "DELETE", body: "smart-1" });
 });
@@ -124,8 +126,10 @@ test("lists another account's smart playlist uncounted until it is opened", asyn
     .filter({ hasText: "Their y songs" });
   await expect(card).toContainText("Counted when opened");
   await expect(card).toContainText("By guest");
-  await expect(card.getByRole("button", { name: "Edit rules" })).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  // Another account's: a tile to play, and no menu of things to change.
+  await expect(card.getByRole("button", { name: /^Actions for/ })).toHaveCount(
+    0,
+  );
   await card.getByRole("button", { name: "Play" }).click();
   await expect(card).toContainText("2 tracks");
   await expect(page.locator(".player")).toContainText("Army of Me");
@@ -183,7 +187,8 @@ test("starts a fresh editor for each playlist, and drops a preview that no longe
   const first = page
     .locator(".smart-playlist")
     .filter({ hasText: "Playlist A" });
-  await first.getByRole("button", { name: "Edit rules" }).click();
+  await first.getByRole("button", { name: "Actions for Playlist A" }).click();
+  await page.getByRole("menuitem", { name: "Edit rules" }).click();
   const editor = page.getByRole("form", { name: "Edit rules" });
   await editor.getByRole("button", { name: "Preview" }).click();
   await expect(editor.getByRole("status")).toContainText("2 tracks match");
@@ -192,7 +197,8 @@ test("starts a fresh editor for each playlist, and drops a preview that no longe
   const second = page
     .locator(".smart-playlist")
     .filter({ hasText: "Playlist B" });
-  await second.getByRole("button", { name: "Edit rules" }).click();
+  await second.getByRole("button", { name: "Actions for Playlist B" }).click();
+  await page.getByRole("menuitem", { name: "Edit rules" }).click();
   await expect(editor.getByLabel("Name", { exact: true })).toHaveValue(
     "Playlist B",
   );

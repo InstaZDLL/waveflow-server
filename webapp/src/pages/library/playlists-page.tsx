@@ -1,26 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 
 import {
-  appendToPlaylist,
   createPlaylist,
   currentUser,
-  deletePlaylist,
   type PlaylistSummary,
-  setPlaylistPublic,
+  playlistCoverArtworkId,
 } from "../../api";
 import { playlistQuery, playlistsQuery } from "../../api/queries";
+import { Icon } from "../../components/layout/icons";
 import {
   EmptyState,
   Loading,
   PageHeader,
   useReload,
 } from "../../components/layout/page-shell";
-import {
-  downloadPlaylist,
-  PlaylistImportPanel,
-} from "../../components/playlists/playlist-import";
+import { PlaylistImportPanel } from "../../components/playlists/playlist-import";
+import { usePlaylistMenu } from "../../components/playlists/playlist-menu";
+import { PlaylistTile } from "../../components/playlists/playlist-tile";
 import { SmartPlaylistsSection } from "../../components/playlists/smart-playlists";
 import { setLength } from "../../lib/mixes";
 import { useLatestPress } from "../../player/latest-press";
@@ -30,7 +27,9 @@ import { useI18n } from "../../state/i18n";
 /**
  * The playlists: this account's own, then the public ones of others.
  *
- * Each is a card, counted rather than loaded, and opens onto its own page
+ * Each is a tile, as the desktop application draws them: the cover the server
+ * composes from the playlist's first albums, its name, and how much it holds.
+ * A tile is counted rather than loaded and opens onto the playlist's own page
  * with its tracks. Every playlist drawn here in full, a table each, was some
  * 100,000 elements for an account with a few long ones, and the page froze
  * for seconds each time it was opened.
@@ -45,6 +44,7 @@ export function PlaylistsPage() {
   // Shared with the smart playlists below: the last Play pressed on this
   // page wins, whichever section its card sits in.
   const latestPlay = useLatestPress();
+  const menu = usePlaylistMenu({ onError: setMutationError });
   const { data: value, error } = useQuery(playlistsQuery());
 
   async function create(event: FormEvent) {
@@ -59,7 +59,7 @@ export function PlaylistsPage() {
     }
   }
 
-  /** Reads the playlist's tracks, which a card does not hold, and plays them. */
+  /** Reads the playlist's tracks, which a tile does not hold, and plays them. */
   async function play(playlist: PlaylistSummary) {
     setMutationError(null);
     const isLatest = latestPlay.press();
@@ -75,49 +75,6 @@ export function PlaylistsPage() {
     }
   }
 
-  async function addQueue(playlist: PlaylistSummary) {
-    if (!player.queue.length) return;
-    setMutationError(null);
-    try {
-      await appendToPlaylist(
-        playlist.id,
-        player.queue.map((song) => song.id),
-      );
-      reload();
-    } catch {
-      setMutationError(t("playlists.queueError"));
-    }
-  }
-
-  async function removePlaylist(id: string) {
-    setMutationError(null);
-    try {
-      await deletePlaylist(id);
-      reload();
-    } catch {
-      setMutationError(t("playlists.deleteError"));
-    }
-  }
-
-  async function publish(playlist: PlaylistSummary, isPublic: boolean) {
-    setMutationError(null);
-    try {
-      await setPlaylistPublic(playlist.id, isPublic);
-      reload();
-    } catch {
-      setMutationError(t("playlists.publicError"));
-    }
-  }
-
-  async function save(playlist: PlaylistSummary) {
-    setMutationError(null);
-    try {
-      await downloadPlaylist(playlist.id, playlist.name);
-    } catch {
-      setMutationError(t("playlists.exportError"));
-    }
-  }
-
   if (!value) return <Loading error={error} />;
   // The list answers this account's playlists, then the public ones of every
   // other account (RFC-020). Only the first are this account's to change: the
@@ -126,87 +83,40 @@ export function PlaylistsPage() {
   const own = value.filter((playlist) => playlist.owner_id === me);
   const others = value.filter((playlist) => playlist.owner_id !== me);
 
-  const card = (playlist: PlaylistSummary, mine: boolean) => (
-    <article className="collection" key={playlist.id}>
-      <header className="collection-header">
-        <div>
-          <h3>
-            <Link
-              to="/playlists/$playlistId"
-              params={{ playlistId: playlist.id }}
-            >
-              {playlist.name}
-            </Link>
-          </h3>
-          <span className="muted">
-            {t("common.tracks", { count: playlist.song_count })}
-            {playlist.duration_ms
-              ? ` · ${setLength(playlist.duration_ms, t)}`
-              : ""}
-            {mine
-              ? null
-              : ` · ${t("playlists.by", { owner: playlist.owner_username })}`}
-          </span>
-        </div>
-        <div className="actions">
-          <Link
-            to="/playlists/$playlistId"
-            params={{ playlistId: playlist.id }}
-            className="collection-open"
-            aria-label={t("playlists.open", { name: playlist.name })}
-          >
-            {t("playlists.openShort")}
-          </Link>
-          <button
-            type="button"
-            onClick={() => void play(playlist)}
-            disabled={!playlist.song_count}
-          >
-            {t("playlists.play")}
-          </button>
-          {mine ? (
-            <button
-              type="button"
-              onClick={() => void addQueue(playlist)}
-              disabled={!player.queue.length}
-            >
-              {t("playlists.addQueue")}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void save(playlist)}
-            disabled={!playlist.song_count}
-          >
-            {t("playlists.export")}
-          </button>
-          {mine ? (
-            <>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={playlist.public}
-                  onChange={(event) =>
-                    void publish(playlist, event.target.checked)
-                  }
-                />
-                {t("playlists.public")}
-              </label>
-              <button
-                type="button"
-                className="danger"
-                onClick={() => void removePlaylist(playlist.id)}
-              >
-                {t("common.delete")}
-              </button>
-            </>
-          ) : null}
-        </div>
-      </header>
-      {playlist.song_count ? null : (
-        <p className="muted">{t("playlists.emptyOne")}</p>
+  const tile = (playlist: PlaylistSummary, mine: boolean) => (
+    <PlaylistTile
+      key={playlist.id}
+      playlistId={playlist.id}
+      name={playlist.name}
+      detail={[
+        t("common.tracks", { count: playlist.song_count }),
+        playlist.duration_ms ? setLength(playlist.duration_ms, t) : null,
+        mine ? null : t("playlists.by", { owner: playlist.owner_username }),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      coverId={playlistCoverArtworkId(playlist)}
+      // Its owner is shown at a glance which of them the others can see.
+      badge={
+        mine && playlist.public ? (
+          <>
+            <Icon name="shares" size={12} />
+            <span className="visually-hidden">{t("playlists.public")}</span>
+          </>
+        ) : null
+      }
+      onPlay={() => void play(playlist)}
+      playDisabled={!playlist.song_count}
+      menu={menu(
+        {
+          id: playlist.id,
+          name: playlist.name,
+          public: playlist.public,
+          songCount: playlist.song_count,
+        },
+        mine,
       )}
-    </article>
+    />
   );
 
   return (
@@ -229,9 +139,9 @@ export function PlaylistsPage() {
       <PlaylistImportPanel onImported={reload} />
       {mutationError ? <p className="error">{mutationError}</p> : null}
       {own.length ? (
-        <div className="stack">
-          {own.map((playlist) => card(playlist, true))}
-        </div>
+        <ul className="grid playlist-grid">
+          {own.map((playlist) => tile(playlist, true))}
+        </ul>
       ) : (
         <EmptyState message={t("playlists.empty")} />
       )}
@@ -241,7 +151,9 @@ export function PlaylistsPage() {
             <h3 id="other-playlists">{t("playlists.others")}</h3>
             <p className="muted">{t("playlists.othersDetail")}</p>
           </header>
-          {others.map((playlist) => card(playlist, false))}
+          <ul className="grid playlist-grid">
+            {others.map((playlist) => tile(playlist, false))}
+          </ul>
         </section>
       ) : null}
       {/* Rules rather than a track list, beside the ordinary ones (RFC-025). */}

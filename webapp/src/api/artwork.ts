@@ -7,6 +7,7 @@ import {
   sessionGeneration,
   settledArtworkUrls,
 } from "./client";
+import { playlistOfCoverArtworkId } from "./playlists";
 import { podcastShowOfArtworkId } from "./podcast-directory";
 
 /**
@@ -55,10 +56,16 @@ async function loadArtworkUrl(
   // A directory show's picture is not in the artwork store: it has a route
   // of its own, named by the show.
   const show = podcastShowOfArtworkId(id);
+  // Nor is a playlist's cover: the server composes it for whoever asks, and
+  // serves it from the playlist. Its id here carries the version it was
+  // listed with, so an absence is as lasting as a content hash's.
+  const playlist = playlistOfCoverArtworkId(id);
   const path =
-    show === null
-      ? `/api/v2/artwork/${encodeURIComponent(id)}`
-      : `/api/v2/podcasts/directory/shows/${encodeURIComponent(show)}/artwork`;
+    show !== null
+      ? `/api/v2/podcasts/directory/shows/${encodeURIComponent(show)}/artwork`
+      : playlist !== null
+        ? `/api/v2/playlists/${encodeURIComponent(playlist)}/cover`
+        : `/api/v2/artwork/${encodeURIComponent(id)}`;
   const response = await fetch(serverUrl(path), { headers });
   if (response.status === 401 && retry && (await renewFor(generation))) {
     return loadArtworkUrl(id, false);

@@ -104,6 +104,14 @@
   background: var(--accent-soft);
 }
 
+/* A setting that is on: its mark, at the far end of the entry. */
+.track-menu-check {
+  margin-left: auto;
+  padding-left: var(--space-3);
+  color: var(--accent);
+  font-weight: 700;
+}
+
 /* The arrow keys move focus through the menu, so where it is must be seen
    on its own: a tint alone is too faint against the light themes' panel. */
 .track-menu-item:focus-visible {

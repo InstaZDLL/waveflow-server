@@ -29,8 +29,9 @@ export const playlists = {
   "playlists.removeEntryError": "That entry could not be removed.",
   "playlists.back": "All playlists",
   "playlists.loadError": "That playlist could not be opened.",
-  "playlists.open": "Open {name}",
-  "playlists.openShort": "Open",
+  "playlists.kind": "Playlist",
+  "playlists.actions": "Actions for {name}",
+  "playlists.moved": "{title} moved to position {position}",
   "import.title": "Bring playlists from another player",
   "import.detail":
     "A .m3u or .m3u8 file. Nothing is created until you have seen what it would lose.",

@@ -10,6 +10,7 @@ import { mayCorrectTracks, useLibraryScope } from "../../state/library-scope";
 import { Artwork } from "../artwork/artwork";
 import { Icon } from "../layout/icons";
 import { useTrackMenu } from "../menus/track-menu";
+import { type RowReorder, useRowReorder } from "./row-reorder";
 import { TableRoom, useWindowed } from "./windowed";
 
 const RATING_STARS = [1, 2, 3, 4, 5];
@@ -108,6 +109,7 @@ export function SongTable({
   draggableRows = false,
   rowActions,
   selection,
+  reorder,
 }: {
   songs: Song[];
   numbering?: "track" | "position";
@@ -128,6 +130,12 @@ export function SongTable({
    * carries every picked row with it, in the list's order.
    */
   selection?: RowSelection;
+  /**
+   * Rows may be dragged to another place in this list: a playlist's owner
+   * reorders it so. Instead of `draggableRows`, not with it — a row is
+   * dragged to one kind of place.
+   */
+  reorder?: RowReorder;
 }) {
   const player = usePlayer();
   const { t } = useI18n();
@@ -160,6 +168,7 @@ export function SongTable({
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const { libraries } = useLibraryScope();
   const { rowProps, menu } = useTrackMenu();
+  const dragging = useRowReorder(reorder);
   // A row is some forty elements — five rating radios, links, a cover, the
   // row's own controls — so a long list draws the rows on screen and leaves
   // room for the rest: nine hundred tracks drawn whole were 36,000 elements,
@@ -253,14 +262,18 @@ export function SongTable({
             const starred = stars[song.id] ?? song.starred_at !== null;
             const active = player.current?.id === song.id;
             const picked = selection?.selected.has(song.id) ?? false;
+            const moving = dragging.rowProps(position);
             const rowClass =
-              [active ? "active" : "", picked ? "selected" : ""]
+              [
+                active ? "active" : "",
+                picked ? "selected" : "",
+                moving.className,
+              ]
                 .filter(Boolean)
                 .join(" ") || undefined;
             return (
               <tr
                 key={rowIds[position]}
-                className={rowClass}
                 aria-rowindex={
                   rows.windowed ? position + 1 + headed : undefined
                 }
@@ -293,6 +306,8 @@ export function SongTable({
                       }
                     : undefined
                 }
+                {...moving}
+                className={rowClass}
               >
                 {selection ? (
                   <td className="song-pick">

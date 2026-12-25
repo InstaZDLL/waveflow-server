@@ -1,6 +1,7 @@
-// Playlists: .m3u import and export, entries, another account's lists.
+// Playlists: the grid of tiles and their covers, .m3u import and export,
+// entries and their order, another account's lists.
 
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
@@ -8,6 +9,24 @@ import { playlists, song, summaryOf } from "./fixtures/catalogue";
 import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
+
+/** A 1×1 PNG, whole: what the mock answers for a composed cover. */
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z4m8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+/** A playlist's tile in the grid, by the name under its cover. */
+const tileOf = (page: Page, name: string) =>
+  page.locator(".playlist-tile", { hasText: name });
+
+/** Opens the "⋯" of a playlist's tile, whose entries are then on the page. */
+async function openMenu(page: Page, name: string) {
+  await tileOf(page, name)
+    .getByRole("button", { name: `Actions for ${name}` })
+    .click();
+  await expect(page.getByRole("menu")).toBeVisible();
+}
 
 /**
  * A playlist file arrives, and nothing is created until the losses are shown.
@@ -101,10 +120,10 @@ test("saves a playlist as an .m3u8 the next player can read", async ({
   page,
 }) => {
   await page.goto("/playlists");
-  await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
+  await openMenu(page, "Evening");
 
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Save as .m3u8" }).click();
+  await page.getByRole("menuitem", { name: "Save as .m3u8" }).click();
   const saved = await download;
   // Named after the playlist, because a folder of "playlist.m3u8" is no use.
   expect(saved.suggestedFilename()).toBe("Evening.m3u8");
@@ -173,15 +192,259 @@ test("lists another account's public playlist apart, and read-only", async ({
   await page.goto("/playlists");
   const others = page.getByRole("region", { name: "From other accounts" });
   await expect(
-    others.getByRole("heading", { name: "Guest picks" }),
-  ).toBeVisible();
+    others.getByRole("link", { name: /Guest picks/ }),
+  ).toHaveAttribute("href", "/playlists/playlist-2");
   await expect(others.getByText("By guest")).toBeVisible();
-  await expect(others.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await expect(others.getByRole("checkbox")).toHaveCount(0);
-  // The account's own keeps every control, the publishing switch included.
+  // Its menu holds what reads it, and nothing that would change it.
+  await openMenu(page, "Guest picks");
+  await expect(page.getByRole("menuitem")).toHaveText(["Save as .m3u8"]);
+  await expect(page.getByRole("menuitemcheckbox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // The account's own keeps every action, the publishing switch included.
+  // The queue this account left on the server is there to be appended.
+  await openMenu(page, "Evening");
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Add queue",
+    "Save as .m3u8",
+    "Delete",
+  ]);
   await expect(
-    page.getByRole("checkbox", { name: "Visible to every account" }),
-  ).toHaveCount(1);
+    page.getByRole("menuitemcheckbox", { name: "Visible to every account" }),
+  ).toHaveAttribute("aria-checked", "false");
+});
+
+/**
+ * Every action the list used to lay out as a row of buttons is in the tile's
+ * menu, and does what its button did: the queue appended, the playlist
+ * published, the playlist deleted.
+ */
+test("appends the queue, publishes and deletes from a tile's menu", async ({
+  page,
+}) => {
+  const asks: Array<[string, unknown]> = [];
+  // Published once asked to be, so the listing read after it says so.
+  let published = false;
+  await page.route("**/api/v2/playlists?*", (route) =>
+    route.fulfill({
+      json: [summaryOf({ ...playlists[0], public: published })],
+    }),
+  );
+  await page.route("**/api/v2/playlists/playlist-1", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      await route.fulfill({ json: playlists[0] });
+      return;
+    }
+    const body = request.postDataJSON() as { public?: boolean } | null;
+    asks.push([request.method(), body]);
+    if (body?.public !== undefined) published = body.public;
+    await route.fulfill(
+      request.method() === "DELETE"
+        ? { status: 204, body: "" }
+        : { json: playlists[0] },
+    );
+  });
+  await page.goto("/playlists");
+  // The tile's own Play, so that the queue appended below is this playlist's
+  // one track rather than whatever the account had queued before.
+  await tileOf(page, "Evening")
+    .getByRole("button", { name: "Play: Evening" })
+    .click();
+  await expect(page.locator(".player-track strong")).toHaveText("Hidden Place");
+  await openMenu(page, "Evening");
+  await page.getByRole("menuitem", { name: "Add queue" }).click();
+  await expect.poll(() => asks.length).toBe(1);
+
+  // The switch is an entry the arrow keys reach, said as on or off.
+  await openMenu(page, "Evening");
+  const visible = page.getByRole("menuitemcheckbox", {
+    name: "Visible to every account",
+  });
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
+  await expect(visible).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => asks.length).toBe(2);
+  // Closed by a key, the menu hands focus back to the button that opened it.
+  await expect(
+    tileOf(page, "Evening").getByRole("button", {
+      name: "Actions for Evening",
+    }),
+  ).toBeFocused();
+
+  // Published, the switch says so and the tile is marked for its owner.
+  await expect(
+    tileOf(page, "Evening").getByText("Visible to every account"),
+  ).toBeAttached();
+  await openMenu(page, "Evening");
+  await expect(visible).toHaveAttribute("aria-checked", "true");
+  await expect(visible.locator(".track-menu-check")).toBeVisible();
+
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(() => asks.length).toBe(3);
+  expect(asks).toEqual([
+    ["PATCH", { add: ["song-1"] }],
+    ["PATCH", { public: true }],
+    ["DELETE", null],
+  ]);
+});
+
+/**
+ * A tile's cover is the image the server composes from the playlist's first
+ * albums, asked for by the version the listing gave it: once for the grid and
+ * the playlist's own page together, and not at all for a playlist that has
+ * nothing to compose one from.
+ */
+test("draws a playlist's cover on its tile and at the head of its page", async ({
+  page,
+}) => {
+  const covered = { ...playlists[0], cover_version: "version-1" };
+  const bare = {
+    ...playlists[0],
+    id: "playlist-2",
+    name: "Bare",
+    cover_version: null,
+  };
+  await page.route("**/api/v2/playlists?*", (route) =>
+    route.fulfill({ json: [summaryOf(covered), summaryOf(bare)] }),
+  );
+  await page.route("**/api/v2/playlists/playlist-1", (route) =>
+    route.fulfill({ json: covered }),
+  );
+  const asked: string[] = [];
+  await page.route("**/api/v2/playlists/*/cover", async (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ contentType: "image/png", body: PIXEL });
+  });
+  await page.goto("/playlists");
+  await expect(tileOf(page, "Evening").locator("img.cover")).toBeVisible();
+  // No version, no image and no question: the tile draws its own symbol.
+  await expect(tileOf(page, "Bare").locator(".cover-fallback")).toBeVisible();
+  await expect(tileOf(page, "Bare").locator("img")).toHaveCount(0);
+  await expectNoWcagViolations(page);
+
+  await tileOf(page, "Evening").getByRole("link").click();
+  await expect(page.locator("img.album-hero-cover")).toBeVisible();
+  await expect(page.locator(".album-type")).toHaveText("Playlist");
+  await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
+  await expect(page.locator(".album-meta")).toContainText("1 track");
+  expect(asked).toEqual(["/api/v2/playlists/playlist-1/cover"]);
+});
+
+/**
+ * A playlist's owner drags a row to another place, and the move sent is the
+ * one the arrows send: the position the row is shown at once moved, with the
+ * track the page believes it is moving. A pointer's way — a touch screen has
+ * no native drag, and keeps the arrows.
+ */
+test("moves a playlist entry by dragging its row", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "a touch screen has no native drag: the arrows move it");
+  const asks: unknown[] = [];
+  const listed = {
+    ...playlists[0],
+    songs: [
+      song(1, "Hidden Place", 5, true),
+      song(2, "Cocoon", 0, false),
+      song(3, "Aurora", 0, false),
+    ],
+  };
+  // The server answers the list as moved, which is what the page then shows.
+  await page.route("**/api/v2/playlists/playlist-1/move", async (route) => {
+    const ask = route.request().postDataJSON() as { from: number; to: number };
+    asks.push(ask);
+    const [moved] = listed.songs.splice(ask.from, 1);
+    listed.songs.splice(ask.to, 0, moved);
+    await route.fulfill({ json: listed });
+  });
+  await page.route("**/api/v2/playlists/playlist-1", (route) =>
+    route.fulfill({ json: listed }),
+  );
+  await page.goto("/playlists/playlist-1");
+  const row = (title: string) =>
+    page.locator(".songs tbody tr", { hasText: title });
+  const titles = page.locator(".songs tbody tr .song-title > span");
+
+  // Onto the upper half of the first row: before it.
+  await row("Aurora")
+    .locator("td.index")
+    .dragTo(row("Hidden Place"), { targetPosition: { x: 20, y: 4 } });
+  await expect.poll(() => asks.length).toBe(1);
+  await expect(titles).toContainText(["Aurora", "Hidden Place", "Cocoon"]);
+  // Said, for a reader who cannot see the row jump.
+  await expect(page.locator(".playlist-notice")).toHaveText(
+    "Aurora moved to position 1",
+  );
+
+  // Downwards, onto the lower half of the last row: after it. The page is
+  // scrolled to its end first, where that row is clear of the player: left to
+  // scroll it into view with the pointer already down, the browser picks up
+  // whichever row the scroll brought under the pointer.
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }),
+  );
+  const last = await row("Cocoon").boundingBox();
+  await row("Aurora")
+    .locator("td.index")
+    .dragTo(row("Cocoon"), {
+      targetPosition: { x: 20, y: (last?.height ?? 40) - 4 },
+    });
+  await expect.poll(() => asks.length).toBe(2);
+  await expect(titles).toContainText(["Hidden Place", "Cocoon", "Aurora"]);
+  // The rows drag again once the list has been read: waited for, or the drop
+  // below would ask nothing for want of a drag rather than of a move.
+  await expect(page.locator(".playlist-notice")).toHaveText(
+    "Aurora moved to position 3",
+  );
+  await expect(row("Aurora")).toHaveAttribute("draggable", "true");
+
+  // Dropped on its own row, nothing is asked.
+  await row("Aurora")
+    .locator("td.index")
+    .dragTo(row("Aurora"), { targetPosition: { x: 60, y: 4 } });
+  // Long enough for a move to be sent if anything would send one.
+  await page.waitForTimeout(500);
+  expect(asks).toEqual([
+    { from: 2, to: 0, track_id: "song-3" },
+    { from: 0, to: 2, track_id: "song-3" },
+  ]);
+});
+
+/** Another account's public playlist is not one a guest may reorder. */
+test("offers no drag on another account's playlist", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("**/api/v2/playlists/playlist-2", (route) =>
+    route.fulfill({
+      json: {
+        ...playlists[0],
+        id: "playlist-2",
+        owner_id: "user-2",
+        owner_username: "guest",
+        name: "Guest picks",
+        public: true,
+        songs: [song(1, "Hidden Place", 5, true), song(2, "Cocoon", 0, false)],
+      },
+    }),
+  );
+  await page.goto("/playlists/playlist-2");
+  await expect(page.locator(".songs tbody tr")).toHaveCount(2);
+  await expect(page.locator('.songs tbody tr[draggable="true"]')).toHaveCount(
+    0,
+  );
+  // And its own rows are, for the account that owns one, where the pointer
+  // is one that drags.
+  await page.goto("/playlists/playlist-1");
+  await expect(page.locator(".songs tbody tr")).toHaveCount(1);
+  if (!isMobile) {
+    await expect(page.locator('.songs tbody tr[draggable="true"]')).toHaveCount(
+      1,
+    );
+  }
 });
 
 /**
@@ -315,7 +578,7 @@ test("holds a playlist's entry controls until the edited list is read again", as
 });
 
 /**
- * The list of playlists is counted, not loaded: each card says how many
+ * The list of playlists is counted, not loaded: each tile says how many
  * tracks and how long, draws none of them, and opens onto the playlist's own
  * page. Every playlist drawn in full was some 100,000 elements for an account
  * with a few long ones, and the page froze for seconds each time it opened.
@@ -331,19 +594,20 @@ test("lists playlists counted, and opens one onto its own page", async ({
     }
   });
   await page.goto("/playlists");
-  const card = page.locator("article.collection", {
-    has: page.getByRole("heading", { name: "Evening" }),
-  });
+  const card = tileOf(page, "Evening");
   await expect(card).toContainText("1 track · 5:00");
   await expect(page.locator(".songs tbody tr")).toHaveCount(0);
   expect(asked).toContain("/api/v2/playlists?include_public=true&summary=true");
   expect(asked).not.toContain("/api/v2/playlists/playlist-1");
 
-  // Opened by its name, or by the link beside its buttons: both go there.
-  await expect(
-    card.getByRole("link", { name: "Open Evening" }),
-  ).toHaveAttribute("href", "/playlists/playlist-1");
-  await card.getByRole("link", { name: "Evening", exact: true }).click();
+  await expectNoWcagViolations(page);
+
+  // The tile is the way in: its cover and its name are one link.
+  await expect(card.getByRole("link", { name: /Evening/ })).toHaveAttribute(
+    "href",
+    "/playlists/playlist-1",
+  );
+  await card.getByRole("link", { name: /Evening/ }).click();
   await expect(page).toHaveURL(/\/playlists\/playlist-1$/);
   await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
   await expect(page.locator(".songs tbody tr")).toHaveCount(1);
@@ -420,10 +684,7 @@ test("plays the playlist pressed last when an earlier one answers late", async (
     route.fulfill({ json: morning }),
   );
   await page.goto("/playlists");
-  const card = (name: string) =>
-    page.locator("article.collection", {
-      has: page.getByRole("heading", { name }),
-    });
+  const card = (name: string) => tileOf(page, name);
   await card("Evening").getByRole("button", { name: "Play" }).click();
   await expect.poll(() => evening).toBe(1);
   await card("Morning").getByRole("button", { name: "Play" }).click();
@@ -491,12 +752,7 @@ test("plays a smart playlist pressed after an ordinary one that answers late", a
     await route.fulfill({ json: playlists[0] });
   });
   await page.goto("/playlists");
-  await page
-    .locator("article.collection", {
-      has: page.getByRole("heading", { name: "Evening" }),
-    })
-    .getByRole("button", { name: "Play" })
-    .click();
+  await tileOf(page, "Evening").getByRole("button", { name: "Play" }).click();
   await expect.poll(() => evening).toBe(1);
   await page
     .locator(".smart-playlist", { hasText: "Fresh" })

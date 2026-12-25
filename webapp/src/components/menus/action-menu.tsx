@@ -6,7 +6,7 @@ import { PopupMenu, type PopupMenuItem } from "./popup-menu";
 
 export type ActionMenuItem = Pick<
   PopupMenuItem,
-  "key" | "label" | "run" | "danger"
+  "key" | "label" | "run" | "danger" | "checked"
 >;
 
 /**
@@ -27,11 +27,14 @@ export function ActionMenu({
   label,
   items,
   disabled = false,
+  className,
 }: {
   /** The button's accessible name, which says whose actions these are. */
   label: string;
   items: ActionMenuItem[];
   disabled?: boolean;
+  /** Added to the button's own class, where it sits among other buttons. */
+  className?: string;
 }) {
   const [at, setAt] = useState<{ x: number; y: number; above: number } | null>(
     null,
@@ -59,7 +62,9 @@ export function ActionMenu({
       <button
         ref={button}
         type="button"
-        className="action-menu-button"
+        className={
+          className ? `action-menu-button ${className}` : "action-menu-button"
+        }
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={at !== null}

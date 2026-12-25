@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { artworkUrl, cachedArtworkUrl } from "./artwork";
 import { artworkUrls, settledArtworkUrls } from "./client";
+import { playlistCoverArtworkId, playlistOfCoverArtworkId } from "./playlists";
 import { podcastShowArtworkId } from "./podcast-directory";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,6 +46,31 @@ describe("artworkUrl", () => {
       "/api/v2/artwork/abc123",
       "/api/v2/podcasts/directory/shows/42/artwork",
     ]);
+  });
+
+  it("asks a playlist for its cover, once per version", async () => {
+    const listed = { id: "playlist-1", cover_version: "aaa" };
+    const cover = playlistCoverArtworkId(listed);
+    expect(cover).not.toBeNull();
+    expect(await artworkUrl(cover)).toBe("blob:1");
+    expect(await artworkUrl(cover)).toBe("blob:1");
+    // Its first albums changed: another version, so another image.
+    const changed = playlistCoverArtworkId({ ...listed, cover_version: "bbb" });
+    expect(await artworkUrl(changed)).toBe("blob:2");
+    expect(asked).toEqual([
+      "/api/v2/playlists/playlist-1/cover",
+      "/api/v2/playlists/playlist-1/cover",
+    ]);
+  });
+
+  it("names no cover for a playlist that has none", () => {
+    expect(
+      playlistCoverArtworkId({ id: "playlist-1", cover_version: null }),
+    ).toBeNull();
+    // A server older than the route sends no version at all.
+    expect(playlistCoverArtworkId({ id: "playlist-1" })).toBeNull();
+    expect(playlistOfCoverArtworkId("abc123")).toBeNull();
+    expect(playlistOfCoverArtworkId("podcast-show:42")).toBeNull();
   });
 
   it("remembers that a content hash is missing, and asks again for a show's picture", async () => {
