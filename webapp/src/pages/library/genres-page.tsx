@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { genresQuery } from "../../api/queries";
 import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { FilterField } from "../../components/layout/filter-field";
+import { Icon } from "../../components/layout/icons";
 import {
   EmptyState,
   Loading,
@@ -14,6 +15,14 @@ import { matches, normalizeFilter } from "../../lib/filter";
 import { useI18n } from "../../state/i18n";
 import { useScopeId } from "../../state/library-scope";
 
+/**
+ * The genres, each a label: a tile with a tag's mark, the genre's name and
+ * how much is filed under it, as the desktop application draws them.
+ *
+ * The whole tile is the link to the genre's page, counts included, so the
+ * target is the tile and not the few letters of a short name. A name too long
+ * for its tile is cut with an ellipsis and kept whole in the link's title.
+ */
 export function GenresPage() {
   const { t } = useI18n();
   const [filter, setFilter] = useState("");
@@ -28,10 +37,10 @@ export function GenresPage() {
     [value, needle],
   );
   const rows = useWindowed<HTMLUListElement>({
-    name: "genre-list",
+    name: "genre-grid",
     count: shown.length,
-    estimate: 49,
-    overscan: 10,
+    estimate: 66,
+    overscan: 8,
   });
   if (!value) return <Loading error={error} />;
   return (
@@ -56,7 +65,7 @@ export function GenresPage() {
       ) : shown.length === 0 ? (
         <EmptyState message={t("browse.noMatch")} />
       ) : (
-        <ul className="list genre-list" ref={rows.list} {...rows.focus}>
+        <ul className="genre-grid" ref={rows.list} {...rows.focus}>
           {rows.entries.map((entry) => {
             if (entry.kind === "room") {
               return <ListRoom key={entry.key} height={entry.height} />;
@@ -69,13 +78,28 @@ export function GenresPage() {
                 aria-setsize={rows.windowed ? shown.length : undefined}
                 aria-posinset={rows.windowed ? entry.index + 1 : undefined}
               >
-                <Link to="/genres/$genre" params={{ genre: genre.name }}>
-                  <strong>{genre.name}</strong>
+                <Link
+                  className="genre-tile"
+                  to="/genres/$genre"
+                  params={{ genre: genre.name }}
+                  title={genre.name}
+                >
+                  <span className="genre-tile-mark" aria-hidden="true">
+                    <Icon name="genres" size={18} />
+                  </span>
+                  <span className="genre-tile-copy">
+                    <strong>{genre.name}</strong>
+                    <span className="muted">
+                      {t("common.tracks", { count: genre.song_count })}
+                      {/* Apart, so a label too narrow for both counts drops
+                          this one whole instead of cutting it mid-word. */}
+                      <span className="genre-tile-albums">
+                        {" · "}
+                        {t("common.albums", { count: genre.album_count })}
+                      </span>
+                    </span>
+                  </span>
                 </Link>
-                <span className="muted">
-                  {t("common.tracks", { count: genre.song_count })} ·{" "}
-                  {t("common.albums", { count: genre.album_count })}
-                </span>
               </li>
             );
           })}

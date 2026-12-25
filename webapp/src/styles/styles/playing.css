@@ -1,24 +1,5 @@
 /* The playing screen: lyrics, its columns, the view switcher, immersive. */
 
-/* Genres are a two-column list like artists: a name is short, and one column
-   of them wastes the width the grid pages use. */
-.genre-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--space-8);
-}
-
-.genre-list a {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.genre-list a:hover strong {
-  color: var(--accent);
-}
-
 .playing-detail {
   min-width: 0;
   flex: 1 1 auto;
@@ -474,10 +455,6 @@
 }
 
 @media (width <= 52rem) {
-  .genre-list {
-    grid-template-columns: 1fr;
-  }
-
   .playing-track {
     flex-direction: column;
   }

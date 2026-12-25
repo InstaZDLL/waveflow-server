@@ -443,7 +443,13 @@ test("browses into a genre and keeps WCAG A and AA clean", async ({ page }) => {
 
   await page.goto("/genres");
   await expect(page.getByRole("heading", { name: "Genres" })).toBeVisible();
-  await expect(page.getByText("412 tracks · 31 albums")).toBeVisible();
+  // Each genre is a label, and the whole label is the way in: the link holds
+  // the name and the counts, not the name alone.
+  const tiles = page.locator(".genre-grid .genre-tile");
+  await expect(tiles).toHaveCount(2);
+  await expect(tiles.first()).toHaveAttribute("href", "/genres/Art%20Pop");
+  await expect(tiles.first()).toContainText("412 tracks · 31 albums");
+  await expect(tiles.nth(1)).toContainText("233 tracks · 18 albums");
 
   await expectNoWcagViolations(page);
 
@@ -453,6 +459,61 @@ test("browses into a genre and keeps WCAG A and AA clean", async ({ page }) => {
   expect(asked).toEqual(["Art Pop"]);
 
   await expectNoWcagViolations(page);
+});
+
+/**
+ * The labels are laid out as many across as fit, never one a row: a phone
+ * shows two abreast and a wide window more. A name too long for its label is
+ * cut rather than left to stretch it, and kept whole in the link's title.
+ * The filter narrows them as it narrowed the list.
+ */
+test("lays the genres out as labels, and filters them", async ({
+  page,
+  isMobile,
+}) => {
+  const long = "Progressive Symphonic Experimental Post-Rock From Elsewhere";
+  await page.route("**/api/v2/genres*", (route) =>
+    route.fulfill({
+      json: [
+        { name: "Art Pop", song_count: 412, album_count: 31 },
+        { name: long, song_count: 1, album_count: 1 },
+        { name: "Shoegaze", song_count: 233, album_count: 18 },
+        { name: "Trip Hop", song_count: 9, album_count: 2 },
+      ],
+    }),
+  );
+  await page.goto("/genres");
+  const tiles = page.locator(".genre-grid .genre-tile");
+  await expect(tiles).toHaveCount(4);
+  const boxes = await tiles.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return { top: box.top, width: box.width, height: box.height };
+    }),
+  );
+  // The first two share a row, on a phone as on a desk.
+  expect(boxes[1].top).toBe(boxes[0].top);
+  if (!isMobile) expect(boxes[3].top).toBe(boxes[0].top);
+  // The long name does not widen or heighten its label.
+  expect(boxes[1].width).toBeCloseTo(boxes[0].width, 0);
+  expect(boxes[1].height).toBeCloseTo(boxes[0].height, 0);
+  await expect(tiles.nth(1)).toHaveAttribute("title", long);
+  // A phone's label has room for one count: the albums go whole, not cut.
+  const albums = tiles.first().locator(".genre-tile-albums");
+  await expect(albums).toHaveText("· 31 albums");
+  if (isMobile) await expect(albums).toBeHidden();
+  else await expect(albums).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await expectNoWcagViolations(page);
+
+  await page.getByLabel("Filter by genre").fill("hop");
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles).toContainText("Trip Hop");
+  await expect(page.getByText("1 of 4")).toBeVisible();
 });
 
 /**

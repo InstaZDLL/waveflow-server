@@ -353,6 +353,93 @@
   gap: var(--space-3);
 }
 
+/* Genres are labels: a grid of small tiles, each a tag's mark beside the
+   name and what is filed under it. As many across as fit, so a wide window
+   shows a library's genres at a glance and a phone shows them two abreast. */
+.genre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.genre-grid li {
+  min-width: 0;
+}
+
+.genre-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--panel-soft);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.genre-tile:hover,
+.genre-tile:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.genre-tile-mark {
+  display: grid;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 0.65rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.genre-tile-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+}
+
+/* One line each: a tile is as tall as its neighbours whatever its name. */
+.genre-tile-copy > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.genre-tile-copy strong {
+  font-size: var(--text-sm);
+}
+
+.genre-tile-copy .muted {
+  font-size: var(--text-xs);
+}
+
+/* Two abreast on a phone, where a label has room for one count: the tracks
+   stay, and the albums are on the genre's own page. */
+@media (width <= 30rem) {
+  .genre-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .genre-tile-albums {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .genre-tile {
+    transition: none;
+  }
+}
+
 .artist-avatar {
   width: 3.2rem;
   flex: 0 0 auto;
