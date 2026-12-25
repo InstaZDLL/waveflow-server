@@ -137,8 +137,7 @@ export function downloadStanding(
 export function formatShare(share: number, locale: string): string {
   // Rounded down: a download reads 100 % only once every byte has arrived.
   // A hair is added first: 0.29 times 100 is a little under 29 in binary.
-  const whole =
-    Math.floor(Math.min(1, Math.max(0, share)) * 100 + 1e-9) / 100;
+  const whole = Math.floor(Math.min(1, Math.max(0, share)) * 100 + 1e-9) / 100;
   try {
     return new Intl.NumberFormat(locale, {
       style: "percent",
