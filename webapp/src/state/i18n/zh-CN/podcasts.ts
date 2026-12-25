@@ -35,6 +35,8 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.resumeAt": "从 {time} 继续",
   "podcasts.status.new": "未下载",
   "podcasts.status.downloading": "下载中",
+  "podcasts.status.waiting": "等待下载",
+  "podcasts.status.downloadingPart": "下载中 · {progress}",
   "podcasts.status.completed": "可播放",
   "podcasts.status.error": "下载失败",
   "podcasts.status.deleted": "已删除",

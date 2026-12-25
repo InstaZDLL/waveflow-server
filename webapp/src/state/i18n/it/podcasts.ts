@@ -32,6 +32,8 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.resumeAt": "riprende da {time}",
   "podcasts.status.new": "non scaricato",
   "podcasts.status.downloading": "download in corso",
+  "podcasts.status.waiting": "in attesa di download",
+  "podcasts.status.downloadingPart": "download in corso · {progress}",
   "podcasts.status.completed": "pronto",
   "podcasts.status.error": "download non riuscito",
   "podcasts.status.deleted": "eliminato",

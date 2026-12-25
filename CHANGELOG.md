@@ -320,6 +320,13 @@ guide the routes.
   and Delete to an administrator — with its share to an account that is not
   one, a sentence for each refusal, and an open show read again while one of
   its episodes downloads.
+- **A podcast download says how far it has got.** While an episode is the
+  one being downloaded it carries `downloaded_bytes`, and
+  `download_total_bytes` when its host said how large the file is; an episode
+  waiting behind another carries neither. The podcasts page of the web client
+  shows a bar and a percentage in place of the word alone, what has arrived
+  when the length is unknown, and says of an episode behind another that it
+  is waiting.
 
 - **A library's requests are decided in the web client** (RFC-033, the first
   half of its fourth step). Maintenance gains a section, Requests, for a

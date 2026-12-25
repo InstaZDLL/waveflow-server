@@ -1440,7 +1440,15 @@ episode carries, for the caller:
 | --- | --- |
 | `can_download` | The caller may ask for this episode to be downloaded |
 | `can_remove_download` | The caller may give this episode's copy back |
+| `downloaded_bytes` | What has arrived of the file, while this episode is the one being downloaded; absent otherwise |
+| `download_total_bytes` | How large the host said the file is, beside `downloaded_bytes`; absent when it did not say |
 | `requested_by_me` | The caller asked for the download that stored it, is running or failed. Never who did |
+
+The last two are how far a download has got, for a bar or a percentage. One
+download runs at a time, so of the episodes that are `downloading` at most
+one carries them: the others are waiting for their turn. The figures are
+the server's own count, kept in memory; read the episode again to follow
+them.
 
 An administrator may do both with any episode. Any other account:
 

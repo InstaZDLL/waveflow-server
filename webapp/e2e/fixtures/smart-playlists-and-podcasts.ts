@@ -84,6 +84,9 @@ export type Episode = {
   created_at: number;
   /** Whether the account the mock answers asked for the copy. */
   requested_by_me: boolean;
+  /** What has arrived of a download that runs, and what its host announced. */
+  downloaded_bytes?: number;
+  download_total_bytes?: number;
 };
 
 /** The share an account that is not an administrator is held to, in the mock. */

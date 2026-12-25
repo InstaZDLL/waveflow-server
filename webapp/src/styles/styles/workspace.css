@@ -200,6 +200,17 @@ main.workspace {
   gap: var(--space-2);
 }
 
+/* How far an episode's download has got, under its line: thin, the width
+   of the text, and in the accent. Without a value the browser draws it
+   moving, which is what a download of unknown length is. */
+.podcast-progress {
+  width: 100%;
+  max-width: 24rem;
+  height: 0.375rem;
+  margin-top: var(--space-2);
+  accent-color: var(--accent);
+}
+
 /* The podcasts page's two views: the shows followed, and the directory. */
 .podcast-views {
   display: flex;

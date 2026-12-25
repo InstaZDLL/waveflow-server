@@ -32,6 +32,8 @@ export const podcasts = {
   "podcasts.resumeAt": "resumes at {time}",
   "podcasts.status.new": "not downloaded",
   "podcasts.status.downloading": "downloading",
+  "podcasts.status.waiting": "waiting to download",
+  "podcasts.status.downloadingPart": "downloading · {progress}",
   "podcasts.status.completed": "ready",
   "podcasts.status.error": "download failed",
   "podcasts.status.deleted": "deleted",
