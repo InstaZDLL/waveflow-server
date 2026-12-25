@@ -56,7 +56,9 @@ impl DomainServices {
         // One snapshot for the rows and their counts, as for any listing.
         let mut read = self.db.pool().begin().await?;
         let rows = administered_rows_on(&mut read, admin_id, username).await?;
-        let summaries = summaries_from_rows_on(&mut read, admin_id, rows).await?;
+        // What `getPlaylists?username=` answers, which names no cover.
+        let summaries =
+            summaries_from_rows_on(&mut read, admin_id, rows, ListedCovers::Skipped).await?;
         read.commit().await?;
         Ok(summaries)
     }

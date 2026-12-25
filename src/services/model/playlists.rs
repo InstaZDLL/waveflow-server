@@ -21,7 +21,68 @@ pub struct PlaylistItem {
     pub public: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// What this reader's cover of the playlist is made of, as one opaque
+    /// value: see [`playlist_cover_version`]. `None` when there is nothing
+    /// to compose one from.
+    pub cover_version: Option<String>,
     pub songs: Vec<SongItem>,
+}
+
+/// Whether a counted listing also names each playlist's cover.
+///
+/// Naming them is a second pass over every entry of every playlist listed,
+/// and only a caller that draws the covers has a use for it. Subsonic's
+/// `getPlaylists` answers no cover, so it asks for none and costs what it
+/// did before covers existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListedCovers {
+    /// Each summary carries its `cover_version`.
+    Named,
+    /// Every `cover_version` is `None`, whatever the playlist holds.
+    Skipped,
+}
+
+/// How many covers a playlist's own is composed from.
+pub const PLAYLIST_COVER_TILES: usize = 4;
+
+/// Names the cover composed from `artwork_hashes`, the covers of a playlist's
+/// entries in its order, as the reader is shown them.
+///
+/// The cover holds the first [`PLAYLIST_COVER_TILES`] distinct ones, so the
+/// value is a digest of those: it changes exactly when the image would, and
+/// two readers shown the same covers share it. It is what
+/// `GET /api/v2/playlists/{id}/cover` answers as its `ETag` and what the
+/// media cache keys the composed image by. `None` when no entry has a cover:
+/// there is no image, and the route answers 404.
+///
+/// The leading byte string and the layout number are part of the digest, so a
+/// change to how covers are composed is a change of every version, and no
+/// cache anywhere keeps an image made the old way.
+pub fn playlist_cover_version<'a>(
+    artwork_hashes: impl IntoIterator<Item = &'a str>,
+) -> Option<String> {
+    /// Raised when the composer draws the same covers differently.
+    const LAYOUT: u8 = 1;
+    let mut tiles: Vec<&str> = Vec::with_capacity(PLAYLIST_COVER_TILES);
+    for hash in artwork_hashes {
+        if tiles.len() == PLAYLIST_COVER_TILES {
+            break;
+        }
+        if !tiles.contains(&hash) {
+            tiles.push(hash);
+        }
+    }
+    if tiles.is_empty() {
+        return None;
+    }
+    let mut digest = blake3::Hasher::new();
+    digest.update(b"waveflow-playlist-cover\0");
+    digest.update(&[LAYOUT]);
+    for tile in tiles {
+        digest.update(tile.as_bytes());
+        digest.update(b"\0");
+    }
+    Some(digest.finalize().to_hex().to_string())
 }
 
 impl PlaylistItem {
@@ -40,6 +101,7 @@ impl PlaylistItem {
             public: self.public,
             created_at: self.created_at,
             updated_at: self.updated_at,
+            cover_version: self.cover_version.clone(),
             song_count: self.songs.len() as i64,
             duration_ms: self.songs.iter().map(|song| song.duration_ms).sum(),
             duration_seconds: self.songs.iter().map(|song| song.duration_ms / 1000).sum(),
@@ -65,6 +127,11 @@ pub struct PlaylistSummary {
     pub public: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// What this reader's cover of the playlist is made of, as
+    /// [`PlaylistItem::cover_version`] says it: the two agree, so a client
+    /// that holds the cover of a listed playlist need not ask again on
+    /// opening it.
+    pub cover_version: Option<String>,
     /// Entries this reader can play: a track in a library it cannot reach,
     /// or one whose file is gone, is not counted. A track listed twice counts
     /// twice.

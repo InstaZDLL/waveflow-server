@@ -3,6 +3,7 @@
 mod artwork;
 mod canvas;
 mod clip;
+mod playlist_cover;
 pub mod replay_gain;
 mod stream;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub use clip::{
     __path_clip_for_track, __path_clip_with_ticket, __path_create_clip_ticket, clip_for_track,
     clip_with_ticket, create_clip_ticket,
 };
+pub use playlist_cover::{__path_playlist_cover, playlist_cover};
 pub use stream::{
     __path_create_stream_ticket, __path_stream_track, __path_stream_with_ticket,
     create_stream_ticket, stream_track, stream_with_ticket, DownloadQuery, NamedFormat,
@@ -359,6 +361,9 @@ pub fn router(state: AppState) -> Router {
     let canvas_body_limit = state.canvas_body_limit;
     Router::new()
         .route("/api/v2/artwork/{artwork_id}", get(artwork))
+        // Beside the artwork it is composed from rather than with the
+        // playlist's JSON routes: it answers an image, behind the same bearer.
+        .route("/api/v2/playlists/{playlist_id}/cover", get(playlist_cover))
         .route("/api/v2/canvas/{canvas_hash}", get(canvas_by_hash))
         .route(
             "/api/v2/tracks/{track_id}/canvas",

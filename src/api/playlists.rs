@@ -74,11 +74,11 @@ pub async fn list_playlists(
             .await
             .map(PlaylistListing::Whole),
         (true, true) => services
-            .visible_playlist_summaries(user.id)
+            .visible_playlist_summaries(user.id, crate::services::ListedCovers::Named)
             .await
             .map(PlaylistListing::Counted),
         (true, false) => services
-            .playlist_summaries(user.id)
+            .playlist_summaries(user.id, crate::services::ListedCovers::Named)
             .await
             .map(PlaylistListing::Counted),
     };

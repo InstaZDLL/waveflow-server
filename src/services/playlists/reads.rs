@@ -38,10 +38,11 @@ impl DomainServices {
     pub async fn playlist_summaries(
         &self,
         user_id: Uuid,
+        covers: ListedCovers,
     ) -> Result<Vec<PlaylistSummary>, ServiceError> {
         let mut read = self.db.pool().begin().await?;
         let rows = playlist_rows_on(&mut read, user_id, Reach::Owned).await?;
-        let summaries = summaries_from_rows_on(&mut read, user_id, rows).await?;
+        let summaries = summaries_from_rows_on(&mut read, user_id, rows, covers).await?;
         read.commit().await?;
         Ok(summaries)
     }
@@ -52,13 +53,14 @@ impl DomainServices {
     pub async fn visible_playlist_summaries(
         &self,
         user_id: Uuid,
+        covers: ListedCovers,
     ) -> Result<Vec<PlaylistSummary>, ServiceError> {
         // One snapshot for the rows and their counts. Read apart, an owner
         // could make a listed playlist private and add to it in between, and
         // the count would disclose what was added after it was hidden.
         let mut read = self.db.pool().begin().await?;
         let rows = playlist_rows_on(&mut read, user_id, Reach::Visible).await?;
-        let summaries = summaries_from_rows_on(&mut read, user_id, rows).await?;
+        let summaries = summaries_from_rows_on(&mut read, user_id, rows, covers).await?;
         read.commit().await?;
         Ok(summaries)
     }

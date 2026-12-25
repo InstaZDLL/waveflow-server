@@ -35,7 +35,8 @@ pub(super) async fn playlists(
         None => (
             state
                 .services
-                .visible_playlist_summaries(principal.id)
+                // A Subsonic playlist carries no cover: none is looked up.
+                .visible_playlist_summaries(principal.id, crate::services::ListedCovers::Skipped)
                 .await
                 .map_err(internal)?,
             smart_playlist_nodes(state, principal).await?,

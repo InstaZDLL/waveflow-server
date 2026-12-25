@@ -321,8 +321,8 @@ pub use model::{
         RatingItem, ShareClear, ShareItem, SyncSnapshotData,
     },
     playlists::{
-        PlaylistClear, PlaylistImport, PlaylistItem, PlaylistSummary, UnresolvedEntry,
-        UnresolvedReason,
+        playlist_cover_version, ListedCovers, PlaylistClear, PlaylistImport, PlaylistItem,
+        PlaylistSummary, UnresolvedEntry, UnresolvedReason, PLAYLIST_COVER_TILES,
     },
     uploads::{
         CanvasBlob, CommittedUpload, UploadDecision, UploadOffer, UploadSessionState, UploadVerdict,

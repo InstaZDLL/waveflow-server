@@ -43,6 +43,13 @@ encoding_rs = "0.8.42"
 flate2 = "1"
 futures-util = "0.3"
 hex = "0.4"
+# Both arrive with `waveflow-core`, whose scan decodes covers and whose desktop
+# composes a playlist's cover from them (`smart_playlists::cover`). That
+# composer sits behind the core's `sqlite` feature, which this server does not
+# turn on, so it is ported in `media::playlist_cover` and these two are named
+# for it. Same versions as the core's, so nothing new is compiled.
+fast_image_resize = "6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
 ipnet = "2"
 # Dates and instants, in place of `chrono`, which is unmaintained
 # (RUSTSEC-2026-0543, issue #543). Without its time zone database: every
