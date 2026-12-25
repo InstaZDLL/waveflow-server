@@ -540,7 +540,7 @@ impl DomainServices {
         let policy = self.podcast_policy(settings.download_timeout);
         // Dropped when this function returns, whichever way: an episode that
         // is no longer being fetched shows no figure.
-        let running = self.podcasts.progress.begin(id);
+        let running = self.podcasts.progress.begin(id, attempt);
         let written = tokio::select! {
             written = tokio::time::timeout(
                 settings.download_timeout,

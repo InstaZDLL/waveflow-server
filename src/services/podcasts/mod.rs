@@ -259,7 +259,7 @@ macro_rules! episode_columns {
                 e.description, \
                 e.published_at, e.duration_ms, e.status, e.error_code, e.file_size, e.suffix, \
                 e.created_at, b.position_ms, e.requested_by, e.requested_as, \
-                c.directory_id \
+                e.download_id, c.directory_id \
          FROM podcast_episode e JOIN podcast_channel c ON c.id=e.channel_id \
          LEFT JOIN podcast_bookmark b ON b.episode_id=e.id AND b.user_id=? "
     };
@@ -377,9 +377,12 @@ fn episode_from_row(
     let id = parse_uuid(row.try_get("id")?)?;
     // The row says `downloading` from the moment the request is accepted;
     // the figure is there only once this episode's turn has come.
-    let running = viewer
-        .running
-        .filter(|running| running.episode == id && status == "downloading");
+    let attempt: Option<String> = row.try_get("download_id")?;
+    let running = viewer.running.filter(|running| {
+        status == "downloading"
+            && running.episode == id
+            && attempt.as_deref() == Some(running.attempt.to_string().as_str())
+    });
     Ok(PodcastEpisodeItem {
         id,
         channel_id: parse_uuid(row.try_get("channel_id")?)?,

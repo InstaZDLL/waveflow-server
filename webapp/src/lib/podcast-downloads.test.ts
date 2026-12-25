@@ -173,6 +173,9 @@ describe("formatShare", () => {
   it("rounds down, so that the end is said only at the end", () => {
     expect(formatShare(0.25, "en")).toBe("25%");
     expect(formatShare(0.999, "en")).toBe("99%");
+    // Shares that are not whole in binary read as what they are.
+    expect(formatShare(0.29, "en")).toBe("29%");
+    expect(formatShare(0.57, "en")).toBe("57%");
     expect(formatShare(1, "en")).toBe("100%");
     expect(formatShare(0, "en")).toBe("0%");
   });

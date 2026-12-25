@@ -14,6 +14,10 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Progress {
     pub(super) episode: Uuid,
+    /// The attempt this figure is of. An episode given back and asked for
+    /// again names another, and is not shown the first one's bytes while
+    /// that one is still being stopped.
+    pub(super) attempt: Uuid,
     pub(super) received: u64,
     /// The `Content-Length` of the answer. A host that streams without one
     /// leaves it unknown, and the download is then measured against nothing.
@@ -27,15 +31,17 @@ pub(super) struct DownloadProgress(Arc<Mutex<Option<Progress>>>);
 impl DownloadProgress {
     /// Names the episode whose download starts. The figure is this one's
     /// until what is returned is dropped, however the download ends.
-    pub(super) fn begin(&self, episode: Uuid) -> Running {
+    pub(super) fn begin(&self, episode: Uuid, attempt: Uuid) -> Running {
         self.write(Some(Progress {
             episode,
+            attempt,
             received: 0,
             expected: None,
         }));
         Running {
             progress: self.clone(),
             episode,
+            attempt,
         }
     }
 
@@ -54,6 +60,7 @@ impl DownloadProgress {
 pub(super) struct Running {
     progress: DownloadProgress,
     episode: Uuid,
+    attempt: Uuid,
 }
 
 impl Running {
@@ -61,6 +68,7 @@ impl Running {
     pub(super) fn report(&self, received: u64, expected: Option<u64>) {
         self.progress.write(Some(Progress {
             episode: self.episode,
+            attempt: self.attempt,
             received,
             expected,
         }));
