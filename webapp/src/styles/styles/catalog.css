@@ -434,6 +434,19 @@
   }
 }
 
+/* One a row on the narrowest phones: two abreast at 320 pixels leave a label
+   some seventy for its text, and a genre of ten thousand tracks had its count
+   cut. A row to itself, the label has room for both counts again. */
+@media (width <= 22rem) {
+  .genre-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .genre-tile-albums {
+    display: inline;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .genre-tile {
     transition: none;

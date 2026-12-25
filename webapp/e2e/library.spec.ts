@@ -517,6 +517,46 @@ test("lays the genres out as labels, and filters them", async ({
 });
 
 /**
+ * A label never cuts its counts: where two abreast leave no room for a large
+ * one, on the narrowest phones, the labels go one a row.
+ */
+test("shows a genre's counts whole on the narrowest phone", async ({
+  page,
+}) => {
+  await page.route("**/api/v2/genres*", (route) =>
+    route.fulfill({
+      json: [
+        { name: "Classical", song_count: 12_345, album_count: 1_234 },
+        { name: "Pop", song_count: 98_765, album_count: 4_321 },
+      ],
+    }),
+  );
+  const cut = () =>
+    page
+      .locator(".genre-tile-copy > .muted")
+      .evaluateAll((lines) =>
+        lines
+          .filter((line) => line.scrollWidth > line.clientWidth)
+          .map((line) => line.textContent),
+      );
+  // The two widths the layout changes at, and the narrowest phone there is.
+  for (const width of [320, 352, 353, 480]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.goto("/genres");
+    await expect(page.locator(".genre-tile")).toHaveCount(2);
+    await expect(
+      page.locator(".genre-tile").first().getByText("12345 tracks"),
+    ).toBeVisible();
+    expect(await cut(), `at ${width} pixels`).toEqual([]);
+    // One a row, a label has room for the albums again; two abreast, it
+    // drops them whole.
+    const albums = page.locator(".genre-tile-albums").first();
+    if (width <= 352) await expect(albums).toBeVisible();
+    else await expect(albums).toBeHidden();
+  }
+});
+
+/**
  * `GET /history` answers plays and not songs, so every distinct track on this
  * screen is a request of its own, and they all leave together. Without a cap a
  * long history meant a hundred-odd round trips for a list nobody reads to the
