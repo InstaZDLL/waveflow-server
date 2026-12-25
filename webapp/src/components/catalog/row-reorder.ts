@@ -35,6 +35,29 @@ const FINE_POINTER =
   typeof window.matchMedia !== "function" ||
   window.matchMedia("(pointer: fine)").matches;
 
+/**
+ * Whether the list a row was picked up from is still the list on screen: the
+ * same rows, in the same order.
+ *
+ * A drag lasts as long as the hand wants, and a list is read again under it —
+ * another device edits the playlist, the library changes. A position alone
+ * would then name whichever row had taken the place, and the drop would move
+ * a track nobody picked up. Nor can the row be followed to where it went: a
+ * playlist may hold one track twice, a copy is told from the other only by
+ * its place among them, and that place moves when a copy is added or taken
+ * ahead of it. So a list that changed under a drag ends the drag, and the
+ * hand picks the row up again from the list as it now is.
+ */
+export function sameRows(
+  picked: readonly string[],
+  shown: readonly string[],
+): boolean {
+  return (
+    picked.length === shown.length &&
+    picked.every((id, position) => id === shown[position])
+  );
+}
+
 /** How rows are moved by dragging, where a list lets them be. */
 export type RowReorder = {
   /** Held while a move is being saved: one edit at a time. */
@@ -57,14 +80,27 @@ export type RowReorder = {
  * browser that drags at all starts on a long press, which on a track's row
  * is what opens its menu.
  */
-export function useRowReorder(reorder: RowReorder | undefined) {
-  const [drag, setDrag] = useState<{
+export function useRowReorder(
+  reorder: RowReorder | undefined,
+  /** Each row's own name, in the list's order: what a drag is held to. */
+  ids: readonly string[],
+) {
+  const [held, setDrag] = useState<{
     from: number;
+    /** The list the row was picked up from, as it then was. */
+    rows: readonly string[];
     over: number | null;
     after: boolean;
   } | null>(null);
+  // No drag at all once the list is no longer the one the row was picked up
+  // from: see `sameRows`.
+  const drag = held && sameRows(held.rows, ids) ? held : null;
+  const stale = held !== null && drag === null;
+  useEffect(() => {
+    if (stale) setDrag(null);
+  }, [stale]);
   const active = reorder !== undefined && !reorder.disabled && FINE_POINTER;
-  const live = drag !== null;
+  const live = held !== null;
 
   // A drag ends on the row it started from, which a long list may have taken
   // down by then: it draws the rows on screen, and the page scrolls under a
@@ -79,7 +115,7 @@ export function useRowReorder(reorder: RowReorder | undefined) {
       if (over?.closest("tr[draggable]")) return;
       setDrag((current) =>
         current && current.over !== null
-          ? { from: current.from, over: null, after: false }
+          ? { ...current, over: null, after: false }
           : current,
       );
     };
@@ -111,7 +147,12 @@ export function useRowReorder(reorder: RowReorder | undefined) {
         if (!active) return;
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(ROW_DRAG_TYPE, String(position));
-        setDrag({ from: position, over: null, after: false });
+        setDrag({
+          from: position,
+          rows: ids,
+          over: null,
+          after: false,
+        });
       },
       onDragOver: (event: DragEvent<HTMLElement>) => {
         // Only a row of this list, picked up here: the type says a row is
@@ -122,7 +163,7 @@ export function useRowReorder(reorder: RowReorder | undefined) {
         const box = event.currentTarget.getBoundingClientRect();
         const after = event.clientY > box.top + box.height / 2;
         if (drag.over !== position || drag.after !== after) {
-          setDrag({ from: drag.from, over: position, after });
+          setDrag({ ...drag, over: position, after });
         }
       },
       onDrop: (event: DragEvent<HTMLElement>) => {

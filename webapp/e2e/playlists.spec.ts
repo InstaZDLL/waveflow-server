@@ -366,7 +366,16 @@ test("moves a playlist entry by dragging its row", async ({
   await page.goto("/playlists/playlist-1");
   const row = (title: string) =>
     page.locator(".songs tbody tr", { hasText: title });
-  const titles = page.locator(".songs tbody tr .song-title > span");
+  const titles = page.locator(".songs tbody tr .song-title > span:not(.cover)");
+
+  // The page rises into place as it opens, and a row picked up while it is
+  // still moving is dropped a few pixels from where the pointer was sent.
+  await expect(titles).toHaveCount(3);
+  await page.evaluate(() =>
+    Promise.all(
+      document.getAnimations().map((animation) => animation.finished),
+    ),
+  );
 
   // Onto the upper half of the first row: before it.
   await row("Aurora")

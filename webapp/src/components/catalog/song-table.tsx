@@ -168,7 +168,6 @@ export function SongTable({
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const { libraries } = useLibraryScope();
   const { rowProps, menu } = useTrackMenu();
-  const dragging = useRowReorder(reorder);
   // A row is some forty elements — five rating radios, links, a cover, the
   // row's own controls — so a long list draws the rows on screen and leaves
   // room for the rest: nine hundred tracks drawn whole were 36,000 elements,
@@ -221,6 +220,7 @@ export function SongTable({
     seen.set(song.id, copy + 1);
     return `${song.id}#${copy}`;
   });
+  const dragging = useRowReorder(reorder, rowIds);
 
   return (
     <div className="songs-scroll">

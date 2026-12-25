@@ -56,8 +56,35 @@ describe("artworkUrl", () => {
     expect(await artworkUrl(cover)).toBe("blob:1");
     // Its first albums changed: another version, so another image.
     const changed = playlistCoverArtworkId({ ...listed, cover_version: "bbb" });
-    expect(await artworkUrl(changed)).toBe("blob:2");
+    // Another playlist's cover, and a content hash that looks nothing like
+    // one: neither is the cover being replaced.
+    const other = playlistCoverArtworkId({
+      id: "playlist-10",
+      cover_version: "aaa",
+    });
+    expect(await artworkUrl(other)).toBe("blob:2");
+    expect(await artworkUrl("abc123")).toBe("blob:3");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    expect(await artworkUrl(changed)).toBe("blob:4");
+    // The version before is kept beside it: a listing held from before the
+    // edit still names it, and is drawn from memory, with no second request.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    expect(await artworkUrl(cover)).toBe("blob:1");
+    expect(await artworkUrl(changed)).toBe("blob:4");
+    // A third version lets go of the oldest, bytes and all, and only of it.
+    const again = playlistCoverArtworkId({ ...listed, cover_version: "ccc" });
+    expect(await artworkUrl(again)).toBe("blob:5");
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1");
+    expect(cachedArtworkUrl(cover)).toBeNull();
+    expect(cachedArtworkUrl(changed)).toBe("blob:4");
+    expect(cachedArtworkUrl(again)).toBe("blob:5");
+    expect(cachedArtworkUrl(other)).toBe("blob:2");
+    expect(cachedArtworkUrl("abc123")).toBe("blob:3");
     expect(asked).toEqual([
+      "/api/v2/playlists/playlist-1/cover",
+      "/api/v2/playlists/playlist-10/cover",
+      "/api/v2/artwork/abc123",
       "/api/v2/playlists/playlist-1/cover",
       "/api/v2/playlists/playlist-1/cover",
     ]);

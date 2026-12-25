@@ -146,6 +146,9 @@ export function SmartPlaylistsSection({
         .filter(Boolean)
         .join(" · ")}
       onPlay={() => void play(playlist)}
+      // Held while a deletion is under way, as its buttons were: an entry
+      // that opened and then did nothing would read as one that is broken.
+      menuDisabled={busy}
       menu={
         mine
           ? [
@@ -153,7 +156,6 @@ export function SmartPlaylistsSection({
                 key: "edit",
                 label: t("smart.edit"),
                 run: () => {
-                  if (busy) return;
                   setMessage(null);
                   setEditing({
                     id: playlist.id,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { landing } from "./row-reorder";
+import { landing, sameRows } from "./row-reorder";
 
 /** Moves `from` to `to` as the server does: taken out, then put back. */
 function moved(list: string[], from: number, to: number): string[] {
@@ -9,6 +9,32 @@ function moved(list: string[], from: number, to: number): string[] {
   next.splice(to, 0, entry);
   return next;
 }
+
+describe("sameRows", () => {
+  it("holds a drag while the list is read again unchanged", () => {
+    // Another array each render, and the same rows in it.
+    expect(sameRows(["a#0", "b#0", "c#0"], ["a#0", "b#0", "c#0"])).toBe(true);
+    expect(sameRows([], [])).toBe(true);
+  });
+
+  it("ends it when a row is added, taken or moved", () => {
+    const picked = ["a#0", "b#0", "c#0"];
+    expect(sameRows(picked, ["x#0", "a#0", "b#0", "c#0"])).toBe(false);
+    expect(sameRows(picked, ["a#0", "c#0"])).toBe(false);
+    expect(sameRows(picked, ["b#0", "a#0", "c#0"])).toBe(false);
+    expect(sameRows(picked, ["a#0", "b#0", "d#0"])).toBe(false);
+  });
+
+  it("ends it when a copy of the dragged track is added ahead of it", () => {
+    // The last row, the second copy of t, is picked up. Another device puts
+    // a third copy at the head: the names of the copies shift, and "t#1" is
+    // now the row that was first. Following the name would move that one.
+    const picked = ["t#0", "u#0", "t#1"];
+    const shown = ["t#0", "t#1", "u#0", "t#2"];
+    expect(shown.indexOf("t#1")).toBe(1);
+    expect(sameRows(picked, shown)).toBe(false);
+  });
+});
 
 describe("landing", () => {
   const list = ["a", "b", "c", "d"];

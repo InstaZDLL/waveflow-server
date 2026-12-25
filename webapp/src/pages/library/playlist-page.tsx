@@ -9,6 +9,7 @@ import {
   playlistCoverArtworkId,
   removePlaylistEntry,
   type Song,
+  sessionGeneration,
 } from "../../api";
 import { playlistQuery } from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
@@ -18,6 +19,7 @@ import { Loading } from "../../components/layout/page-shell";
 import { ActionMenu } from "../../components/menus/action-menu";
 import { usePlaylistMenu } from "../../components/playlists/playlist-menu";
 import { setLength } from "../../lib/mixes";
+import { keepEdited } from "../../lib/playlist-edit";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
 
@@ -98,10 +100,17 @@ export function PlaylistPage({ playlistId }: { playlistId: string }) {
     setMutationError(null);
     setNotice(null);
     let done = true;
+    // Whose edit this is: the answer is nobody else's to be shown.
+    const session = sessionGeneration;
     try {
       // The edit answers the playlist as it now is: shown at once, so a
       // dropped row does not spring back while the list is read again.
-      client.setQueryData(playlistQuery(playlistId).queryKey, await edit());
+      keepEdited(
+        client,
+        playlistQuery(playlistId).queryKey,
+        await edit(),
+        session === sessionGeneration,
+      );
     } catch {
       done = false;
       setMutationError(t(failure));

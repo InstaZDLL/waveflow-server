@@ -28,6 +28,7 @@ export function PlaylistTile({
   onPlay,
   playDisabled = false,
   menu,
+  menuDisabled = false,
   className,
 }: {
   name: string;
@@ -44,6 +45,8 @@ export function PlaylistTile({
   onPlay: () => void;
   playDisabled?: boolean;
   menu: ActionMenuItem[];
+  /** Held while one of the menu's actions is under way. */
+  menuDisabled?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -98,6 +101,7 @@ export function PlaylistTile({
           <ActionMenu
             label={t("playlists.actions", { name })}
             items={menu}
+            disabled={menuDisabled}
             // One of the cover's buttons, and drawn as the Play beside it.
             className="card-action"
           />

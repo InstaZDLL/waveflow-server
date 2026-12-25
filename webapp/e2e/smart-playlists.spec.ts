@@ -66,6 +66,8 @@ test("writes a smart playlist's rules, previews them and keeps them", async ({
     .locator(".smart-playlist")
     .filter({ hasText: "With a y" });
   await expect(card).toContainText("2 tracks");
+  // The tile and its "Smart" marker read against their grounds.
+  await expectNoWcagViolations(page);
 
   // Edited: the stored rules come back into the form, and a save replaces
   // them whole.
@@ -210,6 +212,45 @@ test("starts a fresh editor for each playlist, and drops a preview that no longe
   await expect(editor.getByRole("status")).toContainText("1 track matches");
   await editor.getByLabel("Value of condition 1").fill("Army");
   await expect(editor.getByRole("status")).toHaveCount(0);
+});
+
+/**
+ * One deletion at a time: while it is under way, the menus of the other
+ * smart playlists are held, as their buttons were. An entry that opened and
+ * then did nothing would read as one that is broken.
+ */
+test("holds the smart playlists' menus while one is being deleted", async ({
+  page,
+}) => {
+  state.smart = [
+    ownSmart("smart-a", "Playlist A", "y", 2),
+    ownSmart("smart-b", "Playlist B", "Iso", 1),
+  ];
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let deletions = 0;
+  await page.route("**/api/v2/smart-playlists/smart-a", async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    deletions += 1;
+    await held;
+    return route.fallback();
+  });
+  await page.goto("/playlists");
+  const menuOf = (name: string) =>
+    page
+      .locator(".smart-playlist")
+      .filter({ hasText: name })
+      .getByRole("button", { name: `Actions for ${name}` });
+  await menuOf("Playlist A").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(() => deletions).toBe(1);
+  await expect(menuOf("Playlist B")).toBeDisabled();
+  answer();
+  await expect(menuOf("Playlist A")).toHaveCount(0);
+  await expect(menuOf("Playlist B")).toBeEnabled();
+  expect(deletions).toBe(1);
 });
 
 test("chooses a library for a condition, by name, and sends its id", async ({

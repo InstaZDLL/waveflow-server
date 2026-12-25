@@ -34,8 +34,13 @@
   overflow: hidden;
 }
 
-/* The marker rides the cover as it lifts. */
+/* The marker rides the cover as it lifts. It is a span too, and keeps its
+   own ink: `.grid span`'s muted colour, on the marker's light ground, was
+   text nobody could read. Two classes deep, to outweigh that rule in the
+   later sheets. */
 .playlist-grid .mix-badge {
+  margin-top: 0;
+  color: var(--bg);
   transition: translate 240ms ease;
 }
 

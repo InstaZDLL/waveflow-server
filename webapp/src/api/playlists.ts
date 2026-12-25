@@ -43,6 +43,13 @@ export function playlistCoverArtworkId(playlist: {
     : null;
 }
 
+/**
+ * What every cover of one playlist is named with, whatever its version: how
+ * the covers a newer one replaces are found.
+ */
+export const playlistCoverArtworkPrefix = (playlistId: string) =>
+  `${PLAYLIST_COVER}${playlistId}:`;
+
 /** The playlist whose cover an artwork id names, or `null` for any other id. */
 export function playlistOfCoverArtworkId(id: string): string | null {
   if (!id.startsWith(PLAYLIST_COVER)) return null;
