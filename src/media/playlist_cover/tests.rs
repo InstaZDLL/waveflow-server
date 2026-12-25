@@ -1,4 +1,8 @@
 use super::*;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use uuid::Uuid;
 
 fn solid(width: u32, height: u32, colour: [u8; 3]) -> RgbImage {
     ImageBuffer::from_pixel(width, height, Rgb(colour))
@@ -233,7 +237,147 @@ fn a_source_past_the_limits_is_left_out() {
     // One pixel wider than a side may be: small as a file, refused as a cover.
     let vast = directory.path().join("vast.png");
     solid(MAX_SOURCE_SIDE + 1, 1, GREEN).save(&vast).unwrap();
-    let (_, used) = compose_jpeg(&[vast.clone(), red]).unwrap();
+    let (_, used) = compose_jpeg(&[vast.clone(), red.clone()]).unwrap();
     assert_eq!(used, 1);
     assert!(compose_jpeg(&[vast]).is_none());
+
+    // And the other limit, on its own: a cover well inside the sides that
+    // would take more to decode than a cover may. Shown on a small file under
+    // a small ceiling, so the test does not allocate what it proves refused:
+    // 64×64 in three bytes a pixel is 12,288 bytes.
+    assert!(tile_within(&red, MAX_SOURCE_SIDE, 12_288).is_some());
+    assert!(tile_within(&red, MAX_SOURCE_SIDE, 12_287).is_none());
+    assert!(tile_within(&red, 63, MAX_SOURCE_ALLOC).is_none());
+    // The ceiling a cover is held to is the one below the sides: the largest
+    // square the sides allow would take more than it to decode.
+    assert!(u64::from(MAX_SOURCE_SIDE).pow(2) * 3 > MAX_SOURCE_ALLOC);
+}
+
+/// A media service over a directory of its own, and that directory.
+async fn media() -> (tempfile::TempDir, MediaService) {
+    let directory = tempfile::tempdir().unwrap();
+    let config = crate::Config::for_data_dir(directory.path().join("data"));
+    let media = MediaService::initialize(&config).await.unwrap();
+    (directory, media)
+}
+
+/// A cover of `colour` as a file, large enough that composing it takes a
+/// moment a test can act in.
+fn source(directory: &Path, name: &str, colour: [u8; 3]) -> PathBuf {
+    let path = directory.join(name);
+    solid(1_600, 1_600, colour).save(&path).unwrap();
+    path
+}
+
+/// An account composes one cover at a time, and waits its turn for the next:
+/// the two slots are never one account's, so another account's cover is
+/// composed while the first account's requests queue behind each other.
+#[tokio::test]
+async fn an_account_composes_one_cover_at_a_time() {
+    let (directory, media) = media().await;
+    let red = source(directory.path(), "red.png", RED);
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    // The first account's turn is taken, as by a cover it is composing.
+    let turn = media
+        .inner
+        .cover_turns
+        .entry(first)
+        .or_insert_with(|| Arc::new(Semaphore::new(1)))
+        .clone();
+    let held = turn.clone().acquire_owned().await.unwrap();
+
+    let mut waiting = tokio::spawn({
+        let (media, red) = (media.clone(), red.clone());
+        async move { media.playlist_cover(first, "first", vec![red], 1).await }
+    });
+    // A second request of the same account, queued behind the first: were a
+    // slot taken before the turn, the two would hold both slots while they
+    // waited, and the other account's cover would wait with them.
+    let queued = tokio::spawn({
+        let (media, red) = (media.clone(), red.clone());
+        async move { media.playlist_cover(first, "queued", vec![red], 1).await }
+    });
+    // Both parked before the other account asks.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // The other account is not behind them.
+    let other = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        media.playlist_cover(second, "second", vec![red], 1),
+    )
+    .await
+    .expect("another account's cover waited on the first account's turn");
+    assert!(other.unwrap().whole);
+    // Given as long again as that cover took and more, the first account's
+    // is still not composed: it is waiting, not merely slower.
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(3), &mut waiting)
+            .await
+            .is_err(),
+        "an account composed a second cover while its turn was taken"
+    );
+    assert!(!media.playlist_cover_path("first").exists());
+
+    // Its turn given back, the first account's cover is composed.
+    drop(held);
+    assert!(waiting.await.unwrap().unwrap().whole);
+    assert!(media.playlist_cover_path("first").exists());
+    assert!(queued.await.unwrap().unwrap().whole);
+}
+
+/// A client that hangs up drops its request, and the cover it asked for is
+/// composed and kept all the same, with no staging file left behind: the
+/// pruning pass skips staging files, so one abandoned would stay for good.
+#[tokio::test]
+async fn a_cover_is_kept_though_its_request_is_dropped() {
+    let (directory, media) = media().await;
+    let sources = vec![
+        source(directory.path(), "a.png", RED),
+        source(directory.path(), "b.png", GREEN),
+        source(directory.path(), "c.png", BLUE),
+        source(directory.path(), "d.png", YELLOW),
+    ];
+    let account = Uuid::new_v4();
+    // Dropped once the work has begun, which is told by the account's turn
+    // staying taken after the request is gone: the work holds it. A request
+    // dropped before that composed nothing, and is asked again.
+    let mut begun = false;
+    for attempt in 0..50 {
+        let request = tokio::spawn({
+            let (media, sources) = (media.clone(), sources.clone());
+            async move { media.playlist_cover(account, "dropped", sources, 4).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(5 * (attempt + 1))).await;
+        request.abort();
+        let _ = request.await;
+        let turn = media
+            .inner
+            .cover_turns
+            .get(&account)
+            .map(|turn| turn.clone());
+        if turn.is_some_and(|turn| turn.available_permits() == 0) {
+            begun = true;
+            break;
+        }
+        if media.playlist_cover_path("dropped").exists() {
+            // Composed before it could be dropped: nothing left to show.
+            break;
+        }
+    }
+    assert!(begun, "no request was dropped while its cover was composed");
+    let kept = media.playlist_cover_path("dropped");
+    for _ in 0..600 {
+        if kept.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(kept.exists(), "the cover of a dropped request was not kept");
+    let cover = image::open(&kept).unwrap().to_rgb8();
+    assert_eq!(cover.dimensions(), (CANVAS_PX, CANVAS_PX));
+    let left = std::fs::read_dir(kept.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".part-"))
+        .collect::<Vec<_>>();
+    assert!(left.is_empty(), "staging files left behind: {left:?}");
 }

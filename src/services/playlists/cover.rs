@@ -76,22 +76,29 @@ pub(super) async fn cover_versions_on(
     reader_id: Uuid,
     ids_json: &str,
 ) -> Result<HashMap<Uuid, String>, ServiceError> {
+    // Ranked and cut in SQL: a playlist of a thousand albums has a thousand
+    // distinct covers, of which the first four are read here.
     let rows = sqlx::query(concat!(
-        "SELECT pt.playlist_id, ",
+        "SELECT playlist_id, cover_hash FROM ( \
+           SELECT playlist_id, cover_hash, first_position, \
+                  ROW_NUMBER() OVER (PARTITION BY playlist_id ORDER BY first_position) AS place \
+           FROM ( \
+             SELECT pt.playlist_id AS playlist_id, ",
         entry_artwork!(),
         " AS cover_hash, MIN(pt.position) AS first_position \
-         FROM playlist_track pt \
-         JOIN track t ON t.id=pt.track_id AND t.is_available=1 \
-         JOIN library_member m ON m.library_id=t.library_id AND m.user_id=? \
-         WHERE pt.playlist_id IN (SELECT value FROM json_each(?)) \
-           AND ",
+             FROM playlist_track pt \
+             JOIN track t ON t.id=pt.track_id AND t.is_available=1 \
+             JOIN library_member m ON m.library_id=t.library_id AND m.user_id=? \
+             WHERE pt.playlist_id IN (SELECT value FROM json_each(?)) \
+               AND ",
         entry_artwork!(),
         " IS NOT NULL \
-         GROUP BY pt.playlist_id, cover_hash \
-         ORDER BY pt.playlist_id, first_position"
+             GROUP BY pt.playlist_id, cover_hash)) \
+         WHERE place <= ? ORDER BY playlist_id, first_position"
     ))
     .bind(reader_id.to_string())
     .bind(ids_json)
+    .bind(PLAYLIST_COVER_TILES as i64)
     .fetch_all(&mut *connection)
     .await?;
     let mut covers: HashMap<Uuid, Vec<String>> = HashMap::new();

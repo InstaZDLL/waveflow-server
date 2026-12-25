@@ -106,6 +106,9 @@ struct MediaInner {
     global_limit: usize,
     per_user_limit: usize,
     users: DashMap<Uuid, Arc<Semaphore>>,
+    /// Each account's turn to compose a playlist's cover: one at a time, so
+    /// no account holds every slot there is (`playlist_cover`).
+    cover_turns: DashMap<Uuid, Arc<Semaphore>>,
     cache_locks: DashMap<String, Arc<Mutex<()>>>,
     cache_access: DashMap<PathBuf, SystemTime>,
     /// Cache keys a fill behind a seek is already working on, so a burst of
@@ -222,6 +225,7 @@ impl MediaService {
                 global_limit: config.transcode_global_limit,
                 per_user_limit: config.transcode_per_user_limit,
                 users: DashMap::new(),
+                cover_turns: DashMap::new(),
                 cache_locks: DashMap::new(),
                 cache_access: DashMap::new(),
                 pending_fills: DashSet::new(),

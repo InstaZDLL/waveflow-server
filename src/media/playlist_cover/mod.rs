@@ -25,6 +25,7 @@
 //!   where the desktop decodes its own user's four at once.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use axum::{
@@ -75,7 +76,9 @@ const COVER_CACHE: &str = "private, no-cache";
 
 /// How many covers are composed at once. Composing one decodes up to four
 /// images of any size and is all CPU: a page of fifty playlists asked for at
-/// once would otherwise take every core from the streams being served.
+/// once would otherwise take every core from the streams being served. An
+/// account composes one at a time (`MediaInner::cover_turns`), so the two
+/// slots are never one account's.
 static COMPOSING: Semaphore = Semaphore::const_new(2);
 
 /// Lays `tiles` out on the canvas, by how many there are:
@@ -197,13 +200,19 @@ pub(super) fn darken_bottom(canvas: &mut RgbImage) {
 /// whatever picture a library's file carries, so its size is not this
 /// server's to trust.
 fn tile(path: &Path) -> Option<RgbImage> {
+    tile_within(path, MAX_SOURCE_SIDE, MAX_SOURCE_ALLOC)
+}
+
+/// [`tile`] under limits of the caller's: no more than `side` pixels a side,
+/// and no more than `alloc` bytes to decode.
+pub(super) fn tile_within(path: &Path, side: u32, alloc: u64) -> Option<RgbImage> {
     let mut reader = ImageReader::open(path)
         .and_then(ImageReader::with_guessed_format)
         .ok()?;
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_SOURCE_SIDE);
-    limits.max_image_height = Some(MAX_SOURCE_SIDE);
-    limits.max_alloc = Some(MAX_SOURCE_ALLOC);
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some(alloc);
     reader.limits(limits);
     match reader.decode() {
         Ok(image) => reduce(image.into_rgb8()),
@@ -267,6 +276,18 @@ pub(super) fn compose_jpeg(sources: &[PathBuf]) -> Option<(Vec<u8>, usize)> {
     Some((bytes, tiles.len()))
 }
 
+/// Writes a composed cover into the cache, through a staging name the pruning
+/// pass skips, so a reader never opens half a cover. A cover that cannot be
+/// kept is still served: the failure is logged and the staging file removed.
+fn keep(path: &Path, bytes: &[u8]) {
+    let staging = path.with_extension(format!("jpg.part-{}", Uuid::new_v4()));
+    let kept = std::fs::write(&staging, bytes).and_then(|()| std::fs::rename(&staging, path));
+    if let Err(error) = kept {
+        tracing::warn!(error = %error, "playlist cover could not be kept in the cache");
+        let _ = std::fs::remove_file(&staging);
+    }
+}
+
 /// A cover as the route answers it.
 pub(crate) struct ComposedCover {
     pub bytes: Vec<u8>,
@@ -286,6 +307,7 @@ impl MediaService {
     /// text from a request, so the name it makes cannot leave the cache.
     pub(crate) async fn playlist_cover(
         &self,
+        user_id: Uuid,
         version: &str,
         sources: Vec<PathBuf>,
         named: usize,
@@ -294,49 +316,52 @@ impl MediaService {
         if let Some(bytes) = self.cached_playlist_cover(&path).await {
             return Some(ComposedCover { bytes, whole: true });
         }
+        // One cover an account at a time, waited for rather than refused:
+        // a page of tiles asks for all of its covers at once, and a 429
+        // would leave most of them blank. Taken before a slot, so an account
+        // asking for many holds one of the slots and waits for it again,
+        // while another account's request takes the other.
+        let turn = self
+            .inner
+            .cover_turns
+            .entry(user_id)
+            .or_insert_with(|| Arc::new(Semaphore::new(1)))
+            .clone();
+        let turn = turn.acquire_owned().await.ok()?;
         let slot = COMPOSING.acquire().await.ok()?;
         // Asked again once the slot is held: the request that held it may
         // have been composing this very cover.
         if let Some(bytes) = self.cached_playlist_cover(&path).await {
             return Some(ComposedCover { bytes, whole: true });
         }
-        // The slot goes with the work, not with this request: a client that
-        // hangs up drops this future, and the decoding it started runs on.
-        // Held here, the slot would be free again while that work was not,
-        // and requests abandoned one after the other would compose without
-        // any bound.
-        let (bytes, used) = tokio::task::spawn_blocking(move || {
-            let _slot = slot;
-            compose_jpeg(&sources)
+        // The turn and the slot go with the work, not with this request: a
+        // client that hangs up drops this future, and the decoding it started
+        // runs on. Held here, they would be free again while that work was
+        // not, and requests abandoned one after the other would compose
+        // without any bound. The cover is kept by the same work, for the same
+        // reason: written from here, a request dropped between the staging
+        // file and its renaming would leave the staging file for good, since
+        // the pruning pass skips those.
+        let kept = path.clone();
+        let (bytes, whole) = tokio::task::spawn_blocking(move || {
+            let _held = (turn, slot);
+            let (bytes, used) = compose_jpeg(&sources)?;
+            // Short of a source, it is not the cover the version names: kept,
+            // it would be served as that for as long as the cache held it,
+            // and confirmed to whoever held a copy.
+            let whole = used >= named;
+            if whole {
+                keep(&kept, &bytes);
+            }
+            Some((bytes, whole))
         })
         .await
         .ok()??;
-        if used < named {
-            // Kept, it would be served as the cover of all `named` for as long
-            // as the cache held it, and confirmed to whoever held a copy.
-            return Some(ComposedCover {
-                bytes,
-                whole: false,
-            });
+        if whole {
+            self.inner.cache_access.insert(path, SystemTime::now());
+            super::transcode::prune_cache(&self.inner).await;
         }
-        // Through a staging name the pruning pass skips, so a reader never
-        // opens half a cover. A cover that cannot be kept is still served.
-        let staging = path.with_extension(format!("jpg.part-{}", Uuid::new_v4()));
-        let kept = match tokio::fs::write(&staging, &bytes).await {
-            Ok(()) => tokio::fs::rename(&staging, &path).await,
-            Err(error) => Err(error),
-        };
-        match kept {
-            Ok(()) => {
-                self.inner.cache_access.insert(path, SystemTime::now());
-                super::transcode::prune_cache(&self.inner).await;
-            }
-            Err(error) => {
-                tracing::warn!(error = %error, "playlist cover could not be kept in the cache");
-                let _ = tokio::fs::remove_file(&staging).await;
-            }
-        }
-        Some(ComposedCover { bytes, whole: true })
+        Some(ComposedCover { bytes, whole })
     }
 
     fn playlist_cover_path(&self, version: &str) -> PathBuf {
@@ -422,7 +447,7 @@ pub async fn playlist_cover(
         .collect();
     let cover = state
         .media
-        .playlist_cover(&version, files, named)
+        .playlist_cover(user.id, &version, files, named)
         .await
         .ok_or(MediaError::NotFound)?;
     let mut response = (

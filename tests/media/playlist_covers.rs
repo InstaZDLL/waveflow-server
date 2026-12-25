@@ -435,6 +435,64 @@ async fn a_cover_is_kept_only_when_every_source_is_in_it() {
     );
 }
 
+/// A playlist of more than four covers: the listing reads the first four in
+/// SQL of its own, ranked and cut there, and names the cover the opened
+/// playlist and the route name — whichever four, in whichever order, the
+/// entries show first.
+#[tokio::test]
+async fn a_listing_names_the_first_four_of_many_covers() {
+    let (_temp, config, state) = test_app().await;
+    let (owner, token) = admin_with_api_token(&state, "cover-many").await;
+    let (_library, tracks) = seed_titles(
+        &state,
+        &config,
+        owner,
+        "cover-many",
+        5_700,
+        &["One", "Two", "Three", "Four", "Five", "Six"],
+    )
+    .await;
+    let colours = [RED, GREEN, BLUE, YELLOW, PURPLE, [20, 200, 200]];
+    let mut covers = Vec::new();
+    for (track, colour) in tracks.iter().zip(colours) {
+        let cover = store_cover(&state, &config, colour).await;
+        set_cover(&state, *track, &cover).await;
+        covers.push(cover);
+    }
+    let router = waveflow_server::app(&config, state.clone());
+    // Twice over, in two orders, so the four are not the four lowest hashes
+    // nor the four first tracks of the library by chance.
+    for order in [[5, 2, 0, 4, 1, 3], [3, 3, 1, 5, 0, 2]] {
+        let created = json_body(
+            send_json(
+                &router,
+                "POST",
+                "/api/v2/playlists",
+                &token,
+                Some(serde_json::json!({
+                    "name": "Many",
+                    "track_ids": order.map(|index| tracks[index])
+                })),
+            )
+            .await,
+        )
+        .await;
+        let id = created["id"].as_str().unwrap().to_owned();
+        let mut first_four: Vec<&str> = Vec::new();
+        for index in order {
+            if first_four.len() < 4 && !first_four.contains(&covers[index].as_str()) {
+                first_four.push(&covers[index]);
+            }
+        }
+        let expected =
+            waveflow_server::services::playlist_cover_version(first_four.iter().copied()).unwrap();
+        assert_eq!(versions(&router, &id, &token).await, expected.as_str());
+        let (cover, version) = cover_of(&router, &id, &token).await;
+        assert_eq!(version, expected);
+        assert_colour(&cover, 160, 100, colours[order[0]]);
+    }
+}
+
 /// The version names the first four distinct covers, in their order, and
 /// nothing past them: it is what two readers shown the same covers share, and
 /// what tells a client its copy is no longer the cover.
