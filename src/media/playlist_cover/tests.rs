@@ -338,8 +338,12 @@ async fn dropped_while_composing(
     media: &MediaService,
     account: Uuid,
     sources: &[PathBuf],
+    // Run before each attempt: what the test watches is put back as it was,
+    // so nothing an earlier attempt's work did is taken for the caught one's.
+    before: impl Fn(),
 ) -> String {
     for attempt in 0..200u64 {
+        before();
         let version = format!("dropped-{attempt}");
         let request = tokio::spawn({
             let (media, sources, version) = (media.clone(), sources.to_vec(), version.clone());
@@ -382,14 +386,13 @@ fn four_sources(directory: &Path) -> Vec<PathBuf> {
 
 /// A megabyte in the cache under `name`, written `age` seconds ago.
 fn cached(cache: &Path, name: &str, age: u64) -> PathBuf {
+    use std::io::Write;
     let path = cache.join(name);
-    std::fs::write(&path, vec![0u8; 1024 * 1024]).unwrap();
-    let written = SystemTime::now() - std::time::Duration::from_secs(age);
-    std::fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(written)
+    // Written and dated through the one handle: reopened by its name to be
+    // dated, it could have been pruned in between by a pass still running.
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.write_all(&vec![0u8; 1024 * 1024]).unwrap();
+    file.set_modified(SystemTime::now() - std::time::Duration::from_secs(age))
         .unwrap();
     path
 }
@@ -435,7 +438,7 @@ async fn a_cover_does_not_prune_an_encode_just_published() {
 async fn a_cover_is_kept_though_its_request_is_dropped() {
     let (directory, media) = media().await;
     let sources = four_sources(directory.path());
-    let version = dropped_while_composing(&media, Uuid::new_v4(), &sources).await;
+    let version = dropped_while_composing(&media, Uuid::new_v4(), &sources, || {}).await;
     let kept = media.playlist_cover_path(&version);
     assert!(
         eventually(|| kept.exists()).await,
@@ -462,10 +465,17 @@ async fn a_dropped_request_still_prunes_the_cache() {
     // Room for a cover, and not for what the cache already holds beside it.
     config.transcode_cache_max_bytes = 512 * 1024;
     let media = MediaService::initialize(&config).await.unwrap();
-    let old = cached(&config.transcode_cache_dir, "an-old-encode.mp3", 3_600);
+    let old = config.transcode_cache_dir.join("an-old-encode.mp3");
 
     let sources = four_sources(directory.path());
-    let version = dropped_while_composing(&media, Uuid::new_v4(), &sources).await;
+    // The old file is put back before each attempt. An attempt that ran to
+    // its end pruned it, from its work or from its request alike, and had
+    // done so by the time it answered: put back, it is there again for the
+    // attempt that is caught, whose request is gone, to remove.
+    let version = dropped_while_composing(&media, Uuid::new_v4(), &sources, || {
+        cached(&config.transcode_cache_dir, "an-old-encode.mp3", 3_600);
+    })
+    .await;
     let kept = media.playlist_cover_path(&version);
     assert!(
         eventually(|| !old.exists()).await,

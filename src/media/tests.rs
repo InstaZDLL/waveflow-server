@@ -13,7 +13,7 @@ use tokio::sync::{Mutex, Semaphore};
 use super::{
     attachment, secure_track_path,
     stream::{asks_for_a_bounded_start, parse_range, starts_at_the_first_byte},
-    transcode::{cache_key, prune_cache, seek_cache_key},
+    transcode::{cache_key, no_longer_there, prune_cache, seek_cache_key},
     MediaError, MediaInner, MediaService, OutputFormat,
 };
 use uuid::Uuid;
@@ -210,6 +210,18 @@ async fn a_link_is_followed_into_an_allowed_folder_only() {
             .is_err(),
         "a library that does not follow links reads no link, allowlist or not"
     );
+}
+
+/// A file another pass removed first is gone all the same, and its bytes no
+/// longer count; one whose removal was refused is still there.
+#[test]
+fn a_file_another_pass_removed_counts_as_removed() {
+    use std::io::{Error, ErrorKind};
+    assert!(no_longer_there(&Ok(())));
+    assert!(no_longer_there(&Err(Error::from(ErrorKind::NotFound))));
+    assert!(!no_longer_there(&Err(Error::from(
+        ErrorKind::PermissionDenied
+    ))));
 }
 
 #[tokio::test]

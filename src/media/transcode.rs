@@ -581,6 +581,22 @@ pub(super) fn mime_for_format(format: OutputFormat) -> &'static str {
     }
 }
 
+/// Whether a removal left the file gone: removed by this pass, or already
+/// removed by another.
+///
+/// Passes overlap — two encodes finishing together, a cover composed beside
+/// them — and each lists the directory for itself. A file one pass removed
+/// after the other listed it is still in the other's total: counted as kept
+/// because its removal failed, it made that pass go on and remove files the
+/// ceiling did not ask for. A removal refused for any other reason leaves
+/// the file, and its bytes, where they were.
+pub(super) fn no_longer_there(removal: &std::io::Result<()>) -> bool {
+    match removal {
+        Ok(()) => true,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 pub(super) async fn prune_cache(inner: &MediaInner) {
     prune_cache_sparing(inner, Duration::ZERO).await;
 }
@@ -651,7 +667,7 @@ pub(super) async fn prune_cache_sparing(inner: &MediaInner, fresh: Duration) {
         if total <= inner.cache_max_bytes {
             break;
         }
-        if tokio::fs::remove_file(&path).await.is_ok() {
+        if no_longer_there(&tokio::fs::remove_file(&path).await) {
             total = total.saturating_sub(size);
             inner.cache_access.remove(&path);
             removed.insert(path, size);
