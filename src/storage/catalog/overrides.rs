@@ -5,8 +5,8 @@ use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
 use super::{
-    apply::{upsert_artist, upsert_genre},
     fills::unmark_track_genres,
+    named_rows::{upsert_artist, upsert_genre},
 };
 
 /// The display string a correction implies, or the file's when there is none.

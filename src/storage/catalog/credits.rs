@@ -4,7 +4,7 @@
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
-use super::{apply::upsert_artist, parse_uuid, track_override_lists};
+use super::{named_rows::upsert_artist, parse_uuid, track_override_lists};
 
 /// The credits of one role, in tag order.
 ///

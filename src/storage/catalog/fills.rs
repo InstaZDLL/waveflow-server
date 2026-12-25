@@ -254,7 +254,7 @@ pub(super) async fn genre_as_written(
     .bind(Uuid::new_v4().to_string())
     .bind(library_id.to_string())
     .bind(name.trim())
-    .bind(waveflow_core::scanner::canonical_name(name))
+    .bind(crate::library::canonical_key::canonical_key(name))
     .bind(now)
     .fetch_one(&mut **tx)
     .await

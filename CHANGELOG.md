@@ -431,6 +431,15 @@ guide the routes.
 
 ### Fixed
 
+- **A name with no letter or digit in it no longer ends the scan** (#583). An
+  album called `░█░█░░█░█░█░`, an artist called `!?!` or a genre of symbols
+  folded to an empty matching key, which the catalogue refuses, and that
+  refusal failed the scan of the whole library at that file, every time. Such
+  a name is now keyed on itself, so two of them stay two, and a filter by that
+  genre finds it. No stored key changes. Beyond that name, a file whose row a
+  constraint of the catalogue refuses is now reported among the scan's errors
+  and the scan goes on to the next file; a track that was already there stays
+  as it was last written.
 - **A relative path that opens with `file:` names one file** (#552). SQLite
   reads a file name that opens with those five bytes as a URI, so a relative
   data directory or bundle path of that shape was one file to SQLite and

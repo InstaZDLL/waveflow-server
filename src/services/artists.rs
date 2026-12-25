@@ -177,7 +177,7 @@ impl DomainServices {
         if limit <= 0 || limit > MAX_BROWSE_LIMIT {
             return Err(ServiceError::Invalid);
         }
-        let canonical = waveflow_core::scanner::canonical_name(name);
+        let canonical = crate::library::canonical_key::canonical_key(name);
         let mut connection = self.db.pool().acquire().await?;
         let ids = sqlx::query_scalar::<_, String>(
             "SELECT ar.id FROM artist ar \

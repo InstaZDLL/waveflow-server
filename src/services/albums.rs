@@ -25,7 +25,7 @@ impl DomainServices {
         // same genre — the facade previously compared display strings with
         // `eq_ignore_ascii_case`, which they are not.
         let genre = match query.order {
-            AlbumOrder::ByGenre => Some(waveflow_core::scanner::canonical_name(
+            AlbumOrder::ByGenre => Some(crate::library::canonical_key::canonical_key(
                 query.genre.as_deref().ok_or(ServiceError::Invalid)?,
             )),
             _ => None,

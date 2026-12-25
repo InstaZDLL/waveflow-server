@@ -66,7 +66,7 @@ fn cut(value: &str) -> Vec<String> {
 }
 
 fn canonical(name: &str) -> String {
-    waveflow_core::scanner::canonical_name(name)
+    crate::library::canonical_key::canonical_key(name)
 }
 
 /// What a split of `name` would credit: the cut, deduplicated on the canonical

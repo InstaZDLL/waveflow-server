@@ -13,6 +13,7 @@ mod derivations;
 mod fills;
 mod identity;
 mod libraries;
+mod named_rows;
 mod overrides;
 mod scan_jobs;
 mod tracks;

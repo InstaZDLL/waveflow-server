@@ -15,8 +15,8 @@ use super::{
         scanned_track_fallback, unmark_album_fill,
     },
     identity::{album_artist_display, track_credits, TrackIdentity},
-    parse_uuid, record_library_event, track_override_lists, track_pid, write_track_credits,
-    LibraryChange,
+    named_rows::{upsert_artist, upsert_genre},
+    record_library_event, track_override_lists, track_pid, write_track_credits, LibraryChange,
 };
 
 #[derive(Debug, Clone)]
@@ -122,6 +122,25 @@ pub enum ApplyOutcome {
     /// Not written: the path is reserved by a worker's publication (RFC-033
     /// decision 6), which creates the track itself.
     Reserved,
+    /// Not written: the catalogue's own constraints refused the row this file
+    /// makes. The file is reported and the batch goes on (issue #583), where
+    /// the error used to end the scan of the whole library.
+    Refused,
+}
+
+/// Whether `error` is a constraint saying no to one row, which is about that
+/// row, and not the database failing, which is about every row after it too.
+fn refuses_the_row(error: &sqlx::Error) -> bool {
+    use sqlx::error::ErrorKind;
+    error.as_database_error().is_some_and(|error| {
+        matches!(
+            error.kind(),
+            ErrorKind::CheckViolation
+                | ErrorKind::NotNullViolation
+                | ErrorKind::UniqueViolation
+                | ErrorKind::ForeignKeyViolation
+        )
+    })
 }
 
 /// The final paths of `library_id` that a publishing job has reserved and no
@@ -215,18 +234,46 @@ impl Database {
                     moved: false,
                     ..apply.clone()
                 });
-            outcomes.push(
-                Self::apply_catalog_track_in_transaction(
-                    &mut tx,
-                    self.pid(),
-                    library_id,
-                    Some(scan_id),
-                    since.as_ref().unwrap_or(apply),
-                    &decisions,
-                    now,
-                )
-                .await?,
-            );
+            let apply = since.as_ref().unwrap_or(apply);
+            // Each file in a savepoint of its own: what one of them cannot
+            // write is undone alone, and the files around it are kept.
+            let mut point = sqlx::Acquire::begin(&mut *tx).await?;
+            let applied = Self::apply_catalog_track_in_transaction(
+                &mut point,
+                self.pid(),
+                library_id,
+                Some(scan_id),
+                apply,
+                &decisions,
+                now,
+            )
+            .await;
+            match applied {
+                Ok(outcome) => {
+                    point.commit().await?;
+                    outcomes.push(outcome);
+                }
+                Err(error) if refuses_the_row(&error) => {
+                    point.rollback().await?;
+                    tracing::warn!(
+                        library_id = %library_id,
+                        path = %apply.input.relative_path,
+                        %error,
+                        "the catalogue refused a scanned file"
+                    );
+                    // The file is there, whatever its tags: the track it
+                    // already was stays available, as it was last written.
+                    if let Some(id) = apply.existing_id {
+                        sqlx::query("UPDATE track SET last_seen_scan_id = ? WHERE id = ?")
+                            .bind(scan_id.to_string())
+                            .bind(id.to_string())
+                            .execute(&mut *tx)
+                            .await?;
+                    }
+                    outcomes.push(ApplyOutcome::Refused);
+                }
+                Err(error) => return Err(error),
+            }
         }
         tx.commit().await?;
         Ok(outcomes)
@@ -626,54 +673,6 @@ async fn upsert_artwork(
     Ok(Some(artwork.hash.clone()))
 }
 
-/// Upserts one artist row, whose id is the identity of its name.
-///
-/// The name reaches the row twice: as written, which is what a client renders,
-/// and folded through `canonical_name`, which is what search matches on. The
-/// id is neither — it is the identity hash, so two spellings that differ by a
-/// real character are two artists, as they are in the reference.
-pub(super) async fn upsert_artist(
-    tx: &mut Transaction<'_, Sqlite>,
-    pid: &crate::library::pid::PidSpecs,
-    library: Uuid,
-    name: &str,
-    now: i64,
-) -> Result<Uuid, sqlx::Error> {
-    let name = name.trim();
-    let id = pid.artist_id(library, name);
-    let canonical = waveflow_core::scanner::canonical_name(name);
-    sqlx::query(
-        "INSERT INTO artist (id, library_id, name, canonical_name, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?) \
-         ON CONFLICT (id) DO UPDATE SET name=excluded.name, \
-         canonical_name=excluded.canonical_name, updated_at=excluded.updated_at",
-    )
-    .bind(id.to_string())
-    .bind(library.to_string())
-    .bind(name)
-    .bind(canonical)
-    .bind(now)
-    .bind(now)
-    .execute(&mut **tx)
-    .await?;
-    Ok(id)
-}
-
-pub(super) async fn upsert_genre(
-    tx: &mut Transaction<'_, Sqlite>,
-    library: Uuid,
-    name: &str,
-    now: i64,
-) -> Result<Uuid, sqlx::Error> {
-    let id = Uuid::new_v4();
-    let canonical = waveflow_core::scanner::canonical_name(name);
-    let value: String = sqlx::query_scalar("INSERT INTO genre (id, library_id, name, canonical_name, created_at) VALUES (?, ?, ?, ?, ?) \
-        ON CONFLICT (library_id, canonical_name) DO UPDATE SET name=excluded.name RETURNING id")
-        .bind(id.to_string()).bind(library.to_string()).bind(name.trim()).bind(canonical).bind(now)
-        .fetch_one(&mut **tx).await?;
-    parse_uuid(value)
-}
-
 #[allow(clippy::too_many_arguments)]
 /// Upserts one album row, whose id is the identity of the tags that name it.
 ///
@@ -695,7 +694,7 @@ async fn upsert_album(
     let Some(title) = input.album.as_deref().filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
-    let canonical = waveflow_core::scanner::canonical_name(title);
+    let canonical = crate::library::canonical_key::canonical_key(title);
     let id = pid.album_id(
         library,
         &TrackIdentity::new(input, album_artist.unwrap_or_default()),
