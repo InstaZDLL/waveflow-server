@@ -1,0 +1,318 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import {
+  ApiError,
+  deletePodcastEpisode,
+  downloadPodcastEpisode,
+  formatDuration,
+  type PodcastDownloads,
+  type PodcastEpisode,
+  removePodcastDownload,
+} from "../../api";
+import { podcastChannelQuery, podcastsQuery } from "../../api/queries";
+import { Artwork } from "../../components/artwork/artwork";
+import { Icon } from "../../components/layout/icons";
+import {
+  EmptyState,
+  Loading,
+  useReload,
+} from "../../components/layout/page-shell";
+import { resumeSeconds } from "../../lib/aside";
+import {
+  awaitsDownload,
+  downloadRefusal,
+  episodeErrorSentence,
+  formatBytes,
+  removalRefusal,
+} from "../../lib/podcast-downloads";
+import { usePlayer } from "../../player/player";
+import { type TranslationKey, useI18n } from "../../state/i18n";
+
+const statusKey = (status: PodcastEpisode["status"]) =>
+  `podcasts.status.${status}` as TranslationKey;
+
+/** How often an open channel is read again while one of its episodes downloads. */
+const DOWNLOADING_POLL_MS = 4000;
+
+/**
+ * How long the page looks for a download the server accepted and that no
+ * read has shown yet: the read after the request can fail, and nothing in
+ * the episodes it holds then says that one is on its way.
+ */
+const ASKED_WATCH_MS = 60_000;
+
+/**
+ * The episodes of the open channel, and what this account may do with each.
+ *
+ * Which buttons an episode shows is the server's to say (RFC-035): **Download**
+ * from its `can_download`, **Remove the download** from its
+ * `can_remove_download`. The page works neither out, because the answer
+ * depends on who asked for the copy and on where the channel came from, which
+ * it does not hold. **Delete** stays an administrator's: the episode leaves
+ * the list for good, where removing the download leaves it to be asked for
+ * again.
+ */
+export function ChannelEpisodes({
+  channelId,
+  canManage,
+  downloads,
+}: {
+  channelId: string;
+  canManage: boolean;
+  downloads: PodcastDownloads;
+}) {
+  const { t, locale } = useI18n();
+  const player = usePlayer();
+  const queryClient = useQueryClient();
+  // A download is asked for and answered at once; the episode is ready
+  // later. While one is on its way the channel is read again, so that it
+  // becomes playable without the reader asking.
+  const asked = useRef(new Map<string, number>());
+  const { data: channel, error } = useQuery({
+    ...podcastChannelQuery(channelId),
+    refetchInterval: (query) =>
+      awaitsDownload(query.state.data?.episodes, asked.current, Date.now())
+        ? DOWNLOADING_POLL_MS
+        : false,
+  });
+  // The overview too: it holds this account's share, which a download or a
+  // copy given back changes. Its key is the channel's prefix.
+  const reload = useReload(podcastsQuery().queryKey);
+  const [message, setMessage] = useState<string | null>(null);
+  // One request at a time: a second click on a button whose first is still
+  // on its way would be answered for an episode that has already changed,
+  // and say that what just worked did not.
+  const acting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  // The episode in the bar, if it is one; whether it plays is the player's.
+  const current =
+    player.aside?.kind === "episode" ? player.aside.episode : null;
+
+  // What this account's copies occupy changes with the state of an episode,
+  // and the share is read apart from the episodes: it is read again each
+  // time a state here differs from the one before. Not only when a download
+  // seen on its way ends: a short one can end between the two reads, and
+  // the episodes then say stored beside a share that does not count it. The
+  // first read of a channel counts as a change, for a download that ended
+  // while another channel was open.
+  const held = downloads.limit_bytes !== undefined;
+  const states = channel
+    ? (channel.episodes ?? [])
+        .map((episode) => `${episode.id}:${episode.status}`)
+        .join("|")
+    : null;
+  const before = useRef<string | null>(null);
+  useEffect(() => {
+    if (!held || states === null) return;
+    if (states !== before.current) {
+      void queryClient.invalidateQueries({
+        queryKey: podcastsQuery().queryKey,
+        exact: true,
+      });
+    }
+    before.current = states;
+  }, [held, states, queryClient]);
+
+  async function act(
+    action: () => Promise<void>,
+    refusal: (
+      status: number | null,
+      code: string | undefined,
+    ) => TranslationKey,
+  ) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await action();
+    } catch (failure) {
+      setMessage(
+        t(
+          failure instanceof ApiError
+            ? refusal(failure.status, failure.code)
+            : refusal(null, undefined),
+        ),
+      );
+    }
+    // Read again after a refusal too: what the episode may be asked has
+    // changed, or the request would have gone through. The buttons come
+    // back with what was read, so that none is pressed for a state gone.
+    try {
+      await queryClient.invalidateQueries({
+        queryKey: podcastsQuery().queryKey,
+      });
+    } finally {
+      acting.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (!channel) return <Loading error={error} />;
+  const episodes = channel.episodes ?? [];
+  // The server gives the figures to an account that is not an
+  // administrator, downloads closed or not. Open, it reads what it uses of
+  // what it may. Closed, there is no share to speak of, and the limit may be
+  // nothing at all: only what the copies it kept take is said, since it may
+  // still give them back, and nothing when it kept none.
+  const used = downloads.used_bytes;
+  const limit = downloads.limit_bytes;
+  const share =
+    used === undefined || limit === undefined
+      ? null
+      : downloads.allowed
+        ? t("podcasts.download.share", {
+            used: formatBytes(used, locale),
+            limit: formatBytes(limit, locale),
+          })
+        : used > 0
+          ? t("podcasts.download.held", { used: formatBytes(used, locale) })
+          : null;
+
+  return (
+    <section
+      id="podcast-panel"
+      className="collection podcast-episodes"
+      aria-labelledby="podcast-title"
+    >
+      <header className="collection-header">
+        <div className="resource-with-cover podcast-heading">
+          <Artwork
+            artworkId={channel.artwork_hash}
+            title={channel.title}
+            className="podcast-cover"
+            placeholder={<Icon name="podcasts" size={32} />}
+          />
+          <div className="resource-copy">
+            <h3 id="podcast-title">{channel.title}</h3>
+            {channel.description ? (
+              <p className="muted">{channel.description}</p>
+            ) : null}
+          </div>
+        </div>
+        {canManage ? (
+          <button type="button" onClick={() => reload()}>
+            {t("podcasts.reload")}
+          </button>
+        ) : null}
+      </header>
+      {share ? <p className="muted podcast-share">{share}</p> : null}
+      {message ? (
+        <p className="error" role="alert">
+          {message}
+        </p>
+      ) : null}
+      {current?.channel_id === channelId && player.asideError ? (
+        <p className="error">{t("podcasts.playbackError")}</p>
+      ) : null}
+      {episodes.length ? (
+        <ul className="resource-list">
+          {episodes.map((episode) => {
+            const isPlaying = current?.id === episode.id && player.asidePlaying;
+            const resume = resumeSeconds(episode);
+            const sentence = episode.error
+              ? episodeErrorSentence(episode.error)
+              : null;
+            return (
+              <li key={episode.id}>
+                <div>
+                  <strong>{episode.title}</strong>
+                  <span className="muted">
+                    {episode.published_at
+                      ? new Date(episode.published_at).toLocaleDateString()
+                      : ""}
+                    {episode.duration_ms
+                      ? ` · ${formatDuration(episode.duration_ms)}`
+                      : ""}
+                    {` · ${t(statusKey(episode.status))}`}
+                    {episode.status === "error" && episode.error
+                      ? ` (${sentence ? t(sentence) : episode.error})`
+                      : ""}
+                    {resume > 0
+                      ? ` · ${t("podcasts.resumeAt", { time: formatDuration(resume * 1000) })}`
+                      : ""}
+                  </span>
+                </div>
+                {episode.status === "completed" ? (
+                  <button
+                    type="button"
+                    aria-label={
+                      isPlaying
+                        ? t("podcasts.pause", { title: episode.title })
+                        : t("podcasts.play", { title: episode.title })
+                    }
+                    onClick={() =>
+                      isPlaying
+                        ? player.toggleAside()
+                        : player.playEpisode(episode)
+                    }
+                  >
+                    <Icon name={isPlaying ? "pause" : "play"} />
+                  </button>
+                ) : episode.can_download ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        await downloadPodcastEpisode(episode.id);
+                        // Accepted: looked for until a read shows it.
+                        asked.current.set(
+                          episode.id,
+                          Date.now() + ASKED_WATCH_MS,
+                        );
+                      }, downloadRefusal)
+                    }
+                  >
+                    {t("podcasts.download")}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {/* One cell for what takes the copy away, so that a row
+                    holds three whoever reads it: an administrator has both. */}
+                <span className="podcast-episode-actions">
+                  {episode.can_remove_download ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        // Out of the bar, playing or paused: its file is going.
+                        player.stopAside(episode.id);
+                        void act(
+                          () => removePodcastDownload(episode.id),
+                          removalRefusal,
+                        );
+                      }}
+                    >
+                      {t("podcasts.removeDownload")}
+                    </button>
+                  ) : null}
+                  {canManage && episode.status === "completed" ? (
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busy}
+                      onClick={() => {
+                        player.stopAside(episode.id);
+                        void act(
+                          () => deletePodcastEpisode(episode.id),
+                          () => "podcasts.mutationError",
+                        );
+                      }}
+                    >
+                      {t("common.delete")}
+                    </button>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <EmptyState message={t("podcasts.noEpisodes")} />
+      )}
+    </section>
+  );
+}

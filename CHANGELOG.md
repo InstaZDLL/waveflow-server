@@ -286,7 +286,7 @@ guide the routes.
   says what each is sent. A listing never carries a feed address.
 
 - **Any account may have a podcast episode downloaded, and give its copy
-  back** (RFC-035, #571; the server's half). `POST
+  back** (RFC-035, #571). `POST
   /api/v2/podcast-episodes/{id}/download` was an administrator's and is now
   every enabled account's, **which amends RFC-025**. An account that is not
   an administrator asks only for episodes of a channel the podcast directory
@@ -315,7 +315,11 @@ guide the routes.
   deleting an episode, answer `503` and change nothing when the file cannot
   be removed. Subsonic is unchanged:
   `downloadPodcastEpisode` and `deletePodcastEpisode` stay held to
-  `podcastRole`.
+  `podcastRole`. **The podcasts page of the web client** shows each account
+  the buttons the server says it may use — Download, Remove the download,
+  and Delete to an administrator — with its share to an account that is not
+  one, a sentence for each refusal, and an open show read again while one of
+  its episodes downloads.
 
 - **A library's requests are decided in the web client** (RFC-033, the first
   half of its fourth step). Maintenance gains a section, Requests, for a

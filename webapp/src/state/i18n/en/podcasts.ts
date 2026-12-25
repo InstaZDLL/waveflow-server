@@ -41,6 +41,25 @@ export const podcasts = {
   "podcasts.subscribeError": "The feed could not be added.",
   "podcasts.mutationError": "That did not work. Try again.",
   "podcasts.playbackError": "This episode could not be played.",
+  // Downloads asked by any account (RFC-035).
+  "podcasts.removeDownload": "Remove the download",
+  "podcasts.download.share": "Your downloads use {used} of {limit}.",
+  "podcasts.download.held": "Your downloads use {used}.",
+  "podcasts.download.accountFull":
+    "Your downloads take as much room as one account may. Remove one to make room.",
+  "podcasts.download.listenersFull":
+    "There is no room left for downloads on this server. It comes back when a download is removed.",
+  "podcasts.download.busy":
+    "Too many episodes are waiting to be downloaded. Try again in a moment.",
+  "podcasts.download.hourSpent":
+    "You have asked for as many downloads as one hour allows. Try again later.",
+  "podcasts.download.gone": "This episode can no longer be downloaded.",
+  "podcasts.download.notRemoved":
+    "The download could not be removed just now. Try again.",
+  "podcasts.download.noCopy":
+    "There is no longer a download of this episode to remove.",
+  "podcasts.error.shareExceeded":
+    "it did not fit in the room left for downloads",
   // The directory (RFC-034).
   "podcasts.discover": "Discover",
   "podcasts.discover.browse": "Find a show in the directory",

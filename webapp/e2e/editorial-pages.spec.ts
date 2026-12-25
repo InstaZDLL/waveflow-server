@@ -123,7 +123,12 @@ async function mockApi(page: Page) {
       return answer([]);
     }
     if (path === "/api/v2/podcasts") {
-      return answer({ enabled: false, can_manage: false, channels: [] });
+      return answer({
+        enabled: false,
+        can_manage: false,
+        downloads: { allowed: false },
+        channels: [],
+      });
     }
     if (path === "/api/v2/albums") return answer(albums);
     if (path === "/api/v2/albums/album-2")

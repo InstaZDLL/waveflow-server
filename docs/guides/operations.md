@@ -936,8 +936,9 @@ and plays what is stored.
 
 **Who may have an episode downloaded.** Every account, since
 [RFC-035](../rfcs/RFC-035-podcast-downloads-for-every-account.md), through
-`/api/v2`. The podcasts page of the web client still shows the button to
-administrators only; it follows. Subsonic is unchanged, and
+`/api/v2`, and on the podcasts page of the web client, which shows each
+account the buttons the server says it may use and, to one that is not an
+administrator, how much of its share its downloads take. Subsonic is unchanged, and
 `downloadPodcastEpisode` stays an administrator's there. An account that is
 not an administrator:
 
@@ -991,14 +992,16 @@ administrator is not:
 
 Only an administrator removes a channel, so the 250 are what such accounts can
 ever hold: the other half of the list stays an administrator's to fill.
-**Subscribing downloads nothing.** An account that subscribes cannot listen to
-the show until an administrator has had episodes downloaded; the web client
-says so where it subscribes. The directory is asked at most fifteen times a
+**Subscribing downloads nothing.** An account that subscribes then asks for
+the episodes it wants, within its share (see *Who may have an episode
+downloaded* above). Where the shares are closed, it cannot listen to the show
+until an administrator has had episodes downloaded, and the web client says
+so where it subscribes. The directory is asked at most fifteen times a
 minute for the whole instance, and at most six times a minute by one account;
 past either, a search answers `429` with `Retry-After`.
 
 **What is downloaded, and where.** Nothing on its own: an episode is fetched
-when an administrator asks for it, one at a time, into `podcasts/` in the data
+when an account that may asks for it, one at a time, into `podcasts/` in the data
 directory, named `<episode id>.<format>`. Only audio is kept — the format is
 read from the file's first bytes. **Back the directory up with the rest of the
 data directory** if you want the episodes back after a restore; otherwise they
