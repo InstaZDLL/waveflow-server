@@ -166,6 +166,13 @@ async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_not_called_mi
         .await
         .unwrap();
     state.db.start_scan_job(later, 1, false).await.unwrap();
+    // Gone at the scan before, and on its way out: the file coming back
+    // takes that back, whatever its tags have become.
+    sqlx::query("UPDATE track SET is_available = 0, purged_at = 1 WHERE id = ?")
+        .bind(&id)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
     let mut changed = input.clone();
     changed.title = "Renamed".into();
     changed.duration_ms = -1;
@@ -181,12 +188,15 @@ async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_not_called_mi
         .unwrap();
 
     assert_eq!(outcomes, [ApplyOutcome::Refused]);
-    let (title, seen): (String, String) =
-        sqlx::query_as("SELECT title, last_seen_scan_id FROM track WHERE id = ?")
-            .bind(&id)
-            .fetch_one(state.db.pool())
-            .await
-            .unwrap();
+    let (title, seen, available, purged): (String, String, bool, Option<i64>) = sqlx::query_as(
+        "SELECT title, last_seen_scan_id, is_available, purged_at FROM track WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_one(state.db.pool())
+    .await
+    .unwrap();
     assert_eq!(title, "Compilation track 0");
     assert_eq!(seen, later.to_string());
+    assert!(available);
+    assert_eq!(purged, None);
 }

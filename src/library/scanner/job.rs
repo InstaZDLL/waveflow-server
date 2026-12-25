@@ -345,6 +345,9 @@ impl ScanManager {
                     // Said, and the scan goes on to the next file (#583).
                     ApplyOutcome::Refused => {
                         progress.errors += 1;
+                        // What was read was not written: the next scan reads
+                        // the file again, sidecars included.
+                        signatures.retain(|(path, _)| *path != apply.input.relative_path);
                         errors.push((
                             apply.input.relative_path.clone(),
                             "the catalogue refused what this file's tags make".into(),

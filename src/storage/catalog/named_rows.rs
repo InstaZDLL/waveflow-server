@@ -9,7 +9,7 @@ use super::parse_uuid;
 /// Upserts one artist row, whose id is the identity of its name.
 ///
 /// The name reaches the row twice: as written, which is what a client renders,
-/// and folded through `canonical_name`, which is what search matches on. The
+/// and folded through `canonical_key`, which is what search matches on. The
 /// id is neither — it is the identity hash, so two spellings that differ by a
 /// real character are two artists, as they are in the reference.
 pub(super) async fn upsert_artist(

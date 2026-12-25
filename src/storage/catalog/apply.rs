@@ -262,13 +262,18 @@ impl Database {
                         "the catalogue refused a scanned file"
                     );
                     // The file is there, whatever its tags: the track it
-                    // already was stays available, as it was last written.
+                    // already was is seen, as `mark_tracks_seen` sees one, and
+                    // keeps what it was last written with.
                     if let Some(id) = apply.existing_id {
-                        sqlx::query("UPDATE track SET last_seen_scan_id = ? WHERE id = ?")
-                            .bind(scan_id.to_string())
-                            .bind(id.to_string())
-                            .execute(&mut *tx)
-                            .await?;
+                        sqlx::query(
+                            "UPDATE track SET is_available = 1, purged_at = NULL, \
+                             last_seen_scan_id = ?, updated_at = ? WHERE id = ?",
+                        )
+                        .bind(scan_id.to_string())
+                        .bind(now)
+                        .bind(id.to_string())
+                        .execute(&mut *tx)
+                        .await?;
                     }
                     outcomes.push(ApplyOutcome::Refused);
                 }
