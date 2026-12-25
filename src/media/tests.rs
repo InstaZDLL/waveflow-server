@@ -13,7 +13,7 @@ use tokio::sync::{Mutex, Semaphore};
 use super::{
     attachment, secure_track_path,
     stream::{asks_for_a_bounded_start, parse_range, starts_at_the_first_byte},
-    transcode::{cache_key, prune_cache, seek_cache_key},
+    transcode::{cache_key, no_longer_there, prune_cache, seek_cache_key},
     MediaError, MediaInner, MediaService, OutputFormat,
 };
 use uuid::Uuid;
@@ -212,6 +212,18 @@ async fn a_link_is_followed_into_an_allowed_folder_only() {
     );
 }
 
+/// A file another pass removed first is gone all the same, and its bytes no
+/// longer count; one whose removal was refused is still there.
+#[test]
+fn a_file_another_pass_removed_counts_as_removed() {
+    use std::io::{Error, ErrorKind};
+    assert!(no_longer_there(&Ok(())));
+    assert!(no_longer_there(&Err(Error::from(ErrorKind::NotFound))));
+    assert!(!no_longer_there(&Err(Error::from(
+        ErrorKind::PermissionDenied
+    ))));
+}
+
 #[tokio::test]
 async fn cache_pruning_removes_the_least_recently_used_file() {
     let temp = tempfile::tempdir().unwrap();
@@ -231,6 +243,7 @@ async fn cache_pruning_removes_the_least_recently_used_file() {
         global_limit: 1,
         per_user_limit: 1,
         users: DashMap::new(),
+        cover_turns: DashMap::new(),
         cache_locks: DashMap::new(),
         cache_access: access,
         pending_fills: dashmap::DashSet::new(),
@@ -430,6 +443,7 @@ fn a_media_service(dir: &std::path::Path) -> MediaService {
             global_limit: 1,
             per_user_limit: 1,
             users: DashMap::new(),
+            cover_turns: DashMap::new(),
             cache_locks: DashMap::new(),
             cache_access: DashMap::new(),
             pending_fills: dashmap::DashSet::new(),

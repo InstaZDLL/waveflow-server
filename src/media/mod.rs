@@ -3,6 +3,7 @@
 mod artwork;
 mod canvas;
 mod clip;
+mod playlist_cover;
 pub mod replay_gain;
 mod stream;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub use clip::{
     __path_clip_for_track, __path_clip_with_ticket, __path_create_clip_ticket, clip_for_track,
     clip_with_ticket, create_clip_ticket,
 };
+pub use playlist_cover::{__path_playlist_cover, playlist_cover};
 pub use stream::{
     __path_create_stream_ticket, __path_stream_track, __path_stream_with_ticket,
     create_stream_ticket, stream_track, stream_with_ticket, DownloadQuery, NamedFormat,
@@ -104,6 +106,9 @@ struct MediaInner {
     global_limit: usize,
     per_user_limit: usize,
     users: DashMap<Uuid, Arc<Semaphore>>,
+    /// Each account's turn to compose a playlist's cover: one at a time, so
+    /// no account holds every slot there is (`playlist_cover`).
+    cover_turns: DashMap<Uuid, Arc<Semaphore>>,
     cache_locks: DashMap<String, Arc<Mutex<()>>>,
     cache_access: DashMap<PathBuf, SystemTime>,
     /// Cache keys a fill behind a seek is already working on, so a burst of
@@ -220,6 +225,7 @@ impl MediaService {
                 global_limit: config.transcode_global_limit,
                 per_user_limit: config.transcode_per_user_limit,
                 users: DashMap::new(),
+                cover_turns: DashMap::new(),
                 cache_locks: DashMap::new(),
                 cache_access: DashMap::new(),
                 pending_fills: DashSet::new(),
@@ -359,6 +365,9 @@ pub fn router(state: AppState) -> Router {
     let canvas_body_limit = state.canvas_body_limit;
     Router::new()
         .route("/api/v2/artwork/{artwork_id}", get(artwork))
+        // Beside the artwork it is composed from rather than with the
+        // playlist's JSON routes: it answers an image, behind the same bearer.
+        .route("/api/v2/playlists/{playlist_id}/cover", get(playlist_cover))
         .route("/api/v2/canvas/{canvas_hash}", get(canvas_by_hash))
         .route(
             "/api/v2/tracks/{track_id}/canvas",

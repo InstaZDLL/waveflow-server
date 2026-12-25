@@ -31,6 +31,7 @@ pub(super) enum Reach {
     Visible,
 }
 
+mod cover;
 mod edit;
 mod files;
 mod reads;
@@ -51,6 +52,11 @@ pub(super) fn playlist_from_row(
         public: row.try_get::<i64, _>("public")? != 0,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        // From the songs the reader was resolved, so it names the covers the
+        // rows under it show.
+        cover_version: playlist_cover_version(
+            songs.iter().filter_map(|song| song.artwork_hash.as_deref()),
+        ),
         songs,
     })
 }
@@ -69,14 +75,19 @@ pub(super) async fn summaries_from_rows_on(
     connection: &mut SqliteConnection,
     reader_id: Uuid,
     rows: Vec<sqlx::sqlite::SqliteRow>,
+    covers: ListedCovers,
 ) -> Result<Vec<PlaylistSummary>, ServiceError> {
     let ids = rows
         .iter()
         .map(|row| parse_uuid(row.try_get("id")?))
         .collect::<Result<Vec<_>, _>>()?;
     let mut counts: HashMap<Uuid, (i64, i64, i64)> = HashMap::new();
+    let mut versions: HashMap<Uuid, String> = HashMap::new();
     if !ids.is_empty() {
         let ids_json = serde_json::to_string(&ids).map_err(|_| ServiceError::Invalid)?;
+        if covers == ListedCovers::Named {
+            versions = cover::cover_versions_on(connection, reader_id, &ids_json).await?;
+        }
         for row in sqlx::query(
             "SELECT pt.playlist_id, COUNT(*) AS song_count, \
                     COALESCE(SUM(t.duration_ms), 0) AS duration_ms, \
@@ -116,6 +127,7 @@ pub(super) async fn summaries_from_rows_on(
                 public: row.try_get::<i64, _>("public")? != 0,
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
+                cover_version: versions.remove(&id),
                 song_count,
                 duration_ms,
                 duration_seconds,

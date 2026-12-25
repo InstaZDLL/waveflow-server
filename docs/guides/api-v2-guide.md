@@ -978,6 +978,34 @@ the reader opens with `GET /api/v2/playlists/{id}`.
 curl "https://music.example.com/api/v2/playlists?include_public=true&summary=true"   -H "Authorization: Bearer ACCESS_TOKEN"
 ```
 
+**Covers.** Every playlist payload, listed or opened, counted or whole,
+carries `cover_version`, and `GET /api/v2/playlists/{id}/cover` answers the
+image: a 640×640 JPEG composed from the covers of the playlist's first albums,
+as the desktop application composes one. One cover fills it, two and three
+stand side by side, four make a 2×2 grid in the playlist's order.
+
+The covers are the first four distinct ones among the entries **the caller is
+shown**, so the same public playlist is one image to its owner and another to
+an account that reaches fewer of its libraries, and a sleeve from a library
+the caller is not a member of is never in it. `cover_version` names that
+image: it changes when the image would, it is the route's `ETag`, and it is
+`null` when no entry the caller is shown has a cover. The route then answers
+`404`, as it does for a playlist the caller may not see, and a client draws
+its own placeholder without asking. A cover whose file the server can no
+longer read is left out of the image, which is then answered `no-store` and
+without an `ETag`; when none can be read the route answers `404` although a
+version is named. Key a local copy by the playlist and its
+`cover_version`, and send `If-None-Match` to revalidate one for a `304`.
+
+```bash
+curl "https://music.example.com/api/v2/playlists/PLAYLIST_ID/cover"   -H "Authorization: Bearer ACCESS_TOKEN" -o cover.jpg
+```
+
+The image is composed when it is first asked for and kept in the transcode
+cache (`data/transcode-cache`), under the same size ceiling as the encodes:
+nothing is stored on the playlist, and a cover the cache prunes is composed
+again. A smart playlist has no cover: a listing does not evaluate its rules.
+
 ### Playlists from another player
 
 `POST /api/v2/playlists/import` takes **the file itself as the body** — not

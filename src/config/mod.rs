@@ -184,7 +184,11 @@ pub struct Config {
     /// The ffprobe the server runs, found as `ffmpeg_path` is:
     /// `WAVEFLOW_FFPROBE_PATH`, then beside the executable, then `PATH`.
     pub ffprobe_path: PathBuf,
+    /// Where the media cache keeps what it made and can make again: encodes,
+    /// and the covers composed for playlists (`media::playlist_cover`).
     pub transcode_cache_dir: PathBuf,
+    /// The ceiling of that directory, encodes and covers together; the least
+    /// recently used file goes first.
     pub transcode_cache_max_bytes: u64,
     pub transcode_global_limit: usize,
     pub transcode_per_user_limit: usize,

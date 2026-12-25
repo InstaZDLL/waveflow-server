@@ -23,6 +23,7 @@ use support::*;
 
 mod clips;
 mod covers;
+mod playlist_covers;
 mod shares;
 mod stream_tickets;
 mod streaming;

@@ -211,6 +211,7 @@ pub const SCALAR_PATH: &str = "/reference";
         media::create_stream_ticket,
         media::stream_with_ticket,
         media::artwork,
+        media::playlist_cover,
         media::canvas_by_hash,
         media::canvas_for_track,
         media::put_canvas,
