@@ -227,6 +227,35 @@ impl MediaService {
         }
     }
 
+    /// Opens an encode the cache holds and counts the reading as its latest
+    /// use; `None` when the cache does not hold it.
+    ///
+    /// How a request finds out whether its encode is cached. Asking whether
+    /// the file exists and then opening it by name leaves a pruning pass room
+    /// to remove it in between, and the answer to that was a 404 for an encode
+    /// that was one transcode away. An open handle has no such gap: it reads
+    /// the file to its end whether or not the name is still there, as the
+    /// producer's own handle does (see [`prune_cache_sparing`]).
+    ///
+    /// **Only a file that is not there is one to make.** Any other refusal
+    /// to open it — no descriptor left, no permission — is answered as it
+    /// always was, with a 404: starting FFmpeg over an encode that exists
+    /// would add to whatever the server is short of, and replace a good file.
+    pub(super) async fn open_cached(
+        &self,
+        path: &Path,
+    ) -> Result<Option<tokio::fs::File>, MediaError> {
+        let file = match tokio::fs::File::open(path).await {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(MediaError::NotFound),
+        };
+        self.inner
+            .cache_access
+            .insert(path.to_path_buf(), SystemTime::now());
+        Ok(Some(file))
+    }
+
     /// A slot on the server and one of the account's own, for a transcode a
     /// listener is waiting on; `Busy` when either is spent.
     fn listener_slots(

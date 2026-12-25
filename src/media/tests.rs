@@ -14,7 +14,7 @@ use super::{
     attachment, secure_track_path,
     stream::{asks_for_a_bounded_start, parse_range, starts_at_the_first_byte},
     transcode::{cache_key, no_longer_there, prune_cache, seek_cache_key},
-    MediaError, MediaInner, MediaService, OutputFormat,
+    MediaError, MediaInner, MediaService, OutputFormat, StreamQuery,
 };
 use uuid::Uuid;
 
@@ -553,4 +553,164 @@ pub(crate) fn silent_wav(path: &std::path::Path, seconds: u32) {
         .status()
         .expect("ffmpeg must be on PATH");
     assert!(generated.success());
+}
+
+/// Which of the three readings of the cache an eviction is aimed at.
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    /// A play from the start that finds the whole encode cached.
+    Whole,
+    /// A seek that finds its own encode cached.
+    Seek,
+    /// A play that waited on the key's lock while another made the encode.
+    BehindTheLock,
+}
+
+/// Reads an encode the cache holds while a pruning pass removes it, and holds
+/// the answer to what a reader is owed: the encode, never a 404.
+///
+/// The instant cannot be asked for from outside: it lies between a reader
+/// deciding the encode is cached and its reading of it. It can be arranged
+/// from inside the module, because a reader records its use of the encode in
+/// `cache_access` somewhere in that span, and a map's entry held here stops
+/// it there. Stopped before it holds the file, a reader that then opens it
+/// by name finds nothing, which is the 404 this is about; stopped after, it
+/// reads from its handle whatever became of the name.
+///
+/// How long a reader takes to get that far is not known, so the wait grows
+/// until an answer says it was long enough. An answer that is neither the
+/// encode nor a 404 is a reader that had not reached the cache when the file
+/// went: it found nothing to read and made its own way, which says nothing
+/// either way, and the attempt is made again with more time.
+async fn read_across_an_eviction(reading: Reading) {
+    const ENCODE: &[u8] = b"an encode the cache held, and no longer does";
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let cache = temp.path().join("cache");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(root.join("track.flac"), b"not audio").unwrap();
+    let media = a_media_service(&cache);
+    let offset_ms = if reading == Reading::Seek { 1_000 } else { 0 };
+
+    for pause in [50, 200, 800, 3_200].map(Duration::from_millis) {
+        // A key of its own each time: an attempt that came too late leaves a
+        // transcode behind it, which holds the key it was made under.
+        let hash = format!("evicted-{}", pause.as_millis());
+        let key = cache_key(&hash, OutputFormat::Mp3, 96, None);
+        let name = match reading {
+            Reading::Seek => seek_cache_key(&key, offset_ms),
+            _ => key.clone(),
+        };
+        let path = cache.join(format!("{name}.mp3"));
+        let track = crate::storage::catalog::StreamTrack {
+            id: Uuid::new_v4(),
+            library_id: Uuid::new_v4(),
+            library_root: root.clone(),
+            relative_path: "track.flac".to_owned(),
+            full_hash: hash,
+            codec: None,
+            bitrate: None,
+            duration_ms: 60_000,
+            available: true,
+            link_policy: crate::library::link_roots::LinkPolicy {
+                follow_links: false,
+                other_libraries: Vec::new(),
+            },
+            replay_gain: Default::default(),
+        };
+        let query = StreamQuery {
+            format: OutputFormat::Mp3,
+            bitrate: Some(96),
+            offset_ms,
+        };
+
+        // The lock of whoever is making the encode, for the reader that waits
+        // behind it; the others find the encode already there.
+        let making = (reading == Reading::BehindTheLock).then(|| {
+            let lock = media
+                .inner
+                .cache_locks
+                .entry(key)
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone();
+            let guard = Arc::clone(&lock).try_lock_owned().unwrap();
+            // Counted before there is a reader, which holds a reference of
+            // its own once it waits: counted after, it might already do.
+            let held_here = Arc::strong_count(&lock);
+            (lock, guard, held_here)
+        });
+        if making.is_none() {
+            std::fs::write(&path, ENCODE).unwrap();
+        }
+        // Held from before the reader starts, so it cannot record a use, and
+        // so cannot pass that point, until this lets it.
+        let stopped = media
+            .inner
+            .cache_access
+            .entry(path.clone())
+            .or_insert(SystemTime::UNIX_EPOCH);
+        let reader = tokio::spawn({
+            let media = media.clone();
+            async move { media.serve(Uuid::nil(), track, query, None).await }
+        });
+        if let Some((lock, guard, held_here)) = making {
+            let waited = std::time::Instant::now();
+            while Arc::strong_count(&lock) == held_here {
+                assert!(
+                    waited.elapsed() < Duration::from_secs(30),
+                    "the reader never came to wait on the lock"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::fs::write(&path, ENCODE).unwrap();
+            drop(guard);
+        }
+        std::thread::sleep(pause);
+        // What a pruning pass does to the least recently used file.
+        std::fs::remove_file(&path).unwrap();
+        drop(stopped);
+
+        match reader.await.unwrap() {
+            Err(error) if !matches!(error, MediaError::Busy) => {
+                panic!("an encode removed under its reader was answered {error:?}")
+            }
+            Ok(response)
+                if response
+                    .headers()
+                    .get(axum::http::header::CONTENT_LENGTH)
+                    .is_some() =>
+            {
+                assert_eq!(response.status(), axum::http::StatusCode::OK);
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                assert_eq!(&body[..], ENCODE, "the reader must be given the encode");
+                return;
+            }
+            // Too late to read the cache at all: nothing was learned.
+            _ => continue,
+        }
+    }
+    panic!("no reader reached the encode before it was removed");
+}
+
+/// A play from the start whose cached encode is pruned as it is found.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_encode_pruned_under_a_play_is_still_served() {
+    read_across_an_eviction(Reading::Whole).await;
+}
+
+/// A seek whose cached encode is pruned as it is found.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_encode_pruned_under_a_seek_is_still_served() {
+    read_across_an_eviction(Reading::Seek).await;
+}
+
+/// A play that waited for another to make the encode, which is pruned as
+/// soon as it is published: the second listener of a track larger than the
+/// budget is the one this happens to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_encode_pruned_under_a_play_that_waited_for_it_is_still_served() {
+    read_across_an_eviction(Reading::BehindTheLock).await;
 }
