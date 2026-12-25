@@ -235,3 +235,56 @@ impl Database {
         Ok(gone.len() as i64)
     }
 }
+
+/// Sees a track whose file a scan read and whose new row the catalogue
+/// refused (issue #583): the file is there, so the track is not missing, and
+/// it keeps what it was last written with.
+///
+/// As [`Database::mark_tracks_seen`] sees one, with two differences. The
+/// sidecar signature is dropped, so that the next scan reads the file again
+/// whatever its size and date say: what was read was not written. And a track
+/// that had been called missing is announced back, with the content its row
+/// still names, since the feed said it had gone.
+pub(super) async fn see_refused_track(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    library_id: Uuid,
+    scan_id: Uuid,
+    track_id: Uuid,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let before: Option<(bool, String)> =
+        sqlx::query_as("SELECT is_available, full_hash FROM track WHERE id = ? AND library_id = ?")
+            .bind(track_id.to_string())
+            .bind(library_id.to_string())
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some((available, full_hash)) = before else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE track SET is_available = 1, purged_at = NULL, last_seen_scan_id = ?, \
+         sidecar_signature = NULL, updated_at = ? WHERE id = ? AND library_id = ?",
+    )
+    .bind(scan_id.to_string())
+    .bind(now)
+    .bind(track_id.to_string())
+    .bind(library_id.to_string())
+    .execute(&mut **tx)
+    .await?;
+    if !available {
+        record_library_event(
+            tx,
+            LibraryChange {
+                library_id,
+                entity_type: "track",
+                entity_id: track_id,
+                action: "upsert",
+                payload: serde_json::json!({ "full_hash": full_hash }),
+                changed_at: now,
+                origin_device_id: None,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}

@@ -150,9 +150,20 @@ async fn a_file_the_catalogue_refuses_is_left_out_and_the_batch_goes_on() {
     );
 }
 
-#[tokio::test]
-async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_not_called_missing() {
-    let (_temp, state, owner, library, scan) = open_scan("refused-again").await;
+/// A track written by one scan, then met again by a later one with tags the
+/// catalogue refuses. `gone` is whether it had been called missing in between,
+/// `moved` whether the later scan took the file for that track, moved.
+async fn refused_again(
+    name: &str,
+    gone: bool,
+    moved: bool,
+) -> (
+    tempfile::TempDir,
+    waveflow_server::AppState,
+    String,
+    uuid::Uuid,
+) {
+    let (temp, state, owner, library, scan) = open_scan(name).await;
     let input = catalog_input(0, "Kept");
     state
         .db
@@ -166,18 +177,29 @@ async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_not_called_mi
         .await
         .unwrap();
     state.db.start_scan_job(later, 1, false).await.unwrap();
-    // Gone at the scan before, and on its way out: the file coming back
-    // takes that back, whatever its tags have become.
-    sqlx::query("UPDATE track SET is_available = 0, purged_at = 1 WHERE id = ?")
-        .bind(&id)
+    sqlx::query(
+        "UPDATE track SET sidecar_signature = 'read before', is_available = ?, purged_at = ? \
+         WHERE id = ?",
+    )
+    .bind(!gone)
+    .bind(gone.then_some(1_i64))
+    .bind(&id)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM library_event")
         .execute(state.db.pool())
         .await
         .unwrap();
     let mut changed = input.clone();
     changed.title = "Renamed".into();
     changed.duration_ms = -1;
+    if moved {
+        changed.relative_path = "elsewhere/track-0.flac".into();
+    }
     let applies = [CatalogApply {
         existing_id: Some(id.parse().unwrap()),
+        moved,
         ..apply_of(changed)
     }];
 
@@ -188,15 +210,83 @@ async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_not_called_mi
         .unwrap();
 
     assert_eq!(outcomes, [ApplyOutcome::Refused]);
-    let (title, seen, available, purged): (String, String, bool, Option<i64>) = sqlx::query_as(
-        "SELECT title, last_seen_scan_id, is_available, purged_at FROM track WHERE id = ?",
+    (temp, state, id, later)
+}
+
+type Standing = (String, Option<String>, bool, Option<i64>, Option<String>);
+
+/// A track's title, the scan that last saw it, whether it is available, its
+/// purge stamp and the sidecar signature the pre-check compares.
+async fn standing(state: &waveflow_server::AppState, id: &str) -> Standing {
+    sqlx::query_as(
+        "SELECT title, last_seen_scan_id, is_available, purged_at, sidecar_signature \
+         FROM track WHERE id = ?",
     )
-    .bind(&id)
+    .bind(id)
     .fetch_one(state.db.pool())
     .await
-    .unwrap();
-    assert_eq!(title, "Compilation track 0");
-    assert_eq!(seen, later.to_string());
+    .unwrap()
+}
+
+async fn events(state: &waveflow_server::AppState) -> Vec<(String, String, String)> {
+    sqlx::query_as("SELECT entity_id, action, payload_json FROM library_event")
+        .fetch_all(state.db.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_track_whose_new_tags_are_refused_stays_as_it_was_and_is_read_again() {
+    let (_temp, state, id, later) = refused_again("refused-again", false, false).await;
+
+    // Seen, so not called missing; as it was last written; and with no
+    // signature left, so that the next scan reads the file whatever its size
+    // and date say.
+    assert_eq!(
+        standing(&state, &id).await,
+        (
+            "Compilation track 0".into(),
+            Some(later.to_string()),
+            true,
+            None,
+            None
+        )
+    );
+    // Nothing about it changed for a client: nothing is announced.
+    assert_eq!(events(&state).await, []);
+}
+
+#[tokio::test]
+async fn a_missing_track_whose_file_comes_back_refused_is_announced_back() {
+    let (_temp, state, id, later) = refused_again("refused-back", true, false).await;
+
+    let (_, seen, available, purged, _) = standing(&state, &id).await;
+    assert_eq!(seen, Some(later.to_string()));
     assert!(available);
     assert_eq!(purged, None);
+    // A client was told it had gone: it is told it is back, with the content
+    // the row still names.
+    let full_hash = format!("{:064x}", 101);
+    assert_eq!(
+        events(&state).await,
+        [(
+            id,
+            "upsert".into(),
+            serde_json::json!({ "full_hash": full_hash }).to_string()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_missing_track_taken_for_a_moved_file_stays_missing_when_the_move_is_refused() {
+    let (_temp, state, id, later) = refused_again("refused-move", true, true).await;
+
+    // The row still names the path the file left: calling it available would
+    // offer a track that cannot be played.
+    let (_, seen, available, purged, signature) = standing(&state, &id).await;
+    assert_ne!(seen, Some(later.to_string()));
+    assert!(!available);
+    assert_eq!(purged, Some(1));
+    assert_eq!(signature.as_deref(), Some("read before"));
+    assert_eq!(events(&state).await, []);
 }

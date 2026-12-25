@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::{auth::authentication::now_ms, storage::database::Database};
 
 use super::{
+    availability::see_refused_track,
     credit_decisions,
     credits::{credit_names, with_album_artist_sorts},
     display_of,
@@ -261,19 +262,11 @@ impl Database {
                         %error,
                         "the catalogue refused a scanned file"
                     );
-                    // The file is there, whatever its tags: the track it
-                    // already was is seen, as `mark_tracks_seen` sees one, and
-                    // keeps what it was last written with.
-                    if let Some(id) = apply.existing_id {
-                        sqlx::query(
-                            "UPDATE track SET is_available = 1, purged_at = NULL, \
-                             last_seen_scan_id = ?, updated_at = ? WHERE id = ?",
-                        )
-                        .bind(scan_id.to_string())
-                        .bind(now)
-                        .bind(id.to_string())
-                        .execute(&mut *tx)
-                        .await?;
+                    // The file is there, whatever its tags. A track taken
+                    // for it across a move is left alone: its row still names
+                    // the path the file left.
+                    if let Some(id) = apply.existing_id.filter(|_| !apply.moved) {
+                        see_refused_track(&mut tx, library_id, scan_id, id, now).await?;
                     }
                     outcomes.push(ApplyOutcome::Refused);
                 }
