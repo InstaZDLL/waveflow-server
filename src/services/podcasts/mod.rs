@@ -131,6 +131,16 @@ pub struct PodcastEpisodeItem {
     /// Whether this account may give the copy back:
     /// `DELETE /api/v2/podcast-episodes/{id}/download`.
     pub can_remove_download: bool,
+    /// What has arrived of the file, in bytes, while this episode is the one
+    /// being downloaded. Absent otherwise: one download runs at a time, so a
+    /// `downloading` episode without it is waiting for its turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub downloaded_bytes: Option<u64>,
+    /// How large the host said the file is, beside `downloaded_bytes`.
+    /// Absent when it did not say: the download is then not measured against
+    /// anything, and a client shows what has arrived without a share of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_total_bytes: Option<u64>,
 }
 
 /// The podcasts page in one answer: whether the feature is on, whether this
@@ -185,6 +195,8 @@ pub(super) struct PodcastRuntime {
     /// that is on disk and nothing that is half written; a manager's goes
     /// ahead of listeners' (RFC-035 decision 10).
     line: download_line::DownloadLine,
+    /// How far the download that runs has got, for whoever reads episodes.
+    progress: download_progress::DownloadProgress,
     /// The downloads each account that is not a manager queued this hour.
     download_hours: remote_artwork::FetchBudget,
     /// One refresh pass at a time; a second asked for while one runs is
@@ -225,6 +237,7 @@ impl PodcastRuntime {
         Self {
             settings,
             line: download_line::DownloadLine::default(),
+            progress: download_progress::DownloadProgress::default(),
             download_hours: remote_artwork::FetchBudget::per_hour(downloads::DOWNLOADS_PER_HOUR),
             refreshing: Arc::new(tokio::sync::Mutex::new(())),
             covers: Arc::new(tokio::sync::RwLock::new(())),
@@ -266,6 +279,7 @@ mod channels;
 mod covers;
 mod directory;
 mod download_line;
+mod download_progress;
 mod download_write;
 mod downloads;
 mod episodes;
@@ -360,8 +374,14 @@ fn episode_from_row(
         row.try_get::<Option<String>, _>("requested_as")?.as_deref(),
         row.try_get::<Option<i64>, _>("directory_id")?.is_some(),
     );
+    let id = parse_uuid(row.try_get("id")?)?;
+    // The row says `downloading` from the moment the request is accepted;
+    // the figure is there only once this episode's turn has come.
+    let running = viewer
+        .running
+        .filter(|running| running.episode == id && status == "downloading");
     Ok(PodcastEpisodeItem {
-        id: parse_uuid(row.try_get("id")?)?,
+        id,
         channel_id: parse_uuid(row.try_get("channel_id")?)?,
         channel_title: row.try_get("channel_title")?,
         artwork_hash: row.try_get("artwork_hash")?,
@@ -381,6 +401,8 @@ fn episode_from_row(
         requested_by_me: rights.requested_by_me,
         can_download: rights.can_download,
         can_remove_download: rights.can_remove_download,
+        downloaded_bytes: running.map(|running| running.received),
+        download_total_bytes: running.and_then(|running| running.expected),
     })
 }
 

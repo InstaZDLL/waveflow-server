@@ -42,6 +42,7 @@ mod covers;
 mod directory;
 mod directory_limits;
 mod download_attempts;
+mod download_progress;
 mod downloads;
 
 /// The episode the fake host serves: an ID3 header, then bytes.
@@ -264,9 +265,11 @@ async fn serve(State(host): State<Host>, request: Request<Body>) -> Response {
             ([(header::CONTENT_TYPE, "audio/mpeg")], audio()).into_response()
         }
         // An episode whose first bytes arrive and whose rest waits for the
-        // gate: a download stopped meanwhile has a file half written.
-        "/half-audio.mp3" => {
+        // gate: a download stopped meanwhile has a file half written. The
+        // second says beforehand how long the whole is.
+        "/half-audio.mp3" | "/sized-half-audio.mp3" => {
             let bytes = audio();
+            let length = (path == "/sized-half-audio.mp3").then(|| bytes.len().to_string());
             let (head, tail) = bytes.split_at(16 * 1024);
             let (head, tail) = (head.to_vec(), tail.to_vec());
             let gate = host.gate_open.clone();
@@ -280,11 +283,17 @@ async fn serve(State(host): State<Host>, request: Request<Body>) -> Response {
                 Ok::<_, std::io::Error>(tail)
             });
             let first = futures_util::stream::once(async move { Ok::<_, std::io::Error>(head) });
-            (
+            let mut response = (
                 [(header::CONTENT_TYPE, "audio/mpeg")],
                 Body::from_stream(futures_util::StreamExt::chain(first, rest)),
             )
-                .into_response()
+                .into_response();
+            if let Some(length) = length {
+                response
+                    .headers_mut()
+                    .insert(header::CONTENT_LENGTH, length.parse().unwrap());
+            }
+            response
         }
         // An episode that never says how long it is: a bound has to be met
         // on the bytes as they arrive.

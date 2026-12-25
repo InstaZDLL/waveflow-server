@@ -2,16 +2,19 @@
 
 use std::path::Path;
 
+use super::download_progress::Running;
 use crate::remote::podcast::{self, FetchPolicy};
 
 /// Streams the answer at `url` into `staging`, at most `ceiling` bytes,
-/// answering its size, its BLAKE3 and its first bytes.
+/// answering its size, its BLAKE3 and its first bytes. `running` is told
+/// what has arrived as it arrives.
 pub(super) async fn write_bounded(
     url: &url::Url,
     policy: FetchPolicy,
     staging: &Path,
     ceiling: u64,
     over: &'static str,
+    running: &Running,
 ) -> Result<(u64, String, Vec<u8>), String> {
     use tokio::io::AsyncWriteExt;
 
@@ -24,6 +27,8 @@ pub(super) async fn write_bounded(
     {
         return Err(over.to_owned());
     }
+    let expected = response.content_length();
+    running.report(0, expected);
     let mut file = tokio::fs::File::create(staging)
         .await
         .map_err(|_| "unavailable".to_owned())?;
@@ -43,6 +48,7 @@ pub(super) async fn write_bounded(
         file.write_all(&chunk)
             .await
             .map_err(|_| "unavailable".to_owned())?;
+        running.report(total, expected);
     }
     file.flush().await.map_err(|_| "unavailable".to_owned())?;
     file.sync_all()

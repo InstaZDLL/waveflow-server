@@ -107,6 +107,9 @@ pub(super) struct EpisodeViewer {
     /// An enabled account while podcasts are on. A listener keeps the right
     /// to give back what it asked for when the shares are set to zero.
     enabled: bool,
+    /// The download that runs as this account reads, for the episode it is
+    /// of. Nothing of who asked for it.
+    pub(super) running: Option<super::download_progress::Progress>,
 }
 
 /// What an account may do with one episode.
@@ -205,6 +208,7 @@ impl DomainServices {
             manager,
             listener: enabled && !manager && self.listeners_may_download(),
             enabled,
+            running: self.podcasts.progress.read(),
         }
     }
 
@@ -534,10 +538,13 @@ impl DomainServices {
         }
         let staging = settings.dir.join(format!("{}.part", attempt.simple()));
         let policy = self.podcast_policy(settings.download_timeout);
+        // Dropped when this function returns, whichever way: an episode that
+        // is no longer being fetched shows no figure.
+        let running = self.podcasts.progress.begin(id);
         let written = tokio::select! {
             written = tokio::time::timeout(
                 settings.download_timeout,
-                write_bounded(&url, policy, &staging, ceiling, over),
+                write_bounded(&url, policy, &staging, ceiling, over, &running),
             ) => written.unwrap_or_else(|_| Err("unreached".to_owned())),
             () = self.attempt_lost(id, attempt) => {
                 let _ = tokio::fs::remove_file(&staging).await;
