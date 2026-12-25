@@ -1450,7 +1450,8 @@ whose turn it is carries them from then until it is stored or has failed.
 So of the episodes that are `downloading` at most one carries them, and the
 others have, as a rule, not had their turn. Their absence says that there
 is no measure, not why: an episode whose end the server could not record
-stays `downloading` without them until the server starts again. The figures
+stays `downloading` without them until it is given back or the server
+starts again. The figures
 are the server's own count, kept in memory; read the episode again to
 follow them.
 

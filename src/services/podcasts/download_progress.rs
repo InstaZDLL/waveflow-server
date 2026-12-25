@@ -8,8 +8,8 @@
 //! write that records its end. So an episode that is `downloading` and has
 //! none has not had its turn yet — or, far more rarely, has had it and
 //! could not be recorded: a row left `downloading` by a database that
-//! refused both writes, which the next start resets. A reader is told what
-//! is known, that there is no measure, and not more.
+//! refused both writes, which a give-back or the next start resets. A
+//! reader is told what is known, that there is no measure, and not more.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
