@@ -91,16 +91,10 @@ impl TagFolders<'_> {
         album_artist: &str,
         album: &str,
     ) -> Result<Option<String>, ServiceError> {
-        let recorded = |folders: &Self, album: &str| {
-            folders
-                .made_for
-                .get(&(album_artist.to_owned(), album.to_owned()))
-                .cloned()
-        };
-        if let Some(folder) = recorded(self, album) {
+        if let Some(folder) = self.recorded(tx, album_artist, album).await? {
             return Ok(Some(folder));
         }
-        let artist = recorded(self, "");
+        let artist = self.recorded(tx, album_artist, "").await?;
         if self.tree.is_none() {
             self.tree = Some(Tree::load(tx, self.library).await?);
         }
@@ -119,8 +113,37 @@ impl TagFolders<'_> {
         self.folder(tx, Some(&artist), album_artist, album).await
     }
 
-    /// The folder recorded for that pair, or a new one under `parent`;
-    /// `None` when the library's caps leave no room for it.
+    /// The folder recorded for that pair, if there is one: asked by its key
+    /// and kept, so a commit that files one track reads two rows and not
+    /// every folder a library was ever given.
+    async fn recorded(
+        &mut self,
+        tx: &mut Transaction<'_, Sqlite>,
+        album_artist: &str,
+        album: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let pair = (album_artist.to_owned(), album.to_owned());
+        if let Some(folder) = self.made_for.get(&pair) {
+            return Ok(Some(folder.clone()));
+        }
+        let folder: Option<String> = sqlx::query_scalar(
+            "SELECT folder_id FROM library_folder_tag_source \
+             WHERE library_id=? AND album_artist=? AND album=?",
+        )
+        .bind(self.library)
+        .bind(album_artist)
+        .bind(album)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(folder) = &folder {
+            self.made_for.insert(pair, folder.clone());
+        }
+        Ok(folder)
+    }
+
+    /// A new folder for that pair under `parent`, which the caller found
+    /// none recorded for; `None` when the library's caps leave no room for
+    /// it.
     async fn folder(
         &mut self,
         tx: &mut Transaction<'_, Sqlite>,
@@ -129,9 +152,6 @@ impl TagFolders<'_> {
         album: &str,
     ) -> Result<Option<String>, ServiceError> {
         let pair = (album_artist.to_owned(), album.to_owned());
-        if let Some(folder) = self.made_for.get(&pair) {
-            return Ok(Some(folder.clone()));
-        }
         if self.tree.is_none() {
             self.tree = Some(Tree::load(tx, self.library).await?);
         }
@@ -238,20 +258,11 @@ async fn file_received(
     if received.is_empty() {
         return Ok(());
     }
-    let made_for = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT album_artist, album, folder_id FROM library_folder_tag_source WHERE library_id=?",
-    )
-    .bind(&library)
-    .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .map(|(album_artist, album, folder)| ((album_artist, album), folder))
-    .collect();
     let mut folders = TagFolders {
         library: &library,
         filed_by,
         now,
-        made_for,
+        made_for: HashMap::new(),
         tree: None,
     };
     // Where each album's tracks go, settled by its first track of this run:

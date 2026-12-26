@@ -297,8 +297,7 @@ test("opens a library to uploads from its settings", async ({ page }) => {
 
 /**
  * RFC-036 decision 2: whether a scan files what it finds is a switch beside
- * the others. Saved, it is what the settings say when they are read again,
- * and the scope hears of it, since the Folders page reads it there.
+ * the others. Saved, it is what the settings say when they are read again.
  */
 test("turns filing after a scan on from a library's settings", async ({
   page,

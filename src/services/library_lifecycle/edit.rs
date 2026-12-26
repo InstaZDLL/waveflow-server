@@ -176,6 +176,15 @@ impl DomainServices {
                     return Err(ServiceError::Conflict);
                 }
             }
+            // Read under the writer, for the audit below: `before` was read
+            // ahead of it, and two edits crossing would otherwise leave the
+            // log saying the opposite of what is stored.
+            let filed: Option<bool> =
+                sqlx::query_scalar::<_, i64>("SELECT file_from_disk FROM library WHERE id = ?")
+                    .bind(library_id.to_string())
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .map(|filed| filed != 0);
             let written = sqlx::query(
                 "UPDATE library SET name = COALESCE(?, name), \
                    root_path = COALESCE(?, root_path), \
@@ -235,10 +244,7 @@ impl DomainServices {
                 )
                 .await?;
             }
-            if let Some(files) = update
-                .file_from_disk
-                .filter(|files| *files != before.file_from_disk)
-            {
+            if let Some(files) = update.file_from_disk.filter(|files| Some(*files) != filed) {
                 audit(
                     &mut tx,
                     Some(actor.id),

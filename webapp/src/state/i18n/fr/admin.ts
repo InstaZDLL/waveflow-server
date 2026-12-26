@@ -96,7 +96,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.acceptsUploads":
     "Accepter les envois : les propriétaires et gestionnaires peuvent y ajouter des fichiers. Le serveur les écrit dans ce dossier, qui doit donc être accessible en écriture (avec Docker, montez-le sans :ro)",
   "admin.fileFromDisk":
-    "Classer après chaque scan : les pistes non classées vont dans des dossiers calqués sur le disque, et les fichiers reçus à côté de leur album. Une piste retirée de son dossier y est reclassée ; désactivez pour trier à la main",
+    "Classer après chaque scan : les pistes non classées vont dans des dossiers calqués sur le disque, et les fichiers reçus à côté de leur album. Une piste retirée de son dossier y est reclassée ; désactivez pour trier à la main. Les fichiers placés directement à la racine de la bibliothèque restent dans « À ranger »",
   "admin.save": "Enregistrer",
   "admin.saved": "Enregistré.",
   "admin.savedScan": "Enregistré. Scan {id} ajouté à la file.",
