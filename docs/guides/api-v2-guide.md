@@ -277,9 +277,9 @@ alphabetical, newest, random, by-year and by-genre orders, search, similar
 songs, the mixes, a filed folder and **To sort** with their counts.
 
 A group is found by what any of its files says, and answered once. Two files
-of one recording can carry two titles or two credits: a search on either
-title finds the track that stands for the group, and an artist credited on
-either file has it among its songs. A **smart playlist** reads its rules over
+of one recording can carry two titles: a search on either finds the track
+that stands for the group. An artist's songs are read from the credits of
+the file that stands for it. A **smart playlist** reads its rules over
 every version and names each group once, by the version that stands for it
 when that one passes the rules and otherwise by one that does: a rule on what
 the account did (a star, a rating, a play) is kept by the file it was done

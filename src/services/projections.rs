@@ -117,12 +117,8 @@ macro_rules! song_year_clause {
 macro_rules! artist_credit_clause {
     ($artist_ids:literal) => {
         concat!(
-            // Or one of its other versions does: the track that stands for a
-            // group is credited with what any of its files says.
             " AND (EXISTS (SELECT 1 FROM track_participant tp \
-                     WHERE (tp.track_id=t.id OR tp.track_id IN \
-                              (SELECT v.id FROM track v WHERE v.version_of=t.id)) \
-                       AND tp.role='artist' \
+                     WHERE tp.track_id=t.id AND tp.role='artist' \
                        AND tp.artist_id IN (",
             $artist_ids,
             ")) \

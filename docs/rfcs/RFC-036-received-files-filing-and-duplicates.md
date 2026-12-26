@@ -314,10 +314,13 @@ room, or departs from it:
   stands for it when that one passes, and otherwise by one that does. A
   playlist somebody filled keeps what it holds;
 - **a group is found by what any of its files says.** Two files of one
-  recording can carry two titles or credits: search matches every version
-  and answers the one that stands for the group, an artist credited on either
-  file has the track among its songs, and a playlist imported by artist and
-  title resolves to it;
+  recording can carry two titles: search matches every version and answers
+  the one that stands for the group, and a playlist imported by artist and
+  title resolves to it. An artist's songs are read from the credits of the
+  file that stands for the group: the lists built on them, top songs,
+  similar songs and the local neighbours, count and balance by that file's
+  own credits, and a credit only another version carries would enter them
+  under no name;
 - **a share holds files.** An album shared is expanded into every file it
   holds when the link is made, as before: a link whose only id for a track
   was the version shown that day would stop playing it the day that file
