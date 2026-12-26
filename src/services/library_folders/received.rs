@@ -48,12 +48,13 @@ pub(crate) async fn file_after_scan(
 /// that made them. Nothing for a library with the setting off, or for a
 /// track that is not under the managed folder.
 ///
-/// A filing that fails does not undo what it follows: the tracks are made
-/// whether or not they could be filed, as a scan keeps its catalogue when
-/// its filing fails, and the next scan files what this left in To sort. So
-/// it runs in a savepoint, and the error is returned only when that
-/// savepoint cannot be taken back, which leaves the transaction itself in no
-/// state to commit.
+/// A filing the tree refuses does not undo what it follows: the tracks are
+/// made whether or not they could be filed, as a scan keeps its catalogue
+/// when its filing fails, and the next scan files what this left in To sort.
+/// So it runs in a savepoint, taken back when a write of it is refused by a
+/// constraint. Any other error is returned: a full disk or a failed read can
+/// make SQLite drop the whole transaction, the savepoint with it, and what
+/// the caller wrote next would then land outside of any.
 pub(crate) async fn file_received_tracks(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
@@ -70,12 +71,27 @@ pub(crate) async fn file_received_tracks(
     .await;
     match filed {
         Ok(()) => filing.commit().await?,
-        Err(error) => {
+        Err(error) if refused_by_a_constraint(&error) => {
             filing.rollback().await?;
             tracing::warn!(%error, library_id = %library_id, "cannot file the tracks just received");
         }
+        Err(error) => return Err(error),
     }
     Ok(())
+}
+
+/// Whether SQLite refused one statement and kept the transaction: every
+/// constraint does, a trigger's included, and their extended codes share the
+/// primary one.
+fn refused_by_a_constraint(error: &ServiceError) -> bool {
+    const SQLITE_CONSTRAINT: u32 = 19;
+    let ServiceError::Database(sqlx::Error::Database(refusal)) = error else {
+        return false;
+    };
+    refusal
+        .code()
+        .and_then(|code| code.parse::<u32>().ok())
+        .is_some_and(|code| code & 0xff == SQLITE_CONSTRAINT)
 }
 
 async fn files_from_disk(
