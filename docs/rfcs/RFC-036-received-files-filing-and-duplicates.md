@@ -86,7 +86,12 @@ Two things the first reading of this decision left unsaid:
   often run as another account than the server's (`docker exec` is root): a
   probe from there would prove the wrong thing, and leave a folder the server
   cannot write in. It says so when it opens a library, and the check at boot
-  is the one that covers it;
+  is the one that covers it. Run beside a server that is already up, it
+  leaves the folder untried until that server starts again, and an upload
+  in between fails at its first fragment, as it did before this RFC. That
+  is accepted: the command writes to the database and has no way to ask a
+  running server for anything, and the route is the way to open a library
+  with the check;
 - **an open library moved to another folder** is tried at the new one, and
   the move is refused the same way.
 
@@ -161,9 +166,12 @@ recordings of different lengths names two tracks.
 
 What follows, and is accepted:
 
-- **two albums stay two albums.** The same record under two MusicBrainz
-  release identifiers, or under two titles or two album artists, has two
-  album ids and nothing is grouped. Grouping albums is not in this RFC;
+- **two albums stay two albums.** Under the default spec a MusicBrainz
+  release identifier decides alone when the file has one: the same record
+  under two of them has two album ids, and two files with the same one are
+  one album whatever their titles say. Without one, two titles or two album
+  artists make two album ids. Nothing is grouped across them, and grouping
+  albums is not in this RFC;
 - **a release date separates nothing today.** The default album spec names
   `albumversion` and `releasedate`, and the source the scanner evaluates it
   over answers neither (`TrackIdentity::tag`, `src/storage/catalog/identity.rs`).
@@ -296,10 +304,17 @@ field it carries: a key with `null` says the file has no such tag, a key
 left out says the client did not read it. The evaluation of the album spec
 and of the track spec notes each attribute it reads, and an offer is looked
 up only if it carried every one of them that the scanner fills from the
-file. If one of those is missing, or the spec reads `folder`, which no
-client can say, there is no lookup and the offer is `accepted`: the file is
-received and grouped by what the scan reads. An instance set to
-`genre,title` so compares a genre the file has, never one assumed empty.
+file, **and every field such an attribute is worked out from**:
+`albumartistid` reads the album artist and, when the file has none, the
+credits, which come from the artists, the artist and the compilation flag
+(`album_artist_display`, `src/storage/catalog/identity.rs`); `albumid` in
+the track spec reads everything the album spec reads. The implementation
+keeps that list beside the code that reads, and the test of the paragraph
+below fails when the two part. If one of those is missing, or the spec
+reads `folder`, which no client can say, there is no lookup and the offer
+is `accepted`: the file is received and grouped by what the scan reads. An
+instance set to `genre,title` so compares a genre the file has, never one
+assumed empty.
 
 **An attribute the scan reads as empty is empty here too.** A spec can name
 a tag the scanner's source answers nothing for, as the default album spec
@@ -377,12 +392,13 @@ Three things this does not change:
 The batch route's body limit is counted from the batch limit, at 160 bytes
 an offer (`negotiation_body_limit`, `src/app/state.rs`): 33,024 bytes by
 default, which fifty offers with their tags do not fit in. So both move
-together. An identity is at most 2,048 bytes once serialised, and one over
-that is refused for its offer (`422`); a batch is cut to 50 offers when any
-carries one; and the route's limit becomes the larger of today's and what
-fifty such offers need, 50 × (160 + 2,048) + 1,024 bytes. A batch within
-the count is then never refused for its size, and one past the limit is
-`413` as today.
+together. An identity is at most 2,048 bytes as the server writes it back,
+compact, and one over that is refused for its offer (`422`); a batch is cut
+to 50 offers when any carries one; and the route's limit becomes the larger
+of today's and 50 × 4,096 + 1,024 bytes, twice what fifty such offers take
+written compact. The limit is on the bytes of the body, as for every route:
+a client that indents its JSON past it is refused `413` before anything is
+read, and the guide says to send it compact.
 
 RFC-008 decision 8 said "no replacement". It still holds: nothing is
 replaced. A better copy sent with `keep` becomes the preferred version by
@@ -521,12 +537,15 @@ Strings in the nine locales.
 - **another library holding the track** changes no verdict;
 - **an offer that leaves out a field the spec reads** is `accepted`, where
   the same offer with the field `null` is compared; fifty offers with
-  identities of the largest size pass the body limit, and an identity over
-  its size is refused for its offer alone;
+  identities of the largest size, written compact, pass the body limit,
+  and an identity over its size is refused for its offer alone; an offer
+  with an artist and no `artists` key is `accepted` when the album spec
+  reads `albumartistid`;
 - **a folder holding two versions** lists one and counts one, and Received
   lists both;
 - **`GET /libraries/{id}/tracks`** answers both versions with their fields,
-  with and without `q`, where `GET /songs` answers one;
+  with and without `q`, where `GET /songs` answers one; and a mirror whose
+  cursor expired, rebuilt from that route, holds both;
 - **clearing a library's measurements** gives the preferred place back to
   the order without them, and emits the events;
 - **deleting a file outside `.waveflow-managed`** is refused, and a listener
