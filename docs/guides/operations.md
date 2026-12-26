@@ -1599,8 +1599,29 @@ Untick it, or run the command without `--accept`, to close the library again.
 Both write the same entry to the audit log. Once it is open, its
 owners and managers may upload to it. Received files are written under
 `.waveflow-managed` at the library's root, so the folder must be writable by
-the server: in a container, mount it without `:ro`. These limits apply to
-every library:
+the server: in a container, mount it without `:ro`.
+
+**The server tries the folder before it opens the library.** Ticking **Accept
+uploads** makes `.waveflow-managed` if it is missing, then writes and removes a
+file in it. If that fails the change is refused (`422 library_not_writable`)
+and the library stays closed, rather than every transfer failing later. Moving
+an open library to another folder tries the new one the same way. The two
+usual causes:
+
+- **a read-only mount**: `:ro` on the volume, or a share exported read-only;
+- **a folder owned by another account** than the one the server runs as. In
+  the image that is `WAVEFLOW_UID` and `WAVEFLOW_GID`, 4533 unless you set
+  them: either give that account the right to write at the library's root, or
+  set the two variables to the account that owns the share.
+
+The command line does not try the folder: it is often run as another account
+than the server's (`docker exec` is root), which would prove the wrong thing.
+A library opened that way, or whose folder changed hands since, is tried when
+the server starts, and a folder that cannot be written is a warning in the log
+naming the library. The library is left open: fix the folder, and nothing else
+needs doing.
+
+These limits apply to every library:
 
 | Variable | Default | What it bounds |
 | --- | --- | --- |

@@ -113,6 +113,20 @@ impl DomainServices {
             .follow_links
             .is_some_and(|follow| follow != before.follow_links);
         let rewatched = update.watch.is_some_and(|watch| watch != before.watch);
+        // A library that takes files proves it can (RFC-036 decision 1):
+        // opened, or moved while open, its root makes the managed folder and
+        // holds a file, or the whole edit is refused. Before the writer, and
+        // on the disk: `before` may be stale about the switch, which costs a
+        // probe that was not owed and never a library opened unproved.
+        let opening = update.accepts_uploads == Some(true);
+        let stays_open = before.accepts_uploads && update.accepts_uploads != Some(false);
+        if opening || (moved && stays_open) {
+            let target = root.as_deref().unwrap_or(&before.library.root_path);
+            if let Err(error) = uploads::prove_writable(target).await {
+                tracing::warn!(%library_id, %error, "the library's folder cannot be written");
+                return Err(ServiceError::LibraryNotWritable);
+            }
+        }
         let scan_id = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;

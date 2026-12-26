@@ -51,6 +51,9 @@ pub enum ApiError {
     /// A role change on an account whose role the OpenID Connect provider
     /// sets, through `WAVEFLOW_OIDC_ADMIN_GROUP` (RFC-031 decision 6).
     RoleManagedByProvider,
+    /// A library asked to accept uploads whose folder the server cannot
+    /// write to (RFC-036 decision 1).
+    LibraryNotWritable,
     /// A sign-in through the OpenID Connect provider was refused (RFC-031
     /// decision 11): one code of a fixed list, never what the provider wrote.
     Oidc(crate::auth::oidc::Refusal),
@@ -232,6 +235,11 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 "role_managed_by_provider",
                 "This account's role follows a group at the identity provider",
+            ),
+            Self::LibraryNotWritable => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "library_not_writable",
+                "The server cannot write in this library's folder",
             ),
             Self::SubsonicDisabled => (
                 StatusCode::CONFLICT,
@@ -440,6 +448,7 @@ pub(super) fn service_error(error: crate::services::ServiceError) -> ApiError {
         ServiceError::RoleManagedByProvider => ApiError::RoleManagedByProvider,
         ServiceError::QueueRevisionMoved => ApiError::QueueRevisionMoved,
         ServiceError::WorkerGrantMoved => ApiError::WorkerGrantMoved,
+        ServiceError::LibraryNotWritable => ApiError::LibraryNotWritable,
         ServiceError::Unavailable => ApiError::Unavailable,
         ServiceError::Database(error) => db_error(error),
         ServiceError::Security(error) => {

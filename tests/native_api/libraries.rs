@@ -771,3 +771,92 @@ async fn a_root_that_holds_the_data_directory_is_refused() {
     .await;
     assert_eq!(moved.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// RFC-036 decision 1: a library is opened to uploads only where the server
+/// can write. The managed folder's name is taken by a file here, which
+/// refuses the server on every system and under every account, root
+/// included, where a mode bit would not.
+#[tokio::test]
+async fn a_library_whose_folder_cannot_be_written_is_not_opened_to_uploads() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, admin_token) = account_with_token(&state, "writable-admin", "admin").await;
+    let music = std::fs::canonicalize({
+        let music = config.data_dir.join("writable-music");
+        std::fs::create_dir_all(&music).unwrap();
+        music
+    })
+    .unwrap();
+    let library_id = state
+        .db
+        .create_library(
+            admin,
+            "Writable",
+            &music,
+            LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    let router = waveflow_server::app(&config, state.clone());
+    let library = format!("/api/v2/libraries/{library_id}");
+    let open = || {
+        let router = router.clone();
+        let request = bearer_json(
+            "PATCH",
+            &library,
+            &admin_token,
+            serde_json::json!({"accepts_uploads": true}),
+        );
+        async move { router.oneshot(request).await.unwrap() }
+    };
+    let accepts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT accepts_uploads FROM library WHERE id = ?")
+            .bind(library_id.to_string())
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap()
+    };
+    let managed = music.join(".waveflow-managed");
+
+    std::fs::write(&managed, b"in the way").unwrap();
+    let refused = open().await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json_body(refused).await["code"], "library_not_writable");
+    assert_eq!(accepts().await, 0, "the library stays closed");
+    assert_eq!(
+        std::fs::read(&managed).unwrap(),
+        b"in the way",
+        "what stood there is left as it was"
+    );
+
+    // The same root once it can be written: opened, with the folder made
+    // and nothing of the probe left in it.
+    std::fs::remove_file(&managed).unwrap();
+    assert_eq!(open().await.status(), StatusCode::OK);
+    assert_eq!(accepts().await, 1);
+    assert!(managed.is_dir());
+    assert_eq!(std::fs::read_dir(&managed).unwrap().count(), 0);
+
+    // An open library whose folder stops being writable is still closed
+    // without a probe: closing spends nothing.
+    std::fs::remove_dir(&managed).unwrap();
+    std::fs::write(&managed, b"in the way").unwrap();
+    let closed = router
+        .clone()
+        .oneshot(bearer_json(
+            "PATCH",
+            &library,
+            &admin_token,
+            serde_json::json!({"accepts_uploads": false}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(closed.status(), StatusCode::OK);
+    assert_eq!(accepts().await, 0);
+
+    // A root that is not there is refused too, and is not made.
+    std::fs::remove_file(&managed).unwrap();
+    std::fs::remove_dir(&music).unwrap();
+    assert_eq!(open().await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!music.exists(), "a missing root is never created");
+}

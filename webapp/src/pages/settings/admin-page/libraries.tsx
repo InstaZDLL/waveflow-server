@@ -222,6 +222,12 @@ export function LibrarySettingsPanel({
   );
 
   function refusal(error: unknown, fallback: TranslationKey): string {
+    // The server tried the folder before opening the library to uploads:
+    // "could not save" would send the administrator looking in the wrong
+    // place, when the answer is on the disk.
+    if (error instanceof ApiError && error.code === "library_not_writable") {
+      return t("admin.notWritable");
+    }
     return error instanceof ApiError && error.status === 409
       ? t("admin.saveBusy")
       : t(fallback);
