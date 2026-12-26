@@ -12,7 +12,11 @@
   a protocol (decision 8); and the disk is filed before what was received
   (decision 3). Then, after a second reading: which track an offer is
   answered with when it would redraw the groups (decision 7), and a path
-  that waits for its removal is reserved (decision 8).
+  that waits for its removal is reserved (decision 8). Then, after the
+  review of the pull request: what separates two albums today (decision 4),
+  cleared measurements (decision 5), the filed folders and the snapshot a
+  mirror reads (decision 6), and the fields an identity carries, an offer
+  that lacks one the spec reads, and the room a batch needs (decision 7).
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-008](RFC-008-receiving-a-file.md) (receiving a file:
   decisions 2 and 8 are amended here),
@@ -157,9 +161,18 @@ recordings of different lengths names two tracks.
 
 What follows, and is accepted:
 
-- **two albums stay two albums.** The same record tagged with two release
-  dates has two album ids and nothing is grouped. Grouping albums is not in
-  this RFC;
+- **two albums stay two albums.** The same record under two MusicBrainz
+  release identifiers, or under two titles or two album artists, has two
+  album ids and nothing is grouped. Grouping albums is not in this RFC;
+- **a release date separates nothing today.** The default album spec names
+  `albumversion` and `releasedate`, and the source the scanner evaluates it
+  over answers neither (`TrackIdentity::tag`, `src/storage/catalog/identity.rs`).
+  Two editions with the same album artist and title, and no release
+  identifier, are one album now, and their tracks can be versions of each
+  other. That is the album the listener already sees as one, so one row per
+  track is the right answer for it; the duration keeps a remaster of another
+  length apart. Making those two attributes read is a change of album
+  identity, which re-identifies albums, and is not made here;
 - **an arrival can redraw the groups of its set.** A fourth file of 178
   seconds makes the groups 178 and 180, then 182 and 184. It is the price of
   a rule that does not depend on history;
@@ -194,8 +207,13 @@ It is derived, and computed again **for the sets concerned and no others**:
 the set of a track an upload committed, of a track a measurement finished
 for, of a track pinned or unpinned, of a track whose availability changed,
 and the set a track left when a correction changed its album or its hint.
-The whole library is computed only at the end of a scan and by the migration
-that adds the column.
+The whole library is computed at the end of a scan, by the migration that
+adds the column, and **when its measurements are cleared**: rule 2 reads
+them, so `request_quality_analysis`, which drops a library's, computes that
+library in the transaction that drops them, and `use_quality_decoder`, which
+drops at boot what another analyser or FFmpeg build measured, computes every
+library it took a row from. A ranking never rests on a measurement that is
+gone, analysis turned off or not.
 
 **The change is announced.** Each track whose `version_of` or `version_count`
 changed gets an `upsert` in the library event stream (RFC-007), in the
@@ -217,6 +235,22 @@ A track whose `version_of` is set is left out of **what is browsed**: an
 album's tracks, an artist's, a genre's, the song list, search, the random and
 discovery lists, on the native API and on the Subsonic façade alike. An
 album's song count and duration are counted the same way.
+
+**A filed folder is browsed too.** Decision 3 puts a received track in the
+folder its album is in, beside the version already there, so a folder's
+tracks, To sort and their counts leave the same tracks out. The filed tree
+is the native API's alone: the Subsonic façade browses by artist and album,
+and `getMusicDirectory` on an album is the album's listing above. Two
+entries show everything, because they are for the person who manages the
+files: Received, and the page of decision 8.
+
+**The snapshot a mirror reads stays whole.** RFC-007 sends a client whose
+cursor expired back to `GET /libraries/{id}/tracks`, and the events before
+the snapshot would never bring back a track it left out. So that route keeps
+answering every available track, with `version_of` on each, and takes
+`versions=preferred` for the browsed form, which the web client's song list
+asks for. A client that mirrors reads the fields and draws one row; one that
+does not yet read them shows what it shows today.
 
 It is **not** left out of anything addressed by id. `GET /tracks/{id}`, a
 stream, the queue and the Subsonic `getSong` answer for a version as for any
@@ -248,10 +282,20 @@ favourite set on another version of its group. "What is still open" says so.
 An offer may carry an `identity`: the duration, and the tags the scanner
 builds a track from, as the tag mapper of `waveflow-core` gives them — title,
 artist and artists, album, album artist and album artists, the compilation
-flag, year and release date, album version, disc and track numbers, and the
-MusicBrainz recording, release and artist identifiers. A client is never
-asked for a hint or an album id: it cannot know the specs, nor the credit
-decisions of RFC-015.
+flag, genre, year and release date, album version, disc and track numbers,
+the ISRC, and the MusicBrainz recording, release and artist identifiers. A
+client is never asked for a hint or an album id: it cannot know the specs,
+nor the credit decisions of RFC-015.
+
+**A field that is not sent is not an empty tag.** An identity names each
+field it carries: a key with `null` says the file has no such tag, a key
+left out says the client did not read it. The evaluation of the album spec
+and of the track spec notes each attribute it reads, and an offer is looked
+up only if it carried every one of them. If one is missing, or is something
+no client can say (`folder`, or a tag outside the list above), there is no
+lookup and the offer is `accepted`: the file is received and grouped by what
+the scan reads. An instance set to `genre,title` so compares a genre the
+file has, never one assumed empty.
 
 **The server computes, with the scanner's own code.** The announced fields
 fill the input the scanner applies (`CatalogTrackInput`), and the album id
@@ -318,9 +362,15 @@ Three things this does not change:
   clean anyway;
 - **the lookup is bounded to the target library**, like `present`.
 
-The batch route keeps a body limit of its own. With identities an offer is
-several times larger, so the batch is cut to 50 offers when any carries one,
-and an oversized batch is refused as it is today.
+The batch route's body limit is counted from the batch limit, at 160 bytes
+an offer (`negotiation_body_limit`, `src/app/state.rs`): 33,024 bytes by
+default, which fifty offers with their tags do not fit in. So both move
+together. An identity is at most 2,048 bytes once serialised, and one over
+that is refused for its offer (`422`); a batch is cut to 50 offers when any
+carries one; and the route's limit becomes the larger of today's and what
+fifty such offers need, 50 × (160 + 2,048) + 1,024 bytes. A batch within
+the count is then never refused for its size, and one past the limit is
+`413` as today.
 
 RFC-008 decision 8 said "no replacement". It still holds: nothing is
 replaced. A better copy sent with `keep` becomes the preferred version by
@@ -457,6 +507,16 @@ Strings in the nine locales.
 - **a commit whose file is not what was announced** is grouped by what was
   read;
 - **another library holding the track** changes no verdict;
+- **an offer that leaves out a field the spec reads** is `accepted`, where
+  the same offer with the field `null` is compared; fifty offers with
+  identities of the largest size pass the body limit, and an identity over
+  its size is refused for its offer alone;
+- **a folder holding two versions** lists one and counts one, and Received
+  lists both;
+- **`GET /libraries/{id}/tracks`** answers both versions with their fields,
+  and one with `versions=preferred`;
+- **clearing a library's measurements** gives the preferred place back to
+  the order without them, and emits the events;
 - **deleting a file outside `.waveflow-managed`** is refused, and a listener
   gets a 404 on every route of decision 8;
 - **a version made unavailable** gives its place to the next one, and a
@@ -492,8 +552,8 @@ Strings in the nine locales.
   Reading favourites and ratings through the group would close it and is not
   specified here.
 - **Three seconds** is chosen, not measured.
-- **An instance whose specs read a tag the identity does not carry** gets no
-  match, and receives the file as today.
+- **An instance whose specs read what an identity cannot carry** (decision
+  7) gets no match, and receives the file as today.
 - **The desktop's second kind of link.** The table of decision 7 is the
   contract; how the desktop stores a link that proves no bytes, and what its
   reconciliation does with one, is its maintainers' to write before decision
