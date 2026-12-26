@@ -16,19 +16,19 @@ use super::*;
 /// The root itself is never made: one that is not there is a library whose
 /// disk is away, and creating it would put a folder where a mount belongs.
 /// The probe carries no audio extension, so a walk that met it would not
-/// index it, like a transfer's staging file. It has one name, so a share that
-/// lets a file be made and not removed is left with one file, not one for every
-/// attempt and every boot.
+/// index it, like a transfer's staging file.
 ///
 /// **Nothing here follows a link, and nothing is truncated.** A library's
 /// folder is where other people put files, and this runs at every boot with
-/// the server's own rights: a link parked under the probe's name, or in place
-/// of the managed folder, must not aim that write at the database or the
-/// instance key. So the managed folder is refused when it is a link, the name
-/// is unlinked rather than opened (which removes a link and never its
-/// target), and the probe is made with `create_new`, which fails on anything
-/// already there, a link included, and so can only ever make an empty file
-/// that did not exist.
+/// the server's own rights: a link left there must not aim that write at the
+/// database or the instance key. So the managed folder is refused when it is
+/// a link, and the probe is made with `create_new` under a name drawn for
+/// this one check: it can only ever make an empty file that did not exist,
+/// nobody can have parked anything under a name not yet drawn, and two
+/// checks of one folder at once (two requests, or a request and the boot's)
+/// never meet on a name. The price is on a share that lets a file be made
+/// and not removed: the check fails there, as it should, and each attempt
+/// leaves an empty file behind.
 pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()> {
     if !tokio::fs::metadata(root).await?.is_dir() {
         return Err(std::io::Error::new(
@@ -53,24 +53,13 @@ pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()
             "the managed folder is not a directory of its own",
         ));
     }
-    let probe = managed.join("write-check.probe");
-    remove_probe(&probe).await?;
+    let probe = managed.join(format!("write-check-{}.probe", Uuid::new_v4()));
     tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&probe)
         .await?;
-    remove_probe(&probe).await
-}
-
-/// Unlinks the probe's name, whatever holds it. Not there is fine: an
-/// earlier check left nothing, or another one running now removed it, having
-/// proved the same thing.
-async fn remove_probe(probe: &std::path::Path) -> std::io::Result<()> {
-    match tokio::fs::remove_file(probe).await {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        other => other,
-    }
+    tokio::fs::remove_file(&probe).await
 }
 
 impl DomainServices {

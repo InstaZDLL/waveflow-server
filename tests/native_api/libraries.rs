@@ -920,8 +920,8 @@ async fn an_open_library_is_not_moved_to_a_folder_that_cannot_be_written() {
 
 /// The check runs with the server's rights in a folder other people fill, at
 /// every boot: a link left there must not aim its write somewhere else. One in
-/// place of the managed folder refuses the library, and one under the probe's
-/// name is unlinked, never written through.
+/// place of the managed folder refuses the library, and one inside it is left
+/// alone, never written through.
 #[cfg(unix)]
 #[tokio::test]
 async fn the_write_check_follows_no_link_out_of_the_library() {
@@ -973,9 +973,9 @@ async fn the_write_check_follows_no_link_out_of_the_library() {
     );
     std::fs::remove_file(&managed).unwrap();
 
-    // The probe's name is a link to a file elsewhere: the link goes, the
-    // file keeps every byte, and the library opens on a folder that is
-    // writable after all.
+    // A link to a file elsewhere, inside the folder: the check draws a name
+    // of its own and opens nothing that is already there, so the file keeps
+    // every byte, the link stays, and the library opens.
     std::fs::create_dir(&managed).unwrap();
     std::os::unix::fs::symlink(&victim, managed.join("write-check.probe")).unwrap();
     assert_eq!(open().await.status(), StatusCode::OK);
@@ -983,5 +983,5 @@ async fn the_write_check_follows_no_link_out_of_the_library() {
         std::fs::read(&victim).unwrap(),
         b"not the server's to empty"
     );
-    assert_eq!(std::fs::read_dir(&managed).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&managed).unwrap().count(), 1);
 }
