@@ -541,8 +541,15 @@ impl DomainServices {
                 .fetch_one(&mut *tx)
                 .await?;
         // Filed where its album is, in the transaction that makes it
-        // (RFC-036 decision 3): it has no disk folder to mirror.
-        crate::services::file_received_track(&mut tx, target.library_id, &track_id, now).await?;
+        // (RFC-036 decision 3): it has no disk folder to mirror. A filing
+        // that fails leaves it in To sort and commits all the same.
+        crate::services::file_received_tracks(
+            &mut tx,
+            target.library_id,
+            std::slice::from_ref(&track_id),
+            now,
+        )
+        .await?;
         sqlx::query("DELETE FROM upload_session WHERE id=?")
             .bind(session_id.to_string())
             .execute(&mut *tx)

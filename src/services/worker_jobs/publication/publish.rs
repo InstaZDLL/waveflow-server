@@ -394,11 +394,11 @@ impl DomainServices {
         }
         // Under the managed folder like a file a client sent, and filed the
         // same way (RFC-036 decision 3). Once every track of the delivery is
-        // there, a revived one included: where an album goes must not hang
-        // on the order its files were listed in.
-        for track in &published {
-            crate::services::file_received_track(&mut tx, library_id, track, now).await?;
-        }
+        // there, a revived one included, and in one call: where an album goes
+        // must not hang on the order its files were listed in.
+        // A filing that fails leaves them in To sort and publishes all the
+        // same.
+        crate::services::file_received_tracks(&mut tx, library_id, &published, now).await?;
         // The sessions' files are the tracks' files now. Closed rather than
         // deleted: the cleanup removes each one's row once its staged copy,
         // kept where the bytes were found in place, is gone, so a stop or a

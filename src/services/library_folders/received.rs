@@ -9,6 +9,8 @@
 
 use std::collections::HashMap;
 
+use sqlx::Acquire;
+
 use super::disk::{file_unfiled_by_disk, mirrored_name, Tree};
 use super::*;
 
@@ -42,17 +44,36 @@ pub(crate) async fn file_after_scan(
     Ok(())
 }
 
-/// Files one track a client has just sent, in the transaction that made it.
-/// Nothing for a library with the setting off, or for a track that is not
-/// under the managed folder.
-pub(crate) async fn file_received_track(
+/// Files the tracks a client or a worker has just sent, in the transaction
+/// that made them. Nothing for a library with the setting off, or for a
+/// track that is not under the managed folder.
+///
+/// A filing that fails does not undo what it follows: the tracks are made
+/// whether or not they could be filed, as a scan keeps its catalogue when
+/// its filing fails, and the next scan files what this left in To sort. So
+/// it runs in a savepoint, and the error is returned only when that
+/// savepoint cannot be taken back, which leaves the transaction itself in no
+/// state to commit.
+pub(crate) async fn file_received_tracks(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
-    track_id: &str,
+    tracks: &[String],
     now: i64,
 ) -> Result<(), ServiceError> {
-    if files_from_disk(tx, library_id).await? {
-        file_received(tx, library_id, Some(track_id), &the_server(), now).await?;
+    let mut filing = tx.begin().await?;
+    let filed = async {
+        if files_from_disk(&mut filing, library_id).await? {
+            file_received(&mut filing, library_id, Some(tracks), &the_server(), now).await?;
+        }
+        Ok::<(), ServiceError>(())
+    }
+    .await;
+    match filed {
+        Ok(()) => filing.commit().await?,
+        Err(error) => {
+            filing.rollback().await?;
+            tracing::warn!(%error, library_id = %library_id, "cannot file the tracks just received");
+        }
     }
     Ok(())
 }
@@ -202,7 +223,7 @@ impl TagFolders<'_> {
 /// A received track: its id, its album's, and that album's artist and title.
 type Received = (String, Option<String>, Option<String>, Option<String>);
 
-/// Files the unfiled tracks under the managed folder, or the one named.
+/// Files the unfiled tracks under the managed folder, or those named.
 ///
 /// The first rule that applies (decision 3): where its album already is, if
 /// every filed track of that album that is still there is in one folder; else
@@ -211,7 +232,7 @@ type Received = (String, Option<String>, Option<String>, Option<String>);
 async fn file_received(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
-    only: Option<&str>,
+    only: Option<&[String]>,
     filed_by: &str,
     now: i64,
 ) -> Result<(), ServiceError> {
@@ -219,22 +240,32 @@ async fn file_received(
     let managed = format!("{}/", crate::services::uploads::MANAGED_DIR);
     let prefix = managed.chars().count() as i64;
     let received: Vec<Received> = match only {
-        // One track, found by its key: this runs at every commit, under the
+        // Each track found by its key: this runs at every commit, under the
         // writer gate, and must not read the library to file one file.
-        Some(track) => {
-            sqlx::query_as(
-                "SELECT t.id, t.album_id, a.album_artist_name, a.title \
-                 FROM track t LEFT JOIN album a ON a.id=t.album_id \
-                 WHERE t.id=? AND t.library_id=? AND t.is_available=1 \
-                   AND substr(t.relative_path, 1, ?)=? \
-                   AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id)",
-            )
-            .bind(track)
-            .bind(&library)
-            .bind(prefix)
-            .bind(&managed)
-            .fetch_all(&mut **tx)
-            .await?
+        Some(tracks) => {
+            let mut received: Vec<Received> = Vec::with_capacity(tracks.len());
+            for track in tracks {
+                let row: Option<Received> = sqlx::query_as(
+                    "SELECT t.id, t.album_id, a.album_artist_name, a.title \
+                     FROM track t LEFT JOIN album a ON a.id=t.album_id \
+                     WHERE t.id=? AND t.library_id=? AND t.is_available=1 \
+                       AND substr(t.relative_path, 1, ?)=? \
+                       AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id)",
+                )
+                .bind(track)
+                .bind(&library)
+                .bind(prefix)
+                .bind(&managed)
+                .fetch_optional(&mut **tx)
+                .await?;
+                received.extend(row);
+            }
+            // In the order the scan's pass reads them, not the one the
+            // caller listed them in: which album gets the last room under
+            // the caps, or a name without a suffix, is then a matter of what
+            // was sent and not of how a manifest happened to be written.
+            received.sort_by(|a, b| (&a.2, &a.3, &a.1, &a.0).cmp(&(&b.2, &b.3, &b.1, &b.0)));
+            received
         }
         // Ordered, so that which track makes a folder, and so the suffix a
         // colliding name gets, does not depend on the order rows come back

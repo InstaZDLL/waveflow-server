@@ -609,7 +609,7 @@ impl DomainServices {
 mod disk;
 pub use disk::FiledFromDisk;
 mod received;
-pub(crate) use received::{file_after_scan, file_received_track};
+pub(crate) use received::{file_after_scan, file_received_tracks};
 
 #[cfg(test)]
 mod tests;
