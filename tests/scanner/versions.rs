@@ -646,3 +646,59 @@ async fn a_group_is_found_by_any_of_its_files_and_answered_once() {
     assert_eq!(listed(starred).await, [other]);
     assert_eq!(listed(everything_else).await, [preferred]);
 }
+
+/// A track that stood for its versions lets go of them where it is marked
+/// gone, and not only where the groups are drawn again: were that second
+/// step to fail, the file that is left would be in no listing.
+#[tokio::test]
+async fn a_version_is_shown_as_soon_as_the_one_that_stood_for_it_is_gone() {
+    let (_temp, state, owner, library, _root) = quiet_library("let-go", |music| {
+        version(music, "a.flac", 300);
+        version(music, "b.flac", 410);
+    })
+    .await;
+    set(&state, "a.flac", "created_at = 1000").await;
+    set(&state, "b.flac", "created_at = 2000").await;
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(
+        versions(&state).await,
+        drawn(&[("a.flac", "", 2), ("b.flac", "a.flac", 2)])
+    );
+
+    // The sweep alone, as a scan runs it before it draws the groups: the
+    // file that stood for both was last seen by the scan before this one.
+    let scans: Vec<String> = sqlx::query_scalar("SELECT id FROM scan_job ORDER BY created_at, id")
+        .fetch_all(state.db.pool())
+        .await
+        .unwrap();
+    let (earlier, this) = (&scans[0], &scans[scans.len() - 1]);
+    assert_ne!(earlier, this);
+    sqlx::query("UPDATE track SET last_seen_scan_id = ? WHERE relative_path = 'a.flac'")
+        .bind(earlier)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE track SET last_seen_scan_id = ? WHERE relative_path = 'b.flac'")
+        .bind(this)
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let gone = state
+        .db
+        .mark_unseen_unavailable_within(library.id, this.parse().unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(gone, 1);
+    let pointing: Option<String> =
+        sqlx::query_scalar("SELECT version_of FROM track WHERE relative_path = 'b.flac'")
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(pointing, None);
+    let songs = state
+        .services
+        .list_songs(owner, &SongListQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(songs.len(), 1);
+}

@@ -215,6 +215,22 @@ impl Database {
         .bind(scope.as_deref())
         .fetch_all(&mut *tx)
         .await?;
+        // A track that stood for its versions lets go of them in the
+        // transaction that marks it gone (RFC-036 decision 6): what is
+        // browsed leaves out a track that points at another, and one that
+        // pointed at a file no longer there would be in no listing until the
+        // groups are drawn again. Drawn again they are, right after this and
+        // in a transaction of their own; if that fails, a track shows beside
+        // its other version rather than not at all.
+        if !gone.is_empty() {
+            sqlx::query(
+                "UPDATE track SET version_of = NULL \
+                 WHERE version_of IN (SELECT value FROM json_each(?))",
+            )
+            .bind(serde_json::to_string(&gone).expect("a list of strings serializes"))
+            .execute(&mut *tx)
+            .await?;
+        }
         for id in &gone {
             record_library_event(
                 &mut tx,
