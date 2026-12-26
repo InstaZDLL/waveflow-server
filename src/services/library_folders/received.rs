@@ -197,23 +197,44 @@ async fn file_received(
 ) -> Result<(), ServiceError> {
     let library = library_id.to_string();
     let managed = format!("{}/", crate::services::uploads::MANAGED_DIR);
-    // Ordered, so that which track makes a folder, and so the suffix a
-    // colliding name gets, does not depend on the order rows come back in.
-    let received: Vec<Received> = sqlx::query_as(
-        "SELECT t.id, t.album_id, a.album_artist_name, a.title \
-         FROM track t LEFT JOIN album a ON a.id=t.album_id \
-         WHERE t.library_id=? AND t.is_available=1 \
-           AND substr(t.relative_path, 1, ?)=? AND (? IS NULL OR t.id=?) \
-           AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id) \
-         ORDER BY a.album_artist_name, a.title, t.album_id, t.id",
-    )
-    .bind(&library)
-    .bind(managed.chars().count() as i64)
-    .bind(&managed)
-    .bind(only)
-    .bind(only)
-    .fetch_all(&mut **tx)
-    .await?;
+    let prefix = managed.chars().count() as i64;
+    let received: Vec<Received> = match only {
+        // One track, found by its key: this runs at every commit, under the
+        // writer gate, and must not read the library to file one file.
+        Some(track) => {
+            sqlx::query_as(
+                "SELECT t.id, t.album_id, a.album_artist_name, a.title \
+                 FROM track t LEFT JOIN album a ON a.id=t.album_id \
+                 WHERE t.id=? AND t.library_id=? AND t.is_available=1 \
+                   AND substr(t.relative_path, 1, ?)=? \
+                   AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id)",
+            )
+            .bind(track)
+            .bind(&library)
+            .bind(prefix)
+            .bind(&managed)
+            .fetch_all(&mut **tx)
+            .await?
+        }
+        // Ordered, so that which track makes a folder, and so the suffix a
+        // colliding name gets, does not depend on the order rows come back
+        // in.
+        None => {
+            sqlx::query_as(
+                "SELECT t.id, t.album_id, a.album_artist_name, a.title \
+                 FROM track t LEFT JOIN album a ON a.id=t.album_id \
+                 WHERE t.library_id=? AND t.is_available=1 \
+                   AND substr(t.relative_path, 1, ?)=? \
+                   AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id) \
+                 ORDER BY a.album_artist_name, a.title, t.album_id, t.id",
+            )
+            .bind(&library)
+            .bind(prefix)
+            .bind(&managed)
+            .fetch_all(&mut **tx)
+            .await?
+        }
+    };
     if received.is_empty() {
         return Ok(());
     }

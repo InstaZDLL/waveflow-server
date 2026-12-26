@@ -597,3 +597,25 @@ test("closes the disk-folders dialog while it runs", async ({ page }) => {
     "1 track filed. 1 folder created. 1 track at the library's root stays in To sort.",
   );
 });
+
+/**
+ * RFC-036 decision 2: while every scan files by itself, there is nothing to
+ * ask for, and the page does not offer it. The other controls of the root
+ * are there, so it is the setting that hides this one and not a page that
+ * has not loaded.
+ */
+test("offers no filing by disk folders while every scan files", async ({
+  page,
+}) => {
+  mock.libraries = mock.libraries.map((entry) =>
+    entry.id === "library-1" ? { ...entry, file_from_disk: true } : entry,
+  );
+  await serveFiledFolders(page, [song(1, "Hidden Place", 0, false)]);
+
+  await page.goto("/folders");
+
+  await expect(page.getByRole("button", { name: "New folder" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "File by disk folders" }),
+  ).toHaveCount(0);
+});

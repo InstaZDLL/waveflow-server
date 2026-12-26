@@ -296,6 +296,48 @@ test("opens a library to uploads from its settings", async ({ page }) => {
 });
 
 /**
+ * RFC-036 decision 2: whether a scan files what it finds is a switch beside
+ * the others. Saved, it is what the settings say when they are read again,
+ * and the scope hears of it, since the Folders page reads it there.
+ */
+test("turns filing after a scan on from a library's settings", async ({
+  page,
+}) => {
+  const updates: unknown[] = [];
+  await page.route("**/api/v2/libraries/library-1", async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.fallback();
+      return;
+    }
+    const body = route.request().postDataJSON() as {
+      file_from_disk?: boolean;
+    };
+    updates.push(body);
+    mock.libraries = mock.libraries.map((entry) =>
+      entry.id === "library-1"
+        ? { ...entry, file_from_disk: body.file_from_disk ?? false }
+        : entry,
+    );
+    await route.fulfill({ json: { scan_id: null } });
+  });
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Name, folder and deletion" }).click();
+  const filing = page.getByRole("checkbox", { name: /File after each scan/ });
+  await expect(filing).not.toBeChecked();
+  await filing.check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => updates).toEqual([{ file_from_disk: true }]);
+  await expect(page.getByRole("status")).toContainText("Saved.");
+
+  // Read again from the server, not kept from what was ticked.
+  await page.reload();
+  await page.getByRole("button", { name: "Name, folder and deletion" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: /File after each scan/ }),
+  ).toBeChecked();
+});
+
+/**
  * `GET /transcode/status` was the last route of the gap analysis's "the server
  * knows, the screen ignores" table. The panel reads it, and reads it again
  * while the screen stays open: the count moves as listeners start and stop,
