@@ -38,8 +38,8 @@ use super::*;
 /// The price is on a share that lets a file be made and not removed: the
 /// check fails there, as it should, and each attempt leaves a file behind.
 ///
-/// Blocking, with `std::fs`: the boot's check runs it on a thread of its
-/// own, which a share that never answers cannot make the runtime wait for.
+/// Blocking, with `std::fs`: every caller runs it on a thread of its own,
+/// which a share that never answers cannot make the runtime wait for.
 pub(crate) fn prove_writable_blocking(root: &std::path::Path) -> std::io::Result<()> {
     use std::io::Write;
 
@@ -73,11 +73,25 @@ pub(crate) fn prove_writable_blocking(root: &std::path::Path) -> std::io::Result
 }
 
 /// [`prove_writable_blocking`] for a request, off the async threads.
+///
+/// On a thread of its own and not one of the runtime's blocking pool, for
+/// the reason the boot's check gives: a request that gives up on a share
+/// that never answers drops this future, not the work, and the runtime
+/// waits for its blocking tasks when the process stops. A thread nobody
+/// joins ends with the process. It still sits in its system call until the
+/// share answers, so this bounds the stop, not what repeated attempts on a
+/// dead share hold.
 pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()> {
     let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || prove_writable_blocking(&root))
-        .await
-        .map_err(std::io::Error::other)?
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("upload-folder-check".to_owned())
+        .spawn(move || {
+            // Nobody listening is a request that gave up: nothing to say.
+            let _ = answer.send(prove_writable_blocking(&root));
+        })?;
+    // A sender dropped without a word is a check that panicked.
+    answered.await.map_err(std::io::Error::other)?
 }
 
 impl DomainServices {
@@ -113,6 +127,7 @@ impl DomainServices {
         // cancelled, so the process would wait for it when it stops. A
         // thread nobody joins ends with the process.
         for (library_id, root) in open {
+            let unchecked = library_id.clone();
             let spawned = std::thread::Builder::new()
                 .name("upload-folder-check".to_owned())
                 .spawn(move || {
@@ -127,7 +142,11 @@ impl DomainServices {
                     }
                 });
             if let Err(error) = spawned {
-                tracing::warn!(%error, "cannot start the check of a library's folder");
+                tracing::warn!(
+                    library_id = %unchecked,
+                    %error,
+                    "cannot start the check of this library's folder"
+                );
             }
         }
     }
