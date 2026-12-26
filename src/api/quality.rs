@@ -110,6 +110,70 @@ pub async fn track_versions(
         .map_err(track_error)
 }
 
+/// A library's duplicates: every track that has another version, with its
+/// versions, a page of groups at a time (RFC-036 decision 8). `exact` marks a
+/// group two of whose files are the same bytes. For the library's owners and
+/// managers; anyone else gets the `404` of a library they are not in.
+#[utoipa::path(get, path = "/api/v2/libraries/{library_id}/duplicates", tag = "catalog", params(("library_id" = Uuid, Path), ("offset" = Option<i64>, Query), ("limit" = Option<i64>, Query)), responses((status = 200, body = crate::services::DuplicateGroups), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+pub async fn library_duplicates(
+    State(state): State<AppState>,
+    Path(library_id): Path<Uuid>,
+    Query(query): Query<DuplicatesQuery>,
+    headers: HeaderMap,
+) -> Result<Json<crate::services::DuplicateGroups>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Read).await?;
+    let page =
+        crate::services::BrowsePage::new(query.offset, query.limit).map_err(service_error)?;
+    state
+        .services
+        .library_duplicates(user.id, library_id, page)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DuplicatesQuery {
+    offset: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// Pins this version: it stands for its group in every listing, before the
+/// rules that would otherwise choose (RFC-036 decisions 5 and 8). Of two
+/// pinned versions of one group, the one pinned last. For the library's
+/// owners and managers. Answers the group as it now stands.
+#[utoipa::path(put, path = "/api/v2/tracks/{track_id}/preferred", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = Vec<crate::services::TrackVersion>), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track, or does not manage its library", body = ErrorResponse)))]
+pub async fn pin_track_version(
+    State(state): State<AppState>,
+    Path(track_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::services::TrackVersion>>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    state
+        .services
+        .set_version_pin(user.id, track_id, true)
+        .await
+        .map(Json)
+        .map_err(track_error)
+}
+
+/// Takes the pin off this version: the choice goes back to the rules of
+/// decision 5. Nothing changes for a version that was not pinned.
+#[utoipa::path(delete, path = "/api/v2/tracks/{track_id}/preferred", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = Vec<crate::services::TrackVersion>), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track, or does not manage its library", body = ErrorResponse)))]
+pub async fn unpin_track_version(
+    State(state): State<AppState>,
+    Path(track_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::services::TrackVersion>>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    state
+        .services
+        .set_version_pin(user.id, track_id, false)
+        .await
+        .map(Json)
+        .map_err(track_error)
+}
+
 /// The track's spectrogram, drawn by FFmpeg on demand: WebP, or JPEG when
 /// FFmpeg has no libwebp. The browser may keep it but asks again before every
 /// use; the answer is `304` only once the caller's access has been checked.

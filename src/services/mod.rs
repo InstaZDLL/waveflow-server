@@ -384,8 +384,9 @@ pub use podcasts::{
     DIRECTORY_ROUTE_BUDGET, MAX_EPISODES_LISTED, NEWEST_EPISODES_DEFAULT,
 };
 pub use quality::{
-    AnalysisState, QualityAnalysis, QualitySummary, QualityTrack, QualityVerdict,
-    QualityVerdictCount, Spectrogram, TrackQuality, TrackQualityDetail, TrackVersion,
+    AnalysisState, DuplicateGroup, DuplicateGroups, QualityAnalysis, QualitySummary, QualityTrack,
+    QualityVerdict, QualityVerdictCount, Spectrogram, TrackQuality, TrackQualityDetail,
+    TrackVersion,
 };
 pub use radio::{DirectoryAdd, DirectoryRequest, StationImage, DIRECTORY_ASKS_PER_HOUR};
 pub use scrobbling::{

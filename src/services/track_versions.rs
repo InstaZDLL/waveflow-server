@@ -40,6 +40,8 @@ struct Candidate {
     /// Under the server's own folder rather than filed by the operator.
     received: bool,
     created_at: i64,
+    /// When a manager pinned it, if one did (decision 8).
+    version_pinned_at: Option<i64>,
     full_hash: String,
     version_of: Option<String>,
     version_count: i64,
@@ -66,7 +68,8 @@ macro_rules! candidates {
                     COALESCE(t.bit_depth, 0) AS bit_depth, \
                     COALESCE(t.bitrate, 0) AS bitrate, \
                     substr(t.relative_path, 1, ?) = ? AS received, \
-                    t.created_at, t.full_hash, t.version_of, t.version_count \
+                    t.created_at, t.version_pinned_at, t.full_hash, t.version_of, \
+                    t.version_count \
              FROM track t",
             $index,
             " LEFT JOIN track_quality ta ON ta.track_id = t.id AND ta.full_hash = t.full_hash \
@@ -262,8 +265,7 @@ fn groups(candidates: &[Candidate]) -> Vec<&[Candidate]> {
 }
 
 /// The version that stands for a group, by the first difference in the order
-/// of decision 5. Its first rule, a manager's pin, comes with the page that
-/// sets one (decision 8).
+/// of decision 5: a manager's pin, then what the file is.
 ///
 /// The last rule is what keeps a group from flipping: an arrival of equal
 /// quality never takes the place of the track people already play.
@@ -277,6 +279,8 @@ fn preferred(group: &[Candidate]) -> &Candidate {
                 (candidate.bitrate, 0)
             };
             (
+                // A pin before everything, and of two the one made last.
+                std::cmp::Reverse(candidate.version_pinned_at),
                 !candidate.lossless,
                 std::cmp::Reverse(quality),
                 candidate.received,
