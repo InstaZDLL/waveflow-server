@@ -378,6 +378,10 @@ impl DomainServices {
             .bind(&entry.track_mbid)
             .execute(&mut *tx)
             .await?;
+            // Under the managed folder like a file a client sent, and filed
+            // the same way (RFC-036 decision 3).
+            crate::services::file_received_track(&mut tx, library_id, &track_id.to_string(), now)
+                .await?;
         }
         // What the catalogue derives from its tracks, as a scan closes: the
         // albums' credits, the artists' counts and their index, without

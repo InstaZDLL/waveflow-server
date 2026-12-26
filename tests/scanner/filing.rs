@@ -248,3 +248,64 @@ async fn the_setting_is_the_owners_and_every_member_reads_it() {
     turn_off(owner).await.unwrap();
     assert!(!reads(manager).await);
 }
+
+/// Decision 3: an album's folder is found by what it was made for, wherever
+/// its owner has moved it, and a file that is gone does not make its album
+/// look filed in two places.
+#[tokio::test]
+async fn a_received_album_finds_its_folder_again_after_its_owner_moved_it() {
+    let (_temp, state, owner, library, root) = incremental_library("moved-folder", |music| {
+        for folder in ["X", "Y", ".waveflow-managed"] {
+            std::fs::create_dir_all(music.join(folder)).unwrap();
+        }
+        write_tagged_flac(&music.join("X/1.flac"), "One", "Split", 300);
+        write_tagged_flac(&music.join("Y/2.flac"), "Two", "Split", 410);
+        write_tagged_flac(
+            &music.join(".waveflow-managed/aa.flac"),
+            "Three",
+            "Sent",
+            520,
+        );
+    })
+    .await;
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(
+        count(&state, "SELECT COUNT(*) FROM library_folder").await,
+        4
+    );
+
+    // The album's folder moved to the root, its artist's folder deleted, and
+    // one of the two files that split the other album taken off the disk.
+    sqlx::query("UPDATE library_folder SET parent_id = NULL WHERE name = 'Sent'")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM library_folder WHERE name = 'Lifecycle Artist'")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    std::fs::remove_file(root.join("Y/2.flac")).unwrap();
+    let managed = root.join(".waveflow-managed");
+    write_tagged_flac(&managed.join("bb.flac"), "Four", "Sent", 630);
+    write_tagged_flac(&managed.join("cc.flac"), "Five", "Split", 740);
+
+    scan_once(&state, owner, library).await;
+
+    assert_eq!(
+        filing(&state).await,
+        filed(&[
+            (".waveflow-managed/aa.flac", "Sent"),
+            (".waveflow-managed/bb.flac", "Sent"),
+            (".waveflow-managed/cc.flac", "X"),
+            ("X/1.flac", "X"),
+        ])
+    );
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM library_folder WHERE name = 'Lifecycle Artist'"
+        )
+        .await,
+        0
+    );
+}

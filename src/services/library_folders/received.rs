@@ -80,6 +80,45 @@ struct TagFolders<'a> {
 }
 
 impl TagFolders<'_> {
+    /// The folder an album's received tracks go to: the one recorded for
+    /// it wherever its owner has moved it since, or a new one under its
+    /// album artist's, made first if it is missing. `None` when the caps
+    /// leave no room, and then nothing is made: an artist's folder is not
+    /// left behind for an album that could not have one.
+    async fn for_album(
+        &mut self,
+        tx: &mut Transaction<'_, Sqlite>,
+        album_artist: &str,
+        album: &str,
+    ) -> Result<Option<String>, ServiceError> {
+        let recorded = |folders: &Self, album: &str| {
+            folders
+                .made_for
+                .get(&(album_artist.to_owned(), album.to_owned()))
+                .cloned()
+        };
+        if let Some(folder) = recorded(self, album) {
+            return Ok(Some(folder));
+        }
+        let artist = recorded(self, "");
+        if self.tree.is_none() {
+            self.tree = Some(Tree::load(tx, self.library).await?);
+        }
+        let (_, count) = self.tree.as_ref().expect("the tree was just read");
+        let needed = if artist.is_some() { 1 } else { 2 };
+        if *count + needed > MAX_FOLDERS_PER_LIBRARY {
+            return Ok(None);
+        }
+        let artist = match artist {
+            Some(artist) => artist,
+            None => match self.folder(tx, None, album_artist, "").await? {
+                Some(artist) => artist,
+                None => return Ok(None),
+            },
+        };
+        self.folder(tx, Some(&artist), album_artist, album).await
+    }
+
     /// The folder recorded for that pair, or a new one under `parent`;
     /// `None` when the library's caps leave no room for it.
     async fn folder(
@@ -146,7 +185,7 @@ type Received = (String, Option<String>, Option<String>, Option<String>);
 /// Files the unfiled tracks under the managed folder, or the one named.
 ///
 /// The first rule that applies (decision 3): where its album already is, if
-/// every filed track of that album is in one folder; else
+/// every filed track of that album that is still there is in one folder; else
 /// `<album artist>/<album>` at the root of the filed tree; and a track with
 /// no album, or whose album names no artist, stays in To sort.
 async fn file_received(
@@ -211,7 +250,7 @@ async fn file_received(
                 let filed_in: Vec<String> = sqlx::query_scalar(
                     "SELECT DISTINCT p.folder_id FROM track_placement p \
                      JOIN track o ON o.id=p.track_id \
-                     WHERE o.library_id=? AND o.album_id=? LIMIT 2",
+                     WHERE o.library_id=? AND o.album_id=? AND o.is_available=1 LIMIT 2",
                 )
                 .bind(&library)
                 .bind(&album_id)
@@ -220,14 +259,7 @@ async fn file_received(
                 let folder = if let [one] = filed_in.as_slice() {
                     Some(one.clone())
                 } else {
-                    match folders.folder(tx, None, &album_artist, "").await? {
-                        Some(artist) => {
-                            folders
-                                .folder(tx, Some(&artist), &album_artist, &title)
-                                .await?
-                        }
-                        None => None,
-                    }
+                    folders.for_album(tx, &album_artist, &title).await?
                 };
                 settled.insert(album_id, folder.clone());
                 folder
