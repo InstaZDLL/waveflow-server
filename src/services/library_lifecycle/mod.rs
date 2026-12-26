@@ -187,6 +187,12 @@ pub struct LibraryActor {
     /// Whether the credential grants administrative authority. The account's
     /// role is checked again on every operation; this can only narrow it.
     pub admin_credential: bool,
+    /// Whether the call runs in the server's own process, so that what it
+    /// can write is what the server can. The command line is often another
+    /// account (`docker exec` is root): trying a folder from there proves the
+    /// wrong thing, and leaves a folder the server cannot write in (RFC-036
+    /// decision 1).
+    pub as_server: bool,
 }
 
 impl LibraryActor {
@@ -195,6 +201,7 @@ impl LibraryActor {
         Self {
             id,
             admin_credential: true,
+            as_server: false,
         }
     }
 }

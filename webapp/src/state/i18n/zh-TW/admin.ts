@@ -98,6 +98,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.savedScan": "已儲存。掃描 {id} 已排入佇列。",
   "admin.saveError":
     "無法儲存這項變更。資料夾必須存在於伺服器上，且不能是符號連結。",
+  "admin.notWritable":
+    "伺服器無法寫入此音樂庫的資料夾，因此未儲存任何變更。請為執行伺服器的帳號授予音樂庫根目錄以及已存在的 .waveflow-managed 資料夾的寫入權限，並在容器中掛載時不要使用 :ro。",
   "admin.saveBusy":
     "音樂庫正在掃描，或已有其他音樂庫使用這個資料夾。請在掃描結束後再試一次。",
   "admin.delete": "刪除這個音樂庫",

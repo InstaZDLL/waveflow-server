@@ -9,9 +9,11 @@ use super::*;
 mod negotiate;
 mod sweep;
 mod transfer;
+mod writable;
 
 pub(in crate::services) use negotiate::{clean_extension, clean_hash};
 pub(in crate::services) use sweep::staging_is_gone;
+pub(crate) use writable::prove_writable;
 
 /// The one directory in a library the server writes to.
 ///

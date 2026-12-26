@@ -100,6 +100,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.savedScan": "Enregistré. Scan {id} ajouté à la file.",
   "admin.saveError":
     "Ce changement n’a pas pu être enregistré. Le dossier doit exister sur le serveur et ne pas être un lien symbolique.",
+  "admin.notWritable":
+    "Le serveur ne peut pas écrire dans le dossier de cette bibliothèque : rien n’a été enregistré. Donnez au compte sous lequel tourne le serveur le droit d’écrire à la racine de la bibliothèque et dans son dossier .waveflow-managed s’il existe, et montez-la sans :ro dans un conteneur.",
   "admin.saveBusy":
     "La bibliothèque est en cours d’analyse, ou une autre bibliothèque utilise déjà ce dossier. Réessayez une fois l’analyse terminée.",
   "admin.delete": "Supprimer cette bibliothèque",

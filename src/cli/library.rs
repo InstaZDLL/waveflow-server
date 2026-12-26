@@ -377,6 +377,16 @@ pub(super) async fn set_uploads(db: &Database, args: SetUploadsArgs) -> anyhow::
         args.library_id,
         if args.accept { "accepts" } else { "refuses" }
     );
+    // The command line is often run as another account than the server's (a
+    // `docker exec` is root), so a probe from here would prove the wrong
+    // thing, and leave a folder the server cannot write in. The server
+    // checks at its next start, as itself (RFC-036 decision 1).
+    if args.accept {
+        println!(
+            "Its folder must be writable by the account the server runs as: \
+             the server checks when it starts, and warns in its log if it is not."
+        );
+    }
     Ok(())
 }
 

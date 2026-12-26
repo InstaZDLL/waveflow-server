@@ -113,9 +113,53 @@ impl DomainServices {
             .follow_links
             .is_some_and(|follow| follow != before.follow_links);
         let rewatched = update.watch.is_some_and(|watch| watch != before.watch);
+        // A library that takes files proves it can (RFC-036 decision 1):
+        // opened, or moved while open, its root makes the managed folder and
+        // holds a file, or the edit is refused. Before the writer, since it
+        // is the disk that answers, and so on what `before` says; the
+        // transaction below holds the edit to the folder that was tried.
+        // Only as the server: the command line is another account.
+        let opening = update.accepts_uploads == Some(true);
+        let stays_open = before.accepts_uploads && update.accepts_uploads != Some(false);
+        let tried = if actor.as_server && (opening || (moved && stays_open)) {
+            let target = root.as_deref().unwrap_or(&before.library.root_path);
+            if let Err(error) = uploads::prove_writable(target).await {
+                tracing::warn!(%library_id, %error, "the library's folder cannot be written");
+                return Err(ServiceError::LibraryNotWritable);
+            }
+            Some(target.to_path_buf())
+        } else {
+            None
+        };
         let scan_id = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // What the library is now, under the writer: another request may
+            // have moved it, or opened it, since `before` was read. If this
+            // edit leaves it open on a folder it was not open on, that folder
+            // must be the one tried above; otherwise the library changed
+            // underneath, and the retry tries the right one.
+            if actor.as_server {
+                let stored: Option<(String, i64)> =
+                    sqlx::query_as("SELECT root_path, accepts_uploads FROM library WHERE id = ?")
+                        .bind(library_id.to_string())
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                if let Some((stored_root, stored_open)) = stored {
+                    let stored_root = std::path::PathBuf::from(stored_root);
+                    let was_open = stored_open != 0;
+                    let ends_at = root.as_ref().unwrap_or(&stored_root);
+                    let ends_open = update.accepts_uploads.unwrap_or(was_open);
+                    let newly_there = ends_open && (!was_open || *ends_at != stored_root);
+                    // An opening asked for in so many words is answered for
+                    // the folder the library is on, even already open there:
+                    // moved from the command line meanwhile, a success would
+                    // read as a check of a folder that was never tried.
+                    if (newly_there || opening) && tried.as_ref() != Some(ends_at) {
+                        return Err(ServiceError::Conflict);
+                    }
+                }
+            }
             // A worker's files wait under the root, named by the session that
             // received them (RFC-033): moved away from them, the session
             // would write and clear a folder that is not theirs.

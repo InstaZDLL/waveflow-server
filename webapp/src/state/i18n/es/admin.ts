@@ -101,6 +101,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.savedScan": "Guardado. Escaneo {id} en cola.",
   "admin.saveError":
     "No se pudo guardar el cambio. La carpeta debe existir en el servidor y no puede ser un enlace simbólico.",
+  "admin.notWritable":
+    "El servidor no puede escribir en la carpeta de esta biblioteca, así que no se ha guardado nada. Da a la cuenta con la que se ejecuta el servidor permiso de escritura en la raíz de la biblioteca y en su carpeta .waveflow-managed si existe, y móntala sin :ro en un contenedor.",
   "admin.saveBusy":
     "La biblioteca se está escaneando, u otra biblioteca ya usa esa carpeta. Vuelve a intentarlo cuando termine el escaneo.",
   "admin.delete": "Eliminar esta biblioteca",

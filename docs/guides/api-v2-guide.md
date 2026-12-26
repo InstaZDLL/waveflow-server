@@ -1731,7 +1731,11 @@ an administrator on an administrative credential, and it queues a scan whose id
 it answers. `watch` and `accepts_uploads` are an administrator's too, and queue
 nothing; `accepts_uploads` opens the library to uploaded files
 ([RFC-008](../rfcs/RFC-008-receiving-a-file.md)) or closes it, and `GET
-/api/v2/libraries/{library_id}/settings` answers it. `DELETE` is an
+/api/v2/libraries/{library_id}/settings` answers it. Opening a library, or
+moving an open one, first tries its folder
+([RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md) decision
+1): where the server cannot write, the whole edit is refused with `422
+library_not_writable` and nothing is saved. `DELETE` is an
 administrator's, and its body must carry
 `{"confirm": "<the library's current name>"}` or nothing is deleted (`422`).
 Every one of them answers `409` while the library is being scanned, except a
@@ -2637,6 +2641,7 @@ Native JSON errors use:
 | 429 | `request_limit_reached` | The member has as many live requests in the library as one may; wait for some to end. |
 | 409 | `share_address_missing` | Only inside Home Assistant, on a server with no `WAVEFLOW_PUBLIC_URL` (RFC-030): no share was made, since its link would have no address anyone outside the panel could open. Set the public URL, or create the share from the server's own address. |
 | 422 | `validation_error` | Correct the request; retrying it unchanged cannot succeed. |
+| 422 | `library_not_writable` | The server cannot write in the library's folder, so it was not opened to uploads, or not moved while open. Nothing was saved; the folder is the operator's to fix. |
 | 429 | media response | Back off and honour `Retry-After`; a transcode concurrency limit was reached. |
 | 503 | `service_unavailable` | Retry with bounded exponential backoff. |
 

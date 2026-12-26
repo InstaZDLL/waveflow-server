@@ -204,6 +204,10 @@ pub enum ServiceError {
     /// written.
     #[error("the grant changed since the one the write names")]
     WorkerGrantMoved,
+    /// A library asked to accept uploads whose root the server cannot write
+    /// to (RFC-036 decision 1): the library stays closed.
+    #[error("the library's folder cannot be written")]
+    LibraryNotWritable,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
