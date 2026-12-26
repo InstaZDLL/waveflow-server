@@ -1,9 +1,8 @@
 # RFC-036 — Received files, filing that follows the disk, and one row per track
 
 - **Status**: Proposed
-- **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3) and the
-  pull request that carries this line (decisions 4 to 6, on the server; see
-  *As built* under decision 6). Decisions 7 to 9 are not built. The *Status* field above never flips in
+- **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3) and #589
+  (decisions 4 to 6, on the server; see *As built* under decision 6). Decisions 7 to 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
