@@ -228,17 +228,17 @@ impl Database {
         // says nothing of a track whose fields it finds as it would write
         // them, which is the case when another version arrived in between.
         if !gone.is_empty() {
-            let released: Vec<(String, String)> = sqlx::query_as(
+            let released: Vec<(String, String, bool)> = sqlx::query_as(
                 "UPDATE track SET version_of = NULL \
                  WHERE version_of IN (SELECT value FROM json_each(?)) \
-                 RETURNING id, full_hash",
+                 RETURNING id, full_hash, is_available",
             )
             .bind(serde_json::to_string(&gone).expect("a list of strings serializes"))
             .fetch_all(&mut *tx)
             .await?;
-            for (id, full_hash) in released {
+            for (id, full_hash, available) in released {
                 // One the same sweep marked gone is told by its `delete`.
-                if gone.contains(&id) {
+                if !available {
                     continue;
                 }
                 record_library_event(
