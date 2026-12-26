@@ -212,6 +212,7 @@ export function LibrarySettingsPanel({
   const [follow, setFollow] = useState<boolean | null>(null);
   const [watch, setWatch] = useState<boolean | null>(null);
   const [uploads, setUploads] = useState<boolean | null>(null);
+  const [filing, setFiling] = useState<boolean | null>(null);
   // The upload page reads whether a library takes files from the scope's
   // list, which must hear of a library opened or closed here.
   const { refresh: refreshScope } = useLibraryScope();
@@ -242,6 +243,7 @@ export function LibrarySettingsPanel({
       follow_links?: boolean;
       watch?: boolean;
       accepts_uploads?: boolean;
+      file_from_disk?: boolean;
     } = {};
     if (name !== null && name.trim() !== settings.name) update.name = name;
     if (path !== null && path !== settings.path) update.path = path;
@@ -251,6 +253,9 @@ export function LibrarySettingsPanel({
     if (watch !== null && watch !== settings.watch) update.watch = watch;
     if (uploads !== null && uploads !== settings.accepts_uploads) {
       update.accepts_uploads = uploads;
+    }
+    if (filing !== null && filing !== settings.file_from_disk) {
+      update.file_from_disk = filing;
     }
     if (Object.keys(update).length === 0) return;
     setBusy(true);
@@ -269,9 +274,15 @@ export function LibrarySettingsPanel({
       setFollow(null);
       setWatch(null);
       setUploads(null);
+      setFiling(null);
       reloadSettings();
       reloadAdministration();
-      if (update.accepts_uploads !== undefined) refreshScope();
+      if (
+        update.accepts_uploads !== undefined ||
+        update.file_from_disk !== undefined
+      ) {
+        refreshScope();
+      }
     } catch (error) {
       setNotice({ error: true, text: refusal(error, "admin.saveError") });
     } finally {
@@ -360,6 +371,15 @@ export function LibrarySettingsPanel({
                   onChange={(event) => setUploads(event.target.checked)}
                 />
                 <span>{t("admin.acceptsUploads")}</span>
+              </label>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  className="toggle-box"
+                  checked={filing ?? settings.file_from_disk}
+                  onChange={(event) => setFiling(event.target.checked)}
+                />
+                <span>{t("admin.fileFromDisk")}</span>
               </label>
               <button type="submit" disabled={busy}>
                 {t("admin.save")}

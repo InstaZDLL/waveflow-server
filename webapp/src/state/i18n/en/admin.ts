@@ -92,6 +92,8 @@ export const admin = {
     "Watch the folder and scan what changes (off for a network share changed by other machines)",
   "admin.acceptsUploads":
     "Accept uploads: owners and managers may add files here. The server writes them into this folder, so it must be writable (in Docker, mount it without :ro)",
+  "admin.fileFromDisk":
+    "File after each scan: unfiled tracks go into folders that mirror the disk, and received files next to their album. A track taken out of its folder is filed again; turn this off to sort by hand",
   "admin.save": "Save",
   "admin.saved": "Saved.",
   "admin.savedScan": "Saved. Scan {id} queued.",

@@ -96,6 +96,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Ordner überwachen und Änderungen scannen (aus bei einer Netzwerkfreigabe, die von anderen Rechnern geändert wird)",
   "admin.acceptsUploads":
     "Uploads annehmen: Eigentümer und Verwaltende können hier Dateien hinzufügen. Der Server schreibt sie in diesen Ordner, er muss also beschreibbar sein (mit Docker ohne :ro einbinden)",
+  "admin.fileFromDisk":
+    "Nach jedem Scan einordnen: Nicht eingeordnete Titel kommen in Ordner, die die Festplatte abbilden, und empfangene Dateien zu ihrem Album. Ein aus seinem Ordner genommener Titel wird wieder eingeordnet; zum Sortieren von Hand ausschalten",
   "admin.save": "Speichern",
   "admin.saved": "Gespeichert.",
   "admin.savedScan": "Gespeichert. Scan {id} ist eingereiht.",

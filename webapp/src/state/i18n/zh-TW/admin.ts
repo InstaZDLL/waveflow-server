@@ -93,6 +93,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "監看資料夾並掃描變更（若是由其他電腦修改的網路共用資料夾，請關閉）",
   "admin.acceptsUploads":
     "接受上傳：擁有者和管理者可以在這裡加入檔案。伺服器會把檔案寫入這個資料夾，因此它必須可寫入（使用 Docker 時，掛載時不要加 :ro）",
+  "admin.fileFromDisk":
+    "每次掃描後歸檔：未歸檔的曲目放入與磁碟對應的資料夾，接收的檔案放在其專輯旁。從資料夾移出的曲目會重新歸檔；如需手動整理請關閉",
   "admin.save": "儲存",
   "admin.saved": "已儲存。",
   "admin.savedScan": "已儲存。掃描 {id} 已排入佇列。",

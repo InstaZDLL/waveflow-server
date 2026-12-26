@@ -19,6 +19,12 @@ export type Library = {
    */
   accepts_canvas: boolean;
   /**
+   * Whether a completed scan files the unfiled tracks into folders that
+   * mirror the disk, and a received track by its tags (RFC-036). While it is
+   * on, "file by disk folders" has nothing left to do.
+   */
+  file_from_disk: boolean;
+  /**
    * Whether the scan follows symbolic links that stay inside the library
    * (RFC-021). An administrator's setting; shown to every member because it
    * explains what the library holds.
@@ -84,6 +90,8 @@ export type LibrarySettings = {
    * by default; an administrator's to switch.
    */
   accepts_uploads: boolean;
+  /** Whether a completed scan files what it found (RFC-036). On by default. */
+  file_from_disk: boolean;
 };
 
 export const getLibrarySettings = (libraryId: string) =>
@@ -102,6 +110,7 @@ export const updateLibrary = (
     follow_links?: boolean;
     watch?: boolean;
     accepts_uploads?: boolean;
+    file_from_disk?: boolean;
   },
 ) =>
   call<{ scan_id: string | null }>(`/api/v2/libraries/${libraryId}`, {

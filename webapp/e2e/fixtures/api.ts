@@ -200,6 +200,7 @@ async function mockAuthenticatedApi(page: Page) {
           follow_links: found?.follow_links ?? false,
           watch: true,
           accepts_uploads: found?.accepts_uploads ?? false,
+          file_from_disk: found?.file_from_disk ?? false,
         },
       });
       return;
