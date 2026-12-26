@@ -347,6 +347,7 @@ impl DomainServices {
         }
         let now = now_ms();
         let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
+        let mut published = Vec::with_capacity(staged.len());
         for (entry, input) in staged.iter().zip(inputs) {
             let existing_id = track_at(&mut tx, library_id, &entry.relative_path).await?;
             crate::storage::database::Database::apply_catalog_track_in_transaction(
@@ -378,6 +379,7 @@ impl DomainServices {
             .bind(&entry.track_mbid)
             .execute(&mut *tx)
             .await?;
+            published.push(track_id.to_string());
         }
         // What the catalogue derives from its tracks, as a scan closes: the
         // albums' credits, the artists' counts and their index, without
@@ -390,6 +392,13 @@ impl DomainServices {
             )
             .await?;
         }
+        // Under the managed folder like a file a client sent, and filed the
+        // same way (RFC-036 decision 3). Once every track of the delivery is
+        // there, a revived one included, and in one call: where an album goes
+        // must not hang on the order its files were listed in.
+        // A filing that fails leaves them in To sort and publishes all the
+        // same.
+        crate::services::file_received_tracks(&mut tx, library_id, &published, now).await?;
         // The sessions' files are the tracks' files now. Closed rather than
         // deleted: the cleanup removes each one's row once its staged copy,
         // kept where the bytes were found in place, is gone, so a stop or a

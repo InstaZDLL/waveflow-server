@@ -98,6 +98,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Tieni d’occhio la cartella e scansiona ciò che cambia (da disattivare per una condivisione di rete modificata da altri computer)",
   "admin.acceptsUploads":
     "Accetta caricamenti: proprietari e gestori possono aggiungere file qui. Il server li scrive in questa cartella, che deve quindi essere scrivibile (con Docker, montala senza :ro)",
+  "admin.fileFromDisk":
+    "Archivia dopo ogni scansione: i brani non archiviati vanno in cartelle che rispecchiano il disco, e i file ricevuti accanto al loro album. Un brano tolto dalla sua cartella viene archiviato di nuovo; disattiva per ordinare a mano. I file posti direttamente nella radice della libreria restano in «Da sistemare»",
   "admin.save": "Salva",
   "admin.saved": "Salvato.",
   "admin.savedScan": "Salvato. Scansione {id} in coda.",

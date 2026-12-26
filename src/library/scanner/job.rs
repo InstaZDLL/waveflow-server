@@ -387,6 +387,17 @@ impl ScanManager {
         // settled before it is read.
         self.db.consolidate_sort_names(library.id).await?;
         self.db.consolidate_catalog_derivations(library.id).await?;
+        // Last, once every track has its album: the scan files what it
+        // found (RFC-036 decisions 2 and 3). A filing that fails is said and
+        // costs the scan nothing: the catalogue it built is whole, and the
+        // next scan files again.
+        if let Err(error) = crate::services::file_after_scan(&self.db, library.id).await {
+            tracing::warn!(
+                library_id = %library.id,
+                ?error,
+                "the scan completed and its tracks could not be filed"
+            );
+        }
         self.db
             .finish_scan_job(scan_id, progress.unavailable)
             .await?;

@@ -30,6 +30,8 @@ pub struct LibraryScanSettings {
     pub watch: bool,
     /// Whether the library takes uploaded files (RFC-008 decision 1).
     pub accepts_uploads: bool,
+    /// Whether a completed scan files what it found (RFC-036 decision 2).
+    pub file_from_disk: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -56,6 +58,12 @@ pub struct LibraryAccess {
     /// (RFC-021 decision 3). An administrator's setting, shown to every
     /// member because it explains what the library holds.
     pub follow_links: bool,
+    /// Whether a completed scan files the unfiled tracks into filed folders
+    /// that mirror their folders on disk, and a received track by its tags
+    /// (RFC-036 decisions 2 and 3). Shown to every member: it says why a
+    /// track taken out of its folder comes back to one, and a client hides
+    /// "file by disk folders" while it is on.
+    pub file_from_disk: bool,
     /// The head of the library's change feed (RFC-007): the furthest cursor a
     /// client can stand at — the newest event, or for a feed trimmed to
     /// nothing, the watermark of what was cut.
@@ -75,7 +83,7 @@ impl Database {
         let rows = sqlx::query(
             "SELECT l.id, l.name, l.visibility, m.role, l.last_scan_started_at, \
                     l.last_scan_completed_at, l.accepts_uploads, l.accepts_canvas, \
-                    l.follow_links, \
+                    l.follow_links, l.file_from_disk, \
                     MAX(l.events_purged_through, \
                         COALESCE((SELECT MAX(e.cursor) FROM library_event e \
                                    WHERE e.library_id=l.id), 0)) AS events_cursor \
@@ -103,6 +111,7 @@ impl Database {
                     accepts_uploads: row.try_get::<i64, _>("accepts_uploads")? != 0,
                     accepts_canvas: row.try_get::<i64, _>("accepts_canvas")? != 0,
                     follow_links: row.try_get::<i64, _>("follow_links")? != 0,
+                    file_from_disk: row.try_get::<i64, _>("file_from_disk")? != 0,
                     events_cursor: row.try_get("events_cursor")?,
                 })
             })
@@ -124,7 +133,8 @@ impl Database {
         library_id: Uuid,
     ) -> Result<Option<LibraryScanSettings>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT id, name, root_path, follow_links, watch, accepts_uploads FROM library WHERE id = ?",
+            "SELECT id, name, root_path, follow_links, watch, accepts_uploads, file_from_disk \
+             FROM library WHERE id = ?",
         )
         .bind(library_id.to_string())
         .fetch_optional(self.pool())
@@ -133,11 +143,13 @@ impl Database {
             let follow_links = row.try_get::<i64, _>("follow_links")? != 0;
             let watch = row.try_get::<i64, _>("watch")? != 0;
             let accepts_uploads = row.try_get::<i64, _>("accepts_uploads")? != 0;
+            let file_from_disk = row.try_get::<i64, _>("file_from_disk")? != 0;
             Ok(LibraryScanSettings {
                 library: library_from_row(row)?,
                 follow_links,
                 watch,
                 accepts_uploads,
+                file_from_disk,
             })
         })
         .transpose()

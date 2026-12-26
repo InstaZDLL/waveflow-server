@@ -739,3 +739,97 @@ async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
         assert_eq!(root.join(&relative).is_file(), stays, "held by {holder}");
     }
 }
+
+/// RFC-036 decision 3: a received file has no disk folder to mirror, so the
+/// commit that makes its track files it by its tags, and a library with the
+/// setting off leaves it in To sort.
+#[tokio::test]
+async fn a_received_file_is_filed_by_its_tags_at_the_commit() {
+    let (_temp, config, state) = upload_app(|_| {}).await;
+    let (fixture, _) = ready_to_send(&config, &state, "filed-at-commit").await;
+    let folder_of = |track: String| {
+        let state = state.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT g.name || '/' || f.name FROM track_placement p \
+                 JOIN library_folder f ON f.id = p.folder_id \
+                 JOIN library_folder g ON g.id = f.parent_id WHERE p.track_id = ?",
+            )
+            .bind(track)
+            .fetch_optional(state.db.pool())
+            .await
+            .unwrap()
+        }
+    };
+    let send = |title: &'static str, frequency: usize| {
+        let (config, state, fixture) = (&config, &state, &fixture);
+        async move {
+            let source = config.data_dir.join(format!("{title}.flac"));
+            write_tagged_flac(&source, title, "Sent", frequency);
+            let bytes = std::fs::read(&source).unwrap();
+            std::fs::remove_file(&source).unwrap();
+            let session = open_session(config, state, fixture, &bytes, "flac").await;
+            let (status, _) = put_chunk(config, state, &fixture.token, &session, 0, &bytes).await;
+            assert_eq!(status, StatusCode::OK);
+            let (status, committed) = commit(config, state, &fixture.token, &session).await;
+            assert_eq!(status, StatusCode::CREATED);
+            committed["track_id"].as_str().unwrap().to_owned()
+        }
+    };
+
+    let first = send("One", 300).await;
+    assert_eq!(
+        folder_of(first).await.as_deref(),
+        Some("Lifecycle Artist/Sent")
+    );
+
+    sqlx::query("UPDATE library SET file_from_disk = 0 WHERE id = ?")
+        .bind(fixture.library.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let second = send("Two", 410).await;
+    assert_eq!(folder_of(second).await, None);
+}
+
+/// Filing follows the commit and cannot undo it: the track is made even when
+/// no folder can take it, and stays in To sort for the next scan.
+#[tokio::test]
+async fn a_filing_that_fails_leaves_the_commit_standing() {
+    let (_temp, config, state) = upload_app(|_| {}).await;
+    let (fixture, _) = ready_to_send(&config, &state, "filing-refused").await;
+    sqlx::query(
+        "CREATE TRIGGER refuse_placement BEFORE INSERT ON track_placement \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+    )
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    let source = config.data_dir.join("refused.flac");
+    write_tagged_flac(&source, "Refused", "Sent", 520);
+    let bytes = std::fs::read(&source).unwrap();
+    std::fs::remove_file(&source).unwrap();
+    let session = open_session(&config, &state, &fixture, &bytes, "flac").await;
+    let (status, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &bytes).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, committed) = commit(&config, &state, &fixture.token, &session).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let track = committed["track_id"].as_str().unwrap();
+    let (available, placed, folders): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT is_available FROM track WHERE id = ?1), \
+                (SELECT COUNT(*) FROM track_placement WHERE track_id = ?1), \
+                (SELECT COUNT(*) FROM library_folder WHERE library_id = ?2)",
+    )
+    .bind(track)
+    .bind(fixture.library.to_string())
+    .fetch_one(state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(available, 1);
+    assert_eq!(placed, 0);
+    // The folders made for it went with the filing that failed.
+    assert_eq!(folders, 0);
+    assert_eq!(open_sessions(&state).await, 0);
+}

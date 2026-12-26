@@ -96,6 +96,8 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "Vigilar la carpeta y escanear lo que cambie (desactívalo para una carpeta de red que modifican otros equipos)",
   "admin.acceptsUploads":
     "Aceptar subidas: propietarios y gestores pueden añadir archivos aquí. El servidor los escribe en esta carpeta, que debe admitir escritura (con Docker, móntala sin :ro)",
+  "admin.fileFromDisk":
+    "Clasificar tras cada escaneo: las pistas sin clasificar van a carpetas que reflejan el disco, y los archivos recibidos junto a su álbum. Una pista sacada de su carpeta vuelve a clasificarse; desactívalo para ordenar a mano. Los archivos situados directamente en la raíz de la biblioteca se quedan en «Por clasificar»",
   "admin.save": "Guardar",
   "admin.saved": "Guardado.",
   "admin.savedScan": "Guardado. Escaneo {id} en cola.",

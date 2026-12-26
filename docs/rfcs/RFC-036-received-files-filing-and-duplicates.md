@@ -1,8 +1,9 @@
 # RFC-036 — Received files, filing that follows the disk, and one row per track
 
 - **Status**: Proposed
-- **Implemented by**: nothing yet. The *Status* field above never flips in this
-  project; this line is the one that says what is running.
+- **Implemented by**: #587 (decision 1) and #588 (decisions 2 and 3).
+  Decisions 4 to 9 are not built. The *Status* field above never flips in
+  this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
   to one album and its groups are drawn by a stated rule (decision 4); only
