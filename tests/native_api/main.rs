@@ -50,7 +50,6 @@ mod server_update;
 mod tokens;
 mod track_not_found;
 mod transcoding_profiles;
-mod upload_folder;
 mod user_data;
 mod worker_abandon;
 mod worker_automatic;

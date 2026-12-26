@@ -10,8 +10,8 @@
 
 use super::*;
 
-/// Makes the managed folder under `root` if it is missing, then creates and
-/// removes a file in it.
+/// Makes the managed folder under `root` if it is missing, then writes a
+/// byte to a new file in it and removes the file.
 ///
 /// The root itself is never made: one that is not there is a library whose
 /// disk is away, and creating it would put a folder where a mount belongs.
@@ -21,45 +21,63 @@ use super::*;
 /// **Nothing here follows a link, and nothing is truncated.** A library's
 /// folder is where other people put files, and this runs at every boot with
 /// the server's own rights: a link left there must not aim that write at the
-/// database or the instance key. So the managed folder is refused when it is
-/// a link, and the probe is made with `create_new` under a name drawn for
-/// this one check: it can only ever make an empty file that did not exist,
-/// nobody can have parked anything under a name not yet drawn, and two
-/// checks of one folder at once (two requests, or a request and the boot's)
-/// never meet on a name. The price is on a share that lets a file be made
-/// and not removed: the check fails there, as it should, and each attempt
-/// leaves an empty file behind.
-pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()> {
-    if !tokio::fs::metadata(root).await?.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotADirectory,
-            "the library's root is not a directory",
-        ));
-    }
+/// database or the instance key. So the root and the managed folder are each
+/// refused when they are a link, and the probe is made with `create_new`
+/// under a name drawn for this one check: it can only ever make a file that
+/// did not exist, nobody can have parked anything under a name not yet
+/// drawn, and two checks of one folder at once (two requests, or a request
+/// and the boot's) never meet on a name. What is not closed is a folder
+/// swapped for a link between the look and the write, which would take
+/// creations anchored on an open directory; it can make an empty folder or
+/// a one-byte file where the server may write, and nothing else.
+///
+/// A byte is written and flushed, not only a name made: a volume out of
+/// blocks or of quota lets an empty file be created and refuses its first
+/// byte, which is what a transfer's first fragment would then meet.
+///
+/// The price is on a share that lets a file be made and not removed: the
+/// check fails there, as it should, and each attempt leaves a file behind.
+///
+/// Blocking, with `std::fs`: the boot's check runs it on a thread of its
+/// own, which a share that never answers cannot make the runtime wait for.
+pub(crate) fn prove_writable_blocking(root: &std::path::Path) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let own_directory = |path: &std::path::Path, what: &'static str| {
+        // Read without following: a link to a directory is not one here.
+        if std::fs::symlink_metadata(path)?.file_type().is_dir() {
+            Ok(())
+        } else {
+            Err(std::io::Error::new(std::io::ErrorKind::NotADirectory, what))
+        }
+    };
+    own_directory(root, "the library's root is not a directory of its own")?;
     let managed = root.join(MANAGED_DIR);
-    match tokio::fs::create_dir(&managed).await {
+    match std::fs::create_dir(&managed) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
-    // Read without following: a link to a directory is not a directory here.
-    if !tokio::fs::symlink_metadata(&managed)
-        .await?
-        .file_type()
-        .is_dir()
-    {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotADirectory,
-            "the managed folder is not a directory of its own",
-        ));
-    }
+    own_directory(&managed, "the managed folder is not a directory of its own")?;
     let probe = managed.join(format!("write-check-{}.probe", Uuid::new_v4()));
-    tokio::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&probe)
-        .await?;
-    tokio::fs::remove_file(&probe).await
+        .open(&probe)?;
+    let written = file.write_all(b"\n").and_then(|()| file.sync_all());
+    drop(file);
+    // Removed whether or not the byte went in, and the first failure is the
+    // one reported.
+    let removed = std::fs::remove_file(&probe);
+    written.and(removed)
+}
+
+/// [`prove_writable_blocking`] for a request, off the async threads.
+pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()> {
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || prove_writable_blocking(&root))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 impl DomainServices {
@@ -69,8 +87,8 @@ impl DomainServices {
     /// boot does not undo a setting. It names the library by its id and
     /// never its path, like every other line of the log.
     ///
-    /// On a task of its own: a root on a share that hangs would otherwise
-    /// keep the server from listening, for the sake of a line in the log.
+    /// Off the boot's own path, so that a root on a share that hangs does
+    /// not keep the server from listening for the sake of a line in the log.
     pub fn spawn_upload_folder_check(&self) {
         let services = self.clone();
         tokio::spawn(async move { services.warn_of_unwritable_upload_libraries().await });
@@ -89,20 +107,28 @@ impl DomainServices {
                 return;
             }
         };
-        // Each on a task of its own: a root on a share that hangs would
-        // otherwise keep the libraries after it from being tried at all.
+        // Each on a thread of its own, and not one of the runtime's: a share
+        // that never answers would otherwise keep the libraries after it
+        // from being tried, and a blocking task of the runtime cannot be
+        // cancelled, so the process would wait for it when it stops. A
+        // thread nobody joins ends with the process.
         for (library_id, root) in open {
-            tokio::spawn(async move {
-                if let Err(error) = prove_writable(std::path::Path::new(&root)).await {
-                    tracing::warn!(
-                        %library_id,
-                        %error,
-                        "this library accepts uploads and its folder cannot be written: \
-                         every transfer into it will fail until the account the server \
-                         runs as may write at its root"
-                    );
-                }
-            });
+            let spawned = std::thread::Builder::new()
+                .name("upload-folder-check".to_owned())
+                .spawn(move || {
+                    if let Err(error) = prove_writable_blocking(std::path::Path::new(&root)) {
+                        tracing::warn!(
+                            %library_id,
+                            %error,
+                            "this library accepts uploads and its folder cannot be written: \
+                             every transfer into it will fail until the account the server \
+                             runs as may write at its root and in its .waveflow-managed folder"
+                        );
+                    }
+                });
+            if let Err(error) = spawned {
+                tracing::warn!(%error, "cannot start the check of a library's folder");
+            }
         }
     }
 }

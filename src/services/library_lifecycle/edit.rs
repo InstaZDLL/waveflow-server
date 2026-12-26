@@ -151,7 +151,11 @@ impl DomainServices {
                     let ends_at = root.as_ref().unwrap_or(&stored_root);
                     let ends_open = update.accepts_uploads.unwrap_or(was_open);
                     let newly_there = ends_open && (!was_open || *ends_at != stored_root);
-                    if newly_there && tried.as_ref() != Some(ends_at) {
+                    // An opening asked for in so many words is answered for
+                    // the folder the library is on, even already open there:
+                    // moved from the command line meanwhile, a success would
+                    // read as a check of a folder that was never tried.
+                    if (newly_there || opening) && tried.as_ref() != Some(ends_at) {
                         return Err(ServiceError::Conflict);
                     }
                 }

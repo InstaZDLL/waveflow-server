@@ -102,7 +102,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.saveError":
     "Die Änderung konnte nicht gespeichert werden. Der Ordner muss auf dem Server existieren und darf kein symbolischer Link sein.",
   "admin.notWritable":
-    "Der Server kann nicht in den Ordner dieser Bibliothek schreiben, daher wurde nichts gespeichert. Geben Sie dem Konto, unter dem der Server läuft, Schreibrechte im Stammordner der Bibliothek und binden Sie ihn in einem Container ohne :ro ein.",
+    "Der Server kann nicht in den Ordner dieser Bibliothek schreiben, daher wurde nichts gespeichert. Geben Sie dem Konto, unter dem der Server läuft, Schreibrechte im Stammordner der Bibliothek und in deren Ordner .waveflow-managed, falls vorhanden, und binden Sie ihn in einem Container ohne :ro ein.",
   "admin.saveBusy":
     "Die Bibliothek wird gerade gescannt, oder eine andere Bibliothek nutzt diesen Ordner bereits. Versuch es nach dem Scan noch einmal.",
   "admin.delete": "Diese Bibliothek löschen",

@@ -98,7 +98,7 @@ export const admin = {
   "admin.saveError":
     "That change could not be saved. A folder must exist on the server and must not be a symbolic link.",
   "admin.notWritable":
-    "The server cannot write in this library's folder, so nothing was saved. Give the account the server runs as the right to write at the library's root, and mount it without :ro in a container.",
+    "The server cannot write in this library's folder, so nothing was saved. Give the account the server runs as the right to write at the library's root and in its .waveflow-managed folder if there is one, and mount it without :ro in a container.",
   "admin.saveBusy":
     "The library is being scanned, or another library already uses that folder. Try again once the scan is over.",
   "admin.delete": "Delete this library",

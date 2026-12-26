@@ -104,7 +104,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.saveError":
     "Non è stato possibile salvare la modifica. La cartella deve esistere sul server e non può essere un link simbolico.",
   "admin.notWritable":
-    "Il server non può scrivere nella cartella di questa libreria, quindi non è stato salvato nulla. Concedi all’account con cui gira il server il permesso di scrittura nella radice della libreria e montala senza :ro in un container.",
+    "Il server non può scrivere nella cartella di questa libreria, quindi non è stato salvato nulla. Concedi all’account con cui gira il server il permesso di scrittura nella radice della libreria e nella sua cartella .waveflow-managed se esiste, e montala senza :ro in un container.",
   "admin.saveBusy":
     "La libreria è in fase di scansione, oppure un’altra libreria usa già quella cartella. Riprova al termine della scansione.",
   "admin.delete": "Elimina questa libreria",

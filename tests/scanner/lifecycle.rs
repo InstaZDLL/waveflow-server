@@ -369,3 +369,37 @@ async fn a_move_whose_scan_cannot_be_queued_is_not_stored() {
     .unwrap();
     assert_eq!(audited, 0, "a move that was refused was audited as made");
 }
+
+/// The command line is another account than the server's, often root: it
+/// moves an open library without trying the folder, and so without making in
+/// it a folder the server could not write in (RFC-036 decision 1). The boot's
+/// check is the one that covers a library moved this way.
+#[tokio::test]
+async fn the_command_line_moves_an_open_library_without_trying_the_folder() {
+    let (temp, state, owner, library, root) = library_with_albums("operated").await;
+    state
+        .db
+        .set_library_accepts_uploads(owner, library.id, true, now_ms())
+        .await
+        .unwrap();
+    let moved = temp.path().join("operated-elsewhere");
+    std::fs::rename(&root, &moved).unwrap();
+
+    let updated = state
+        .services
+        .update_library(
+            waveflow_server::services::LibraryActor::operator(owner),
+            library.id,
+            waveflow_server::services::LibraryUpdate {
+                path: Some(moved.to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    settled(&state, owner, updated.scan_id.unwrap()).await;
+    assert!(
+        !moved.join(".waveflow-managed").exists(),
+        "nothing was made in the folder under the command line's account"
+    );
+}

@@ -1603,7 +1603,7 @@ the server: in a container, mount it without `:ro`.
 
 **The server tries the folder before it opens the library.** Ticking **Accept
 uploads** makes `.waveflow-managed` if it is missing, then writes and removes a
-file in it. If that fails the change is refused (`422 library_not_writable`)
+file in it. Neither the root nor that folder may be a symbolic link. If that fails the change is refused (`422 library_not_writable`)
 and the library stays closed, rather than every transfer failing later. Moving
 an open library to another folder tries the new one the same way. The two
 usual causes:
@@ -1612,7 +1612,10 @@ usual causes:
 - **a folder owned by another account** than the one the server runs as. In
   the image that is `WAVEFLOW_UID` and `WAVEFLOW_GID`, 4533 unless you set
   them: either give that account the right to write at the library's root, or
-  set the two variables to the account that owns the share.
+  set the two variables to the account that owns the share. A
+  `.waveflow-managed` folder that is already there must be that account's to
+  write in as well: one made by hand, or by a command run as root, is refused
+  like a root that is.
 
 The command line does not try the folder, when it opens a library or when it
 moves an open one: it is often run as another account than the server's
