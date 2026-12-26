@@ -76,6 +76,19 @@ it, and a boot does not undo a setting.
 The check is made once, where the setting changes. The first fragment keeps
 its own `create_dir_all`, because a folder can be removed afterwards.
 
+Two things the first reading of this decision left unsaid:
+
+- **the command line does not try the folder.** `library set-uploads` is
+  often run as another account than the server's (`docker exec` is root): a
+  probe from there would prove the wrong thing, and leave a folder the server
+  cannot write in. It says so when it opens a library, and the check at boot
+  is the one that covers it;
+- **an open library moved to another folder** is tried at the new one, and
+  the move is refused the same way.
+
+The root itself is never made by the check: a root that is not there is a
+disk that is away.
+
 ## Decision 2 — after a scan, unfiled tracks follow their disk folders
 
 `library.file_from_disk`, `1` by default, existing libraries included. While
