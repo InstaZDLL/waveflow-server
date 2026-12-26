@@ -48,6 +48,14 @@ pub struct TrackRecord {
     /// See `services::SongItem::full_hash` for the contract.
     pub full_hash: String,
     pub available: bool,
+    /// The track that stands for this one in what is browsed, when this is
+    /// another version of it (RFC-036 decision 5). This listing leaves no
+    /// version out: a client that keeps a mirror draws one row from the
+    /// field, and one that does not read it shows what it showed before.
+    pub version_of: Option<Uuid>,
+    /// How many versions the track's group holds, itself included. One for a
+    /// track alone and for one that is not there, which is in no group.
+    pub version_count: i64,
 }
 
 impl Database {
@@ -200,7 +208,8 @@ async fn fetch_tracks(
             (SELECT tp.artist_id FROM track_participant tp \
               WHERE tp.track_id=t.id AND tp.role='artist' \
              ORDER BY tp.position LIMIT 1) AS artist_id, \
-            t.genre_display, t.duration_ms, t.codec, t.artwork_hash, t.full_hash, t.is_available FROM track t \
+            t.genre_display, t.duration_ms, t.codec, t.artwork_hash, t.full_hash, t.is_available, \
+            t.version_of, t.version_count FROM track t \
             JOIN library_member m ON m.library_id=t.library_id JOIN track_fts f ON f.track_id=t.id \
             WHERE m.user_id=? AND t.library_id=? AND track_fts MATCH ? ORDER BY rank, t.id LIMIT ? OFFSET ?")
             .bind(user.to_string()).bind(library.to_string()).bind(fts_query).bind(limit).bind(offset).fetch_all(db.pool()).await?
@@ -209,7 +218,8 @@ async fn fetch_tracks(
             (SELECT tp.artist_id FROM track_participant tp \
               WHERE tp.track_id=t.id AND tp.role='artist' \
              ORDER BY tp.position LIMIT 1) AS artist_id, \
-            t.genre_display, t.duration_ms, t.codec, t.artwork_hash, t.full_hash, t.is_available FROM track t \
+            t.genre_display, t.duration_ms, t.codec, t.artwork_hash, t.full_hash, t.is_available, \
+            t.version_of, t.version_count FROM track t \
             JOIN library_member m ON m.library_id=t.library_id WHERE m.user_id=? AND t.library_id=? \
             ORDER BY t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?")
             .bind(user.to_string()).bind(library.to_string()).bind(limit).bind(offset).fetch_all(db.pool()).await?
@@ -259,5 +269,10 @@ fn track_from_row(row: sqlx::sqlite::SqliteRow) -> Result<TrackRecord, sqlx::Err
         artwork_hash: row.try_get("artwork_hash")?,
         full_hash: row.try_get("full_hash")?,
         available: row.try_get::<i64, _>("is_available")? != 0,
+        version_of: row
+            .try_get::<Option<String>, _>("version_of")?
+            .map(parse_uuid)
+            .transpose()?,
+        version_count: row.try_get("version_count")?,
     })
 }

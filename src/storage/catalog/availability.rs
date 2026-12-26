@@ -215,6 +215,47 @@ impl Database {
         .bind(scope.as_deref())
         .fetch_all(&mut *tx)
         .await?;
+        // A track that stood for its versions lets go of them in the
+        // transaction that marks it gone (RFC-036 decision 6): what is
+        // browsed leaves out a track that points at another, and one that
+        // pointed at a file no longer there would be in no listing until the
+        // groups are drawn again. Drawn again they are, right after this and
+        // in a transaction of their own; if that fails, a track shows beside
+        // its other version rather than not at all.
+        //
+        // Each one that is still there is announced here too: a client that
+        // keeps a mirror holds the old pointer, and the draw that follows
+        // says nothing of a track whose fields it finds as it would write
+        // them, which is the case when another version arrived in between.
+        if !gone.is_empty() {
+            let released: Vec<(String, String, bool)> = sqlx::query_as(
+                "UPDATE track SET version_of = NULL \
+                 WHERE version_of IN (SELECT value FROM json_each(?)) \
+                 RETURNING id, full_hash, is_available",
+            )
+            .bind(serde_json::to_string(&gone).expect("a list of strings serializes"))
+            .fetch_all(&mut *tx)
+            .await?;
+            for (id, full_hash, available) in released {
+                // One the same sweep marked gone is told by its `delete`.
+                if !available {
+                    continue;
+                }
+                record_library_event(
+                    &mut tx,
+                    LibraryChange {
+                        library_id,
+                        entity_type: "track",
+                        entity_id: parse_uuid(id)?,
+                        action: "upsert",
+                        payload: serde_json::json!({ "full_hash": full_hash }),
+                        changed_at: now,
+                        origin_device_id: None,
+                    },
+                )
+                .await?;
+            }
+        }
         for id in &gone {
             record_library_event(
                 &mut tx,

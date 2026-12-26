@@ -788,6 +788,31 @@ is authenticated by a Subsonic credential and never carries a session. Every
 other method, `updateUser` without a `password` among them, answers as before,
 and the default, `false`, changes nothing on the wire.
 
+## Addition for RFC-036: a listing names one version of a track
+
+From [RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md),
+decisions 4 to 6. When a library holds the same track of the same album in
+two files, the listings name one of them, as they name one fewer when a file
+is removed. No response changes shape, and no field is added.
+
+- **Narrowed**: `getAlbum` and `getMusicDirectory` on an album, with the
+  album's `songCount` and `duration` wherever an album is answered;
+  `getSongsByGenre` and the `songCount` of `getGenres`; `getRandomSongs`,
+  `getTopSongs`, `getSimilarSongs` and `getSimilarSongs2`; `search2` and
+  `search3`, the empty query included; and the `count` of `getScanStatus`.
+  A search finds a group by what any of its files says and answers the song
+  that stands for it. A smart playlist names each group once, by the version
+  that passes its rules: the starred file of a track stays in a list of
+  starred songs when another file of it is the one albums show.
+- **Not narrowed**: `getSong`, `stream`, `download` and everything else that
+  takes a song id; `getPlaylist` for a playlist somebody filled;
+  `getStarred` and `getStarred2`; the play queue and `getNowPlaying`; and
+  `createShare` given an album, which shares every file the album holds, so
+  that the link still plays a track whose shown version later goes.
+
+A client that cached an album before the upgrade holds ids that still answer:
+the song it no longer finds in the album plays as before.
+
 ## The replay this alignment required
 
 These rows had all been re-run on 2026-08-19, against a catalogue whose artist

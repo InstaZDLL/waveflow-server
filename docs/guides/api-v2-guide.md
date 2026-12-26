@@ -254,6 +254,69 @@ come back. The account's own data about them is not a catalogue listing:
 `GET /api/v2/favorites` and `GET /api/v2/ratings` keep their ids, so a client
 should not drop a local favourite or rating because the item went missing.
 
+**One row per track, when a library holds a track twice.** Two files of one
+library are **versions** of each other when their tags name the same track of
+the same album and their durations are within three seconds
+([RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md) decisions
+4 to 6): the FLAC an operator filed and the MP3 of it a client sent, say. One
+of them stands for the group, chosen by the server: lossless before lossy, a
+lossless file measured as carrying a lossy signal counting as lossy, then the
+higher sample rate and bit depth or the higher bitrate, then a file the
+operator filed before one a client sent, then the older one. Every track
+carries two fields:
+
+| Field | Meaning |
+|---|---|
+| `version_of` | `null` on the track that stands for its group, and on a track with no other version; on the others, the id of the track that stands for them |
+| `version_count` | How many versions the group holds, the track included; `1` for a track alone |
+
+What is **browsed** names only the track that stands for its group: an
+album's tracks with its `song_count` and `duration_ms`, an artist's top
+songs, a genre's songs and its `song_count`, `GET /api/v2/songs` in its
+alphabetical, newest, random, by-year and by-genre orders, search, similar
+songs, the mixes, a filed folder and **To sort** with their counts.
+
+A group is found by what any of its files says, and answered once. Two files
+of one recording can carry two titles: a search on either finds the track
+that stands for the group. An artist's songs are read from the credits of
+the file that stands for it. A **smart playlist** reads its rules over
+every version and names each group once, by the version that stands for it
+when that one passes the rules and otherwise by one that does: a rule on what
+the account did (a star, a rating, a play) is kept by the file it was done
+on, so a list of starred tracks does not lose one because a better file of it
+arrived.
+
+What is **not** narrowed:
+
+- anything addressed by id: `GET /api/v2/tracks/{track_id}`, a stream, the
+  queue. A version answers like any track, with its own `version_of`;
+- a list a person made: a playlist's entries, a share's tracks (an album
+  shared holds every file the album had when the link was made),
+  `GET /api/v2/favorites`,
+  ratings, the play history, and the `highest`, `frequent`, `recent` and
+  `starred` orders of `GET /api/v2/songs`. A favourite set on a version is in
+  the favourites whichever version stands for the group today, and it does
+  not show on the album's row when another one does;
+- `GET /api/v2/libraries/{library_id}/tracks`, the listing a client that
+  keeps a mirror rebuilds from, with or without `q`: every track, each with
+  the two fields. Draw one row from `version_of`; a client that does not read
+  it shows what it showed before;
+- the disk listing, `GET /api/v2/libraries/{library_id}/tree`, which is of
+  files, and the maintenance pages.
+
+`GET /api/v2/tracks/{track_id}/versions` lists the group of any of its
+tracks, the one that stands for it first: each entry is the track, its
+`relative_path`, its measured `quality` as `GET
+/api/v2/tracks/{track_id}/quality` gives it without the spectrum, and
+`received`, true for a file a client sent or a worker delivered. A track
+alone answers itself.
+
+The groups are the server's to draw, and they move: a file that arrives, goes
+missing or is measured can change which version stands for a group, and what
+the groups of its album are. Each track whose two fields changed gets an
+`upsert` in its library's events (see *Learning that a catalogue changed*), so
+a mirror reads it again; it is never asked to work the groups out.
+
 ```bash
 # Visible libraries
 curl https://music.example.com/api/v2/libraries \

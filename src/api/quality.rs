@@ -91,6 +91,25 @@ pub async fn track_quality(
         .map_err(service_error)
 }
 
+/// The versions of a track: itself and every other form of it the library
+/// holds, the one that stands for them in listings first (RFC-036 decision
+/// 6). One entry for a track that has no other version. Each answers by its
+/// own id on every route that takes one.
+#[utoipa::path(get, path = "/api/v2/tracks/{track_id}/versions", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = Vec<crate::services::TrackVersion>), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: the account can see no such track", body = ErrorResponse)))]
+pub async fn track_versions(
+    State(state): State<AppState>,
+    Path(track_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::services::TrackVersion>>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .track_versions(user.id, track_id)
+        .await
+        .map(Json)
+        .map_err(track_error)
+}
+
 /// The track's spectrogram, drawn by FFmpeg on demand: WebP, or JPEG when
 /// FFmpeg has no libwebp. The browser may keep it but asks again before every
 /// use; the answer is `304` only once the caller's access has been checked.

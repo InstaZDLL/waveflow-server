@@ -224,7 +224,8 @@ async fn folder_row(
     let row = sqlx::query(
         "SELECT f.id, f.parent_id, f.name, \
            (SELECT COUNT(*) FROM track_placement p JOIN track t ON t.id=p.track_id \
-            WHERE p.folder_id=f.id AND t.is_available=1) AS track_count \
+            WHERE p.folder_id=f.id AND t.is_available=1 AND t.version_of IS NULL) \
+             AS track_count \
          FROM library_folder f WHERE f.id=?",
     )
     .bind(folder_id)
@@ -266,7 +267,8 @@ impl DomainServices {
         let rows = sqlx::query(
             "SELECT f.id, f.parent_id, f.name, \
                (SELECT COUNT(*) FROM track_placement p JOIN track t ON t.id=p.track_id \
-                WHERE p.folder_id=f.id AND t.is_available=1) AS track_count \
+                WHERE p.folder_id=f.id AND t.is_available=1 AND t.version_of IS NULL) \
+             AS track_count \
              FROM library_folder f WHERE f.library_id=? \
              ORDER BY f.name COLLATE natural_order, f.id",
         )
@@ -279,6 +281,7 @@ impl DomainServices {
             .collect::<Result<Vec<_>, _>>()?;
         let unfiled_track_count = sqlx::query_scalar(
             "SELECT COUNT(*) FROM track t WHERE t.library_id=? AND t.is_available=1 \
+             AND t.version_of IS NULL \
              AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id)",
         )
         .bind(library_id.to_string())
@@ -492,6 +495,7 @@ impl DomainServices {
                 }
                 sqlx::query(concat!(
                     song_select!(),
+                    song_preferred_clause!(),
                     " AND t.id IN (SELECT track_id FROM track_placement WHERE folder_id=?)",
                     by_sleeve!()
                 ))
@@ -513,6 +517,7 @@ impl DomainServices {
                 }
                 sqlx::query(concat!(
                     song_select!(),
+                    song_preferred_clause!(),
                     " AND t.library_id=? \
                       AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id)",
                     by_sleeve!()

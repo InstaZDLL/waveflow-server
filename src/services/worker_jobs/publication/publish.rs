@@ -348,8 +348,16 @@ impl DomainServices {
         let now = now_ms();
         let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
         let mut published = Vec::with_capacity(staged.len());
+        // The sets the tracks that were already there stood in, drawn again
+        // below in case the apply moved one out of its own.
+        let mut left = Vec::new();
         for (entry, input) in staged.iter().zip(inputs) {
             let existing_id = track_at(&mut tx, library_id, &entry.relative_path).await?;
+            if let Some(existing) = existing_id {
+                left.extend(
+                    crate::services::track_versions::set_of(&mut tx, &existing.to_string()).await?,
+                );
+            }
             crate::storage::database::Database::apply_catalog_track_in_transaction(
                 &mut tx,
                 self.db.pid(),
@@ -381,6 +389,11 @@ impl DomainServices {
             .await?;
             published.push(track_id.to_string());
         }
+        // Which of the library's tracks these are versions of (RFC-036
+        // decision 5), once every track of the delivery is there.
+        crate::services::track_versions::draw_sets(&mut tx, library_id, &left, now).await?;
+        crate::services::track_versions::draw_versions_of(&mut tx, library_id, &published, now)
+            .await?;
         // What the catalogue derives from its tracks, as a scan closes: the
         // albums' credits, the artists' counts and their index, without
         // which a new artist is in no listing and no search until a scan.

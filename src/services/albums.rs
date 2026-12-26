@@ -128,6 +128,7 @@ impl DomainServices {
         let album = album.remove(0);
         let mut songs = sqlx::query(concat!(
             song_select!(),
+            song_preferred_clause!(),
             // SQLite orders NULL first, which would put an untagged track ahead
             // of track 1. Incomplete disc/track tags are common in real
             // libraries, so unnumbered tracks sort to the end instead.

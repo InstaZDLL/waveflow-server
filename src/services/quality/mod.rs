@@ -233,6 +233,21 @@ pub struct QualityTrack {
     pub quality: TrackQuality,
 }
 
+/// One version of a track, as `GET /api/v2/tracks/{id}/versions` lists it
+/// (RFC-036 decision 6): the track, and what tells it from the others.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TrackVersion {
+    /// `version_of` is `null` on the version that stands for the group.
+    #[serde(flatten)]
+    pub song: SongItem,
+    /// Relative to the library root, with `/` separators. Never absolute.
+    pub relative_path: String,
+    pub quality: TrackQuality,
+    /// Sent by a client or delivered by a worker, and kept under the
+    /// server's own folder, rather than filed on disk by the operator.
+    pub received: bool,
+}
+
 /// One track's quality, with the averaged spectrum it was judged on.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TrackQualityDetail {
@@ -399,5 +414,6 @@ const MAX_DEADLINE: Duration = Duration::from_secs(30 * 60);
 
 mod analysis;
 mod reads;
+mod versions;
 
 pub(super) use analysis::scan_finished;

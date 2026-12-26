@@ -378,6 +378,11 @@ impl ScanManager {
                 .mark_unseen_unavailable_within(library.id, scan_id, scope.as_deref())
                 .await?
         };
+        // Once availability, albums and hints are what this scan left them,
+        // and before anything else that can fail: which tracks are one
+        // track in another form, and which of them stands for it (RFC-036
+        // decisions 4 and 5).
+        crate::services::draw_library_versions_now(&self.db, library.id).await?;
         self.link_clips(library.id, clips).await?;
         // After availability is settled, not before: the album and artist
         // identifiers are a majority vote over the tracks that are still there,

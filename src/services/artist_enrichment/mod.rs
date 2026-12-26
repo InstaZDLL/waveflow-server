@@ -232,6 +232,7 @@ impl DomainServices {
                PARTITION BY COALESCE(tn.name, an.name) \
                ORDER BY RANDOM()) AS draw_rank FROM (",
             song_select!(),
+            song_preferred_clause!(),
             song_folder_clause!(),
             artist_credit_clause!(
                 "SELECT a.id FROM artist a \

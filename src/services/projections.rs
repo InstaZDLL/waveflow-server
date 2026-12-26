@@ -41,7 +41,8 @@ macro_rules! song_select {
                 COALESCE(ovr.sort_title, t.sort_title) AS sort_title, \
                 COALESCE(ovr.comment, t.comment) AS comment, t.isrc, t.moods, t.explicit_status, \
                 alb.album_artist_name, alb.album_artist_id, \
-                tc.format AS clip_format, tc.byte_size AS clip_byte_size \
+                tc.format AS clip_format, tc.byte_size AS clip_byte_size, \
+                t.version_of, t.version_count \
          FROM track t JOIN library_member m ON m.library_id=t.library_id \
          LEFT JOIN album alb ON alb.id=t.album_id \
          LEFT JOIN track_clip tc ON tc.track_id=t.id \
@@ -49,6 +50,31 @@ macro_rules! song_select {
          LEFT JOIN user_star us ON us.user_id=m.user_id AND us.entity_type='track' AND us.entity_id=t.id \
          LEFT JOIN user_rating ur ON ur.user_id=m.user_id AND ur.entity_type='track' AND ur.entity_id=t.id \
          WHERE m.user_id=? AND t.is_available=1"
+    };
+}
+
+/// Leaves out of [`song_select!`] the tracks another version stands for
+/// (RFC-036 decision 6). For what is browsed: an album's tracks, an artist's,
+/// a genre's, the song list, search, the random and discovery lists. Never
+/// for a read by id, nor for a list a person made, which names its tracks
+/// and shows the tracks it names. Binds nothing.
+macro_rules! song_preferred_clause {
+    () => {
+        " AND t.version_of IS NULL"
+    };
+}
+
+/// Narrows [`song_select!`] to what a search expression finds, over every
+/// version: a group is found by what any of its files says, and answered by
+/// the one that stands for it. Two files of one recording can carry two
+/// titles, and the one left out of the listing is still what was typed.
+/// After [`song_preferred_clause!`]. Binds the expression twice.
+macro_rules! song_found_clause {
+    () => {
+        " AND (t.id IN (SELECT track_id FROM track_fts WHERE track_fts MATCH ?) \
+            OR t.id IN (SELECT o.version_of FROM track o \
+                 WHERE o.version_of IS NOT NULL AND o.is_available=1 \
+                   AND o.id IN (SELECT track_id FROM track_fts WHERE track_fts MATCH ?)))"
     };
 }
 
@@ -126,6 +152,22 @@ macro_rules! song_scope {
     };
 }
 
+/// [`song_scope!`] for a listing that is browsed: one row per track, the
+/// other versions left out ([`song_preferred_clause!`]). The orderings that
+/// list what an account rated, played or starred keep [`song_scope!`]: those
+/// name tracks, and show the tracks they name.
+macro_rules! song_scope_browsed {
+    () => {
+        concat!(
+            "SELECT * FROM (",
+            song_select!(),
+            song_preferred_clause!(),
+            song_folder_clause!(),
+            ") AS s"
+        )
+    };
+}
+
 /// The album projection. Only an album with a track still there is in it.
 ///
 /// An album row outlives its files: the scan deletes an album only once no
@@ -146,10 +188,10 @@ macro_rules! album_select {
                  WHERE pe.user_id=m.user_id AND pe.submission=1 AND pt.album_id=al.id) AS play_count, \
                 (SELECT MAX(pe.played_at) FROM play_event pe JOIN track pt ON pt.id=pe.track_id \
                  WHERE pe.user_id=m.user_id AND pe.submission=1 AND pt.album_id=al.id) AS last_played_at, \
-                (SELECT COUNT(*) FROM track t2 WHERE t2.album_id=al.id AND t2.is_available=1) \
+                (SELECT COUNT(*) FROM track t2 WHERE t2.album_id=al.id AND t2.is_available=1 AND t2.version_of IS NULL) \
                  AS song_count, \
                 (SELECT COALESCE(SUM(t2.duration_ms), 0) FROM track t2 \
-                 WHERE t2.album_id=al.id AND t2.is_available=1) AS duration_ms \
+                 WHERE t2.album_id=al.id AND t2.is_available=1 AND t2.version_of IS NULL) AS duration_ms \
          FROM album al JOIN library_member m ON m.library_id=al.library_id \
          LEFT JOIN user_star us ON us.user_id=m.user_id AND us.entity_type='album' AND us.entity_id=al.id \
          LEFT JOIN user_rating ur ON ur.user_id=m.user_id AND ur.entity_type='album' AND ur.entity_id=al.id \

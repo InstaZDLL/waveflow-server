@@ -146,11 +146,18 @@ macro_rules! compilation_no_album_artist {
         "alb.is_compilation = 1 AND alb.album_artist_name = 'Various Artists'"
     };
 }
+// Two versions of one track are not a number used twice (RFC-036 decision
+// 4): a track is not flagged for its own versions, and a version that does
+// not stand for its group is not flagged at all. Another track that shares
+// a number with either still is. The probable duplicates, which go by title
+// and credits, list the versions that agree on those.
 macro_rules! duplicate_track_number {
     () => {
-        "t.album_id IS NOT NULL AND COALESCE(ovr.track_number, t.track_number, 0) > 0 \
+        "t.album_id IS NOT NULL AND t.version_of IS NULL \
+         AND COALESCE(ovr.track_number, t.track_number, 0) > 0 \
          AND EXISTS (SELECT 1 FROM track t2 LEFT JOIN track_override o2 ON o2.track_id = t2.id \
            WHERE t2.album_id = t.album_id AND t2.id <> t.id AND t2.is_available = 1 \
+             AND (t2.version_of IS NULL OR t2.version_of <> t.id) \
              AND COALESCE(o2.disc_number, t2.disc_number, 1) \
                = COALESCE(ovr.disc_number, t.disc_number, 1) \
              AND COALESCE(o2.track_number, t2.track_number, 0) \

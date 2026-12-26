@@ -308,6 +308,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v2/tracks/{track_id}",
             get(get_track).patch(update_track),
         )
+        .route("/api/v2/tracks/{track_id}/versions", get(track_versions))
         .route("/api/v2/tracks/{track_id}/lyrics", get(get_track_lyrics))
         // A sheet is text, but a mebibyte of it: the one route besides the
         // upload chunks that asks for more than the global 16 KiB.

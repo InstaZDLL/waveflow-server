@@ -193,7 +193,9 @@ impl DomainServices {
         let now = now_ms();
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        let mut measured_tracks = Vec::with_capacity(batch.len());
         for measured in batch {
+            measured_tracks.push(measured.track_id.clone());
             let (outcome, cutoff_hz, wall_db, effective_bits, spectrum, failure) =
                 match measured.measurement {
                     Measurement::Measured {
@@ -244,6 +246,11 @@ impl DomainServices {
             .execute(&mut *tx)
             .await?;
         }
+        // A lossless file measured as carrying a lossy signal ranks as lossy
+        // among its versions (RFC-036 decision 5): the sets of what was just
+        // measured are drawn again with the measurement.
+        crate::services::track_versions::draw_versions_wherever(&mut tx, &measured_tracks, now)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

@@ -25,6 +25,7 @@ impl DomainServices {
              FROM genre g JOIN library_member m ON m.library_id=g.library_id \
              JOIN track_genre tg ON tg.genre_id=g.id \
              JOIN track t ON t.id=tg.track_id AND t.is_available=1 \
+                AND t.version_of IS NULL \
              WHERE m.user_id=? AND (? IS NULL OR g.library_id IN (SELECT value FROM json_each(?))) \
              GROUP BY g.canonical_name ORDER BY name COLLATE NOCASE",
         )
@@ -79,24 +80,24 @@ impl DomainServices {
         let to = query.to_year.unwrap_or(i64::MAX);
         let sql = match (query.order, from <= to) {
             (SongOrder::AlphabeticalByName, _) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " ORDER BY title COLLATE NOCASE, id LIMIT ? OFFSET ?"
             ),
             (SongOrder::AlphabeticalByArtist, _) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " ORDER BY artist_display COLLATE NOCASE NULLS LAST, \
                   title COLLATE NOCASE, id LIMIT ? OFFSET ?"
             ),
             // Sleeve order once inside an album: a disc before its tracks, and
             // an untagged one after everything that says where it belongs.
             (SongOrder::AlphabeticalByAlbum, _) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " ORDER BY album_title COLLATE NOCASE NULLS LAST, \
                   disc_number NULLS LAST, track_number NULLS LAST, \
                   title COLLATE NOCASE, id LIMIT ? OFFSET ?"
             ),
             (SongOrder::Newest, _) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " ORDER BY created_at DESC, id LIMIT ? OFFSET ?"
             ),
             // These four filter rather than sort a null to the end: a listing
@@ -123,20 +124,20 @@ impl DomainServices {
                   ORDER BY starred_at DESC, title COLLATE NOCASE, id LIMIT ? OFFSET ?"
             ),
             (SongOrder::Random, _) => {
-                concat!(song_scope!(), " ORDER BY RANDOM() LIMIT ? OFFSET ?")
+                concat!(song_scope_browsed!(), " ORDER BY RANDOM() LIMIT ? OFFSET ?")
             }
             (SongOrder::ByYear, true) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " WHERE year IS NOT NULL AND year BETWEEN ? AND ? \
                   ORDER BY year, title COLLATE NOCASE, id LIMIT ? OFFSET ?"
             ),
             (SongOrder::ByYear, false) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " WHERE year IS NOT NULL AND year BETWEEN ? AND ? \
                   ORDER BY year DESC, title COLLATE NOCASE, id LIMIT ? OFFSET ?"
             ),
             (SongOrder::ByGenre, _) => concat!(
-                song_scope!(),
+                song_scope_browsed!(),
                 " WHERE EXISTS (SELECT 1 FROM track_genre tg \
                   JOIN genre g ON g.id=tg.genre_id \
                   WHERE tg.track_id=s.id AND g.canonical_name=?) \
@@ -184,6 +185,7 @@ impl DomainServices {
         let canonical = crate::library::canonical_key::canonical_key(genre);
         let mut songs = sqlx::query(concat!(
             song_select!(),
+            song_preferred_clause!(),
             song_folder_clause!(),
             song_genre_clause!(),
             " ORDER BY t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?"
@@ -284,6 +286,7 @@ impl DomainServices {
         let sql = match canonical.is_some() {
             true => concat!(
                 song_select!(),
+                song_preferred_clause!(),
                 song_folder_clause!(),
                 song_genre_clause!(),
                 song_year_clause!(),
@@ -291,6 +294,7 @@ impl DomainServices {
             ),
             false => concat!(
                 song_select!(),
+                song_preferred_clause!(),
                 song_folder_clause!(),
                 song_year_clause!(),
                 " ORDER BY RANDOM() LIMIT ?"

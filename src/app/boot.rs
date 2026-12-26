@@ -212,6 +212,11 @@ async fn boot(db: database::Database, config: &Config) -> anyhow::Result<AppStat
             webp: quality::probe_webp(&config.ffmpeg_path).await,
         })
         .await?;
+    // After the two things boot does that move what a version's rank reads:
+    // the measurements dropped just above, and the hints a changed track
+    // spec cleared when the database opened (RFC-036 decision 5). It is also
+    // what fills the columns on the first boot that has them.
+    crate::services::draw_every_library_versions(&db).await?;
     // Built without reaching the provider: one that is down must not keep the
     // server from starting (RFC-031 decision 2).
     let oidc = match (&config.oidc, &config.public_url) {

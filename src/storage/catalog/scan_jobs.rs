@@ -47,7 +47,8 @@ impl Database {
                        WHERE m.user_id=? AND sj.status IN ('queued', 'running')) AS scanning, \
                     (SELECT COUNT(*) FROM track t \
                      JOIN library_member m ON m.library_id=t.library_id \
-                     WHERE m.user_id=? AND t.is_available=1) AS scanned",
+                     WHERE m.user_id=? AND t.is_available=1 \
+                       AND t.version_of IS NULL) AS scanned",
         )
         .bind(user_id.to_string())
         .bind(user_id.to_string())

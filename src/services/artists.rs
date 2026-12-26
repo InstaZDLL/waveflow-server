@@ -233,6 +233,7 @@ impl DomainServices {
         let mut songs = sqlx::query(concat!(
             "SELECT * FROM (",
             song_select!(),
+            song_preferred_clause!(),
             song_folder_clause!(),
             artist_credit_clause!("SELECT value FROM json_each(?)"),
             ") AS s WHERE play_count > 0 \

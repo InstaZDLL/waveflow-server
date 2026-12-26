@@ -220,7 +220,16 @@ macro_rules! smart_order_terms {
     };
 }
 
-/// The evaluation, whole. Binds, in order:
+/// The evaluation, whole.
+///
+/// The rules are read over every version of a track, and each group is then
+/// answered once (RFC-036 decision 6): by the version that stands for it
+/// when that one passes, and otherwise by one that does. A rule on what the
+/// account did, a star, a rating or a play, is kept by the file it was done
+/// on, so a list of starred tracks does not lose one because a better file
+/// of it arrived; and a list still names a track once.
+///
+/// Binds, in order:
 ///
 /// 1. the owner's account id (`p.uid`, read again as a second tenancy check);
 /// 2. the connective, `all` or `any`;
@@ -237,7 +246,11 @@ pub(super) const EVALUATE: &str = concat!(
                      json_extract(value, '$.v') AS v, json_extract(value, '$.k') AS k, \
                      json_extract(value, '$.n') AS n, json_extract(value, '$.m') AS m \
               FROM json_each((SELECT conditions FROM p))) \
-     SELECT s.id FROM p, (",
+     SELECT s.id FROM (\
+       SELECT s.*, ROW_NUMBER() OVER (\
+                PARTITION BY COALESCE(s.version_of, s.id) \
+                ORDER BY s.version_of IS NOT NULL, s.id) AS version_rank \
+       FROM p, (",
     song_select!(),
     ") AS s \
      WHERE s.library_id IN (SELECT lm.library_id FROM library_member lm WHERE lm.user_id = p.uid) \
@@ -247,7 +260,8 @@ pub(super) const EVALUATE: &str = concat!(
     ")) \
         OR (p.mode = 'any' AND EXISTS (SELECT 1 FROM cond c WHERE ",
     smart_predicate!(),
-    "))) \
+    ")))) AS s, p \
+     WHERE s.version_rank = 1 \
      ORDER BY ",
     smart_order_terms!(),
     ", s.title COLLATE NOCASE, s.id LIMIT ?"
