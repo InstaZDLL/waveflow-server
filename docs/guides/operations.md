@@ -1364,6 +1364,33 @@ back. Only the library root itself failing to open fails the scan.
 [RFC-021](../rfcs/RFC-021-library-lifecycle-and-scan.md) carries the reasoning
 for everything below.
 
+### What a scan files
+
+The Folders page shows a tree of filed folders that exists in the database
+only: nothing on disk is made, moved or renamed for it. Every scan that
+completes fills it
+([RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md) decisions
+2 and 3):
+
+- a track that is in no filed folder goes into one that mirrors the folder
+  it sits in on disk, made if it is missing. A track somebody filed is never
+  moved, and a filed folder renamed or moved keeps receiving its disk
+  folder's new tracks;
+- a file received from a client, which sits under `.waveflow-managed` and
+  has no folder to mirror, goes where its album's other tracks are filed
+  when they are all in one folder, and otherwise under `<album
+  artist>/<album>`. One with no album stays in **To sort**. A file uploaded
+  is filed the same way as soon as it is received.
+
+So an existing library is filed at its first scan after the upgrade, and a
+track taken out of its folder is filed again by the next one. To sort a
+library by hand, untick **File after each scan** under **Settings →
+Administration → Name, folder and deletion**; its owner may also send
+`{"file_from_disk": false}` to `PATCH /api/v2/libraries/{id}`. The Folders
+page then offers **File by disk folders** again, which runs the first of the
+two passes once, on request. A filing that fails is a warning in the log and
+costs the scan nothing.
+
 ### What a scan leaves out
 
 Some folders are never scanned, whatever else says: anything whose name begins

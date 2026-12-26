@@ -1735,12 +1735,19 @@ nothing; `accepts_uploads` opens the library to uploaded files
 moving an open one, first tries its folder
 ([RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md) decision
 1): where the server cannot write, the whole edit is refused with `422
-library_not_writable` and nothing is saved. `DELETE` is an
+library_not_writable` and nothing is saved. `file_from_disk` is the owner's,
+like the name: while it is on, which is the default, every scan that completes
+files the library's unfiled tracks into filed folders that mirror their folders
+on disk, then the received tracks where their album is or under `<album
+artist>/<album>` (decisions 2 and 3), and a track uploaded is filed at its
+commit. Every member reads it on the library, and
+`POST /api/v2/libraries/{library_id}/folders/from-disk` stays for a library
+that has it off. `DELETE` is an
 administrator's, and its body must carry
 `{"confirm": "<the library's current name>"}` or nothing is deleted (`422`).
 Every one of them answers `409` while the library is being scanned, except a
-`PATCH` that changes only the name or `accepts_uploads`, which changes nothing
-of the walk.
+`PATCH` that changes only the name, `accepts_uploads` or `file_from_disk`,
+which change nothing of the walk.
 
 The tracks a library's scans can no longer find are listed, oldest first and
 with what purging each would cost, by
