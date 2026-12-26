@@ -201,7 +201,7 @@ async fn the_members_route_names_who_may_see_a_library() {
 
 /// An account written straight into the table, with an API token minted for
 /// it at run time: these routes need a bearer, never a password.
-async fn account_with_token(
+pub(super) async fn account_with_token(
     state: &waveflow_server::AppState,
     username: &str,
     role: &str,

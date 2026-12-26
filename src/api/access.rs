@@ -183,6 +183,7 @@ pub(crate) fn library_actor(
         id: user.id,
         admin_credential: user.role == crate::storage::database::AccountRole::Admin
             && Access::Admin.granted_by(&user.scopes),
+        as_server: true,
     }
 }
 

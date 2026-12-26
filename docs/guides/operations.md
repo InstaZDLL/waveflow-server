@@ -1614,8 +1614,10 @@ usual causes:
   them: either give that account the right to write at the library's root, or
   set the two variables to the account that owns the share.
 
-The command line does not try the folder: it is often run as another account
-than the server's (`docker exec` is root), which would prove the wrong thing.
+The command line does not try the folder, when it opens a library or when it
+moves an open one: it is often run as another account than the server's
+(`docker exec` is root), which would prove the wrong thing and leave a folder
+the server cannot write in.
 A library opened that way, or whose folder changed hands since, is tried when
 the server starts, and a folder that cannot be written is a warning in the log
 naming the library. The library is left open: fix the folder, and nothing else

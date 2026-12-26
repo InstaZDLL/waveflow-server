@@ -100,16 +100,20 @@ impl DomainServices {
                 return;
             }
         };
+        // Each on a task of its own: a root on a share that hangs would
+        // otherwise keep the libraries after it from being tried at all.
         for (library_id, root) in open {
-            if let Err(error) = prove_writable(std::path::Path::new(&root)).await {
-                tracing::warn!(
-                    %library_id,
-                    %error,
-                    "this library accepts uploads and its folder cannot be written: \
-                     every transfer into it will fail until the account the server \
-                     runs as may write at its root"
-                );
-            }
+            tokio::spawn(async move {
+                if let Err(error) = prove_writable(std::path::Path::new(&root)).await {
+                    tracing::warn!(
+                        %library_id,
+                        %error,
+                        "this library accepts uploads and its folder cannot be written: \
+                         every transfer into it will fail until the account the server \
+                         runs as may write at its root"
+                    );
+                }
+            });
         }
     }
 }
