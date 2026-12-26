@@ -260,7 +260,7 @@ pub(super) const EVALUATE: &str = concat!(
     ")) \
         OR (p.mode = 'any' AND EXISTS (SELECT 1 FROM cond c WHERE ",
     smart_predicate!(),
-    "))) AS s, p \
+    ")))) AS s, p \
      WHERE s.version_rank = 1 \
      ORDER BY ",
     smart_order_terms!(),
