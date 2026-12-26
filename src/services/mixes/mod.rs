@@ -31,7 +31,7 @@ macro_rules! mix_pool {
             "SELECT t.id FROM track t",
             $join,
             " JOIN library_member m ON m.library_id=t.library_id \
-              WHERE m.user_id=? AND t.is_available=1 \
+              WHERE m.user_id=? AND t.is_available=1 AND t.version_of IS NULL \
                 AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?)))"
         )
     };

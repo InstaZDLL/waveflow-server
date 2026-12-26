@@ -146,6 +146,11 @@ impl DomainServices {
             .bind(library_id.to_string())
             .execute(&mut *tx)
             .await?;
+            // A rank never rests on a measurement that is gone (RFC-036
+            // decision 5): the library is drawn again without them, in the
+            // transaction that drops them.
+            crate::services::track_versions::draw_library_versions(&mut tx, library_id, now_ms())
+                .await?;
             tx.commit().await?;
         }
         self.quality.0.wake.notify_one();
@@ -314,7 +319,7 @@ impl DomainServices {
     }
 }
 
-fn quality_from_row(
+pub(super) fn quality_from_row(
     row: &sqlx::sqlite::SqliteRow,
     prefix: &str,
 ) -> Result<TrackQuality, sqlx::Error> {

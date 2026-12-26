@@ -304,6 +304,16 @@ impl ScanManager {
             let _running = running;
             if let Err(error) = manager.run(scan_id, library).await {
                 tracing::error!(%scan_id, error = %error, "library scan failed");
+                // A scan that stops midway has already written what it read:
+                // a file it found retagged, or marked missing. The versions
+                // are drawn over that, or a track whose preferred version
+                // went would be in no listing until a scan completes
+                // (RFC-036 decision 5).
+                if let Err(error) =
+                    crate::services::draw_library_versions_now(&manager.db, library_id).await
+                {
+                    tracing::warn!(%scan_id, %error, "the versions could not be drawn after a failed scan");
+                }
                 let message = error.to_string();
                 let _ = manager.db.fail_scan_job(scan_id, &message).await;
                 manager.publish(ScanProgress {

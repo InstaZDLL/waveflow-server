@@ -239,6 +239,7 @@ pub(super) const EVALUATE: &str = concat!(
               FROM json_each((SELECT conditions FROM p))) \
      SELECT s.id FROM p, (",
     song_select!(),
+    song_preferred_clause!(),
     ") AS s \
      WHERE s.library_id IN (SELECT lm.library_id FROM library_member lm WHERE lm.user_id = p.uid) \
        AND (p.cnt = 0 \

@@ -148,7 +148,7 @@ impl DomainServices {
         let album_rows = sqlx::query(
             "SELECT t.album_id, t.id FROM track t \
              JOIN library_member m ON m.library_id=t.library_id \
-             WHERE m.user_id=? AND t.is_available=1 \
+             WHERE m.user_id=? AND t.is_available=1 AND t.version_of IS NULL \
                AND t.album_id IN (SELECT value FROM json_each(?)) \
              ORDER BY t.album_id, t.disc_number NULLS LAST, t.track_number NULLS LAST, \
                       t.title COLLATE NOCASE, t.id",

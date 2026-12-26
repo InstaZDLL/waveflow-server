@@ -220,6 +220,14 @@ pub struct SongItem {
     /// the file. `null` when there is none. Played through
     /// `POST /tracks/{id}/clip-ticket`.
     pub clip: Option<ClipSummary>,
+    /// The track that stands for this one in what is browsed, when this is
+    /// another version of it (RFC-036 decision 5): the same album and the
+    /// same track by its tags, within three seconds. `null` on the track
+    /// that stands for its versions, and on a track that has none.
+    pub version_of: Option<Uuid>,
+    /// How many versions the track's group holds, itself included: one for
+    /// a track alone. `GET /tracks/{id}/versions` lists them.
+    pub version_count: i64,
     /// Where the file sits in its library, relative to the library root.
     ///
     /// Read with every song and serialised with none: listings would carry a

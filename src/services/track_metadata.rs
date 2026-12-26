@@ -330,6 +330,8 @@ impl DomainServices {
             // past it.
             let scan_id = last_seen_scan_id.map(parse_uuid).transpose()?;
             let decisions = crate::storage::catalog::credit_decisions(&mut tx, library_id).await?;
+            let track = track_id.to_string();
+            let left = crate::services::track_versions::set_of(&mut tx, &track).await?;
             crate::storage::database::Database::apply_catalog_track_in_transaction(
                 &mut tx,
                 self.db.pid(),
@@ -342,6 +344,18 @@ impl DomainServices {
                     origin_device_id,
                 },
                 &decisions,
+                now,
+            )
+            .await?;
+            // The tags derived again may name another album or another hint:
+            // the set it stood in and the one it stands in are both drawn
+            // again (RFC-036 decision 5).
+            let left: Vec<_> = left.into_iter().collect();
+            crate::services::track_versions::draw_sets(&mut tx, library_id, &left, now).await?;
+            crate::services::track_versions::draw_versions_of(
+                &mut tx,
+                library_id,
+                std::slice::from_ref(&track),
                 now,
             )
             .await?;

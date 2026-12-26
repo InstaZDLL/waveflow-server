@@ -265,7 +265,7 @@ impl DomainServices {
              FROM track t \
              JOIN library_member m ON m.library_id=t.library_id \
              LEFT JOIN track_override ovr ON ovr.track_id=t.id \
-             WHERE m.user_id=? AND t.is_available=1 \
+             WHERE m.user_id=? AND t.is_available=1 AND t.version_of IS NULL \
                AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?))) \
                AND (t.artist_display || char(10) || COALESCE(ovr.title, t.title)) \
                    COLLATE NOCASE IN (SELECT value FROM json_each(?))",

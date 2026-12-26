@@ -274,6 +274,7 @@ mod songs;
 mod statistics;
 mod sync;
 mod track_metadata;
+mod track_versions;
 mod transcoding_profiles;
 mod update_check;
 pub(crate) mod uploads;
@@ -384,7 +385,7 @@ pub use podcasts::{
 };
 pub use quality::{
     AnalysisState, QualityAnalysis, QualitySummary, QualityTrack, QualityVerdict,
-    QualityVerdictCount, Spectrogram, TrackQuality, TrackQualityDetail,
+    QualityVerdictCount, Spectrogram, TrackQuality, TrackQualityDetail, TrackVersion,
 };
 pub use radio::{DirectoryAdd, DirectoryRequest, StationImage, DIRECTORY_ASKS_PER_HOUR};
 pub use scrobbling::{
@@ -400,6 +401,7 @@ pub use statistics::{
     ListeningStats, PlayMoment, StatsBucket, StatsBucketSize, StatsQuery, StatsTotals, TopAlbum,
     TopArtist, TopGenre, TopTrack,
 };
+pub(crate) use track_versions::{draw_every_library_versions, draw_library_versions_now};
 pub use transcoding_profiles::{TranscodingProfileItem, TranscodingProfiles};
 pub use update_check::UpdateStatus;
 pub use worker_jobs::{

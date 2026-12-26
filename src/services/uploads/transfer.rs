@@ -540,6 +540,15 @@ impl DomainServices {
                 .bind(&relative)
                 .fetch_one(&mut *tx)
                 .await?;
+        // A version of a track the library holds, or the track itself: its
+        // set is drawn again with it in (RFC-036 decision 5).
+        crate::services::track_versions::draw_versions_of(
+            &mut tx,
+            target.library_id,
+            std::slice::from_ref(&track_id),
+            now,
+        )
+        .await?;
         // Filed where its album is, in the transaction that makes it
         // (RFC-036 decision 3): it has no disk folder to mirror. A filing
         // that fails leaves it in To sort and commits all the same.

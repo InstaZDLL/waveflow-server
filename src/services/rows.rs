@@ -205,6 +205,11 @@ pub(super) fn song_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SongItem, sq
         isrc: split_tag_values(row.try_get::<Option<String>, _>("isrc")?.as_deref()),
         moods: split_tag_values(row.try_get::<Option<String>, _>("moods")?.as_deref()),
         explicit_status: row.try_get("explicit_status")?,
+        version_of: row
+            .try_get::<Option<String>, _>("version_of")?
+            .map(parse_uuid)
+            .transpose()?,
+        version_count: row.try_get("version_count")?,
         clip: match row.try_get::<Option<String>, _>("clip_format")? {
             Some(format) => Some(ClipSummary {
                 format,
