@@ -917,3 +917,71 @@ async fn an_open_library_is_not_moved_to_a_folder_that_cannot_be_written() {
     assert_eq!(root().await, elsewhere.to_string_lossy());
     assert!(managed.is_dir());
 }
+
+/// The check runs with the server's rights in a folder other people fill, at
+/// every boot: a link left there must not aim its write somewhere else. One in
+/// place of the managed folder refuses the library, and one under the probe's
+/// name is unlinked, never written through.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_write_check_follows_no_link_out_of_the_library() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, admin_token) = account_with_token(&state, "link-admin", "admin").await;
+    let folder = |name: &str| {
+        let folder = config.data_dir.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::canonicalize(folder).unwrap()
+    };
+    let music = folder("link-music");
+    let outside = folder("link-outside");
+    let victim = outside.join("victim");
+    std::fs::write(&victim, b"not the server's to empty").unwrap();
+    let library_id = state
+        .db
+        .create_library(
+            admin,
+            "Linked",
+            &music,
+            LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    let router = waveflow_server::app(&config, state.clone());
+    let library = format!("/api/v2/libraries/{library_id}");
+    let open = || {
+        let router = router.clone();
+        let request = bearer_json(
+            "PATCH",
+            &library,
+            &admin_token,
+            serde_json::json!({"accepts_uploads": true}),
+        );
+        async move { router.oneshot(request).await.unwrap() }
+    };
+    let managed = music.join(".waveflow-managed");
+
+    // The managed folder itself is a link to a folder elsewhere.
+    std::os::unix::fs::symlink(&outside, &managed).unwrap();
+    let refused = open().await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json_body(refused).await["code"], "library_not_writable");
+    assert_eq!(
+        std::fs::read_dir(&outside).unwrap().count(),
+        1,
+        "nothing was written through the link"
+    );
+    std::fs::remove_file(&managed).unwrap();
+
+    // The probe's name is a link to a file elsewhere: the link goes, the
+    // file keeps every byte, and the library opens on a folder that is
+    // writable after all.
+    std::fs::create_dir(&managed).unwrap();
+    std::os::unix::fs::symlink(&victim, managed.join("write-check.probe")).unwrap();
+    assert_eq!(open().await.status(), StatusCode::OK);
+    assert_eq!(
+        std::fs::read(&victim).unwrap(),
+        b"not the server's to empty"
+    );
+    assert_eq!(std::fs::read_dir(&managed).unwrap().count(), 0);
+}
