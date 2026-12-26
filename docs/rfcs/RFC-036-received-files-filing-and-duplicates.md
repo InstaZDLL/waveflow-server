@@ -246,11 +246,14 @@ files: Received, and the page of decision 8.
 
 **The snapshot a mirror reads stays whole.** RFC-007 sends a client whose
 cursor expired back to `GET /libraries/{id}/tracks`, and the events before
-the snapshot would never bring back a track it left out. So that route keeps
-answering every available track, with `version_of` on each, and takes
-`versions=preferred` for the browsed form, which the web client's song list
-asks for. A client that mirrors reads the fields and draws one row; one that
-does not yet read them shows what it shows today.
+the snapshot would never bring back a track it left out. So that route is
+not among the browsed listings: it answers every track of the library as it
+does today, unavailable ones included and with its `q` as well, and each
+carries `version_of` and `version_count` (null and one for an unavailable
+track, which is in no set). The song list a person browses is
+`GET /api/v2/songs`, which is filtered. A client that mirrors reads the
+fields and draws one row; one that does not yet read them shows what it
+shows today.
 
 It is **not** left out of anything addressed by id. `GET /tracks/{id}`, a
 stream, the queue and the Subsonic `getSong` answer for a version as for any
@@ -282,8 +285,9 @@ favourite set on another version of its group. "What is still open" says so.
 An offer may carry an `identity`: the duration, and the tags the scanner
 builds a track from, as the tag mapper of `waveflow-core` gives them — title,
 artist and artists, album, album artist and album artists, the compilation
-flag, genre, year and release date, album version, disc and track numbers,
-the ISRC, and the MusicBrainz recording, release and artist identifiers. A
+flag, genre, year and release date, disc and track numbers, the ISRC, and
+the MusicBrainz recording, release and artist identifiers: the fields of
+`CatalogTrackInput` an identifier can be read from. A
 client is never asked for a hint or an album id: it cannot know the specs,
 nor the credit decisions of RFC-015.
 
@@ -514,7 +518,7 @@ Strings in the nine locales.
 - **a folder holding two versions** lists one and counts one, and Received
   lists both;
 - **`GET /libraries/{id}/tracks`** answers both versions with their fields,
-  and one with `versions=preferred`;
+  with and without `q`, where `GET /songs` answers one;
 - **clearing a library's measurements** gives the preferred place back to
   the order without them, and emits the events;
 - **deleting a file outside `.waveflow-managed`** is refused, and a listener
