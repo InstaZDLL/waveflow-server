@@ -833,3 +833,66 @@ async fn a_filing_that_fails_leaves_the_commit_standing() {
     assert_eq!(folders, 0);
     assert_eq!(open_sessions(&state).await, 0);
 }
+
+/// A file sent of a track the library already holds is a version of it from
+/// the commit on, with no scan in between, and the file the operator filed
+/// stands for both whichever is the older (RFC-036 decision 5).
+#[tokio::test]
+async fn a_received_file_is_a_version_of_the_track_it_duplicates() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = waveflow_server::Config::for_data_dir(temp.path().join("data"));
+    // The order reads the measurements: none is made behind the test's back.
+    config.quality_parallelism = 0;
+    let state = waveflow_server::initialize(&config).await.unwrap();
+    let (fixture, _) = ready_to_send(&config, &state, "version-at-commit").await;
+    let root = std::fs::canonicalize(config.data_dir.join("version-at-commit")).unwrap();
+    write_tagged_flac(&root.join("on-disk.flac"), "Same", "Sent", 300);
+    scan_once(
+        &state,
+        fixture.owner,
+        waveflow_server::storage::catalog::LibraryRecord {
+            id: fixture.library,
+            name: "version-at-commit".into(),
+            root_path: root,
+        },
+    )
+    .await;
+    // Younger than anything sent below: only where it is filed can make it
+    // the one that stands for the others.
+    sqlx::query("UPDATE track SET created_at = created_at + 86400000")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let on_disk: String = sqlx::query_scalar("SELECT id FROM track")
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+
+    for (sent, frequency) in [(1_i64, 410), (2, 520)] {
+        let source = config.data_dir.join("sent.flac");
+        write_tagged_flac(&source, "Same", "Sent", frequency);
+        let bytes = std::fs::read(&source).unwrap();
+        std::fs::remove_file(&source).unwrap();
+        let session = open_session(&config, &state, &fixture, &bytes, "flac").await;
+        let (status, _) = put_chunk(&config, &state, &fixture.token, &session, 0, &bytes).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, committed) = commit(&config, &state, &fixture.token, &session).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let fields: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+            "SELECT id, version_of, version_count FROM track ORDER BY id <> ?, created_at, id",
+        )
+        .bind(&on_disk)
+        .fetch_all(state.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(fields.len() as i64, sent + 1);
+        assert_eq!(fields[0], (on_disk.clone(), None, sent + 1));
+        for received in &fields[1..] {
+            assert_eq!(received.1.as_deref(), Some(on_disk.as_str()));
+            assert_eq!(received.2, sent + 1);
+        }
+        assert!(fields
+            .iter()
+            .any(|field| field.0 == committed["track_id"].as_str().unwrap()));
+    }
+}
