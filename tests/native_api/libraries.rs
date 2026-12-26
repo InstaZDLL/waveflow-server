@@ -860,3 +860,60 @@ async fn a_library_whose_folder_cannot_be_written_is_not_opened_to_uploads() {
     assert_eq!(open().await.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert!(!music.exists(), "a missing root is never created");
 }
+
+/// RFC-036 decision 1, for a move: an open library is tried at the folder it
+/// is moved to, and one that refuses keeps it where it was.
+#[tokio::test]
+async fn an_open_library_is_not_moved_to_a_folder_that_cannot_be_written() {
+    let (_temp, config, state) = test_app().await;
+    let (admin, admin_token) = account_with_token(&state, "move-admin", "admin").await;
+    let folder = |name: &str| {
+        let folder = config.data_dir.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::canonicalize(folder).unwrap()
+    };
+    let music = folder("move-music");
+    let elsewhere = folder("move-elsewhere");
+    let library_id = state
+        .db
+        .create_library(admin, "Moved", &music, LibraryVisibility::Private, now_ms())
+        .await
+        .unwrap();
+    // Opened by the command line's door, which tries nothing.
+    state
+        .db
+        .set_library_accepts_uploads(admin, library_id, true, now_ms())
+        .await
+        .unwrap();
+    let router = waveflow_server::app(&config, state.clone());
+    let library = format!("/api/v2/libraries/{library_id}");
+    let move_there = || {
+        let router = router.clone();
+        let request = bearer_json(
+            "PATCH",
+            &library,
+            &admin_token,
+            serde_json::json!({"path": elsewhere.to_string_lossy()}),
+        );
+        async move { router.oneshot(request).await.unwrap() }
+    };
+    let root = || async {
+        sqlx::query_scalar::<_, String>("SELECT root_path FROM library WHERE id = ?")
+            .bind(library_id.to_string())
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap()
+    };
+    let managed = elsewhere.join(".waveflow-managed");
+
+    std::fs::write(&managed, b"in the way").unwrap();
+    let refused = move_there().await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json_body(refused).await["code"], "library_not_writable");
+    assert_eq!(root().await, music.to_string_lossy(), "it has not moved");
+
+    std::fs::remove_file(&managed).unwrap();
+    assert_eq!(move_there().await.status(), StatusCode::OK);
+    assert_eq!(root().await, elsewhere.to_string_lossy());
+    assert!(managed.is_dir());
+}

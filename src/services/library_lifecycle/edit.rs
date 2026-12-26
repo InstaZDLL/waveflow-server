@@ -115,12 +115,13 @@ impl DomainServices {
         let rewatched = update.watch.is_some_and(|watch| watch != before.watch);
         // A library that takes files proves it can (RFC-036 decision 1):
         // opened, or moved while open, its root makes the managed folder and
-        // holds a file, or the whole edit is refused. Before the writer, and
-        // on the disk: `before` may be stale about the switch, which costs a
-        // probe that was not owed and never a library opened unproved.
+        // holds a file, or the edit is refused. Before the writer, since it
+        // is the disk that answers; `before` may be stale about the switch,
+        // and the transaction below reads it again for a move.
         let opening = update.accepts_uploads == Some(true);
         let stays_open = before.accepts_uploads && update.accepts_uploads != Some(false);
-        if opening || (moved && stays_open) {
+        let proved = opening || (moved && stays_open);
+        if proved {
             let target = root.as_deref().unwrap_or(&before.library.root_path);
             if let Err(error) = uploads::prove_writable(target).await {
                 tracing::warn!(%library_id, %error, "the library's folder cannot be written");
@@ -130,6 +131,19 @@ impl DomainServices {
         let scan_id = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
+            // Opened by another request since `before` was read: this move
+            // would put an open library on a root nobody tried. Refused as a
+            // library that changed underneath, and the retry tries the root.
+            if moved && !proved && update.accepts_uploads != Some(false) {
+                let open: Option<i64> =
+                    sqlx::query_scalar("SELECT accepts_uploads FROM library WHERE id = ?")
+                        .bind(library_id.to_string())
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                if open == Some(1) {
+                    return Err(ServiceError::Conflict);
+                }
+            }
             // A worker's files wait under the root, named by the session that
             // received them (RFC-033): moved away from them, the session
             // would write and clear a folder that is not theirs.

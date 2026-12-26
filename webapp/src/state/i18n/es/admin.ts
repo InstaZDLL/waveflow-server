@@ -102,7 +102,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.saveError":
     "No se pudo guardar el cambio. La carpeta debe existir en el servidor y no puede ser un enlace simbólico.",
   "admin.notWritable":
-    "El servidor no puede escribir en la carpeta de esta biblioteca, así que sigue cerrada a las subidas. Da a la cuenta con la que se ejecuta el servidor permiso de escritura en la raíz de la biblioteca y móntala sin :ro en un contenedor.",
+    "El servidor no puede escribir en la carpeta de esta biblioteca, así que no se ha guardado nada. Da a la cuenta con la que se ejecuta el servidor permiso de escritura en la raíz de la biblioteca y móntala sin :ro en un contenedor.",
   "admin.saveBusy":
     "La biblioteca se está escaneando, u otra biblioteca ya usa esa carpeta. Vuelve a intentarlo cuando termine el escaneo.",
   "admin.delete": "Eliminar esta biblioteca",

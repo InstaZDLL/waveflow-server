@@ -16,7 +16,9 @@ use super::*;
 /// The root itself is never made: one that is not there is a library whose
 /// disk is away, and creating it would put a folder where a mount belongs.
 /// The probe carries no audio extension, so a walk that met it would not
-/// index it, like a transfer's staging file.
+/// index it, like a transfer's staging file. It has one name, so a share that
+/// lets a file be made and not removed is left with one file, not one for every
+/// attempt and every boot.
 pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()> {
     if !tokio::fs::metadata(root).await?.is_dir() {
         return Err(std::io::Error::new(
@@ -30,9 +32,14 @@ pub(crate) async fn prove_writable(root: &std::path::Path) -> std::io::Result<()
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
-    let probe = managed.join(format!("{}.probe", Uuid::new_v4()));
+    let probe = managed.join("write-check.probe");
     tokio::fs::write(&probe, b"").await?;
-    tokio::fs::remove_file(&probe).await
+    match tokio::fs::remove_file(&probe).await {
+        // Two checks at once: the other one removed it, having proved the
+        // same thing.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
 }
 
 impl DomainServices {
@@ -41,7 +48,15 @@ impl DomainServices {
     /// A warning and nothing else: the operator opened the library, and a
     /// boot does not undo a setting. It names the library by its id and
     /// never its path, like every other line of the log.
-    pub async fn warn_of_unwritable_upload_libraries(&self) {
+    ///
+    /// On a task of its own: a root on a share that hangs would otherwise
+    /// keep the server from listening, for the sake of a line in the log.
+    pub fn spawn_upload_folder_check(&self) {
+        let services = self.clone();
+        tokio::spawn(async move { services.warn_of_unwritable_upload_libraries().await });
+    }
+
+    async fn warn_of_unwritable_upload_libraries(&self) {
         let open: Vec<(String, String)> = match sqlx::query_as(
             "SELECT id, root_path FROM library WHERE accepts_uploads = 1 ORDER BY id",
         )

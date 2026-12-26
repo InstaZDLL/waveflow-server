@@ -132,7 +132,7 @@ async fn serve(
     state.services.spawn_upload_sweeper();
     // A library opened before the server checked (RFC-036 decision 1), or
     // whose folder changed hands since: said once, here, and left open.
-    state.services.warn_of_unwritable_upload_libraries().await;
+    state.services.spawn_upload_folder_check();
     state.services.spawn_canvas_sweeper();
     // A worker that stops calling leaves its attempt held until its lease
     // runs out; this puts the job back, or ends it (RFC-033 decision 5).

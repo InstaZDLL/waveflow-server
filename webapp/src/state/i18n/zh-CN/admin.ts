@@ -98,7 +98,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "admin.saveError":
     "无法保存此更改。文件夹必须存在于服务器上，且不能是符号链接。",
   "admin.notWritable":
-    "服务器无法写入此音乐库的文件夹，因此它仍不接收上传。请为运行服务器的账户授予音乐库根目录的写入权限，并在容器中挂载时不要使用 :ro。",
+    "服务器无法写入此音乐库的文件夹，因此未保存任何更改。请为运行服务器的账户授予音乐库根目录的写入权限，并在容器中挂载时不要使用 :ro。",
   "admin.saveBusy":
     "音乐库正在扫描，或者已有其他音乐库使用了该文件夹。请在扫描结束后重试。",
   "admin.delete": "删除此音乐库",
