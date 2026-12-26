@@ -281,10 +281,14 @@ impl DomainServices {
         .await?
         {
             let credit: String = row.try_get("credit")?;
-            found
-                .entry(credit.to_ascii_lowercase())
-                .or_default()
-                .push(parse_uuid(row.try_get("id")?)?);
+            // Once per track: two versions whose credits differ by case
+            // alone are two rows above and one key here, and a track named
+            // twice would read as two candidates.
+            let id = parse_uuid(row.try_get("id")?)?;
+            let candidates = found.entry(credit.to_ascii_lowercase()).or_default();
+            if !candidates.contains(&id) {
+                candidates.push(id);
+            }
         }
         Ok(found)
     }
