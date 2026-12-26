@@ -1391,6 +1391,40 @@ page then offers **File by disk folders** again, which runs the first of the
 two passes once, on request. A filing that fails is a warning in the log and
 costs the scan nothing.
 
+### One row for a track the library holds twice
+
+A library ends up with the same track in two files more often than it seems:
+the album an operator filed and the copy of it a desktop client sent, or a
+FLAC beside the MP3 it replaced. The server shows one row for them wherever
+music is browsed
+([RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md) decisions
+4 to 6), on the web client, the native API and the Subsonic façade alike.
+
+Two files are versions of one track when they are in the same library, their
+tags put them on the same album and name the same track of it, and their
+durations are within three seconds. "The same track" is the track spec,
+`WAVEFLOW_PID_TRACK`, whose default reads the MusicBrainz recording
+identifier, or failing that the disc, the number and the title. An instance
+that set a spec naming less than that groups more inside an album, and the
+duration is then all that stands in the way.
+
+The one that is shown is the best the library has: lossless before lossy, and
+a lossless file the quality analysis measured as carrying a lossy signal
+counts as lossy; then the higher sample rate and bit depth, or the higher
+bitrate; then a file filed on disk before one under `.waveflow-managed`; then
+the older. A new file of equal quality never takes the place of the one
+people already play.
+
+Nothing is deleted, moved or merged. Every file still plays by its own id, a
+playlist that holds a version plays that version, and a favourite or a rating
+stays on the file it was set on. The groups are worked out again at the end
+of each scan, when a file is received or measured, and at every boot, which
+is also when an upgraded server first draws them: the song counts of some
+albums drop on that boot, by the duplicates they were counting.
+
+Two albums stay two albums: the same record under two MusicBrainz release
+identifiers, or under two titles, is not grouped.
+
 ### What a scan leaves out
 
 Some folders are never scanned, whatever else says: anything whose name begins

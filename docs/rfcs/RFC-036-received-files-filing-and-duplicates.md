@@ -1,8 +1,9 @@
 # RFC-036 — Received files, filing that follows the disk, and one row per track
 
 - **Status**: Proposed
-- **Implemented by**: #587 (decision 1) and #588 (decisions 2 and 3).
-  Decisions 4 to 9 are not built. The *Status* field above never flips in
+- **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3) and the
+  pull request that carries this line (decisions 4 to 6, on the server; see
+  *As built* under decision 6). Decisions 7 to 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -288,6 +289,38 @@ measured quality and whether it was received.
 version stays on it, and stays visible where the paragraph above says. What
 is not done: the album's row for the preferred version does not show a
 favourite set on another version of its group. "What is still open" says so.
+
+### As built
+
+What the pull request for decisions 4 to 6 settled where the text above left
+room, or departs from it:
+
+- **the columns are filled at boot, not by the migration.** The order of
+  decision 5 reads RFC-016's verdict and draws groups by a rule that is not a
+  query; written twice, in SQL for the migration and in the code, the two
+  would drift. Every boot draws every library again, after the measurements
+  of another analyser are dropped and after a changed track spec cleared its
+  hints, which is also the first boot that has the columns. A library whose
+  fields already say what its sets say is read and left alone;
+- **the pin, rule 1 of decision 5, comes with decision 8**, the page that
+  sets one. Until then the order starts at rule 2;
+- **`GET /api/v2/songs` is narrowed in the orders that browse** (by name,
+  artist, album, newest, random, by year, by genre) **and not in those that
+  list what an account rated, played or starred**, which are lists a person
+  made;
+- **a smart playlist is browsed**: rules choose its tracks, not a person, so
+  it names one version; a playlist somebody filled keeps what it holds;
+- **the disk listing shows files.** `GET /libraries/{id}/tree` is the
+  operator's view of what is on disk, in every folder and not only in
+  Received, and it leaves nothing out. So do the quality pages and the
+  joined-credit candidates;
+- **To review does not flag two versions as one number used twice**: sharing
+  a number is what makes them versions. They stay among its probable
+  duplicates;
+- **the MusicBrainz pass still reads every file of an album.** Two versions
+  look like one track too many to a release comparison; narrowing it changes
+  the signatures of the albums concerned, and is left to a change of its
+  own.
 
 ## Decision 7 — the negotiation hears what the file is, not only its bytes
 
