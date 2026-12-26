@@ -20,6 +20,7 @@ use support::*;
 mod artwork_formats;
 mod artwork_sweep;
 mod exclusions;
+mod filing;
 mod incremental;
 mod indexing;
 mod lifecycle;

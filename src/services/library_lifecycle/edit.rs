@@ -48,6 +48,7 @@ impl DomainServices {
             follow_links: settings.follow_links,
             watch: settings.watch,
             accepts_uploads: settings.accepts_uploads,
+            file_from_disk: settings.file_from_disk,
         })
     }
 
@@ -65,7 +66,7 @@ impl DomainServices {
         library_id: Uuid,
         update: LibraryUpdate,
     ) -> Result<LibraryUpdated, ServiceError> {
-        if update.name.is_none() && !update.is_administrative() {
+        if !update.is_the_owners() && !update.is_administrative() {
             return Err(ServiceError::Invalid);
         }
         let standing = {
@@ -179,7 +180,8 @@ impl DomainServices {
                 "UPDATE library SET name = COALESCE(?, name), \
                    root_path = COALESCE(?, root_path), \
                    follow_links = COALESCE(?, follow_links), \
-                   watch = COALESCE(?, watch), updated_at = ? \
+                   watch = COALESCE(?, watch), \
+                   file_from_disk = COALESCE(?, file_from_disk), updated_at = ? \
                  WHERE id = ?",
             )
             .bind(name.as_deref())
@@ -189,6 +191,7 @@ impl DomainServices {
             )
             .bind(update.follow_links.map(i64::from))
             .bind(update.watch.map(i64::from))
+            .bind(update.file_from_disk.map(i64::from))
             .bind(now_ms())
             .bind(library_id.to_string())
             .execute(&mut *tx)
@@ -229,6 +232,19 @@ impl DomainServices {
                     "library.follow_links_set",
                     library_id,
                     serde_json::json!({ "follow_links": update.follow_links }),
+                )
+                .await?;
+            }
+            if let Some(files) = update
+                .file_from_disk
+                .filter(|files| *files != before.file_from_disk)
+            {
+                audit(
+                    &mut tx,
+                    Some(actor.id),
+                    "library.file_from_disk_set",
+                    library_id,
+                    serde_json::json!({ "file_from_disk": files }),
                 )
                 .await?;
             }

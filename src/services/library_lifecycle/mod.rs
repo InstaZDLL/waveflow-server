@@ -34,9 +34,20 @@ pub struct LibraryUpdate {
     /// root, so the folder must be writable for an opened library to receive
     /// anything. Queues nothing, and waits for no scan.
     pub accepts_uploads: Option<bool>,
+    /// File what a completed scan finds, or stop (RFC-036 decision 2). The
+    /// library's owner or an administrator, like its name: it changes how
+    /// the filed tree is kept and nothing the server reads or writes on
+    /// disk. Queues nothing; the next scan that completes files, or does
+    /// not.
+    pub file_from_disk: Option<bool>,
 }
 
 impl LibraryUpdate {
+    /// Whether this asks for anything the library's owner may change.
+    pub(super) fn is_the_owners(&self) -> bool {
+        self.name.is_some() || self.file_from_disk.is_some()
+    }
+
     /// Whether this needs an administrator, and an administrative credential:
     /// the path and the links setting decide which part of the server's file
     /// system the server reads, the watch what the server spends on it, and
@@ -73,6 +84,8 @@ pub struct LibrarySettings {
     pub watch: bool,
     /// Whether the library takes uploaded files.
     pub accepts_uploads: bool,
+    /// Whether a completed scan files what it found.
+    pub file_from_disk: bool,
 }
 
 /// What a deletion removed from the catalogue. Nothing was removed from disk.

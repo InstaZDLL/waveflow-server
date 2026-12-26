@@ -739,3 +739,55 @@ async fn a_file_that_cannot_be_read_stays_while_another_holds_its_name() {
         assert_eq!(root.join(&relative).is_file(), stays, "held by {holder}");
     }
 }
+
+/// RFC-036 decision 3: a received file has no disk folder to mirror, so the
+/// commit that makes its track files it by its tags, and a library with the
+/// setting off leaves it in To sort.
+#[tokio::test]
+async fn a_received_file_is_filed_by_its_tags_at_the_commit() {
+    let (_temp, config, state) = upload_app(|_| {}).await;
+    let (fixture, _) = ready_to_send(&config, &state, "filed-at-commit").await;
+    let folder_of = |track: String| {
+        let state = state.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT g.name || '/' || f.name FROM track_placement p \
+                 JOIN library_folder f ON f.id = p.folder_id \
+                 JOIN library_folder g ON g.id = f.parent_id WHERE p.track_id = ?",
+            )
+            .bind(track)
+            .fetch_optional(state.db.pool())
+            .await
+            .unwrap()
+        }
+    };
+    let send = |title: &'static str, frequency: usize| {
+        let (config, state, fixture) = (&config, &state, &fixture);
+        async move {
+            let source = config.data_dir.join(format!("{title}.flac"));
+            write_tagged_flac(&source, title, "Sent", frequency);
+            let bytes = std::fs::read(&source).unwrap();
+            std::fs::remove_file(&source).unwrap();
+            let session = open_session(config, state, fixture, &bytes, "flac").await;
+            let (status, _) = put_chunk(config, state, &fixture.token, &session, 0, &bytes).await;
+            assert_eq!(status, StatusCode::OK);
+            let (status, committed) = commit(config, state, &fixture.token, &session).await;
+            assert_eq!(status, StatusCode::CREATED);
+            committed["track_id"].as_str().unwrap().to_owned()
+        }
+    };
+
+    let first = send("One", 300).await;
+    assert_eq!(
+        folder_of(first).await.as_deref(),
+        Some("Lifecycle Artist/Sent")
+    );
+
+    sqlx::query("UPDATE library SET file_from_disk = 0 WHERE id = ?")
+        .bind(fixture.library.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    let second = send("Two", 410).await;
+    assert_eq!(folder_of(second).await, None);
+}

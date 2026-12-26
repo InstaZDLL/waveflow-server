@@ -540,6 +540,9 @@ impl DomainServices {
                 .bind(&relative)
                 .fetch_one(&mut *tx)
                 .await?;
+        // Filed where its album is, in the transaction that makes it
+        // (RFC-036 decision 3): it has no disk folder to mirror.
+        crate::services::file_received_track(&mut tx, target.library_id, &track_id, now).await?;
         sqlx::query("DELETE FROM upload_session WHERE id=?")
             .bind(session_id.to_string())
             .execute(&mut *tx)

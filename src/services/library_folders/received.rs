@@ -1,0 +1,252 @@
+//! Filing what a completed scan found, and what a client sent (RFC-036
+//! decisions 2 and 3).
+//!
+//! A file received from a client sits under `.waveflow-managed`, named by its
+//! hash: the disk pass has nothing to mirror for it and leaves it out. It is
+//! filed by what its tags say instead, where its album already is or, failing
+//! that, under `<album artist>/<album>`. Like every filing, nothing on disk is
+//! touched, and a track somebody filed is never moved.
+
+use std::collections::HashMap;
+
+use super::disk::{file_unfiled_by_disk, mirrored_name, Tree};
+use super::*;
+
+/// Who filed, when the server did: no account asked. The columns are never
+/// read back as an account, and the nil identifier is nobody's.
+fn the_server() -> String {
+    Uuid::nil().to_string()
+}
+
+/// What a completed scan owes the filed tree, for a library whose
+/// `file_from_disk` is on: the disk pass, then the received tracks.
+///
+/// In that order, so that a received track finds the folder the scan has
+/// just mirrored its album into. One transaction under the writer gate, as
+/// the route that files on request. A library with the setting off is left
+/// as it is.
+pub(crate) async fn file_after_scan(
+    db: &crate::storage::database::Database,
+    library_id: Uuid,
+) -> Result<(), ServiceError> {
+    let _writer = db.writer_guard().await;
+    let mut tx = db.begin_write(&_writer).await?;
+    if !files_from_disk(&mut tx, library_id).await? {
+        return Ok(());
+    }
+    let server = the_server();
+    let now = now_ms();
+    file_unfiled_by_disk(&mut tx, library_id, &server, now).await?;
+    file_received(&mut tx, library_id, None, &server, now).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Files one track a client has just sent, in the transaction that made it.
+/// Nothing for a library with the setting off, or for a track that is not
+/// under the managed folder.
+pub(crate) async fn file_received_track(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    track_id: &str,
+    now: i64,
+) -> Result<(), ServiceError> {
+    if files_from_disk(tx, library_id).await? {
+        file_received(tx, library_id, Some(track_id), &the_server(), now).await?;
+    }
+    Ok(())
+}
+
+async fn files_from_disk(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let on: Option<i64> = sqlx::query_scalar("SELECT file_from_disk FROM library WHERE id=?")
+        .bind(library_id.to_string())
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(on.is_some_and(|on| on != 0))
+}
+
+/// The folders made for an album artist and for its albums, found again or
+/// made, with the tree read once and only if something has to be made.
+struct TagFolders<'a> {
+    library: &'a str,
+    filed_by: &'a str,
+    now: i64,
+    /// `(album artist, album)`, the album empty for the artist's own folder.
+    made_for: HashMap<(String, String), String>,
+    tree: Option<(Tree, i64)>,
+}
+
+impl TagFolders<'_> {
+    /// The folder recorded for that pair, or a new one under `parent`;
+    /// `None` when the library's caps leave no room for it.
+    async fn folder(
+        &mut self,
+        tx: &mut Transaction<'_, Sqlite>,
+        parent: Option<&str>,
+        album_artist: &str,
+        album: &str,
+    ) -> Result<Option<String>, ServiceError> {
+        let pair = (album_artist.to_owned(), album.to_owned());
+        if let Some(folder) = self.made_for.get(&pair) {
+            return Ok(Some(folder.clone()));
+        }
+        if self.tree.is_none() {
+            self.tree = Some(Tree::load(tx, self.library).await?);
+        }
+        let (tree, count) = self.tree.as_mut().expect("the tree was just read");
+        let parent = parent.map(str::to_owned);
+        if *count >= MAX_FOLDERS_PER_LIBRARY || tree.depth(parent.as_deref()) >= MAX_FOLDER_DEPTH {
+            return Ok(None);
+        }
+        let base = mirrored_name(if album.is_empty() {
+            album_artist
+        } else {
+            album
+        });
+        let (name, key) = tree.free_name(&parent, &base);
+        let id = Uuid::new_v4().to_string();
+        tree.add(&id, parent.clone(), key.clone());
+        *count += 1;
+        sqlx::query(
+            "INSERT INTO library_folder \
+               (id, library_id, parent_id, name, name_key, created_by, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(self.library)
+        .bind(&parent)
+        .bind(&name)
+        .bind(&key)
+        .bind(self.filed_by)
+        .bind(self.now)
+        .bind(self.now)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO library_folder_tag_source (folder_id, library_id, album_artist, album) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(self.library)
+        .bind(album_artist)
+        .bind(album)
+        .execute(&mut **tx)
+        .await?;
+        self.made_for.insert(pair, id.clone());
+        Ok(Some(id))
+    }
+}
+
+/// A received track: its id, its album's, and that album's artist and title.
+type Received = (String, Option<String>, Option<String>, Option<String>);
+
+/// Files the unfiled tracks under the managed folder, or the one named.
+///
+/// The first rule that applies (decision 3): where its album already is, if
+/// every filed track of that album is in one folder; else
+/// `<album artist>/<album>` at the root of the filed tree; and a track with
+/// no album, or whose album names no artist, stays in To sort.
+async fn file_received(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    only: Option<&str>,
+    filed_by: &str,
+    now: i64,
+) -> Result<(), ServiceError> {
+    let library = library_id.to_string();
+    let managed = format!("{}/", crate::services::uploads::MANAGED_DIR);
+    // Ordered, so that which track makes a folder, and so the suffix a
+    // colliding name gets, does not depend on the order rows come back in.
+    let received: Vec<Received> = sqlx::query_as(
+        "SELECT t.id, t.album_id, a.album_artist_name, a.title \
+         FROM track t LEFT JOIN album a ON a.id=t.album_id \
+         WHERE t.library_id=? AND t.is_available=1 \
+           AND substr(t.relative_path, 1, ?)=? AND (? IS NULL OR t.id=?) \
+           AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id) \
+         ORDER BY a.album_artist_name, a.title, t.album_id, t.id",
+    )
+    .bind(&library)
+    .bind(managed.chars().count() as i64)
+    .bind(&managed)
+    .bind(only)
+    .bind(only)
+    .fetch_all(&mut **tx)
+    .await?;
+    if received.is_empty() {
+        return Ok(());
+    }
+    let made_for = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT album_artist, album, folder_id FROM library_folder_tag_source WHERE library_id=?",
+    )
+    .bind(&library)
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|(album_artist, album, folder)| ((album_artist, album), folder))
+    .collect();
+    let mut folders = TagFolders {
+        library: &library,
+        filed_by,
+        now,
+        made_for,
+        tree: None,
+    };
+    // Where each album's tracks go, settled by its first track of this run:
+    // placing that one cannot change the answer for the next.
+    let mut settled: HashMap<String, Option<String>> = HashMap::new();
+    for (track, album_id, album_artist, title) in received {
+        let (Some(album_id), Some(album_artist), Some(title)) = (album_id, album_artist, title)
+        else {
+            continue;
+        };
+        if album_artist.trim().is_empty() {
+            continue;
+        }
+        let folder = match settled.get(&album_id) {
+            Some(folder) => folder.clone(),
+            None => {
+                let filed_in: Vec<String> = sqlx::query_scalar(
+                    "SELECT DISTINCT p.folder_id FROM track_placement p \
+                     JOIN track o ON o.id=p.track_id \
+                     WHERE o.library_id=? AND o.album_id=? LIMIT 2",
+                )
+                .bind(&library)
+                .bind(&album_id)
+                .fetch_all(&mut **tx)
+                .await?;
+                let folder = if let [one] = filed_in.as_slice() {
+                    Some(one.clone())
+                } else {
+                    match folders.folder(tx, None, &album_artist, "").await? {
+                        Some(artist) => {
+                            folders
+                                .folder(tx, Some(&artist), &album_artist, &title)
+                                .await?
+                        }
+                        None => None,
+                    }
+                };
+                settled.insert(album_id, folder.clone());
+                folder
+            }
+        };
+        let Some(folder) = folder else {
+            continue;
+        };
+        sqlx::query(
+            "INSERT INTO track_placement (track_id, library_id, folder_id, placed_by, placed_at) \
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT(track_id) DO NOTHING",
+        )
+        .bind(&track)
+        .bind(&library)
+        .bind(&folder)
+        .bind(filed_by)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}

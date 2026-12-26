@@ -359,6 +359,7 @@ pub use lastfm::{
     LastFmApproval, LastFmJourneyStart, LastFmSessionExchange, LASTFM_CALLBACK_PREFIX,
     LASTFM_JOURNEY_COOKIE,
 };
+pub(crate) use library_folders::{file_after_scan, file_received_track};
 pub use library_folders::{
     FiledFolder, FiledFromDisk, FiledTree, FolderPatch, FolderRemoved, Placed,
     MAX_FOLDERS_PER_LIBRARY, MAX_FOLDER_DEPTH, MAX_PLACEMENTS,

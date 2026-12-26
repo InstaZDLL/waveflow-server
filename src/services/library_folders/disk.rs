@@ -121,8 +121,30 @@ pub(super) struct Tree {
 }
 
 impl Tree {
+    /// The library's filed folders as they stand, and how many there are.
+    pub(super) async fn load(
+        tx: &mut Transaction<'_, Sqlite>,
+        library: &str,
+    ) -> Result<(Self, i64), sqlx::Error> {
+        let existing: Vec<(String, Option<String>, String)> =
+            sqlx::query_as("SELECT id, parent_id, name_key FROM library_folder WHERE library_id=?")
+                .bind(library)
+                .fetch_all(&mut **tx)
+                .await?;
+        let mut tree = Self {
+            parent_of: HashMap::with_capacity(existing.len()),
+            keys_under: HashMap::new(),
+            next_suffix: HashMap::new(),
+        };
+        let count = existing.len() as i64;
+        for (id, parent, key) in existing {
+            tree.add(&id, parent, key);
+        }
+        Ok((tree, count))
+    }
+
     /// 1 at the root; 0 for no folder, the root itself.
-    fn depth(&self, folder: Option<&str>) -> i64 {
+    pub(super) fn depth(&self, folder: Option<&str>) -> i64 {
         let mut depth = 0;
         let mut current = folder.map(str::to_owned);
         while let Some(id) = current {
@@ -198,140 +220,140 @@ impl DomainServices {
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
         may_file(library_role(&mut tx, user_id, library_id).await?)?;
-        let library = library_id.to_string();
+        let outcome =
+            file_unfiled_by_disk(&mut tx, library_id, &user_id.to_string(), now_ms()).await?;
+        tx.commit().await?;
+        Ok(outcome)
+    }
+}
 
-        let unfiled: Vec<(String, String)> = sqlx::query_as(
-            "SELECT t.id, t.relative_path FROM track t \
+/// The pass itself, inside the caller's transaction: the route above runs
+/// it for a member who asked, and a completed scan for the server
+/// (`super::after_scan`), which is why who files is a string and not an
+/// account. Under the writer gate either way.
+pub(super) async fn file_unfiled_by_disk(
+    tx: &mut Transaction<'_, Sqlite>,
+    library_id: Uuid,
+    filed_by: &str,
+    now: i64,
+) -> Result<FiledFromDisk, ServiceError> {
+    let library = library_id.to_string();
+
+    let unfiled: Vec<(String, String)> = sqlx::query_as(
+        "SELECT t.id, t.relative_path FROM track t \
              WHERE t.library_id=? AND t.is_available=1 \
                AND NOT EXISTS (SELECT 1 FROM track_placement p WHERE p.track_id=t.id)",
-        )
-        .bind(&library)
-        .fetch_all(&mut *tx)
-        .await?;
-        let existing: Vec<(String, Option<String>, String)> =
-            sqlx::query_as("SELECT id, parent_id, name_key FROM library_folder WHERE library_id=?")
-                .bind(&library)
-                .fetch_all(&mut *tx)
-                .await?;
-        let mut mirrored: HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
-            "SELECT disk_path, folder_id FROM library_folder_disk_source WHERE library_id=?",
-        )
-        .bind(&library)
-        .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .collect();
+    )
+    .bind(&library)
+    .fetch_all(&mut **tx)
+    .await?;
+    let (mut tree, mut folder_count) = Tree::load(tx, &library).await?;
+    let mut mirrored: HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
+        "SELECT disk_path, folder_id FROM library_folder_disk_source WHERE library_id=?",
+    )
+    .bind(&library)
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
 
-        let mut tree = Tree {
-            parent_of: HashMap::with_capacity(existing.len()),
-            keys_under: HashMap::new(),
-            next_suffix: HashMap::new(),
-        };
-        let mut folder_count = existing.len() as i64;
-        for (id, parent, key) in existing {
-            tree.add(&id, parent, key);
-        }
-
-        let mut outcome = FiledFromDisk::default();
-        let mut wanted: Vec<(String, Vec<String>)> = Vec::with_capacity(unfiled.len());
-        let mut folders: BTreeSet<Vec<String>> = BTreeSet::new();
-        for (track, path) in unfiled {
-            match disk_folder(&path) {
-                DiskFolder::AtRoot => outcome.left_at_root += 1,
-                DiskFolder::Excluded => outcome.left_excluded += 1,
-                DiskFolder::In(components) => {
-                    for end in 1..=components.len() {
-                        folders.insert(components[..end].to_vec());
-                    }
-                    wanted.push((track, components));
+    let mut outcome = FiledFromDisk::default();
+    let mut wanted: Vec<(String, Vec<String>)> = Vec::with_capacity(unfiled.len());
+    let mut folders: BTreeSet<Vec<String>> = BTreeSet::new();
+    for (track, path) in unfiled {
+        match disk_folder(&path) {
+            DiskFolder::AtRoot => outcome.left_at_root += 1,
+            DiskFolder::Excluded => outcome.left_excluded += 1,
+            DiskFolder::In(components) => {
+                for end in 1..=components.len() {
+                    folders.insert(components[..end].to_vec());
                 }
+                wanted.push((track, components));
             }
         }
+    }
 
-        let now = now_ms();
-        let mut created: Vec<(String, Option<String>, String, String)> = Vec::new();
-        let mut sources: Vec<(String, String)> = Vec::new();
-        for components in &folders {
-            let path = components.join("/");
-            if mirrored.contains_key(&path) {
-                continue;
-            }
-            let parent = match components.len() {
-                1 => None,
-                _ => match mirrored.get(&components[..components.len() - 1].join("/")) {
-                    Some(parent) => Some(parent.clone()),
-                    // Its parent could not be made: nor can it.
-                    None => continue,
-                },
-            };
-            if folder_count >= MAX_FOLDERS_PER_LIBRARY
-                || tree.depth(parent.as_deref()) >= MAX_FOLDER_DEPTH
-            {
-                continue;
-            }
-            let base = mirrored_name(components.last().expect("a path has a last component"));
-            let (name, key) = tree.free_name(&parent, &base);
-            let id = Uuid::new_v4().to_string();
-            tree.add(&id, parent.clone(), key.clone());
-            folder_count += 1;
-            mirrored.insert(path.clone(), id.clone());
-            sources.push((id.clone(), path));
-            created.push((id, parent, name, key));
+    let mut created: Vec<(String, Option<String>, String, String)> = Vec::new();
+    let mut sources: Vec<(String, String)> = Vec::new();
+    for components in &folders {
+        let path = components.join("/");
+        if mirrored.contains_key(&path) {
+            continue;
         }
-
-        let mut placements: Vec<(String, String)> = Vec::with_capacity(wanted.len());
-        for (track, components) in wanted {
-            match mirrored.get(&components.join("/")) {
-                Some(folder) => placements.push((track, folder.clone())),
-                None => outcome.left_by_limit += 1,
-            }
+        let parent = match components.len() {
+            1 => None,
+            _ => match mirrored.get(&components[..components.len() - 1].join("/")) {
+                Some(parent) => Some(parent.clone()),
+                // Its parent could not be made: nor can it.
+                None => continue,
+            },
+        };
+        if folder_count >= MAX_FOLDERS_PER_LIBRARY
+            || tree.depth(parent.as_deref()) >= MAX_FOLDER_DEPTH
+        {
+            continue;
         }
+        let base = mirrored_name(components.last().expect("a path has a last component"));
+        let (name, key) = tree.free_name(&parent, &base);
+        let id = Uuid::new_v4().to_string();
+        tree.add(&id, parent.clone(), key.clone());
+        folder_count += 1;
+        mirrored.insert(path.clone(), id.clone());
+        sources.push((id.clone(), path));
+        created.push((id, parent, name, key));
+    }
 
-        // Three statements, whatever the size of the tree: the folders in the
-        // order made, parents first, then what each mirrors, then the tracks.
-        if !created.is_empty() {
-            sqlx::query(
-                "INSERT INTO library_folder \
+    let mut placements: Vec<(String, String)> = Vec::with_capacity(wanted.len());
+    for (track, components) in wanted {
+        match mirrored.get(&components.join("/")) {
+            Some(folder) => placements.push((track, folder.clone())),
+            None => outcome.left_by_limit += 1,
+        }
+    }
+
+    // Three statements, whatever the size of the tree: the folders in the
+    // order made, parents first, then what each mirrors, then the tracks.
+    if !created.is_empty() {
+        sqlx::query(
+            "INSERT INTO library_folder \
                    (id, library_id, parent_id, name, name_key, created_by, created_at, updated_at) \
                  SELECT json_extract(value, '$[0]'), ?, json_extract(value, '$[1]'), \
                         json_extract(value, '$[2]'), json_extract(value, '$[3]'), ?, ?, ? \
                  FROM json_each(?) ORDER BY key",
-            )
-            .bind(&library)
-            .bind(user_id.to_string())
-            .bind(now)
-            .bind(now)
-            .bind(serde_json::to_string(&created).map_err(|_| ServiceError::Invalid)?)
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query(
-                "INSERT INTO library_folder_disk_source (folder_id, library_id, disk_path) \
+        )
+        .bind(&library)
+        .bind(filed_by)
+        .bind(now)
+        .bind(now)
+        .bind(serde_json::to_string(&created).map_err(|_| ServiceError::Invalid)?)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO library_folder_disk_source (folder_id, library_id, disk_path) \
                  SELECT json_extract(value, '$[0]'), ?, json_extract(value, '$[1]') \
                  FROM json_each(?)",
-            )
-            .bind(&library)
-            .bind(serde_json::to_string(&sources).map_err(|_| ServiceError::Invalid)?)
-            .execute(&mut *tx)
-            .await?;
-        }
-        if !placements.is_empty() {
-            outcome.tracks_filed = sqlx::query(
-                "INSERT INTO track_placement \
+        )
+        .bind(&library)
+        .bind(serde_json::to_string(&sources).map_err(|_| ServiceError::Invalid)?)
+        .execute(&mut **tx)
+        .await?;
+    }
+    if !placements.is_empty() {
+        outcome.tracks_filed = sqlx::query(
+            "INSERT INTO track_placement \
                    (track_id, library_id, folder_id, placed_by, placed_at) \
                  SELECT json_extract(value, '$[0]'), ?, json_extract(value, '$[1]'), ?, ? \
                  FROM json_each(?) WHERE true \
                  ON CONFLICT(track_id) DO NOTHING",
-            )
-            .bind(&library)
-            .bind(user_id.to_string())
-            .bind(now)
-            .bind(serde_json::to_string(&placements).map_err(|_| ServiceError::Invalid)?)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected() as i64;
-        }
-        tx.commit().await?;
-        outcome.folders_created = created.len() as i64;
-        Ok(outcome)
+        )
+        .bind(&library)
+        .bind(filed_by)
+        .bind(now)
+        .bind(serde_json::to_string(&placements).map_err(|_| ServiceError::Invalid)?)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected() as i64;
     }
+    outcome.folders_created = created.len() as i64;
+    Ok(outcome)
 }
