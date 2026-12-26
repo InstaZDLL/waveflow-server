@@ -479,9 +479,11 @@ async fn a_set_that_changes_says_so_for_its_own_tracks() {
         versions(&state).await,
         drawn(&[("alone.flac", "", 1), ("b.flac", "", 1)])
     );
+    // Twice: where the sweep let it go, and where the draw counted it
+    // alone.
     assert_eq!(
         upserts_since(state.clone(), before).await,
-        [("b.flac".to_owned(), 1)]
+        [("b.flac".to_owned(), 2)]
     );
     // And carries nothing while it is away.
     assert_eq!(
@@ -665,6 +667,7 @@ async fn a_version_is_shown_as_soon_as_the_one_that_stood_for_it_is_gone() {
         drawn(&[("a.flac", "", 2), ("b.flac", "a.flac", 2)])
     );
 
+    let before = count(&state, "SELECT COALESCE(MAX(cursor), 0) FROM library_event").await;
     // The sweep alone, as a scan runs it before it draws the groups: the
     // file that stood for both was last seen by the scan before this one.
     let scans: Vec<String> = sqlx::query_scalar("SELECT id FROM scan_job ORDER BY created_at, id")
@@ -695,6 +698,16 @@ async fn a_version_is_shown_as_soon_as_the_one_that_stood_for_it_is_gone() {
             .await
             .unwrap();
     assert_eq!(pointing, None);
+    // And a mirror is told, by the sweep itself.
+    let told: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM library_event e JOIN track t ON t.id = e.entity_id \
+         WHERE t.relative_path = 'b.flac' AND e.action = 'upsert' AND e.cursor > ?",
+    )
+    .bind(before)
+    .fetch_one(state.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(told, 1);
     let songs = state
         .services
         .list_songs(owner, &SongListQuery::default())

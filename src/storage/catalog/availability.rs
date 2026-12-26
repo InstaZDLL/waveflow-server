@@ -222,14 +222,39 @@ impl Database {
         // groups are drawn again. Drawn again they are, right after this and
         // in a transaction of their own; if that fails, a track shows beside
         // its other version rather than not at all.
+        //
+        // Each one that is still there is announced here too: a client that
+        // keeps a mirror holds the old pointer, and the draw that follows
+        // says nothing of a track whose fields it finds as it would write
+        // them, which is the case when another version arrived in between.
         if !gone.is_empty() {
-            sqlx::query(
+            let released: Vec<(String, String)> = sqlx::query_as(
                 "UPDATE track SET version_of = NULL \
-                 WHERE version_of IN (SELECT value FROM json_each(?))",
+                 WHERE version_of IN (SELECT value FROM json_each(?)) \
+                 RETURNING id, full_hash",
             )
             .bind(serde_json::to_string(&gone).expect("a list of strings serializes"))
-            .execute(&mut *tx)
+            .fetch_all(&mut *tx)
             .await?;
+            for (id, full_hash) in released {
+                // One the same sweep marked gone is told by its `delete`.
+                if gone.contains(&id) {
+                    continue;
+                }
+                record_library_event(
+                    &mut tx,
+                    LibraryChange {
+                        library_id,
+                        entity_type: "track",
+                        entity_id: parse_uuid(id)?,
+                        action: "upsert",
+                        payload: serde_json::json!({ "full_hash": full_hash }),
+                        changed_at: now,
+                        origin_device_id: None,
+                    },
+                )
+                .await?;
+            }
         }
         for id in &gone {
             record_library_event(
