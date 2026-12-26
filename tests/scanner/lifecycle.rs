@@ -377,11 +377,14 @@ async fn a_move_whose_scan_cannot_be_queued_is_not_stored() {
 #[tokio::test]
 async fn the_command_line_moves_an_open_library_without_trying_the_folder() {
     let (temp, state, owner, library, root) = library_with_albums("operated").await;
-    state
-        .db
-        .set_library_accepts_uploads(owner, library.id, true, now_ms())
-        .await
-        .unwrap();
+    assert!(
+        state
+            .db
+            .set_library_accepts_uploads(owner, library.id, true, now_ms())
+            .await
+            .unwrap(),
+        "the library is open, or the move below has nothing to try"
+    );
     let moved = temp.path().join("operated-elsewhere");
     std::fs::rename(&root, &moved).unwrap();
 
@@ -397,7 +400,18 @@ async fn the_command_line_moves_an_open_library_without_trying_the_folder() {
         )
         .await
         .unwrap();
-    settled(&state, owner, updated.scan_id.unwrap()).await;
+    let record = settled(&state, owner, updated.scan_id.unwrap()).await;
+    assert_eq!(record.status, "completed", "{:?}", record.message);
+    let stored: String = sqlx::query_scalar("SELECT root_path FROM library WHERE id = ?")
+        .bind(library.id.to_string())
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        std::path::PathBuf::from(stored),
+        std::fs::canonicalize(&moved).unwrap(),
+        "it moved"
+    );
     assert!(
         !moved.join(".waveflow-managed").exists(),
         "nothing was made in the folder under the command line's account"
