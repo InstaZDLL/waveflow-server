@@ -1,8 +1,11 @@
 # RFC-036 — Received files, filing that follows the disk, and one row per track
 
 - **Status**: Proposed
-- **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3) and #589
-  (decisions 4 to 6, on the server; see *As built* under decision 6). Decisions 7 to 9 are not built. The *Status* field above never flips in
+- **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3), #589
+  (decisions 4 to 6, on the server; see *As built* under decision 6) and
+  the pull request that carries this line (of decision 8, the page and the
+  pin; see *As built* under decision 8). Decision 7, the deletion of decision
+  8 and decision 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -301,8 +304,8 @@ room, or departs from it:
   of another analyser are dropped and after a changed track spec cleared its
   hints, which is also the first boot that has the columns. A library whose
   fields already say what its sets say is read and left alone;
-- **the pin, rule 1 of decision 5, comes with decision 8**, the page that
-  sets one. Until then the order starts at rule 2;
+- **the pin, rule 1 of decision 5, came with decision 8**, the page that
+  sets one;
 - **`GET /api/v2/songs` is narrowed in the orders that browse** (by name,
   artist, album, newest, random, by year, by genre) **and not in those that
   list what an account rated, played or starred**, which are lists a person
@@ -535,6 +538,46 @@ because its file may reappear. This file will not: the track is deleted at
 once and is not among the purged tracks that can be restored. The same bytes
 sent again are a new track with a new id, and the confirmation in the web
 client says so.
+
+### As built
+
+The page and the pin are built; the deletion of a received file is not, and
+three things the text above rests on are not how the code stands. They are
+written here so that the deletion is specified again before it is built:
+
+- **`final_name_is_held` makes nothing wait.** It has one caller, an upload
+  commit whose received file cannot be read, and it answers whether to leave
+  the file; a worker's publication never asks it. Adding a record to what it
+  knows does not make a commit or a publication wait for a removal;
+- **an upload's commit renames outside the writer gate**, before the
+  transaction that makes the track. "The commit first finishes the removal
+  itself, under the writer gate, then renames" asks for the rename to move
+  under the gate, or for the record to be read again in the commit's own
+  transaction;
+- **a second session for the same bytes** can be open before the first
+  one's track exists, and rename onto the path while that track is being
+  deleted: the removal's last look, "no available track and no publication
+  names the path", does not see it. Open sessions for the hash have to count
+  too.
+
+Two more places a pending record matters, which the text does not name:
+deleting a library, where a record that goes with it leaves a file nothing
+remembers, and moving a library's root, after which a recorded relative path
+resolves under the new root.
+
+What was built as written: the page is for owners and managers, paged, with
+each group's versions as decision 6 lists them and `exact` for two files of
+the same bytes; the pin is on a track, for the library, the one made last
+winning, doing nothing while its track is away. A track that is away cannot
+be pinned or unpinned: it answers `404` like any read of it. A track that is
+in no group, alone or without an album, can be pinned: the pin changes
+nothing then, and speaks the day the track has another version. And a pin
+follows its track where the scan follows it: a file the scan reads as a
+missing track moved, by its content or by its hint, is that track, pin
+included. The page names a group by the tracks that point at the one that
+stands for it, not by a count: between the sweep that lets a missing track's
+versions go and the draw that follows, a track left alone is not listed as a
+group of one.
 
 ## Decision 9 — the web client
 

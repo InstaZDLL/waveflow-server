@@ -1415,6 +1415,12 @@ bitrate; then a file filed on disk before one under `.waveflow-managed`; then
 the older. A new file of equal quality never takes the place of the one
 people already play.
 
+An owner or a manager of the library can overrule that order: pinning a
+version, from `PUT /api/v2/tracks/{id}/preferred`, makes it the one that is
+shown until the pin is taken off, and
+`GET /api/v2/libraries/{id}/duplicates` lists every group a library holds,
+marking those whose files are the same bytes at two paths.
+
 Nothing is deleted, moved or merged. Every file still plays by its own id, a
 playlist that holds a version plays that version, and a favourite or a rating
 stays on the file it was set on. The groups are worked out again at the end
