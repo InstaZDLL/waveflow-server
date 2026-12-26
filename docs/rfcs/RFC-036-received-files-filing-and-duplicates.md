@@ -295,11 +295,19 @@ nor the credit decisions of RFC-015.
 field it carries: a key with `null` says the file has no such tag, a key
 left out says the client did not read it. The evaluation of the album spec
 and of the track spec notes each attribute it reads, and an offer is looked
-up only if it carried every one of them. If one is missing, or is something
-no client can say (`folder`, or a tag outside the list above), there is no
-lookup and the offer is `accepted`: the file is received and grouped by what
-the scan reads. An instance set to `genre,title` so compares a genre the
-file has, never one assumed empty.
+up only if it carried every one of them that the scanner fills from the
+file. If one of those is missing, or the spec reads `folder`, which no
+client can say, there is no lookup and the offer is `accepted`: the file is
+received and grouped by what the scan reads. An instance set to
+`genre,title` so compares a genre the file has, never one assumed empty.
+
+**An attribute the scan reads as empty is empty here too.** A spec can name
+a tag the scanner's source answers nothing for, as the default album spec
+does with `albumversion` and `releasedate` (decision 4). The scan of the
+file evaluates it to nothing, so the negotiation does the same and asks the
+client for no such field: the two evaluations run the same code over the
+same input, and an offer under the default specs is looked up. The day the
+source answers one of them, it joins the fields an identity carries.
 
 **The server computes, with the scanner's own code.** The announced fields
 fill the input the scanner applies (`CatalogTrackInput`), and the album id
