@@ -307,15 +307,36 @@ room, or departs from it:
   artist, album, newest, random, by year, by genre) **and not in those that
   list what an account rated, played or starred**, which are lists a person
   made;
-- **a smart playlist is browsed**: rules choose its tracks, not a person, so
-  it names one version; a playlist somebody filled keeps what it holds;
+- **a smart playlist names each group once, and reads its rules over every
+  version.** Rules choose its tracks, not a person, so it shows no track
+  twice; but a rule on what the account did, a star, a rating or a play, is
+  kept by the file it was done on. A group is answered by the version that
+  stands for it when that one passes, and otherwise by one that does. A
+  playlist somebody filled keeps what it holds;
+- **a group is found by what any of its files says.** Two files of one
+  recording can carry two titles or credits: search matches every version
+  and answers the one that stands for the group, an artist credited on either
+  file has the track among its songs, and a playlist imported by artist and
+  title resolves to it;
+- **a share holds files.** An album shared is expanded into every file it
+  holds when the link is made, as before: a link whose only id for a track
+  was the version shown that day would stop playing it the day that file
+  goes;
+- **a version's rank does not touch `updated_at`.** The scan reads that
+  column as evidence that a file no scan has stamped arrived after its walk
+  began; the fields change, the event says so, and the column stays;
 - **the disk listing shows files.** `GET /libraries/{id}/tree` is the
   operator's view of what is on disk, in every folder and not only in
   Received, and it leaves nothing out. So do the quality pages and the
   joined-credit candidates;
-- **To review does not flag two versions as one number used twice**: sharing
-  a number is what makes them versions. They stay among its probable
-  duplicates;
+- **To review does not flag a track for its own versions' number**, and
+  does not list a version that stands for nothing; another track that shares
+  a number with either is still flagged. Its probable duplicates go by title
+  and credits, so they list the versions that agree on those and not every
+  group: `GET /tracks/{id}/versions` is what lists a group, and decision 8's
+  page what will list them all;
+- **filing a version that is not shown is recorded and not seen**: its
+  folder lists it the day it stands for its group;
 - **the MusicBrainz pass still reads every file of an album.** Two versions
   look like one track too many to a release comparison; narrowing it changes
   the signatures of the albums concerned, and is left to a change of its

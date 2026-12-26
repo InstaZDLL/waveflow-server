@@ -161,13 +161,14 @@ impl DomainServices {
         let mut songs = sqlx::query(concat!(
             song_select!(),
             song_preferred_clause!(),
-            " AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?))) \
-               AND t.id IN (SELECT track_id FROM track_fts WHERE track_fts MATCH ?) \
-             ORDER BY t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?"
+            " AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?)))",
+            song_found_clause!(),
+            " ORDER BY t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?"
         ))
         .bind(user_id.to_string())
         .bind(folder_filter)
         .bind(folder_filter)
+        .bind(&fts)
         .bind(&fts)
         .bind(song_page.limit)
         .bind(song_page.offset)

@@ -124,12 +124,13 @@ impl DomainServices {
             song_select!(),
             song_preferred_clause!(),
             song_folder_clause!(),
-            " AND t.id IN (SELECT track_id FROM track_fts WHERE track_fts MATCH ?) \
-              ORDER BY t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?"
+            song_found_clause!(),
+            " ORDER BY t.title COLLATE NOCASE, t.id LIMIT ? OFFSET ?"
         ))
         .bind(user_id.to_string())
         .bind(folders.as_deref())
         .bind(folders.as_deref())
+        .bind(&fts)
         .bind(&fts)
         .bind(songs.limit)
         .bind(songs.offset)

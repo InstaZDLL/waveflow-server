@@ -1423,7 +1423,10 @@ is also when an upgraded server first draws them: the song counts of some
 albums drop on that boot, by the duplicates they were counting.
 
 Two albums stay two albums: the same record under two MusicBrainz release
-identifiers, or under two titles, is not grouped.
+identifiers is not grouped, nor, for files that carry no release identifier,
+under two titles or two album artists. Two files that carry the same release
+identifier are one album whatever their titles say, and their tracks can be
+versions of each other.
 
 ### What a scan leaves out
 

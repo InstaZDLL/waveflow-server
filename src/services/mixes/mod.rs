@@ -433,11 +433,14 @@ impl DomainServices {
             // then joined: one row per track rather than one per listen.
             "WITH visible AS (SELECT t.id FROM track t \
                 JOIN library_member m ON m.library_id=t.library_id \
-               WHERE m.user_id=? AND t.is_available=1 \
+               WHERE m.user_id=? AND t.is_available=1 AND t.version_of IS NULL \
                  AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?)))), \
-                  played AS (SELECT pe.track_id, COUNT(*) AS n FROM play_event pe \
+                  listened AS (SELECT pe.track_id, COUNT(*) AS n FROM play_event pe \
                WHERE pe.user_id=? AND pe.submission=1 AND pe.played_at >= ? \
-               GROUP BY pe.track_id) \
+               GROUP BY pe.track_id), \
+                  played AS (SELECT COALESCE(pt.version_of, l.track_id) AS track_id, \
+                                    SUM(l.n) AS n \
+               FROM listened l LEFT JOIN track pt ON pt.id=l.track_id GROUP BY 1) \
              SELECT g.canonical_name, MIN(g.name) AS name, \
                     COALESCE(SUM(p.n), 0) AS plays, COUNT(DISTINCT v.id) AS tracks \
                FROM visible v \
@@ -472,11 +475,15 @@ impl DomainServices {
         let rows = sqlx::query_scalar::<_, i64>(
             "WITH visible AS (SELECT t.id, t.year FROM track t \
                 JOIN library_member m ON m.library_id=t.library_id \
-               WHERE m.user_id=? AND t.is_available=1 AND t.year BETWEEN 1000 AND 2999 \
+               WHERE m.user_id=? AND t.is_available=1 AND t.version_of IS NULL \
+                 AND t.year BETWEEN 1000 AND 2999 \
                  AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?)))), \
-                  played AS (SELECT pe.track_id, COUNT(*) AS n FROM play_event pe \
+                  listened AS (SELECT pe.track_id, COUNT(*) AS n FROM play_event pe \
                WHERE pe.user_id=? AND pe.submission=1 AND pe.played_at >= ? \
-               GROUP BY pe.track_id) \
+               GROUP BY pe.track_id), \
+                  played AS (SELECT COALESCE(pt.version_of, l.track_id) AS track_id, \
+                                    SUM(l.n) AS n \
+               FROM listened l LEFT JOIN track pt ON pt.id=l.track_id GROUP BY 1) \
              SELECT decade FROM (\
                SELECT (v.year / 10) * 10 AS decade, \
                       COALESCE(SUM(p.n), 0) AS plays, COUNT(*) AS tracks \

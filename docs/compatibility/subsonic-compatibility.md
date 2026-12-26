@@ -799,11 +799,16 @@ is removed. No response changes shape, and no field is added.
   album's `songCount` and `duration` wherever an album is answered;
   `getSongsByGenre` and the `songCount` of `getGenres`; `getRandomSongs`,
   `getTopSongs`, `getSimilarSongs` and `getSimilarSongs2`; `search2` and
-  `search3`, the empty query included; the songs of a smart playlist; and the
-  `count` of `getScanStatus`.
+  `search3`, the empty query included; and the `count` of `getScanStatus`.
+  A search finds a group by what any of its files says and answers the song
+  that stands for it. A smart playlist names each group once, by the version
+  that passes its rules: the starred file of a track stays in a list of
+  starred songs when another file of it is the one albums show.
 - **Not narrowed**: `getSong`, `stream`, `download` and everything else that
   takes a song id; `getPlaylist` for a playlist somebody filled;
-  `getStarred` and `getStarred2`; the play queue and `getNowPlaying`.
+  `getStarred` and `getStarred2`; the play queue and `getNowPlaying`; and
+  `createShare` given an album, which shares every file the album holds, so
+  that the link still plays a track whose shown version later goes.
 
 A client that cached an album before the upgrade holds ids that still answer:
 the song it no longer finds in the album plays as before.

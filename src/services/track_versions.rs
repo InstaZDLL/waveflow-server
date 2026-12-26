@@ -108,7 +108,25 @@ pub(crate) async fn draw_versions_of(
     for track in tracks {
         sets.extend(set_of(tx, track).await?);
     }
-    draw_sets(tx, library_id, &sets, now).await
+    draw_sets(tx, library_id, &sets, now).await?;
+    // Only these tracks can have left every set by what the caller did; the
+    // library is swept when the library is drawn.
+    for track in tracks {
+        let cleared: Option<(String, bool)> = sqlx::query_as(
+            "UPDATE track SET version_of = NULL, version_count = 1 \
+             WHERE id = ? AND library_id = ? AND (version_of IS NOT NULL OR version_count <> 1) \
+               AND NOT (is_available = 1 AND album_id IS NOT NULL AND pid IS NOT NULL) \
+             RETURNING full_hash, is_available",
+        )
+        .bind(track)
+        .bind(library_id.to_string())
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some((full_hash, true)) = cleared {
+            announce(tx, library_id, track, &full_hash, now).await?;
+        }
+    }
+    Ok(())
 }
 
 /// As [`draw_versions_of`], for tracks whose libraries the caller does not
@@ -150,7 +168,9 @@ pub(crate) async fn set_of(
     Ok(set.and_then(|(album, pid)| album.zip(pid)))
 }
 
-/// Draws the named sets of a library again, each once.
+/// Draws the named sets of a library again, each once. The tracks of those
+/// sets only: one that has left every set is the caller's to name to
+/// [`draw_versions_of`].
 pub(crate) async fn draw_sets(
     tx: &mut Transaction<'_, Sqlite>,
     library_id: Uuid,
@@ -176,7 +196,7 @@ pub(crate) async fn draw_sets(
         .await?;
         settle(tx, library_id, &candidates, now).await?;
     }
-    clear_outside_any_set(tx, library_id, now).await
+    Ok(())
 }
 
 fn managed_prefix() -> (String, i64) {
@@ -200,15 +220,15 @@ async fn settle(
             if candidate.version_of.as_deref() == version_of && candidate.version_count == count {
                 continue;
             }
-            sqlx::query(
-                "UPDATE track SET version_of = ?, version_count = ?, updated_at = ? WHERE id = ?",
-            )
-            .bind(version_of)
-            .bind(count)
-            .bind(now)
-            .bind(&candidate.id)
-            .execute(&mut **tx)
-            .await?;
+            // `updated_at` is left as it is: the scan reads it as evidence
+            // that a file no scan has stamped arrived after its walk began,
+            // and a rank that moved is no arrival.
+            sqlx::query("UPDATE track SET version_of = ?, version_count = ? WHERE id = ?")
+                .bind(version_of)
+                .bind(count)
+                .bind(&candidate.id)
+                .execute(&mut **tx)
+                .await?;
             announce(tx, library_id, &candidate.id, &candidate.full_hash, now).await?;
         }
     }
@@ -276,12 +296,11 @@ async fn clear_outside_any_set(
     now: i64,
 ) -> Result<(), sqlx::Error> {
     let cleared: Vec<(String, String, bool)> = sqlx::query_as(
-        "UPDATE track SET version_of = NULL, version_count = 1, updated_at = ? \
+        "UPDATE track SET version_of = NULL, version_count = 1 \
          WHERE library_id = ? AND (version_of IS NOT NULL OR version_count <> 1) \
            AND NOT (is_available = 1 AND album_id IS NOT NULL AND pid IS NOT NULL) \
          RETURNING id, full_hash, is_available",
     )
-    .bind(now)
     .bind(library_id.to_string())
     .fetch_all(&mut **tx)
     .await?;

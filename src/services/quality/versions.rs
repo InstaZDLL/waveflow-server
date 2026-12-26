@@ -52,6 +52,12 @@ impl DomainServices {
             qualities.push(super::reads::quality_from_row(&row, "q_")?);
             songs.push(song_from_row(row)?);
         }
+        // A track that went missing keeps its group until the versions are
+        // drawn again, and its other versions would answer for it: the one
+        // asked for has to be among them.
+        if !songs.iter().any(|song| song.id == track_id) {
+            return Err(ServiceError::NotFound);
+        }
         attach_song_relations(&mut *self.db.pool().acquire().await?, user_id, &mut songs).await?;
         Ok(songs
             .into_iter()

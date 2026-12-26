@@ -64,6 +64,20 @@ macro_rules! song_preferred_clause {
     };
 }
 
+/// Narrows [`song_select!`] to what a search expression finds, over every
+/// version: a group is found by what any of its files says, and answered by
+/// the one that stands for it. Two files of one recording can carry two
+/// titles, and the one left out of the listing is still what was typed.
+/// After [`song_preferred_clause!`]. Binds the expression twice.
+macro_rules! song_found_clause {
+    () => {
+        " AND (t.id IN (SELECT track_id FROM track_fts WHERE track_fts MATCH ?) \
+            OR t.id IN (SELECT o.version_of FROM track o \
+                 WHERE o.version_of IS NOT NULL AND o.is_available=1 \
+                   AND o.id IN (SELECT track_id FROM track_fts WHERE track_fts MATCH ?)))"
+    };
+}
+
 /// Narrows [`song_select!`] to an optional set of libraries. Binds the JSON
 /// library list twice, as the album and artist scopes do.
 macro_rules! song_folder_clause {
@@ -103,8 +117,12 @@ macro_rules! song_year_clause {
 macro_rules! artist_credit_clause {
     ($artist_ids:literal) => {
         concat!(
+            // Or one of its other versions does: the track that stands for a
+            // group is credited with what any of its files says.
             " AND (EXISTS (SELECT 1 FROM track_participant tp \
-                     WHERE tp.track_id=t.id AND tp.role='artist' \
+                     WHERE (tp.track_id=t.id OR tp.track_id IN \
+                              (SELECT v.id FROM track v WHERE v.version_of=t.id)) \
+                       AND tp.role='artist' \
                        AND tp.artist_id IN (",
             $artist_ids,
             ")) \

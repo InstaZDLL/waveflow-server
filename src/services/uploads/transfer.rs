@@ -505,6 +505,13 @@ impl DomainServices {
                 .bind(&relative)
                 .fetch_optional(&mut *tx)
                 .await?;
+        // The set a track already at this name stands in, drawn again below:
+        // the file put back may carry other tags than the one it replaces,
+        // and the versions it leaves would keep pointing at it.
+        let left = match &existing_id {
+            Some(existing) => crate::services::track_versions::set_of(&mut tx, existing).await?,
+            None => None,
+        };
         let decisions =
             crate::storage::catalog::credit_decisions(&mut tx, target.library_id).await?;
         crate::storage::database::Database::apply_catalog_track_in_transaction(
@@ -542,6 +549,8 @@ impl DomainServices {
                 .await?;
         // A version of a track the library holds, or the track itself: its
         // set is drawn again with it in (RFC-036 decision 5).
+        let left: Vec<_> = left.into_iter().collect();
+        crate::services::track_versions::draw_sets(&mut tx, target.library_id, &left, now).await?;
         crate::services::track_versions::draw_versions_of(
             &mut tx,
             target.library_id,

@@ -260,12 +260,15 @@ impl DomainServices {
         let keys = serde_json::to_string(&wanted).map_err(|_| ServiceError::Invalid)?;
         let mut found: HashMap<String, Vec<Uuid>> = HashMap::new();
         for row in sqlx::query(
-            "SELECT t.id, \
+            // Matched on every version, and answered by the one that stands
+            // for its group: two files of one track are one candidate, and a
+            // credit only the other file carries still finds the track.
+            "SELECT DISTINCT COALESCE(t.version_of, t.id) AS id, \
                     t.artist_display || char(10) || COALESCE(ovr.title, t.title) AS credit \
              FROM track t \
              JOIN library_member m ON m.library_id=t.library_id \
              LEFT JOIN track_override ovr ON ovr.track_id=t.id \
-             WHERE m.user_id=? AND t.is_available=1 AND t.version_of IS NULL \
+             WHERE m.user_id=? AND t.is_available=1 \
                AND (? IS NULL OR t.library_id IN (SELECT value FROM json_each(?))) \
                AND (t.artist_display || char(10) || COALESCE(ovr.title, t.title)) \
                    COLLATE NOCASE IN (SELECT value FROM json_each(?))",

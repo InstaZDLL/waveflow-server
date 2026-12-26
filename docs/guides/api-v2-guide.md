@@ -274,14 +274,25 @@ What is **browsed** names only the track that stands for its group: an
 album's tracks with its `song_count` and `duration_ms`, an artist's top
 songs, a genre's songs and its `song_count`, `GET /api/v2/songs` in its
 alphabetical, newest, random, by-year and by-genre orders, search, similar
-songs, the mixes, a smart playlist, a filed folder and **To sort** with their
-counts, and an album opened through a share.
+songs, the mixes, a filed folder and **To sort** with their counts.
+
+A group is found by what any of its files says, and answered once. Two files
+of one recording can carry two titles or two credits: a search on either
+title finds the track that stands for the group, and an artist credited on
+either file has it among its songs. A **smart playlist** reads its rules over
+every version and names each group once, by the version that stands for it
+when that one passes the rules and otherwise by one that does: a rule on what
+the account did (a star, a rating, a play) is kept by the file it was done
+on, so a list of starred tracks does not lose one because a better file of it
+arrived.
 
 What is **not** narrowed:
 
 - anything addressed by id: `GET /api/v2/tracks/{track_id}`, a stream, the
   queue. A version answers like any track, with its own `version_of`;
-- a list a person made: a playlist's entries, `GET /api/v2/favorites`,
+- a list a person made: a playlist's entries, a share's tracks (an album
+  shared holds every file the album had when the link was made),
+  `GET /api/v2/favorites`,
   ratings, the play history, and the `highest`, `frequent`, `recent` and
   `starred` orders of `GET /api/v2/songs`. A favourite set on a version is in
   the favourites whichever version stands for the group today, and it does

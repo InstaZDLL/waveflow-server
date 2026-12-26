@@ -543,3 +543,106 @@ async fn a_boot_draws_what_the_database_does_not_say_yet() {
         drawn(&[("a.flac", "", 2), ("b.flac", "a.flac", 2)])
     );
 }
+
+/// One file of a recording, named by its MusicBrainz identifier: two of them
+/// on one album are versions whatever their titles say.
+fn recording(root: &std::path::Path, path: &str, title: &str, frequency: usize) {
+    let output = std::process::Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+        ])
+        .arg(format!("sine=frequency={frequency}:duration=0.1"))
+        .args(["-metadata", &format!("title={title}")])
+        .args(["-metadata", "album=Same Album"])
+        .args(["-metadata", "artist=Lifecycle Artist"])
+        .args([
+            "-metadata",
+            "MUSICBRAINZ_TRACKID=9f3c1a52-6d0b-4a55-8f0e-3d1b7c2a4e61",
+        ])
+        .args(["-c:a", "flac"])
+        .arg(root.join(path))
+        .output()
+        .expect("FFmpeg is required for tagged fixtures");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// A group is found by what any of its files says and answered once: a
+/// search on the title only the other file carries, and a rule on a star
+/// only the other file holds.
+#[tokio::test]
+async fn a_group_is_found_by_any_of_its_files_and_answered_once() {
+    let (_temp, state, owner, library, _root) = quiet_library("found", |music| {
+        recording(music, "a.flac", "Daybreak", 300);
+        recording(music, "b.flac", "Nightfall", 410);
+    })
+    .await;
+    set(&state, "a.flac", "created_at = 1000").await;
+    set(&state, "b.flac", "created_at = 2000").await;
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(
+        versions(&state).await,
+        drawn(&[("a.flac", "", 2), ("b.flac", "a.flac", 2)])
+    );
+    let (preferred, other) = (
+        uuid_of(&state, "a.flac").await,
+        uuid_of(&state, "b.flac").await,
+    );
+
+    for typed in ["Daybreak", "Nightfall"] {
+        let found = state
+            .services
+            .search(owner, typed, &[], everything(), everything(), everything())
+            .await
+            .unwrap();
+        assert_eq!(
+            found.songs.iter().map(|song| song.id).collect::<Vec<_>>(),
+            [preferred],
+            "{typed}"
+        );
+    }
+
+    let starred = waveflow_server::services::SmartRules::parse(&serde_json::json!({
+        "conditions": [{"field": "starred", "operator": "is", "value": true}],
+    }))
+    .unwrap();
+    let everything_else = waveflow_server::services::SmartRules::parse(&serde_json::json!({
+        "conditions": [{"field": "starred", "operator": "is", "value": false}],
+    }))
+    .unwrap();
+    let listed = |rules: waveflow_server::services::SmartRules| {
+        let state = state.clone();
+        async move {
+            state
+                .services
+                .preview_smart_playlist(owner, &rules)
+                .await
+                .unwrap()
+                .songs
+                .iter()
+                .map(|song| song.id)
+                .collect::<Vec<_>>()
+        }
+    };
+    // Nothing starred: the group is one row, the track that stands for it.
+    assert_eq!(listed(starred.clone()).await, []);
+    assert_eq!(listed(everything_else.clone()).await, [preferred]);
+    // The star is on the file that is not shown: the list of starred tracks
+    // keeps it, and names the group once in either list.
+    state
+        .services
+        .set_star(owner, "track", other, true)
+        .await
+        .unwrap();
+    assert_eq!(listed(starred).await, [other]);
+    assert_eq!(listed(everything_else).await, [preferred]);
+}
