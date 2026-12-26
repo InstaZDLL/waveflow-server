@@ -10,7 +10,9 @@
   (decision 5); the lists a person made show what they name (decision 6);
   `same_track` is a link that proves no bytes (decision 7); the deletion has
   a protocol (decision 8); and the disk is filed before what was received
-  (decision 3).
+  (decision 3). Then, after a second reading: which track an offer is
+  answered with when it would redraw the groups (decision 7), and a path
+  that waits for its removal is reserved (decision 8).
 - **Authors**: the WaveFlow project
 - **Depends on**: [RFC-008](RFC-008-receiving-a-file.md) (receiving a file:
   decisions 2 and 8 are amended here),
@@ -260,6 +262,16 @@ An offer lands in one group, by the rule, so it never matches two. An offer
 whose album the library does not hold, or with no album, matches nothing and
 is `accepted`.
 
+**The group is the one the file would be in, and the answer is a track of
+it.** Placing the offer can draw the groups differently from how they stand:
+with a version of 180 seconds whose preferred version is one of 182, an
+offer of 178 would stand with the first and apart from the second. The
+`track_id` answered is the one decision 5 prefers **among the tracks already
+in the group the offer lands in** — here the track of 180 seconds, not the
+one stored as preferred today. And **the negotiation writes nothing to the
+catalogue**: a file that is not sent redraws no group, and no `version_of`
+moves because an offer was made.
+
 ### Two links, and only one proves bytes
 
 `present` and `same_track` both carry a `track_id`, and they do not mean the
@@ -348,11 +360,27 @@ transaction, as in RFC-008, and here the row goes first:
 2. the file is removed;
 3. the record is removed.
 
-A crash after 1 leaves a file no row names and a record that says why. Boot,
-before any scan starts, and the upload sweeper finish every record: remove
-the file if it is there, then the record. Doing it twice changes nothing. A
-scan never indexes a path a record names, so the file cannot come back as a
-new track in between.
+A crash after 1, or a removal the disk refuses for a while, leaves a file no
+row names and a record that says why. Boot, before any scan starts, and the
+upload sweeper finish every record: remove the file if it is there, then the
+record. Doing it twice changes nothing.
+
+**A recorded path is reserved until its record is gone.** The name is the
+hash, so the same bytes sent again would take the same path, and a removal
+finished late would then delete the new file. Three things close that:
+
+- **a scan never indexes a path a record names**, so the file cannot come
+  back as a new track in between;
+- **nothing is renamed onto it.** A record is one more way a final name is
+  held, beside those `final_name_is_held` already knows
+  (`src/services/uploads/transfer.rs`): an upload's commit and a worker's
+  publication for that path wait for the record to go. The negotiation
+  opens the session as usual, the bytes are not on any track, and the commit
+  first finishes the removal itself, under the writer gate, then renames;
+- **the removal looks again before it deletes.** In one transaction under
+  the writer gate it reads that no available track, and no publication,
+  names the path; only then is the file removed. If one does, the record is
+  dropped and the file stays: it is somebody's.
 
 **Nothing is restored.** RFC-021's grace window keeps a purged track's row
 because its file may reappear. This file will not: the track is deleted at
@@ -401,6 +429,11 @@ Strings in the nine locales.
 - **the deletion**: refused during a scan, for the last version, for a path
   outside the folder and through a link; a crash after the transaction is
   finished by the next boot, and a scan in between indexes nothing;
+- **the same bytes sent again while a removal waits**: the commit finishes
+  the removal first, the new file is there afterwards with a new track, and
+  a removal run late deletes nothing;
+- **an offer that would redraw the groups** is answered with a track of the
+  group it lands in, and leaves every `version_of` as it was;
 - **each rule of decision 5**, with the rules above it held equal, and a
   lossless file measured as carrying a lossy signal ranked below a genuine
   lossless one;
