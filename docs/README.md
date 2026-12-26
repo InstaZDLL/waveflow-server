@@ -63,6 +63,7 @@ The design decisions, one per document. A `Status` line never changes; the
 | [RFC-033](rfcs/RFC-033-external-workers.md) | External workers: one contract for the work the server does not do itself — registered workers that only call the server, grants by the people concerned, one typed job queue, files through RFC-008 |
 | [RFC-034](rfcs/RFC-034-podcast-directory.md) | A podcast directory: finding a show without its feed, asked by the server under one budget, the server's country, open to every account while podcasts are on |
 | [RFC-035](rfcs/RFC-035-podcast-downloads-for-every-account.md) | Podcast episodes downloaded for an account that is not a manager: every account may ask, under a share in bytes and counts of its own, a full quota refuses, the asker gives the copy back, Subsonic unchanged |
+| [RFC-036](rfcs/RFC-036-received-files-filing-and-duplicates.md) | Received files, filing and duplicates: a library proves it can be written before it takes files, unfiled tracks follow their disk folders after a scan and received ones their tags, a track held in several versions is one row for every client, and an upload whose track is already there is refused with the track to link to |
 
 ## Plans and analyses
 

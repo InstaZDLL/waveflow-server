@@ -1,0 +1,500 @@
+# RFC-036 — Received files, filing that follows the disk, and one row per track
+
+- **Status**: Proposed
+- **Implemented by**: nothing yet. The *Status* field above never flips in this
+  project; this line is the one that says what is running.
+- **Date**: 2026-12-26
+- **Revised**: 2026-12-26, after an external review. A version is now bounded
+  to one album and its groups are drawn by a stated rule (decision 4); only
+  the tracks concerned are computed again, and the change is announced
+  (decision 5); the lists a person made show what they name (decision 6);
+  `same_track` is a link that proves no bytes (decision 7); the deletion has
+  a protocol (decision 8); and the disk is filed before what was received
+  (decision 3). Then, after a second reading: which track an offer is
+  answered with when it would redraw the groups (decision 7), and a path
+  that waits for its removal is reserved (decision 8).
+- **Authors**: the WaveFlow project
+- **Depends on**: [RFC-008](RFC-008-receiving-a-file.md) (receiving a file:
+  decisions 2 and 8 are amended here),
+  [RFC-012](RFC-012-library-browser.md) (the filed tree; its filing by disk
+  folders is amended here), [RFC-016](RFC-016-audio-quality-analysis.md) (the
+  measured quality, which ranks two versions) and
+  [RFC-021](RFC-021-library-lifecycle-and-scan.md) (the purge a deleted file
+  goes through)
+
+## Problem
+
+A library was opened to uploads and the desktop app sent it what it thought
+was missing. Three things went wrong, and each is the server doing what it was
+specified to do.
+
+1. **The first file failed until its folder was made by hand.** The server
+   makes `.waveflow-managed` itself, on the first fragment
+   (`src/services/uploads/transfer.rs`). Where the account it runs as may not
+   write at the library's root, that fails and the fragment answers `503`.
+   Turning `accepts_uploads` on checks nothing, so the operator learns it from
+   a failed transfer and a line in the log.
+2. **Every track sat in To sort.** The filed tree is not the disk (RFC-012
+   decision 1). Filing by disk folders exists
+   (`POST /libraries/{id}/folders/from-disk`), runs on request only, and
+   leaves out the Received folder. A library whose music is sorted on disk
+   opens unsorted, and a received track is never sorted by anything.
+3. **Albums listed their tracks twice.** The negotiation compares bytes
+   (RFC-008 decision 2). A file that differs from the server's copy by one tag
+   or one encoder is other bytes, so it is accepted; its tags name the same
+   album, so the album gains a second copy of the track.
+
+Four things were decided on 2026-12-26, and this RFC is written around them:
+
+- **a file whose track the library already holds in another form is refused
+  before it moves**, unless the client asks to keep both, and the refusal
+  names the track that stands for it, so that the client links to it;
+- **a track held in several versions is one row for every client**, the
+  Subsonic façade included;
+- **To sort empties itself**: after a scan the unfiled tracks follow their
+  disk folders, and a received track is filed by its tags. On by default, set
+  library by library;
+- **several root folders for one library are another RFC.**
+
+Nothing here moves, renames or rewrites a file the operator put in a library.
+One decision deletes a file, and only one the server received itself.
+
+## Decision 1 — a library that takes files proves it can
+
+Turning `accepts_uploads` on makes `.waveflow-managed` at the library's root,
+if it is missing, and writes then removes a probe file in it. If either fails
+the change is refused, `422` with the code `library_not_writable`, and the
+flag stays off. The web client says which library, and that the folder must be
+writable by the account the server runs as. `docs/guides/operations.md` gains
+the two usual causes: a `:ro` mount, and a share owned by another account than
+`WAVEFLOW_UID`.
+
+A library already open when this ships is checked at boot, and a failure is a
+warning in the log naming the library. It is not closed: its operator opened
+it, and a boot does not undo a setting.
+
+The check is made once, where the setting changes. The first fragment keeps
+its own `create_dir_all`, because a folder can be removed afterwards.
+
+Two things the first reading of this decision left unsaid:
+
+- **the command line does not try the folder.** `library set-uploads` is
+  often run as another account than the server's (`docker exec` is root): a
+  probe from there would prove the wrong thing, and leave a folder the server
+  cannot write in. It says so when it opens a library, and the check at boot
+  is the one that covers it;
+- **an open library moved to another folder** is tried at the new one, and
+  the move is refused the same way.
+
+The root itself is never made by the check: a root that is not there is a
+disk that is away.
+
+## Decision 2 — after a scan, unfiled tracks follow their disk folders
+
+`library.file_from_disk`, `1` by default, existing libraries included. While
+it is on, every scan that completes ends with the pass of
+`src/services/library_folders/disk.rs`, as it stands: unfiled tracks only, one
+transaction, nothing walked, each folder recorded against the disk folder it
+mirrors (`library_folder_disk_source`). A track somebody filed stays where it
+is.
+
+Two consequences, both accepted:
+
+- **an existing library is filed at its next scan** without anybody asking.
+  It is the point of the default, and it moves no track that was filed;
+- **"unfiled" stops being a place a track can be kept in** while the setting
+  is on: a track taken out of its folder is filed again by the next scan. A
+  library whose owner sorts by hand turns the setting off.
+
+The route stays, for a library with the setting off. The web client's button
+stays with it and is hidden while the setting is on.
+
+## Decision 3 — a received track is filed by its tags
+
+A track under `.waveflow-managed` has no disk folder worth mirroring. While
+`file_from_disk` is on it is filed, at the commit that creates it and, for
+those already there, after a scan. That second pass runs **after** the disk
+pass of decision 2, so that rule 1 below sees the folders the scan just
+mirrored. The first rule that applies:
+
+1. **where its album already is.** If every filed track of the same album in
+   this library is in one folder, it goes there. A received track joins the
+   folder the album's files were mirrored into;
+2. **`<album artist>/<album>`**, at the root of the filed tree, made if
+   missing and recorded against that pair so a second track finds the same
+   folder, under the same rules for names that collide and for the caps as
+   the disk pass;
+3. **nowhere**: a track with no album or no album artist stays in To sort.
+
+As in RFC-012, a tag corrected later moves nothing: the track is filed, and a
+filed track is never moved by the server.
+
+## Decision 4 — what "the same track in another form" means
+
+Tracks are compared inside a **set**: the available tracks of one library
+that share the same non-null `album_id` and the same non-null `track.pid`.
+
+**The album is in the rule, whatever the spec says.** `track.pid` is the track
+spec evaluated over the file's tags, already stored and indexed per library
+(`track_library_pid_idx`). Its default
+(`musicbrainz_trackid|albumid,discnumber,tracknumber,title`,
+`src/config/pid.rs`) reads the MusicBrainz **recording** identifier first
+(`src/storage/catalog/identity.rs`), and one recording sits on its album and
+on every compilation that carries it. The hint alone would take a track out of
+one of them. So the album is required beside it, and a track with no album is
+a version of nothing.
+
+**Inside a set, groups are drawn by one rule.** The tracks are ordered by
+duration, then by id. The first opens a group; each next one joins the group
+being filled if its duration is within three seconds of that group's
+shortest, and opens a new group otherwise. So no group spans more than three
+seconds, and what the groups are depends on the set, never on the order the
+files arrived in. Three files of 180, 182 and 184 seconds are a group of two
+and a track alone. Tracks of one group are **versions** of each other.
+
+The duration is the guard against the tags being wrong: a hint that names two
+recordings of different lengths names two tracks.
+
+What follows, and is accepted:
+
+- **two albums stay two albums.** The same record tagged with two release
+  dates has two album ids and nothing is grouped. Grouping albums is not in
+  this RFC;
+- **an arrival can redraw the groups of its set.** A fourth file of 178
+  seconds makes the groups 178 and 180, then 182 and 184. It is the price of
+  a rule that does not depend on history;
+- **an instance whose track spec was changed groups by that spec**, inside an
+  album. A spec that names too little groups too much there; the duration is
+  what stands in the way, and the documentation of `WAVEFLOW_PID_TRACK` says
+  so;
+- **after a spec change the groups are gone until the next scan**, which
+  writes the hints back.
+
+Never across libraries: RFC-008 decision 9 stands, and a group that crossed a
+library's edge would be the oracle it forbids.
+
+## Decision 5 — one version stands for the track
+
+Among versions, one is **preferred**, by the first difference in this order:
+
+1. the one a manager pinned (decision 8);
+2. lossless over lossy, a lossless file RFC-016 measured as carrying a lossy
+   signal counting as lossy;
+3. the higher sample rate, then bit depth, for lossless; the higher bitrate
+   for lossy;
+4. a file the operator filed over one under `.waveflow-managed`;
+5. the older `created_at`, then the lower id.
+
+The result is stored: `track.version_of`, null on a preferred track and on a
+track with no other version, the preferred track's id on the others. It is
+stored rather than computed where it is read, unlike RFC-016's verdict,
+because every listing of songs filters on it.
+
+It is derived, and computed again **for the sets concerned and no others**:
+the set of a track an upload committed, of a track a measurement finished
+for, of a track pinned or unpinned, of a track whose availability changed,
+and the set a track left when a correction changed its album or its hint.
+The whole library is computed only at the end of a scan and by the migration
+that adds the column.
+
+**The change is announced.** Each track whose `version_of` or `version_count`
+changed gets an `upsert` in the library event stream (RFC-007), in the
+transaction that changed it. A client that keeps a mirror reads the track
+again and learns both fields; it is not asked to work the groups out.
+
+**A pin is on a track, not on a group.** It holds for whatever group that
+track is in after the groups are drawn again. Two pinned tracks that end in
+one group: the pin made last wins, and the other is kept for the day they
+part. A pinned track that is unavailable is not in any set, so its pin does
+nothing until it comes back; purged, the pin goes with the row.
+
+The last rule is what keeps a group from flipping: a new arrival of equal
+quality never takes the place of the track people already play.
+
+## Decision 6 — every listing shows the preferred version, and every id still answers
+
+A track whose `version_of` is set is left out of **what is browsed**: an
+album's tracks, an artist's, a genre's, the song list, search, the random and
+discovery lists, on the native API and on the Subsonic façade alike. An
+album's song count and duration are counted the same way.
+
+It is **not** left out of anything addressed by id. `GET /tracks/{id}`, a
+stream, the queue and the Subsonic `getSong` answer for a version as for any
+track.
+
+Nor is it left out of **a list a person made**: a playlist's entries, an
+account's favourites and rated tracks, its play history, on both surfaces
+(`getStarred` and `getStarred2` included). Those lists name tracks, and show
+the tracks they name. A favourite set on a version is in the favourites
+whichever version is preferred today, and a playlist that holds a version
+plays that version.
+
+On the Subsonic façade no response changes shape. What changes is which songs
+a listing names, as it does when a file is removed. The clients validated
+against the frozen contract are run again on a library with versions before
+the release that carries this.
+
+The native track gains `version_of` and `version_count`, and
+`GET /tracks/{id}/versions` lists a group with, for each, its path, format,
+measured quality and whether it was received.
+
+**User data is not merged.** A favourite, a rating or a play count set on a
+version stays on it, and stays visible where the paragraph above says. What
+is not done: the album's row for the preferred version does not show a
+favourite set on another version of its group. "What is still open" says so.
+
+## Decision 7 — the negotiation hears what the file is, not only its bytes
+
+An offer may carry an `identity`: the duration, and the tags the scanner
+builds a track from, as the tag mapper of `waveflow-core` gives them — title,
+artist and artists, album, album artist and album artists, the compilation
+flag, year and release date, album version, disc and track numbers, and the
+MusicBrainz recording, release and artist identifiers. A client is never
+asked for a hint or an album id: it cannot know the specs, nor the credit
+decisions of RFC-015.
+
+**The server computes, with the scanner's own code.** The announced fields
+fill the input the scanner applies (`CatalogTrackInput`), and the album id
+and the hint come out of the same functions (`track_pid` and the album's).
+There is one implementation, and a test holds it: for a set of files that
+includes a compilation, a joined credit with a decision and one without, and
+a file with no album artist, the identity a client reads from the file gives
+the album id and the hint the scan of that file gives.
+
+`present` is looked for first, on the bytes, as today. Then, for an offer
+with an identity and without `keep`, the offer is placed in its set as
+decision 4 would place the file: by its album, its hint and its duration,
+with the tracks already there. If the group it lands in holds a track, the
+verdict is a new one:
+
+| Verdict | Meaning | What follows for the client |
+| --- | --- | --- |
+| `same_track` | the library holds this track in another form | nothing to transfer; `track_id` is the preferred version of that group |
+
+An offer lands in one group, by the rule, so it never matches two. An offer
+whose album the library does not hold, or with no album, matches nothing and
+is `accepted`.
+
+**The group is the one the file would be in, and the answer is a track of
+it.** Placing the offer can draw the groups differently from how they stand:
+with a version of 180 seconds whose preferred version is one of 182, an
+offer of 178 would stand with the first and apart from the second. The
+`track_id` answered is the one decision 5 prefers **among the tracks already
+in the group the offer lands in** — here the track of 180 seconds, not the
+one stored as preferred today. And **the negotiation writes nothing to the
+catalogue**: a file that is not sent redraws no group, and no `version_of`
+moves because an offer was made.
+
+### Two links, and only one proves bytes
+
+`present` and `same_track` both carry a `track_id`, and they do not mean the
+same thing. The desktop already records how a link was proved (its
+`exact_full_hash` links), and `same_track` is a second kind, never the first:
+
+| What the link allows | `present` | `same_track` |
+| --- | :---: | :---: |
+| Skip the transfer | yes | yes |
+| Resolve a playlist entry to a server track | yes | yes |
+| Say the two files are the same bytes | yes | no |
+| Play the server's copy in place of the local file, unasked | yes | no |
+| Hide or remove the local file as a duplicate | yes | no |
+
+The server's part of that is the verdict's name: it never answers `present`
+for other bytes. The rest is the client's, and is written here so that both
+sides hold the same table. A playlist the desktop pushes names the `track_id`
+of either link, so it resolves on the server with no file sent. No second
+mechanism is added for playlists.
+
+An offer with `keep: true` skips that lookup: the file is received and
+becomes a version. That is how a better copy is sent on purpose.
+
+Three things this does not change:
+
+- **an announced identity establishes nothing** (RFC-008 decision 3). It
+  avoids a transfer. A file that is received is grouped by what the server
+  reads in it at the commit, whatever was announced;
+- **a client that sends no identity is answered as today**, and never sees
+  the new verdict. Its files are received, and decision 6 keeps the album
+  clean anyway;
+- **the lookup is bounded to the target library**, like `present`.
+
+The batch route keeps a body limit of its own. With identities an offer is
+several times larger, so the batch is cut to 50 offers when any carries one,
+and an oversized batch is refused as it is today.
+
+RFC-008 decision 8 said "no replacement". It still holds: nothing is
+replaced. A better copy sent with `keep` becomes the preferred version by
+decision 5, and the other file stays where it is.
+
+## Decision 8 — a page of duplicates, a pin, and deleting what was received
+
+`GET /libraries/{id}/duplicates`, for owners and managers, paged, lists the
+groups of the library with their versions as in decision 6. A group whose
+versions share a `full_hash` is marked `exact`: the same bytes at two paths.
+
+Two actions:
+
+- **pin**: `PUT /tracks/{id}/preferred` makes that version the group's, and
+  `DELETE` gives the choice back to decision 5. A pin is for the library,
+  not per account, and decision 5 says what becomes of it when groups change;
+- **delete a received file**: `DELETE /tracks/{id}/file`, specified below.
+
+RFC-008 decision 8 left deletion out of scope and said there might be a route
+one day. This is that route, and it stops at the server's own folder. A file
+the operator filed is never deleted, renamed or moved by the server: for an
+exact duplicate among those, the page shows both paths and the operator acts
+on the disk.
+
+### Deleting a received file
+
+**What may be deleted.** A track whose `relative_path` is exactly
+`.waveflow-managed/<full_hash>.<extension>`, with its own `full_hash`: the
+name the server gave it (RFC-008 decision 5). Nothing under `.delivery`, and
+nothing reached through a link: the path is resolved and must still be a
+plain file in that folder of that library's root. Anything else is `404`.
+
+**What refuses it, `409` each:**
+
+- **a scan of the library is running.** The request takes the library's scan
+  lock (`try_lock_library`), as the purge does, and holds it to the end;
+- **a worker holds the track**: a job claimed and not finished that reads it;
+- **it is the last one.** A track with no other available version is not
+  deleted by this route. The page is for duplicates; removing the only copy
+  of a track is not offered here.
+
+**The order, and what a crash leaves.** SQLite and the disk share no
+transaction, as in RFC-008, and here the row goes first:
+
+1. one transaction under the writer gate: the removal is recorded
+   (`managed_file_removal`: the library, the path), the track is deleted as
+   RFC-021's purge deletes one, with the same journal entries for the
+   accounts concerned and a `delete` in the library event stream; the quota
+   is given back; the track's set is computed again (decision 5);
+2. the file is removed;
+3. the record is removed.
+
+A crash after 1, or a removal the disk refuses for a while, leaves a file no
+row names and a record that says why. Boot, before any scan starts, and the
+upload sweeper finish every record: remove the file if it is there, then the
+record. Doing it twice changes nothing.
+
+**A recorded path is reserved until its record is gone.** The name is the
+hash, so the same bytes sent again would take the same path, and a removal
+finished late would then delete the new file. Three things close that:
+
+- **a scan never indexes a path a record names**, so the file cannot come
+  back as a new track in between;
+- **nothing is renamed onto it.** A record is one more way a final name is
+  held, beside those `final_name_is_held` already knows
+  (`src/services/uploads/transfer.rs`): an upload's commit and a worker's
+  publication for that path wait for the record to go. The negotiation
+  opens the session as usual, the bytes are not on any track, and the commit
+  first finishes the removal itself, under the writer gate, then renames;
+- **the removal looks again before it deletes.** In one transaction under
+  the writer gate it reads that no available track, and no publication,
+  names the path; only then is the file removed. If one does, the record is
+  dropped and the file stays: it is somebody's.
+
+**Nothing is restored.** RFC-021's grace window keeps a purged track's row
+because its file may reappear. This file will not: the track is deleted at
+once and is not among the purged tracks that can be restored. The same bytes
+sent again are a new track with a new id, and the confirmation in the web
+client says so.
+
+## Decision 9 — the web client
+
+- **Library settings**: the upload switch reports `library_not_writable` in
+  place; a switch for filing after a scan.
+- **Folders**: the Received entry stays. "File by disk folders" is hidden
+  while the setting is on.
+- **An album**: one row per track. A row with other versions carries a mark,
+  and Properties gains a Versions section listing them, with the pin for a
+  manager.
+- **Maintenance**: a Duplicates page per library, with the pin and the
+  deletion of received files, confirmed.
+
+Strings in the nine locales.
+
+## What the tests hold
+
+- **enabling uploads on a root that refuses writes** is refused and leaves the
+  flag off; the same root made writable is accepted and holds the folder;
+- **a scan files what it found**, files nothing twice, and leaves a library
+  with the setting off untouched;
+- **a received track** joins the folder its album is filed in, makes
+  `<album artist>/<album>` when the album is filed nowhere or in two places,
+  and stays in To sort without tags;
+- **two files with the same tags** are one row in the album, on the native
+  API and through `getAlbum`, and both answer by id;
+- **the same tags with durations ten seconds apart** are two rows;
+- **one recording on its album and on a compilation** is a row in each;
+- **180, 182 and 184 seconds** are a group of two and a track alone, in
+  whichever order the three files arrive, and a fourth of 178 redraws them;
+- **a track with no album** is a version of nothing;
+- **a set changing emits an event** for each track whose fields changed, and
+  none for the tracks of other sets;
+- **two pins meeting in one group**, and a pinned track going missing and
+  coming back;
+- **a favourite on a version that is not preferred** is in the favourites and
+  in `getStarred2`, and absent from the album's listing;
+- **the announced identity** gives the scan's album id and hint for each file
+  of decision 7's set;
+- **the deletion**: refused during a scan, for the last version, for a path
+  outside the folder and through a link; a crash after the transaction is
+  finished by the next boot, and a scan in between indexes nothing;
+- **the same bytes sent again while a removal waits**: the commit finishes
+  the removal first, the new file is there afterwards with a new track, and
+  a removal run late deletes nothing;
+- **an offer that would redraw the groups** is answered with a track of the
+  group it lands in, and leaves every `version_of` as it was;
+- **each rule of decision 5**, with the rules above it held equal, and a
+  lossless file measured as carrying a lossy signal ranked below a genuine
+  lossless one;
+- **an arrival of equal quality** does not take the preferred place;
+- **the negotiation**: `same_track` with the preferred id for an identity
+  that matches, `accepted` with `keep`, `present` still first, and an offer
+  without identity answered as before;
+- **a commit whose file is not what was announced** is grouped by what was
+  read;
+- **another library holding the track** changes no verdict;
+- **deleting a file outside `.waveflow-managed`** is refused, and a listener
+  gets a 404 on every route of decision 8;
+- **a version made unavailable** gives its place to the next one, and a
+  purged one leaves a track with no versions.
+
+## Left out
+
+- **Several root folders for one library.** Another RFC.
+- **Grouping albums**: the same record in two qualities under two album ids.
+- **Merging user data** across versions.
+- **A preferred version per account.**
+- **Acoustic fingerprints.** A version is what the tags say, within a
+  duration.
+- **Moving or deleting the operator's files**, and filing received files on
+  disk by their tags (RFC-008 decision 5 stands).
+- **The desktop app and the Android client**, which read this API on their
+  own schedule. Decision 7 is of use only once the desktop sends an identity.
+
+## The order of the work
+
+1. Decision 1, server and web client. One pull request.
+2. Decisions 2 and 3, server and the settings switch. One pull request.
+3. Decisions 4 to 6 on the server: the migration, the computation, every
+   listing, the Subsonic run. One pull request.
+4. Decision 7 on the server. One pull request, then the desktop's.
+5. Decision 8 on the server.
+6. The web client for decisions 6 and 8.
+
+## What is still open
+
+- **A favourite across versions.** It shows in the account's favourites
+  (decision 6), and not on the album's row when another version is preferred.
+  Reading favourites and ratings through the group would close it and is not
+  specified here.
+- **Three seconds** is chosen, not measured.
+- **An instance whose specs read a tag the identity does not carry** gets no
+  match, and receives the file as today.
+- **The desktop's second kind of link.** The table of decision 7 is the
+  contract; how the desktop stores a link that proves no bytes, and what its
+  reconciliation does with one, is its maintainers' to write before decision
+  7 is built on either side.
