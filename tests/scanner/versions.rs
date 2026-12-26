@@ -634,7 +634,7 @@ async fn a_group_is_found_by_any_of_its_files_and_answered_once() {
         }
     };
     // Nothing starred: the group is one row, the track that stands for it.
-    assert_eq!(listed(starred.clone()).await, []);
+    assert!(listed(starred.clone()).await.is_empty());
     assert_eq!(listed(everything_else.clone()).await, [preferred]);
     // The star is on the file that is not shown: the list of starred tracks
     // keeps it, and names the group once in either list.
