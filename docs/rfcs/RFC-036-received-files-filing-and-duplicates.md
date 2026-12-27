@@ -918,7 +918,7 @@ name:**
   place and before it counts on one it finds there. A name being unlinked
   is not a block of the publication, which waits for its owner or for a
   start of the server: the job stays `publishing` and is taken again at
-  the sweeper's next pass.
+  the next pass of the workers' sweeper.
 
 Neither waits. A removal whose disk never answers would hold a waiting
 commit for as long; refused, the client decides. And on such a disk the
