@@ -611,8 +611,8 @@ harmed:
   So the deletion of an account, which stays the one transaction under the
   gate that it is, first makes sure of its sessions, in that same hold and
   after the refusals it already has (an account that is not there, the
-  caller's own, the owner of a library), so that a deletion refused has
-  changed nothing:
+  caller's own, the owner of a library), so that a deletion they refuse
+  has changed nothing:
   - **a session whose lock is held refuses the deletion**, `409`: a
     transfer or a commit is at work on it. The lock is tried and never
     waited for, since the commit that holds it will want the gate; the
@@ -620,7 +620,13 @@ harmed:
     is kept to the end of the hold, so nothing starts on a session behind
     it, and no session is opened for the account meanwhile, a negotiation
     needing the gate to insert one;
-  - **each session's files are let go of under the sweep's guards**: the
+  - **each session is emptied before its files are touched**: its row set
+    back to nothing received (`next_chunk` and `received_bytes` at zero), in
+    a write committed on its own within the hold, as a commit that finds its
+    staged file gone already does (`abandon`,
+    `src/services/uploads/transfer.rs`). A row never says more than the disk
+    holds, whatever stops the deletion after that;
+  - **its files are then let go of under the sweep's guards**: the
     staged file removed, the final name left unless nobody else is on it
     (`let_go_of_final_name`). That function drops the row of an expired
     session only; here the rows are not its to drop, and go with the
@@ -628,11 +634,19 @@ harmed:
   - a file that will not go keeps the account: the deletion fails, as a
     sweep that cannot remove a file keeps its session, and is asked again.
 
-  There is no state in between for anybody to see or to undo: the account
-  is there with its sessions, or neither is. A stop of the server between
-  the files and the transaction leaves sessions whose files are gone, which
-  the sweep drops when they expire, and an account still there, to be
-  deleted again.
+  The account is there with its sessions, or neither is. What a deletion
+  that fails on a file, or a server that stops between the files and the
+  transaction, leaves behind is an account still there, to be deleted
+  again, and sessions that have received nothing. The negotiation hands
+  such a session back to a client that offers the file again, as it does
+  any open session, and the transfer starts from the first fragment: over
+  the staged file if the stop left it, which is at most as long as what is
+  sent again, or into a new one. Without the emptying, the row would keep
+  its count, the transfer would resume at an offset of a file that is no
+  longer there, and only the commit would find out, reading a hash that is
+  not the one declared and abandoning the session then: a whole transfer
+  sent for nothing. A session nobody takes up again is dropped by the sweep
+  when it expires, as any other.
 
   No session disappears under a commit any more. And as a second line, **a commit whose session
   is gone when it comes to make its track makes none, and lets go of the
