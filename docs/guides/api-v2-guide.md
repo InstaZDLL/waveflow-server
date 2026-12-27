@@ -327,7 +327,9 @@ cannot see.
 **Deleting a received file.** Only a version whose `received` is true, and
 only while its track has another available version: the last one is `409`,
 as is a library being scanned, and an upload or a worker's publication on
-the same bytes. Read the removal first and show its counts before asking for
+the same bytes. `503` is a disk that did not say what is under the name,
+away or slow: nothing was deleted, and the request can be sent again. Read
+the removal first and show its counts before asking for
 the deletion: favourites, ratings and playlist entries set on that version
 go with it and are not carried to the version that stays. An
 `expired_upload_sessions` above zero does not forbid asking: the deletion

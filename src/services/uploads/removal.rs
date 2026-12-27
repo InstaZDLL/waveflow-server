@@ -103,51 +103,85 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
 /// records behind it.
 const INSPECTION: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The files being read now, by root and path. A read given up on still
-/// holds its thread until the disk answers: a pass does not start another
-/// on the same file behind it, at every tick for as long as the disk is
-/// away.
-static INSPECTING: std::sync::Mutex<std::collections::BTreeSet<(std::path::PathBuf, String)>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// The files being read now, by root and path, and those whose read ended
+/// after the pass had stopped waiting for it, with what it found.
+///
+/// A read given up on still holds its thread until the disk answers: a pass
+/// does not start another on the same file behind it, at every tick for as
+/// long as the disk is away. And a file that only takes longer than a pass
+/// waits is not read from its first byte at every pass, never to be
+/// removed: what its read found is kept for the pass that follows. That is
+/// safe to act on later: the look under the gate compares the file with the
+/// length and the date the read noted.
+static INSPECTING: std::sync::Mutex<
+    std::collections::BTreeMap<(std::path::PathBuf, String), Option<Inspected>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// [`inspect`], waited for [`INSPECTION`] at most. A file that could not be
-/// read in that time, or is still being read for an earlier pass, is one
-/// nothing can be said of now.
-async fn inspect_within(root: std::path::PathBuf, relative: String, hash: String) -> Inspected {
-    let key = (root.clone(), relative.clone());
-    if !INSPECTING
+fn inspecting() -> std::sync::MutexGuard<
+    'static,
+    std::collections::BTreeMap<(std::path::PathBuf, String), Option<Inspected>>,
+> {
+    INSPECTING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(key.clone())
+}
+
+/// [`inspect`], waited for [`INSPECTION`] at most. `None` when nothing was
+/// learnt in that time, or the file is still being read for an earlier
+/// call: not an answer about the file, and not to be taken for one.
+async fn inspect_within(
+    root: std::path::PathBuf,
+    relative: String,
+    hash: String,
+) -> Option<Inspected> {
+    let key = (root.clone(), relative.clone());
     {
-        return Inspected::Keep;
+        let mut reads = inspecting();
+        match reads.get(&key) {
+            // Still being read.
+            Some(None) => return None,
+            // Read since an earlier call stopped waiting.
+            Some(Some(_)) => return reads.remove(&key).flatten(),
+            None => {
+                reads.insert(key.clone(), None);
+            }
+        }
     }
-    let reading = tokio::task::spawn_blocking(move || {
+    let (found, finding) = tokio::sync::oneshot::channel();
+    tokio::task::spawn_blocking(move || {
         let inspected = inspect(&root, &relative, &hash);
-        INSPECTING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&key);
-        inspected
+        // Handed to the caller if it is still waiting, kept for the next
+        // one if it is not.
+        match found.send(inspected) {
+            Ok(()) => {
+                inspecting().remove(&key);
+            }
+            Err(inspected) => {
+                inspecting().insert(key, Some(inspected));
+            }
+        }
     });
-    match tokio::time::timeout(INSPECTION, reading).await {
-        Ok(Ok(inspected)) => inspected,
-        Ok(Err(_)) | Err(_) => Inspected::Keep,
+    match tokio::time::timeout(INSPECTION, finding).await {
+        Ok(Ok(inspected)) => Some(inspected),
+        Ok(Err(_)) | Err(_) => None,
     }
 }
 
 /// Whether a received file is one the server may be asked to delete, as the
-/// disk has it now: under no link, and holding the bytes its name says. A
-/// disk that cannot say is not a refusal; the removal waits for it.
+/// disk has it now: under no link, and holding the bytes its name says.
+/// `None` when the disk did not say, which is not a yes: a file not there
+/// under a folder that is there counts as said, a disk that is away, a read
+/// that did not end in time, or one still running for another call do not.
 pub(in crate::services) async fn deletable_on_disk(
     root: std::path::PathBuf,
     relative: String,
     hash: String,
-) -> bool {
-    !matches!(
-        inspect_within(root, relative, hash).await,
-        Inspected::Forget(_)
-    )
+) -> Option<bool> {
+    match inspect_within(root, relative, hash).await? {
+        Inspected::Keep => None,
+        Inspected::Forget(_) => Some(false),
+        Inspected::Gone | Inspected::Ours { .. } => Some(true),
+    }
 }
 
 /// What the look under the gate says of a file inspected before it.
@@ -279,7 +313,7 @@ impl DomainServices {
             // sweeper that runs the pass.
             let inspected =
                 inspect_within(root.clone(), record.relative.clone(), hash.clone()).await;
-            match inspected {
+            match inspected.unwrap_or(Inspected::Keep) {
                 Inspected::Keep => return Ok(false),
                 Inspected::Forget(reason) => return self.forget_removal(&record, &reason).await,
                 Inspected::Gone => None,

@@ -200,7 +200,7 @@ pub async fn received_file_removal(
 /// track has another available version. Not undone: the same bytes sent
 /// again are a new track. Answers what went with it, and whether the file
 /// has left the disk yet.
-#[utoipa::path(delete, path = "/api/v2/tracks/{track_id}/file", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::services::ReceivedFileRemoved), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, description = "`track_not_found`: no such track, not a file the server received, or a library the account does not manage", body = ErrorResponse), (status = 409, description = "The library is being scanned, the track has no other available version, or an upload or a worker's publication is on its name", body = ErrorResponse), (status = 503, body = ErrorResponse)))]
+#[utoipa::path(delete, path = "/api/v2/tracks/{track_id}/file", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::services::ReceivedFileRemoved), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, description = "`track_not_found`: no such track, not a file the server received, or a library the account does not manage", body = ErrorResponse), (status = 409, description = "The library is being scanned, the track has no other available version, or an upload or a worker's publication is on its name", body = ErrorResponse), (status = 503, description = "The disk did not say what is under the name: nothing was deleted, ask again", body = ErrorResponse)))]
 pub async fn delete_received_file(
     State(state): State<AppState>,
     Path(track_id): Path<Uuid>,

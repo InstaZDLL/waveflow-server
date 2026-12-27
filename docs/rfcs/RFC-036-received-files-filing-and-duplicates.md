@@ -844,9 +844,10 @@ What the deletion adds to its text, or reads more narrowly:
   the file and hashes it before its transaction, as the pass does after: a
   file reached through a link, or whose bytes are no longer those its name
   says, answers `404` and nothing is deleted. Left to the pass alone, the
-  track would have gone for a file left where it is. A disk that cannot say
-  refuses nothing; the record waits for it. The read before the deletion
-  does not look at the disk: it answers from the catalogue.
+  track would have gone for a file left where it is. A disk that does not
+  say, away, too slow, or already being read for another request, is not a
+  yes: the request answers `503` and deletes nothing. The read before the
+  deletion does not look at the disk: it answers from the catalogue.
 - **`file_removed` is true only for a file that is gone**: the record
   dropped and nothing under the name, in a folder that is there. A record
   dropped because the library moved meanwhile is not a file removed.
@@ -857,7 +858,9 @@ What the deletion adds to its text, or reads more narrowly:
   one looked at answers `409`, and is asked again.
 - **A pass waits two minutes for one file to be read**, then leaves its
   record and goes on: a disk that stops answering there holds no gate, but
-  it would hold the records behind it and the sweeper.
+  it would hold the records behind it and the sweeper. A read that ends
+  after that is kept for the pass that follows, so a file that only takes
+  longer is removed at the next one, not read again from its first byte.
 - **The sweep of expired sessions leaves a recorded file to its record**:
   with its track gone, a session can be opened for those bytes and expire
   having put nothing there, and the sweep would have removed, unread, a

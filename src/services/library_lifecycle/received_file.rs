@@ -212,15 +212,20 @@ impl DomainServices {
         // deleted: a file reached through a link, or whose bytes are no
         // longer those the track was read with, is not one this route
         // deletes. Found only by the pass, after the track had gone, it
-        // would be a track deleted for a file left where it is.
-        if !crate::services::uploads::deletable_on_disk(
+        // would be a track deleted for a file left where it is. A disk
+        // that does not say, away or too slow, or already being read for
+        // another request, is not a yes either: nothing is deleted on it,
+        // and the request is asked again.
+        match crate::services::uploads::deletable_on_disk(
             asked.root.clone(),
             asked.relative.clone(),
             asked.hash.clone(),
         )
         .await
         {
-            return Err(ServiceError::NotFound);
+            Some(true) => {}
+            Some(false) => return Err(ServiceError::NotFound),
+            None => return Err(ServiceError::Unavailable),
         }
         // The sessions that have expired are swept first, as a negotiation
         // sweeps them: one nobody will finish does not refuse the deletion
