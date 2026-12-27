@@ -608,20 +608,31 @@ harmed:
   stopping there, its file is left with nothing that remembers it, for the
   next scan to make a track of. That is so before this decision; this
   decision would add a removal able to delete that file under the commit.
-  So an account's sessions are let go of **before** the account's row, in
-  three steps, the gate never held while a session's lock is waited for:
-  1. under the gate, the account is disabled, if it is not already. From
-     there no session is opened for it: a negotiation reads the account as
-     enabled **in the transaction that inserts its session**, so one that
-     was authenticated before the deletion began, and reaches the gate
-     after, opens nothing;
-  2. each of its sessions is let go of as the sweep lets go of an expired
-     one (`sweep_session`): its lock taken, which waits for a commit at work
-     to end, its files removed under the sweep's own guards, its row
-     dropped;
-  3. under the gate again, the account's row is deleted in a transaction
-     that reads no session of its is left, and goes back to step 2 if one
-     is, rather than take it by cascade.
+  So the deletion of an account, which stays the one transaction under the
+  gate that it is, first makes sure of its sessions, in that same hold and
+  after the refusals it already has (an account that is not there, the
+  caller's own, the owner of a library), so that a deletion refused has
+  changed nothing:
+  - **a session whose lock is held refuses the deletion**, `409`: a
+    transfer or a commit is at work on it. The lock is tried and never
+    waited for, since the commit that holds it will want the gate; the
+    administrator asks again once it is over. Each lock the deletion takes
+    is kept to the end of the hold, so nothing starts on a session behind
+    it, and no session is opened for the account meanwhile, a negotiation
+    needing the gate to insert one;
+  - **each session's files are let go of under the sweep's guards**: the
+    staged file removed, the final name left unless nobody else is on it
+    (`let_go_of_final_name`). That function drops the row of an expired
+    session only; here the rows are not its to drop, and go with the
+    account in the transaction that follows, expired or not;
+  - a file that will not go keeps the account: the deletion fails, as a
+    sweep that cannot remove a file keeps its session, and is asked again.
+
+  There is no state in between for anybody to see or to undo: the account
+  is there with its sessions, or neither is. A stop of the server between
+  the files and the transaction leaves sessions whose files are gone, which
+  the sweep drops when they expire, and an account still there, to be
+  deleted again.
 
   No session disappears under a commit any more. And as a second line, **a commit whose session
   is gone when it comes to make its track makes none, and lets go of the
@@ -769,11 +780,11 @@ Strings in the nine locales.
   publication abandoned after it found the file in place) keeps the record,
   the scan indexes nothing meanwhile, and the pass after it is gone removes
   the file;
-- **an account deleted while one of its sessions commits** waits for that
-  commit; one deleted with sessions open leaves none of their files, staged
-  or under a final name nobody else is on; a negotiation that was
-  authenticated before the deletion began and inserts after it opens no
-  session; and a commit made to find its
+- **an account deleted while one of its sessions commits or receives** is
+  refused and left as it was; one deleted with sessions open, expired or
+  not, leaves none of their rows and none of their files, staged or under a
+  final name nobody else is on; the owner of a library is refused before
+  any of its sessions is touched; and a commit made to find its
   session gone makes no track and leaves no file under the name;
 - **a scan run after the same bytes were received again**, the record
   still there, sees the new track's file and marks nothing gone; and the
