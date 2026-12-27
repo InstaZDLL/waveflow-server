@@ -45,7 +45,8 @@ pub struct ReceivedFileRemoved {
     /// let go of it: the track is deleted all the same, and the server tries
     /// the file again on its own.
     pub file_removed: bool,
-    /// Whether the server will try the file again. With `file_removed`
+    /// Whether the server will try the file again; also true when it could
+    /// not be read whether it will. With `file_removed`
     /// false, `false` here means it will not: either the file is no longer
     /// one the server may remove, a link, other bytes, a library moved
     /// meanwhile, and it stays where it is; or it was removed and the disk
@@ -242,6 +243,7 @@ impl DomainServices {
             .try_lock_library(library_id)
             .ok_or(ServiceError::Conflict)?;
         let now = now_ms();
+        let generation = Uuid::new_v4().to_string();
         let (taken, relative, root, canvases, receipts) = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
@@ -275,7 +277,7 @@ impl DomainServices {
                  SELECT id, ?, root_path, ?, ? FROM library WHERE id = ?",
             )
             .bind(&received.relative)
-            .bind(Uuid::new_v4().to_string())
+            .bind(&generation)
             .bind(now)
             .bind(&library)
             .execute(&mut *tx)
@@ -410,14 +412,25 @@ impl DomainServices {
         // error here would read as a deletion that did not happen. A record
         // that cannot be read is taken to be there, which the server acts
         // on either way.
-        let waiting = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM managed_file_removal \
-                           WHERE library_id = ? AND relative_path = ?)",
+        // This deletion's own record, by its generation: the same path
+        // recorded again since, the bytes received and deleted once more,
+        // is another deletion's to answer for. And waited for a moment
+        // only, like the rest: the pass may hold the one connection there
+        // is while its unlink is out.
+        let waiting = tokio::time::timeout(
+            ANSWER,
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM managed_file_removal \
+                               WHERE library_id = ? AND relative_path = ? AND generation = ?)",
+            )
+            .bind(library_id.to_string())
+            .bind(&relative)
+            .bind(&generation)
+            .fetch_one(self.db.pool()),
         )
-        .bind(library_id.to_string())
-        .bind(&relative)
-        .fetch_one(self.db.pool())
         .await
+        .ok()
+        .and_then(Result::ok)
         .unwrap_or(true);
         // Said gone only if it is: a record dropped for a file the pass
         // would not touch, a library moved meanwhile, is not a file removed.

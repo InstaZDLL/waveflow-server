@@ -21,8 +21,23 @@ struct Recorded {
     generation: String,
 }
 
-/// The length and the modification time a file had when its bytes were read.
-type Noted = (u64, Option<std::time::SystemTime>);
+/// What a file looked like when its bytes were read: its length, its
+/// modification time, and where the system keeps one, the time its inode
+/// last changed. That last one is what a rewrite in place cannot put back:
+/// restoring a file's date is itself a change of its inode.
+type Noted = (u64, Option<std::time::SystemTime>, Option<(i64, i64)>);
+
+/// What a file looks like now, to compare with what was [`Noted`].
+fn stamp(found: &std::fs::Metadata) -> Noted {
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        Some((found.ctime(), found.ctime_nsec()))
+    };
+    #[cfg(not(unix))]
+    let changed = None;
+    (found.len(), found.modified().ok(), changed)
+}
 
 /// What a recorded path turned out to be, looked at outside the writer gate.
 #[derive(Clone)]
@@ -36,19 +51,12 @@ enum Inspected {
     /// A plain file that no longer holds the bytes its name says, as long
     /// and as old as this when it was read. The record goes and nothing is
     /// touched.
-    Changed {
-        read: String,
-        length: u64,
-        modified: Option<std::time::SystemTime>,
-    },
+    Changed { read: String, noted: Noted },
     /// No file under the name, its folder being there.
     Gone,
     /// The file whose deletion was asked, as long and as old as this when
     /// its bytes were read.
-    Ours {
-        length: u64,
-        modified: Option<std::time::SystemTime>,
-    },
+    Ours { noted: Noted },
 }
 
 impl Inspected {
@@ -57,10 +65,7 @@ impl Inspected {
     /// looks like that.
     fn noted(&self) -> Option<Noted> {
         match self {
-            Self::Ours { length, modified }
-            | Self::Changed {
-                length, modified, ..
-            } => Some((*length, *modified)),
+            Self::Ours { noted } | Self::Changed { noted, .. } => Some(*noted),
             Self::Keep | Self::Forget(_) | Self::Gone => None,
         }
     }
@@ -116,13 +121,11 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
     }
     match waveflow_core::scanner::hash_file_full(&path) {
         Ok(read) if read == hash => Inspected::Ours {
-            length: found.len(),
-            modified: found.modified().ok(),
+            noted: stamp(&found),
         },
         Ok(read) => Inspected::Changed {
             read,
-            length: found.len(),
-            modified: found.modified().ok(),
+            noted: stamp(&found),
         },
         Err(_) if !path.exists() => Inspected::Gone,
         Err(_) => Inspected::Keep,
@@ -160,7 +163,8 @@ type Readings = std::collections::BTreeMap<(std::path::PathBuf, String), Reading
 /// bytes comes with the length and the date the file had then, and is
 /// believed later only if the file still has them, under folders that are
 /// still plain folders. That is what a scan trusts to skip a file, and it
-/// has the same limit: bytes rewritten in place with their length and
+/// has a limit of the same kind: where the system keeps no time of an
+/// inode's last change, bytes rewritten in place with their length and
 /// their date kept are not seen. Anything else a late
 /// read found, a file not there, a link, a disk away, is dropped: it costs
 /// no read to find out again, and nothing says it is still so.
@@ -316,13 +320,7 @@ async fn look(root: &std::path::Path, relative: &str, noted: Option<Noted>) -> L
         }
         match tokio::fs::symlink_metadata(&path).await {
             Ok(found) => match noted {
-                Some((length, modified))
-                    if found.is_file()
-                        && found.len() == length
-                        && found.modified().ok() == modified =>
-                {
-                    Looked::Same
-                }
+                Some(noted) if found.is_file() && stamp(&found) == noted => Looked::Same,
                 _ => Looked::Unsure,
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -442,7 +440,7 @@ impl DomainServices {
                     return self.forget_removal(&record, &reason).await;
                 }
                 Inspected::Gone => None,
-                Inspected::Ours { length, modified } => Some((length, modified)),
+                Inspected::Ours { noted } => Some(noted),
             }
         };
 
