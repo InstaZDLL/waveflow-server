@@ -794,12 +794,19 @@ onto another track is a decision this route does not take for it.
 **The manager is told before agreeing, so there is a read that says it.**
 `GET /tracks/{id}/file/removal`, for whoever may delete, writes nothing and
 answers what a deletion asked now would do: the three counts, over every
-account and naming none, and the refusal it would meet, if any, read as
-the route reads them but for the scan lock, which it does not take. The
-confirmation shows those counts in so many words rather than as "this
-cannot be undone". They are what was true when it was read: the `DELETE`
-answers the counts it actually removed, which a favourite set meanwhile
-makes different, and the client shows those once it is done.
+account and naming none, and what stands in the way of a deletion as
+things are, if anything: the last version, or somebody on the name. It
+does not promise the deletion's own answer, and cannot, writing nothing:
+it takes no scan lock, and it sweeps no session, where the deletion sweeps
+the expired ones first. So a session on the name is answered with whether
+it has expired. One that has is most often gone by the time the deletion
+has swept, and sometimes not, the sweep keeping a session whose lock is
+held or whose file will not go; the client says so and still offers the
+deletion, which alone decides. The confirmation shows the counts in so
+many words rather than as "this cannot be undone". They are what was true
+when it was read: the `DELETE` answers the counts it actually removed,
+which a favourite set meanwhile makes different, and the client shows
+those once it is done.
 
 **What the first text said, and why not.** It had a record reserve its path:
 an upload's commit and a worker's publication were to wait for the record to
@@ -917,8 +924,8 @@ Strings in the nine locales.
   files left under the old root;
 - **a deletion** answers the favourites, ratings and playlist entries it
   removed, and each account's journal carries them; the read before it
-  answers the same counts and the refusal a deletion would meet, and
-  writes nothing;
+  answers the same counts and what stands in the way, an expired session
+  marked as one the deletion sweeps first, and writes nothing;
 - **an offer for bytes the account has a session open for** is handed that
   session, with an identity that would otherwise be `same_track`;
 - **a record whose library was deleted, or whose root was moved**, removes
