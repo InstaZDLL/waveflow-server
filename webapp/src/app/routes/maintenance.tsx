@@ -5,6 +5,7 @@ import {
   AttentionPage,
   isAttentionCategory,
 } from "../../pages/maintenance/attention-page";
+import { DuplicatesPage } from "../../pages/maintenance/duplicates-page";
 import {
   MaintenanceHub,
   MaintenanceIndex,
@@ -78,6 +79,12 @@ export const qualityRoute = createRoute({
     const { verdict } = qualityRoute.useSearch();
     return <QualityPage verdict={verdict} />;
   },
+});
+
+export const duplicatesRoute = createRoute({
+  getParentRoute: () => maintenanceRoute,
+  path: "/duplicates",
+  component: DuplicatesPage,
 });
 
 export const requestsRoute = createRoute({

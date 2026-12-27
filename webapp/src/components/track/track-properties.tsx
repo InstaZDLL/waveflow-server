@@ -9,6 +9,7 @@ import { Icon } from "../layout/icons";
 import { CreditsSection } from "./credits-section";
 import { LyricsSection } from "./lyrics-section";
 import { QualitySection } from "./quality-section";
+import { VersionsSection } from "./versions-section";
 
 /** One row of a list, left out entirely when it has nothing to say. */
 type Row = { label: string; value: ReactNode; corrected?: string | null };
@@ -266,6 +267,7 @@ export function TrackProperties({
       />
       <Section title={t("properties.sound")} rows={sound} />
       <QualitySection song={song} />
+      <VersionsSection song={song} />
       <LyricsSection song={song} list={lyrics} known={lyricsKnown} />
     </dialog>
   );

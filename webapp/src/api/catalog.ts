@@ -63,6 +63,15 @@ export type Song = {
   channels: number | null;
   bit_depth: number | null;
   /**
+   * The versions of this track (RFC-036 decision 6): the same recording in
+   * another file. `version_of` names the version that stands for the group,
+   * `null` on that version itself, and `version_count` says how many the
+   * group holds, 1 for a track alone. Optional, so a mock that leaves them
+   * out is a track with no other version.
+   */
+  version_of?: string | null;
+  version_count?: number;
+  /**
    * ReplayGain as tagged: decibel gains and linear peaks, `null` where the
    * file carries none. On the wire since `SongItem` gained them; declared here
    * for the player (RFC-022 decision 1), and optional so a mock that leaves

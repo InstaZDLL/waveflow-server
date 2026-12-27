@@ -20,6 +20,7 @@ import { scrobbling } from "./scrobbling";
 import { smart } from "./smart";
 import { stats } from "./stats";
 import { track } from "./track";
+import { versions } from "./versions";
 import { workers } from "./workers";
 
 export const en = {
@@ -45,4 +46,5 @@ export const en = {
   ...jobs,
   ...requests,
   ...musicbrainz,
+  ...versions,
 };

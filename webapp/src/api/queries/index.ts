@@ -80,6 +80,7 @@ export {
   attentionTracksQuery,
   creditCandidatesQuery,
   creditDecisionsQuery,
+  duplicatesQuery,
   enrichmentAlbumsQuery,
   enrichmentArtistsQuery,
   enrichmentStatusQuery,
@@ -112,4 +113,5 @@ export {
   lyricsQuery,
   trackEditQuery,
   trackPropertiesQuery,
+  trackVersionsQuery,
 } from "./tracks";

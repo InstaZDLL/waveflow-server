@@ -27,6 +27,7 @@ import {
 } from "./routes/listen";
 import {
   attentionRoute,
+  duplicatesRoute,
   legacyAttentionRoute,
   legacyMissingRoute,
   legacyQualityRoute,
@@ -76,6 +77,7 @@ export const routeTree = rootRoute.addChildren([
       attentionRoute,
       missingRoute,
       qualityRoute,
+      duplicatesRoute,
       requestsRoute,
       musicbrainzRoute,
     ]),

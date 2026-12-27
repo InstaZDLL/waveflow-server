@@ -486,6 +486,22 @@ export {
   setUserDisabled,
 } from "./users";
 export type {
+  DuplicateGroup,
+  DuplicateGroups,
+  ReceivedFileRemoval,
+  ReceivedFileRemoved,
+  TrackVersion,
+} from "./versions";
+export {
+  DUPLICATES_PAGE,
+  deleteReceivedFile,
+  getReceivedFileRemoval,
+  getTrackVersions,
+  listDuplicates,
+  pinTrackVersion,
+  unpinTrackVersion,
+} from "./versions";
+export type {
   Worker,
   WorkerChange,
   WorkerRegistry,

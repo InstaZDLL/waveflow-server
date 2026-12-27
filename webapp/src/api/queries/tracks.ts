@@ -7,6 +7,7 @@ import {
   getTrackCredits,
   getTrackOverrides,
   getTrackProperties,
+  getTrackVersions,
 } from "../index";
 
 /**
@@ -79,4 +80,15 @@ export const trackEditQuery = (trackId: string) =>
       ]);
       return { song, tracked };
     },
+  });
+
+/**
+ * The versions of one track (RFC-036 decision 6), the one that stands for
+ * the group first. Keyed under `versions`, which a pin or a deletion
+ * invalidates as a whole: either changes which version stands.
+ */
+export const trackVersionsQuery = (trackId: string) =>
+  queryOptions({
+    queryKey: ["versions", trackId],
+    queryFn: ({ signal }) => getTrackVersions(trackId, signal),
   });
