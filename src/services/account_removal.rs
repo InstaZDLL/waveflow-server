@@ -69,7 +69,7 @@ impl DomainServices {
         self.require_admin(actor_id).await?;
         // The first hold: the refusals, the sessions and their locks, and
         // the sessions emptied.
-        let (id, username, sessions, held) = {
+        let (id, ids, sessions, held) = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
             // Looked up under the writer gate, not before it: two
@@ -82,7 +82,7 @@ impl DomainServices {
             .bind(username.trim())
             .fetch_optional(&mut *tx)
             .await?;
-            let (id, username) = account.ok_or(ServiceError::NotFound)?;
+            let (id, _) = account.ok_or(ServiceError::NotFound)?;
             Self::deletable(&mut tx, actor_id, &id).await?;
             // After every refusal above, so that a deletion they refuse has
             // changed nothing.
@@ -137,13 +137,47 @@ impl DomainServices {
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
-            (id, username, sessions, held)
+            (id, ids, sessions, held)
         };
 
+        // What is left runs with the sessions' locks held and the gate
+        // free; however it ends, the locks are let go, and so is the entry
+        // of each session whose row is gone: with the account, or with a
+        // library deleted while the disk was at work, which takes its
+        // sessions and asks for no lock.
+        let ended = self.finish_deleting(actor_id, &id, &sessions).await;
+        drop(held);
+        let standing: Vec<String> = match sqlx::query_scalar(
+            "SELECT id FROM upload_session WHERE id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&ids)
+        .fetch_all(self.db.pool())
+        .await
+        {
+            Ok(standing) => standing,
+            // Not known: the entries stay, as those of sessions that stand.
+            Err(_) => return ended,
+        };
+        for session in &sessions {
+            if !standing.contains(&session.id.to_string()) {
+                self.upload_locks.remove(&session.id);
+            }
+        }
+        ended
+    }
+
+    /// The deletion, past its first hold: the staged files with no gate,
+    /// then the second hold. The caller holds the sessions' locks.
+    async fn finish_deleting(
+        &self,
+        actor_id: Uuid,
+        id: &str,
+        sessions: &[crate::services::uploads::Leaving],
+    ) -> Result<(), ServiceError> {
         // No gate: each staged file, under its session's lock. One that
         // will not go ends the deletion here, the account kept and its
         // sessions empty.
-        for session in &sessions {
+        for session in sessions {
             if !self.remove_staged_file(session).await {
                 return Err(ServiceError::Unavailable);
             }
@@ -157,19 +191,23 @@ impl DomainServices {
         // the right, meanwhile. Refused here, the account is kept as a
         // deletion that fails on a file keeps it, its sessions empty and
         // their staged files gone.
-        let still: Option<String> = sqlx::query_scalar("SELECT id FROM account WHERE id = ?")
-            .bind(&id)
+        //
+        // The name is read here, and not kept from the first hold: the
+        // account may have been renamed since, and the audit row names it
+        // because its id points at nothing once it is gone.
+        let username: String = sqlx::query_scalar("SELECT username FROM account WHERE id = ?")
+            .bind(id)
             .fetch_optional(&mut *tx)
-            .await?;
-        still.ok_or(ServiceError::NotFound)?;
-        Self::deletable(&mut tx, actor_id, &id).await?;
+            .await?
+            .ok_or(ServiceError::NotFound)?;
+        Self::deletable(&mut tx, actor_id, id).await?;
         // And its sessions again: nothing kept one from being opened while
         // the gate was free. One that is not among those locked is not this
         // deletion's to drop, its row and its files untouched: asked again,
         // the deletion takes it too.
         let now_open: Vec<String> =
             sqlx::query_scalar("SELECT id FROM upload_session WHERE user_id = ?")
-                .bind(&id)
+                .bind(id)
                 .fetch_all(&mut *tx)
                 .await?;
         if now_open
@@ -180,7 +218,7 @@ impl DomainServices {
         }
         // Each final name settled, which writes a record where nobody else
         // is on it and touches no disk: the pass removes the file.
-        for session in &sessions {
+        for session in sessions {
             crate::services::uploads::settle_session_name(&mut tx, session).await?;
         }
         crate::storage::database::revoke_lineage_of_account(&mut tx, &id, now_ms()).await?;
@@ -229,10 +267,6 @@ impl DomainServices {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        drop(held);
-        for session in &sessions {
-            self.upload_locks.remove(&session.id);
-        }
         Ok(())
     }
 }

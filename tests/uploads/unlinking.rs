@@ -490,10 +490,20 @@ async fn an_account_given_a_library_between_the_two_holds_is_kept() {
         Err(ServiceError::Conflict)
     ));
     assert_eq!(accounts(&d, leaving).await, 1);
-    let libraries: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library")
-        .fetch_one(d.state.db.pool())
+    assert_eq!(received_bytes(&d, session).await, Some(0));
+    // The locks are let go: given back its library, the first owner
+    // deletes the account, which still has its session.
+    sqlx::query("UPDATE library SET owner_user_id = ? WHERE id = ?")
+        .bind(d.fixture.owner.to_string())
+        .bind(d.fixture.library.to_string())
+        .execute(d.state.db.pool())
         .await
         .unwrap();
-    assert_eq!(libraries, 1);
-    assert_eq!(received_bytes(&d, session).await, Some(0));
+    d.state
+        .services
+        .delete_user(d.fixture.owner, "leaving-member")
+        .await
+        .unwrap();
+    assert_eq!(accounts(&d, leaving).await, 0);
+    assert_eq!(d.state.services.tracked_upload_locks(), 0);
 }

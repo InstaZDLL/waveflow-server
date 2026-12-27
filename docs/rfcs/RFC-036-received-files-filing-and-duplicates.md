@@ -845,7 +845,7 @@ under a library's root while they hold the server's one writer:
   negotiation, a worker's delivery, the deletion of a received file), an
   account's deletion, and a commit that finds its session gone;
 - an account's deletion again, for each session's staged file
-  (`let_go_of_session_files`);
+  (`let_go_of_session_files`, as it was then);
 - a commit whose file the catalogue cannot read, which moves it back under
   its staging name or removes it (`uploads/transfer.rs`);
 - the abandonment of a worker's publication, which deletes the files it
@@ -1037,7 +1037,11 @@ disk between them:
 What is left is what the sweep has too: a staged file on a share that
 never answers keeps its session's lock, and an account whose session is
 there cannot be deleted until the server is started again. No write of any
-library waits for it.
+library waits for it. What does wait is what waits on that lock, as on the
+lock of a commit stuck on its file: once the session has expired, each
+negotiation waits for it the few seconds a sweep gives a held lock; a
+transfer or a commit of that session waits its request out; and its
+library cannot be moved, a move needing the lock of a session it drops.
 
 **The schema** does not change.
 
@@ -1060,7 +1064,8 @@ library waits for it.
 - a root is not moved, nor its library deleted, while one of its names is
   being unlinked;
 - an account is deleted with a staged file that will not go kept, its
-  sessions empty; with a session opened between its two holds, `409`; and
+  sessions empty (not held by a test: see *As built*); with a session
+  opened between its two holds, `409`; and
   with a library given to it meanwhile, refused, the account and its
   library kept, its sessions empty.
 
@@ -1118,8 +1123,14 @@ removed between them under their sessions' locks. With these readings:
 - **a root is not moved from under the staged files meanwhile** because a
   move must take the lock of each session it drops, and this deletion
   holds them; nothing was added for it;
-- **not covered by a test**: a staged file the disk refuses to remove, and
-  a deleter who loses the right between the two holds. The session opened
+- **the audit row names the account as it is called at the second hold**,
+  read there and not kept from the first;
+- **a session's lock entry is let go on every way out**, for each session
+  whose row is gone: with the account, or with a library deleted between
+  the two holds, which takes its sessions and asks for no lock;
+- **not covered by a test**: a staged file the disk refuses to remove, a
+  deleter who loses the right between the two holds, and a library deleted
+  between them. The session opened
   meanwhile, the library given meanwhile, and a write answered while a
   staged file does not go, each have theirs.
 
