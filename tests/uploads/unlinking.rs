@@ -1,0 +1,323 @@
+//! A final name unlinked outside the writer gate (RFC-036 decision 8,
+//! *Removals out of the writer gate*): what a disk that does not answer
+//! holds, and what it must not harm.
+
+use super::removals::*;
+use super::*;
+use waveflow_server::services::{LibraryActor, LibraryUpdate, ServiceError};
+use waveflow_server::storage::catalog::LibraryRecord;
+
+/// The received version, its track gone and its file recorded as one to
+/// remove: what a deletion leaves when the disk has not let go yet. Answers
+/// the path and the bytes.
+async fn waiting_removal(d: &Duplicated) -> (String, Vec<u8>) {
+    let relative = d.relative_of(&d.received).await;
+    let bytes = std::fs::read(d.root.join(&relative)).unwrap();
+    sqlx::query("DELETE FROM track WHERE id = ?")
+        .bind(&d.received)
+        .execute(d.state.db.pool())
+        .await
+        .unwrap();
+    d.record_removal(&relative, &d.root).await;
+    (relative, bytes)
+}
+
+/// Starts a pass and waits until its unlink is out, held by `hold_unlinks`.
+async fn pass_reaching_its_unlink(d: &Duplicated) -> tokio::task::JoinHandle<()> {
+    let services = d.state.services.clone();
+    let pass = tokio::spawn(async move { services.remove_recorded_files_now().await });
+    for _ in 0..400 {
+        if d.state.services.unlinks_in_flight() == 1 {
+            return pass;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the pass never reached its unlink");
+}
+
+fn admin(d: &Duplicated) -> LibraryActor {
+    LibraryActor {
+        id: d.fixture.owner,
+        admin_credential: true,
+        as_server: true,
+    }
+}
+
+#[tokio::test]
+async fn an_unlink_that_does_not_return_leaves_a_write_to_another_library_answered() {
+    let d = duplicated("held").await;
+    let (relative, _) = waiting_removal(&d).await;
+    let other_root = d.config.data_dir.join("other");
+    std::fs::create_dir_all(&other_root).unwrap();
+    let other = d
+        .state
+        .db
+        .create_library(
+            d.fixture.owner,
+            "other",
+            &std::fs::canonicalize(&other_root).unwrap(),
+            LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+
+    // A disk that does not answer the unlink.
+    let held = d.state.services.hold_unlinks().await;
+    let pass = pass_reaching_its_unlink(&d).await;
+
+    // A write to another library is answered, and soon: the gate is free.
+    let renamed = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        d.state.services.update_library(
+            admin(&d),
+            other,
+            LibraryUpdate {
+                name: Some("renamed".into()),
+                ..LibraryUpdate::default()
+            },
+        ),
+    )
+    .await
+    .expect("a write waited on an unlink of another library");
+    assert!(renamed.is_ok());
+    // And a write to the library whose file it is.
+    let own = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        d.state.services.update_library(
+            admin(&d),
+            d.fixture.library,
+            LibraryUpdate {
+                name: Some("still writing".into()),
+                ..LibraryUpdate::default()
+            },
+        ),
+    )
+    .await
+    .expect("a write waited on an unlink of its own library");
+    assert!(own.is_ok());
+    assert!(d.root.join(&relative).is_file());
+    assert_eq!(d.records().await, 1);
+
+    // The disk answers: the file goes, and its record, and its name.
+    drop(held);
+    pass.await.unwrap();
+    assert!(!d.root.join(&relative).exists());
+    assert_eq!(d.records().await, 0);
+    assert_eq!(d.state.services.unlinks_in_flight(), 0);
+}
+
+#[tokio::test]
+async fn a_file_received_again_is_not_the_one_an_older_removal_unlinks() {
+    let d = duplicated("again").await;
+    let (relative, bytes) = waiting_removal(&d).await;
+    let held = d.state.services.hold_unlinks().await;
+    let pass = pass_reaching_its_unlink(&d).await;
+
+    // The same bytes sent again while the unlink is out: taken, but not put
+    // under the name, where the unlink would land on them.
+    let session = open_session(&d.config, &d.state, &d.fixture, &bytes, "flac").await;
+    let (status, _) = put_chunk(&d.config, &d.state, &d.fixture.token, &session, 0, &bytes).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = commit(&d.config, &d.state, &d.fixture.token, &session).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(open_sessions(&d.state).await, 1, "the session was not kept");
+    assert_eq!(d.tracks().await, 1);
+
+    // The unlink returns, on the old file. The commit asked again goes
+    // through, and its file is there.
+    drop(held);
+    pass.await.unwrap();
+    assert!(!d.root.join(&relative).exists());
+    let (status, committed) = commit(&d.config, &d.state, &d.fixture.token, &session).await;
+    assert_eq!(status, StatusCode::CREATED, "{committed}");
+    assert!(d.root.join(&relative).is_file());
+    assert_eq!(d.tracks().await, 2);
+    assert_eq!(d.records().await, 0);
+
+    // Nothing is left that would remove it.
+    d.state.services.remove_recorded_files_now().await;
+    assert!(d.root.join(&relative).is_file());
+}
+
+#[tokio::test]
+async fn a_removal_a_stop_cut_short_is_taken_up_again_and_twice_changes_nothing() {
+    let d = duplicated("stopped").await;
+    // A stop before the unlink: a record, a file, and no name in memory.
+    let (relative, bytes) = waiting_removal(&d).await;
+    assert_eq!(d.state.services.unlinks_in_flight(), 0);
+    d.state.services.remove_recorded_files_now().await;
+    assert!(!d.root.join(&relative).exists());
+    assert_eq!(d.records().await, 0);
+
+    // A stop after the unlink, before the record went: a record and no
+    // file.
+    d.record_removal(&relative, &d.root).await;
+    d.state.services.remove_recorded_files_now().await;
+    assert_eq!(d.records().await, 0);
+
+    // Taken up once more: nothing to do, and nothing done to a file put
+    // there since.
+    std::fs::write(d.root.join(&relative), &bytes).unwrap();
+    d.state.services.remove_recorded_files_now().await;
+    assert!(d.root.join(&relative).is_file());
+}
+
+#[tokio::test]
+async fn two_passes_on_one_record_unlink_one_file_once() {
+    let d = duplicated("twice").await;
+    let (relative, _) = waiting_removal(&d).await;
+    let held = d.state.services.hold_unlinks().await;
+    let first = pass_reaching_its_unlink(&d).await;
+
+    // A second pass finds the name being unlinked and leaves it, at once.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        d.state.services.remove_recorded_files_now(),
+    )
+    .await
+    .expect("a second pass waited on the first one's unlink");
+    assert_eq!(d.state.services.unlinks_in_flight(), 1);
+    assert_eq!(d.records().await, 1);
+    assert!(d.root.join(&relative).is_file());
+
+    drop(held);
+    first.await.unwrap();
+    assert!(!d.root.join(&relative).exists());
+    assert_eq!(d.records().await, 0);
+    assert_eq!(d.state.services.unlinks_in_flight(), 0);
+}
+
+#[tokio::test]
+async fn a_library_is_neither_moved_nor_deleted_while_one_of_its_files_is_being_unlinked() {
+    let d = duplicated("pinned").await;
+    waiting_removal(&d).await;
+    let elsewhere = d.config.data_dir.join("moved-to");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = std::fs::canonicalize(&elsewhere).unwrap();
+    let held = d.state.services.hold_unlinks().await;
+    let pass = pass_reaching_its_unlink(&d).await;
+
+    assert!(matches!(
+        d.state
+            .services
+            .update_library(
+                admin(&d),
+                d.fixture.library,
+                LibraryUpdate {
+                    path: Some(elsewhere.to_string_lossy().into_owned()),
+                    ..LibraryUpdate::default()
+                },
+            )
+            .await,
+        Err(ServiceError::Conflict)
+    ));
+    assert!(matches!(
+        d.state
+            .services
+            .delete_library(admin(&d), d.fixture.library, "pinned")
+            .await,
+        Err(ServiceError::Conflict)
+    ));
+
+    drop(held);
+    pass.await.unwrap();
+    d.state
+        .services
+        .delete_library(admin(&d), d.fixture.library, "pinned")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_expired_session_lets_go_of_its_final_name_through_a_record() {
+    let d = duplicated("let-go").await;
+    let sender = plain_account(&d.state, "sender").await;
+    let managed = d.root.join(".waveflow-managed");
+
+    // A commit left the session's own bytes under its name; another left
+    // other bytes; a third never committed.
+    let own = b"the bytes this session declared";
+    let own_hash = blake3_of(own);
+    std::fs::write(managed.join(format!("{own_hash}.flac")), own).unwrap();
+    let other_hash = "e".repeat(64);
+    std::fs::write(
+        managed.join(format!("{other_hash}.flac")),
+        b"not the bytes the name says",
+    )
+    .unwrap();
+    let none_hash = "f".repeat(64);
+    for hash in [&own_hash, &other_hash, &none_hash] {
+        session_row(&d.state, d.fixture.library, sender, (hash, "flac"), 1).await;
+    }
+
+    // A negotiation sweeps them: no session left, a record for each name,
+    // and no file touched yet.
+    let (status, _) = negotiate(&d.config, &d.state, &d.fixture, vec![offer(9, 10, "flac")]).await;
+    assert_eq!(status, StatusCode::OK);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM upload_session WHERE user_id = ?")
+        .bind(sender.to_string())
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(d.records().await, 3);
+    assert!(managed.join(format!("{own_hash}.flac")).is_file());
+
+    // The pass removes the file that is its name's bytes, leaves the one
+    // that is not, and drops the record of a name with no file.
+    d.state.services.remove_recorded_files_now().await;
+    assert_eq!(d.records().await, 0);
+    assert!(!managed.join(format!("{own_hash}.flac")).exists());
+    assert!(managed.join(format!("{other_hash}.flac")).is_file());
+}
+
+#[tokio::test]
+async fn a_library_rooted_inside_another_leaves_out_a_file_the_others_record_names() {
+    let d = duplicated("outer").await;
+    let (relative, _) = waiting_removal(&d).await;
+    // Somebody on the name keeps the pass off the file, as a disk that
+    // refuses would: the record waits.
+    let sender = plain_account(&d.state, "sender").await;
+    session_row(
+        &d.state,
+        d.fixture.library,
+        sender,
+        (&hash_in(&relative), "flac"),
+        now_ms() + 600_000,
+    )
+    .await;
+    let inside = d.root.join(".waveflow-managed");
+    let nested = d
+        .state
+        .db
+        .create_library(
+            d.fixture.owner,
+            "nested",
+            &inside,
+            LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    scan_once(
+        &d.state,
+        d.fixture.owner,
+        LibraryRecord {
+            id: nested,
+            name: "nested".into(),
+            root_path: inside,
+        },
+    )
+    .await;
+    let theirs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track WHERE library_id = ?")
+        .bind(nested.to_string())
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        theirs, 0,
+        "a scan made a track of a file another library is removing"
+    );
+    assert!(d.root.join(&relative).is_file());
+}

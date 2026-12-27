@@ -27,6 +27,7 @@ mod removals;
 mod retries;
 mod sweeps;
 mod transfers;
+mod unlinking;
 
 /// An app whose upload limits this test chose.
 ///

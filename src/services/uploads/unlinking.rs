@@ -55,6 +55,14 @@ impl DomainServices {
         names(&self.unlinking).values().any(|held| *held == library)
     }
 
+    /// How many unlinks of a final name are out now. Exposed because a name
+    /// that never leaves the set has no other visible consequence than a
+    /// commit refused for good, and so that a test can tell an unlink has
+    /// been reached before it acts beside it.
+    pub fn unlinks_in_flight(&self) -> usize {
+        names(&self.unlinking).len()
+    }
+
     /// Enters a name in the set. The caller holds the writer gate, has asked
     /// who is on the name in that hold, and calls nothing that can fail
     /// between this and the unlink.

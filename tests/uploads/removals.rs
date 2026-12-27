@@ -6,18 +6,18 @@ use waveflow_server::services::{LibraryActor, LibraryUpdate, ServiceError};
 use waveflow_server::storage::catalog::LibraryRecord;
 
 /// A library holding one track on disk and one received version of it.
-struct Duplicated {
-    _temp: tempfile::TempDir,
-    config: waveflow_server::Config,
-    state: waveflow_server::AppState,
-    fixture: Fixture,
-    root: std::path::PathBuf,
-    on_disk: String,
-    received: String,
+pub(super) struct Duplicated {
+    pub(super) _temp: tempfile::TempDir,
+    pub(super) config: waveflow_server::Config,
+    pub(super) state: waveflow_server::AppState,
+    pub(super) fixture: Fixture,
+    pub(super) root: std::path::PathBuf,
+    pub(super) on_disk: String,
+    pub(super) received: String,
 }
 
 impl Duplicated {
-    fn record(&self) -> LibraryRecord {
+    pub(super) fn record(&self) -> LibraryRecord {
         LibraryRecord {
             id: self.fixture.library,
             name: "library".into(),
@@ -25,7 +25,7 @@ impl Duplicated {
         }
     }
 
-    async fn relative_of(&self, track: &str) -> String {
+    pub(super) async fn relative_of(&self, track: &str) -> String {
         sqlx::query_scalar("SELECT relative_path FROM track WHERE id = ?")
             .bind(track)
             .fetch_one(self.state.db.pool())
@@ -33,14 +33,14 @@ impl Duplicated {
             .unwrap()
     }
 
-    async fn records(&self) -> i64 {
+    pub(super) async fn records(&self) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM managed_file_removal")
             .fetch_one(self.state.db.pool())
             .await
             .unwrap()
     }
 
-    async fn tracks(&self) -> i64 {
+    pub(super) async fn tracks(&self) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM track")
             .fetch_one(self.state.db.pool())
             .await
@@ -48,7 +48,7 @@ impl Duplicated {
     }
 
     /// Records a path as one whose file is to go, as a deletion does.
-    async fn record_removal(&self, relative: &str, root: &std::path::Path) {
+    pub(super) async fn record_removal(&self, relative: &str, root: &std::path::Path) {
         sqlx::query(
             "INSERT INTO managed_file_removal \
                (library_id, relative_path, root_path, generation, created_at) \
@@ -64,7 +64,7 @@ impl Duplicated {
         .unwrap();
     }
 
-    async fn call(&self, method: &str, uri: String) -> (StatusCode, serde_json::Value) {
+    pub(super) async fn call(&self, method: &str, uri: String) -> (StatusCode, serde_json::Value) {
         let response = waveflow_server::app(&self.config, self.state.clone())
             .oneshot(
                 Request::builder()
@@ -82,7 +82,7 @@ impl Duplicated {
 }
 
 /// Sends a tagged FLAC and commits it; answers the track it became.
-async fn send(
+pub(super) async fn send(
     config: &waveflow_server::Config,
     state: &waveflow_server::AppState,
     fixture: &Fixture,
@@ -100,7 +100,7 @@ async fn send(
     committed["track_id"].as_str().unwrap().to_owned()
 }
 
-async fn duplicated(name: &str) -> Duplicated {
+pub(super) async fn duplicated(name: &str) -> Duplicated {
     let temp = tempfile::tempdir().unwrap();
     let mut config = waveflow_server::Config::for_data_dir(temp.path().join("data"));
     config.quality_parallelism = 0;
@@ -136,7 +136,7 @@ async fn duplicated(name: &str) -> Duplicated {
 
 /// An account that is nobody's administrator, written as a row: no password
 /// is ever asked of it.
-async fn plain_account(state: &waveflow_server::AppState, name: &str) -> uuid::Uuid {
+pub(super) async fn plain_account(state: &waveflow_server::AppState, name: &str) -> uuid::Uuid {
     let id = uuid::Uuid::new_v4();
     sqlx::query(
         "INSERT INTO account (id, username, password_hash, role, disabled, created_at, updated_at) \
@@ -154,7 +154,7 @@ async fn plain_account(state: &waveflow_server::AppState, name: &str) -> uuid::U
 
 /// A session of `user` for bytes of that hash, as a negotiation would have
 /// opened it. Answers its id.
-async fn session_row(
+pub(super) async fn session_row(
     state: &waveflow_server::AppState,
     library: uuid::Uuid,
     user: uuid::Uuid,
@@ -180,7 +180,7 @@ async fn session_row(
     id
 }
 
-fn hash_in(relative: &str) -> String {
+pub(super) fn hash_in(relative: &str) -> String {
     relative
         .trim_start_matches(".waveflow-managed/")
         .split('.')
