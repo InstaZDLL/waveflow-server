@@ -29,6 +29,17 @@ Going back to 2.5.0 requires restoring a backup.
 `musicbrainz_credits`, a list that is empty for a track MusicBrainz credits
 nobody on. No listing carries it.
 
+**The native sign-in identifies its issuer** (RFC 9207). The redirect that ends
+`/authorize` carries `iss`, the origin the browser is on, when the person
+approves and when they refuse, and `GET /api/v2/web/auth/methods` answers
+`authorization_response_iss_parameter_supported`, always `true`. A client may
+ignore both; the API guide says how to check the first. **One kind of
+`redirect_uri` is no longer accepted**, whether or not the client reads
+`iss`: one whose query already names `code`, `state`, `error`,
+`error_description` or `iss`. `POST /api/v2/oauth/authorize` answers it with
+`422`, and the `/authorize` page says the request is invalid without calling
+the API. A client that uses such a name in its own query has to change it.
+
 **One request grows one parameter.** `GET /api/v2/playlists?summary=true`
 answers each playlist without `songs`, with `song_count` and `duration_ms`.
 Without it the listing is what it was.

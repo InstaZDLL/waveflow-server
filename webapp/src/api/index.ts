@@ -229,7 +229,12 @@ export {
   watchScan,
 } from "./libraries";
 export type { AuthorizeRequest } from "./oauth";
-export { authorize, isAllowedRedirect, safeInternalPath } from "./oauth";
+export {
+  authorize,
+  deniedRedirect,
+  isAllowedRedirect,
+  safeInternalPath,
+} from "./oauth";
 export type {
   KeptAttempt,
   OidcLink,

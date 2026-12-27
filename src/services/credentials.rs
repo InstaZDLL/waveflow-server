@@ -127,6 +127,7 @@ impl DomainServices {
             request.redirect_uri,
             &code,
             request.state,
+            request.issuer,
         ))
     }
 }
