@@ -16,9 +16,9 @@ struct Recorded {
     relative: String,
     root: String,
     current_root: String,
-    /// When the record was made: what tells it from a later one for the
-    /// same path, made after the same bytes were received and deleted again.
-    created_at: i64,
+    /// What tells this record from a later one for the same path, made
+    /// after the same bytes were received and deleted again.
+    generation: String,
 }
 
 /// The length and the modification time a file had when its bytes were read.
@@ -226,17 +226,20 @@ async fn inspect_within(
         // A read that ends any other way than below, a panic in what reads
         // the file, must not leave the file marked as being read for good:
         // nothing would ever read it again.
-        struct Ended((std::path::PathBuf, String));
+        struct Ended(Option<(std::path::PathBuf, String)>);
         impl Drop for Ended {
             fn drop(&mut self) {
-                let mut reads = readings();
-                if matches!(reads.get(&self.0), Some(Reading::Running)) {
-                    reads.remove(&self.0);
+                if let Some(key) = self.0.take() {
+                    readings().remove(&key);
                 }
             }
         }
-        let _ended = Ended(key.clone());
+        let mut ended = Ended(Some(key.clone()));
         let inspected = inspect(&root, &relative, &hash);
+        // Read: the mark is this closure's to settle below, and only there.
+        // Left to the guard as well, it would take away the mark of a read
+        // another call began once this one had let go of its own.
+        ended.0 = None;
         // Handed to the caller if it is still waiting; if it is not, kept
         // for the next one when it can be checked then.
         match found.send(inspected) {
@@ -346,7 +349,7 @@ impl DomainServices {
     ) -> Result<usize, ServiceError> {
         let library = only.map(|(id, _)| id.to_string());
         let records = sqlx::query(
-            "SELECT r.library_id, r.relative_path, r.root_path, r.created_at, \
+            "SELECT r.library_id, r.relative_path, r.root_path, r.generation, \
                     l.root_path AS current_root \
              FROM managed_file_removal r JOIN library l ON l.id = r.library_id \
              WHERE (?1 IS NULL OR r.library_id = ?1) AND (?2 IS NULL OR r.relative_path = ?2) \
@@ -363,7 +366,7 @@ impl DomainServices {
                 relative: row.try_get("relative_path")?,
                 root: row.try_get("root_path")?,
                 current_root: row.try_get("current_root")?,
-                created_at: row.try_get("created_at")?,
+                generation: row.try_get("generation")?,
             };
             let services = self.clone();
             let (library_id, relative) = (record.library_id.clone(), record.relative.clone());
@@ -415,10 +418,18 @@ impl DomainServices {
             // sweeper that runs the pass.
             let inspected =
                 inspect_within(root.clone(), record.relative.clone(), hash.clone()).await;
-            match inspected.unwrap_or(Inspected::Keep) {
+            let inspected = inspected.unwrap_or(Inspected::Keep);
+            let read_as = inspected.noted();
+            match inspected {
                 Inspected::Keep => return Ok(false),
                 Inspected::Forget(reason) => return self.forget_removal(&record, &reason).await,
                 Inspected::Changed { read, .. } => {
+                    // Looked at again before the record is given up: bytes
+                    // put back since the read are the file to remove, and
+                    // the next pass reads them.
+                    if !matches!(look(&root, &record.relative, read_as).await, Looked::Same) {
+                        return Ok(false);
+                    }
                     let reason = format!("the file holds {read}, not the bytes its name says");
                     return self.forget_removal(&record, &reason).await;
                 }
@@ -434,12 +445,12 @@ impl DomainServices {
             "SELECT l.root_path FROM managed_file_removal r \
              JOIN library l ON l.id = r.library_id \
              WHERE r.library_id = ? AND r.relative_path = ? AND r.root_path = ? \
-               AND r.created_at = ?",
+               AND r.generation = ?",
         )
         .bind(&record.library_id)
         .bind(&record.relative)
         .bind(&record.root)
-        .bind(record.created_at)
+        .bind(&record.generation)
         .fetch_optional(&mut *tx)
         .await?;
         let Some(current_root) = standing else {
@@ -530,12 +541,12 @@ impl DomainServices {
         // bytes received and deleted again while this pass was reading.
         sqlx::query(
             "DELETE FROM managed_file_removal \
-             WHERE library_id = ? AND relative_path = ? AND root_path = ? AND created_at = ?",
+             WHERE library_id = ? AND relative_path = ? AND root_path = ? AND generation = ?",
         )
         .bind(&record.library_id)
         .bind(&record.relative)
         .bind(&record.root)
-        .bind(record.created_at)
+        .bind(&record.generation)
         .execute(self.db.pool())
         .await?;
         Ok(true)

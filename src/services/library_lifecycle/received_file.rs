@@ -271,10 +271,11 @@ impl DomainServices {
             // The file is to go, under the root the library has now.
             sqlx::query(
                 "INSERT OR REPLACE INTO managed_file_removal \
-                   (library_id, relative_path, root_path, created_at) \
-                 SELECT id, ?, root_path, ? FROM library WHERE id = ?",
+                   (library_id, relative_path, root_path, generation, created_at) \
+                 SELECT id, ?, root_path, ?, ? FROM library WHERE id = ?",
             )
             .bind(&received.relative)
+            .bind(Uuid::new_v4().to_string())
             .bind(now)
             .bind(&library)
             .execute(&mut *tx)
@@ -377,9 +378,16 @@ impl DomainServices {
         for (user_id, receipt) in receipts {
             self.sync.publish(user_id, receipt);
         }
-        // After the commit and out of the writer gate, which releasing takes.
-        for hash in &canvases {
-            self.release_canvas_blob(hash).await;
+        // After the commit and out of the writer gate, which releasing
+        // takes, and in a task of its own: a blob that is slow to go does
+        // not keep the caller from hearing that its deletion was done.
+        if !canvases.is_empty() {
+            let services = self.clone();
+            tokio::spawn(async move {
+                for hash in &canvases {
+                    services.release_canvas_blob(hash).await;
+                }
+            });
         }
         // The file, now: the pass, for this record. What it could not do is
         // not this request's failure: the track is deleted, the record

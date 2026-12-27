@@ -50,12 +50,14 @@ impl Duplicated {
     /// Records a path as one whose file is to go, as a deletion does.
     async fn record_removal(&self, relative: &str, root: &std::path::Path) {
         sqlx::query(
-            "INSERT INTO managed_file_removal (library_id, relative_path, root_path, created_at) \
-             VALUES (?, ?, ?, ?)",
+            "INSERT INTO managed_file_removal \
+               (library_id, relative_path, root_path, generation, created_at) \
+             VALUES (?, ?, ?, ?, ?)",
         )
         .bind(self.fixture.library.to_string())
         .bind(relative)
         .bind(root.to_string_lossy().into_owned())
+        .bind(uuid::Uuid::new_v4().to_string())
         .bind(now_ms())
         .execute(self.state.db.pool())
         .await

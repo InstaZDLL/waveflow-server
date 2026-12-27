@@ -14,6 +14,11 @@ CREATE TABLE managed_file_removal (
     library_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,
     relative_path TEXT NOT NULL,
     root_path TEXT NOT NULL,
+    -- Drawn at random for each record. A path can be recorded again, once
+    -- the same bytes have been received and deleted again: a pass that read
+    -- the first record must not decide on the second, and a date does not
+    -- tell them apart on a clock that went back.
+    generation TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (library_id, relative_path)
 ) STRICT;
