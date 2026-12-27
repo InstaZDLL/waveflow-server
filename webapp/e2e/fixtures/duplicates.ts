@@ -14,6 +14,7 @@ const version = (
     pinned?: boolean;
     version_of?: string | null;
     version_count?: number;
+    quality?: Record<string, unknown>;
   },
 ) => ({
   ...song(index, title, 0, false),
@@ -55,8 +56,9 @@ export async function serveDuplicates(page: Page) {
     /** What the deletion answers: a status, and the body of a `200`. */
     deletion: {
       status: 200,
+      // One favourite more than the preview read: set in between.
       body: {
-        favorites: 2,
+        favorites: 3,
         ratings: 1,
         playlist_entries: 3,
         file_removed: true,
@@ -73,6 +75,14 @@ export async function serveDuplicates(page: Page) {
           ".waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
         received: true,
         version_of: "song-41",
+        quality: {
+          verdict: "lossy_source",
+          cutoff_hz: 16_390,
+          wall_db: 41.2,
+          nyquist_hz: 22_050,
+          effective_bits: 16,
+          analyzed_at: 1_700_000_000_000,
+        },
       }),
     ],
   };

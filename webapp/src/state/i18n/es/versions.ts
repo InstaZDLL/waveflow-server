@@ -55,7 +55,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.blocked.publishing":
     "Un worker está publicando este archivo. Inténtelo de nuevo cuando termine.",
   "duplicates.confirm": "Eliminar",
-  "duplicates.deleted": "Eliminado, con lo que tenía puesto.",
+  "duplicates.deleted": "Eliminado.",
+  "duplicates.took": "Se fueron con él: {list}.",
   "duplicates.deletedPending":
     "La pista está eliminada. El disco aún no ha soltado el archivo; el servidor lo intentará de nuevo por sí mismo.",
   "duplicates.deletedLeft":

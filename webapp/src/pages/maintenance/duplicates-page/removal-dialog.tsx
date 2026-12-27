@@ -3,6 +3,7 @@ import { useEffect, useId, useRef } from "react";
 
 import { getReceivedFileRemoval, type TrackVersion } from "../../../api";
 import { useI18n } from "../../../state/i18n";
+import { takenList } from "./taken";
 
 /**
  * The confirmation of a received file's deletion (RFC-036 decision 8).
@@ -52,18 +53,8 @@ export function RemovalDialog({
     };
   }, []);
 
-  // Only what is set on the version, each count in its own number.
-  const taken = data
-    ? [
-        t("duplicates.cost.favorites", { count: data.favorites }),
-        t("duplicates.cost.ratings", { count: data.ratings }),
-        t("duplicates.cost.playlists", { count: data.playlist_entries }),
-      ].filter(
-        (_, index) =>
-          [data.favorites, data.ratings, data.playlist_entries][index] !== 0,
-      )
-    : [];
-  const nothing = data !== undefined && taken.length === 0;
+  const taken = data ? takenList(data, locale, t) : null;
+  const nothing = data !== undefined && taken === null;
   // What the server would refuse for, as things are.
   const blocked = data
     ? data.last_version
@@ -99,12 +90,7 @@ export function RemovalDialog({
           <p>
             {nothing
               ? t("duplicates.costNone")
-              : t("duplicates.cost", {
-                  list: new Intl.ListFormat(locale, {
-                    style: "long",
-                    type: "conjunction",
-                  }).format(taken),
-                })}
+              : t("duplicates.cost", { list: taken ?? "" })}
           </p>
           {blocked ? (
             <p className="error" role="alert">

@@ -48,7 +48,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.blocked.publishing":
     "有工作节点正在发布此文件。请在其完成后重试。",
   "duplicates.confirm": "删除",
-  "duplicates.deleted": "已删除，连同其上的设置。",
+  "duplicates.deleted": "已删除。",
+  "duplicates.took": "一并删除：{list}。",
   "duplicates.deletedPending":
     "曲目已删除。磁盘尚未释放该文件；服务器会自行重试。",
   "duplicates.deletedLeft":

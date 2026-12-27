@@ -52,7 +52,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.blocked.publishing":
     "워커가 이 파일을 게시하고 있습니다. 끝난 뒤 다시 시도하세요.",
   "duplicates.confirm": "삭제",
-  "duplicates.deleted": "설정되어 있던 항목과 함께 삭제했습니다.",
+  "duplicates.deleted": "삭제했습니다.",
+  "duplicates.took": "함께 삭제된 항목: {list}.",
   "duplicates.deletedPending":
     "트랙이 삭제되었습니다. 디스크가 아직 파일을 놓아주지 않았습니다. 서버가 자동으로 다시 시도합니다.",
   "duplicates.deletedLeft":

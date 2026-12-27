@@ -52,7 +52,8 @@ export const versions = {
   "duplicates.blocked.publishing":
     "A worker is publishing this file. Try again once it is over.",
   "duplicates.confirm": "Delete",
-  "duplicates.deleted": "Deleted, with what was set on it.",
+  "duplicates.deleted": "Deleted.",
+  "duplicates.took": "Taken with it: {list}.",
   "duplicates.deletedPending":
     "The track is deleted. The disk has not let go of the file yet; the server will try again on its own.",
   "duplicates.deletedLeft":

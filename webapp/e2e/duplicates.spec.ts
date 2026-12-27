@@ -28,6 +28,9 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
   await expect(rows.first()).toContainText("Björk/Vespertine/01 Hidden Place");
   await expect(rows.first()).toContainText("Shown · On disk");
   await expect(rows.nth(1)).toContainText("Received");
+  // What each file's audio was measured to be tells two FLACs apart.
+  await expect(rows.first()).toContainText("No sign of a lossy source");
+  await expect(rows.nth(1)).toContainText("Probably from a lossy file");
   await expectNoWcagViolations(page);
 
   await group
@@ -74,8 +77,11 @@ test("says what a deletion takes before deleting a received file", async ({
   await expectNoWcagViolations(page);
 
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  // The counts the deletion took, not the ones the dialog had read.
   await expect(
-    page.getByText("Deleted, with what was set on it."),
+    page.getByText(
+      "Deleted. Taken with it: 3 favourites, 1 rating, and 3 playlist entries.",
+    ),
   ).toBeVisible();
   expect(state.writes).toEqual(["DELETE song-42"]);
   // The dialog went with the answer, before anything was read again: it

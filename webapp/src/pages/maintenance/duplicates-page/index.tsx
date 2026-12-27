@@ -17,6 +17,7 @@ import {
   useLibraryScope,
 } from "../../../state/library-scope";
 import { RemovalDialog } from "./removal-dialog";
+import { takenList } from "./taken";
 
 /**
  * "Duplicates" (RFC-036 decision 8): the tracks of a library that have more
@@ -30,7 +31,7 @@ import { RemovalDialog } from "./removal-dialog";
  * version of a track, and so the button is not drawn for a group of one.
  */
 export function DuplicatesPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { active, ready } = useLibraryScope();
   const libraryId = active?.id ?? "";
   const may = mayCorrectTracks(active ?? undefined);
@@ -98,14 +99,22 @@ export function DuplicatesPage() {
     let said: { error: boolean; text: string };
     try {
       const outcome = await deleteReceivedFile(version.id);
+      // What the deletion took, which is not always what the dialog read:
+      // a favourite set in between is in this count and not in that one.
+      const took = takenList(outcome, locale, t);
       said = {
         error: false,
         // The track is gone in all three; what differs is the file.
-        text: outcome.file_removed
-          ? t("duplicates.deleted")
-          : outcome.removal_pending
-            ? t("duplicates.deletedPending")
-            : t("duplicates.deletedLeft"),
+        text: [
+          outcome.file_removed
+            ? t("duplicates.deleted")
+            : outcome.removal_pending
+              ? t("duplicates.deletedPending")
+              : t("duplicates.deletedLeft"),
+          took === null ? null : t("duplicates.took", { list: took }),
+        ]
+          .filter(Boolean)
+          .join(" "),
       };
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
