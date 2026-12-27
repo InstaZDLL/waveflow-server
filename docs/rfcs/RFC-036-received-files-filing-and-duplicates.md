@@ -735,8 +735,8 @@ Strings in the nine locales.
   the file;
 - **a commit whose account was deleted after its rename** makes no track,
   and the removal that ran in between removed a file nothing names;
-- **a root that is not mounted** keeps every record, and removes nothing
-  when it is back before a pass has asked again;
+- **a root that is not mounted** keeps every record, and the pass that
+  follows its return removes the files;
 - **a recorded path that has become a link** has its record removed and
   nothing touched;
 - **a record whose library was deleted, or whose root was moved**, removes
