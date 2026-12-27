@@ -221,12 +221,12 @@ impl DomainServices {
         for session in sessions {
             crate::services::uploads::settle_session_name(&mut tx, session).await?;
         }
-        crate::storage::database::revoke_lineage_of_account(&mut tx, &id, now_ms()).await?;
+        crate::storage::database::revoke_lineage_of_account(&mut tx, id, now_ms()).await?;
         // The account's requests go with it; a job one of them alone kept
         // alive, and no worker has started, is abandoned as a withdrawal
         // would have abandoned it.
         let requested =
-            crate::storage::database::worker_jobs::jobs_requested_by(&mut tx, &id).await?;
+            crate::storage::database::worker_jobs::jobs_requested_by(&mut tx, id).await?;
         // A job says who asked for it and how many withdrew, and loses this
         // account from both: it is dated again, as nothing else that takes a
         // request off a job leaves it looking older than it was. Past the
@@ -236,11 +236,11 @@ impl DomainServices {
              WHERE id IN (SELECT job_id FROM worker_request WHERE user_id = ?)",
         )
         .bind(now_ms())
-        .bind(&id)
+        .bind(id)
         .execute(&mut *tx)
         .await?;
         sqlx::query("DELETE FROM account WHERE id=?")
-            .bind(&id)
+            .bind(id)
             .execute(&mut *tx)
             .await?;
         for job in requested {
@@ -261,7 +261,7 @@ impl DomainServices {
              VALUES (?, 'account.deleted', ?, ?, json_object('username', ?))",
         )
         .bind(actor_id.to_string())
-        .bind(&id)
+        .bind(id)
         .bind(now_ms())
         .bind(&username)
         .execute(&mut *tx)
