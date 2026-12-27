@@ -392,7 +392,13 @@ includes a compilation, a joined credit with a decision and one without, and
 a file with no album artist, the identity a client reads from the file gives
 the album id and the hint the scan of that file gives.
 
-`present` is looked for first, on the bytes, as today. Then, for an offer
+`present` is looked for first, on the bytes, as today. **A session the
+account already has open for those bytes comes next, and is handed back as
+today**, identity or not: the client had started sending them, on an answer
+it was given, and there is no route that closes a session, so `same_track`
+answered over one would leave its reservation counting until it expired for
+a file the client was told not to send. Finished, it is a version like any
+other received (decision 5). Then, for an offer
 with an identity and without `keep`, the offer is placed in its set as
 decision 4 would place the file: by its album, its hint and its duration,
 with the tracks already there. If the group it lands in holds a track, the
@@ -594,6 +600,30 @@ plain file in `.waveflow-managed`. Then:
   file the server put there. The record is removed and nothing is touched,
   with a warning in the log.
 
+**And it must still be the bytes its name says.** A record can wait: the
+disk refused, or was not mounted, and between the transaction and the pass
+that gets to the file, somebody with a shell may have put other bytes under
+that name. A path that checks out says nothing about that. So a pass reads
+the file and computes its hash before it asks anything, **outside the
+gate**, as a commit hashes what it received, and notes the length and the
+modification time it read them at:
+
+- **the hash is not the one in the name**: the file is not the one whose
+  deletion was asked. The record is removed, nothing is touched, and the
+  log says so with the path and both hashes. The next scan reads that file
+  as it reads any other it finds;
+- **the file cannot be read**: the record stays, as for a disk that refuses;
+- **the hash is the name's**: the pass goes on to the question. Its look
+  under the gate, which it already takes, compares the length and the
+  modification time with those noted: if either moved, nothing is unlinked,
+  the record stays, and the next pass hashes again.
+
+What is left is a file replaced, by something other than the server, in the
+instant between that look and the unlink, with its length and its time kept
+or the swap made inside the hold. No call the server can make closes that:
+an unlink names a path, not a content. Everything the server itself does to
+that name takes the gate or is seen by the question.
+
 **Nothing waits for a removal, and nothing has to.** A file reaches a final
 name in three ways, and each is seen by that question before it can be
 harmed:
@@ -693,13 +723,48 @@ twice changes nothing.
 - **the library's root is moved**: a record whose root is no longer the
   library's is removed and its file left where it is, under the old root,
   with everything else that was there. A relative path is never resolved
-  under a root it was not recorded for.
+  under a root it was not recorded for. A pass reads the library's root in
+  the hold in which it unlinks, and a move takes the gate, so a pass
+  already started unlinks under the root it compared or not at all.
+
+**A root does not move under an open upload.** A move is refused today
+while a worker's session of the library exists
+(`src/services/library_lifecycle/edit.rs`), and not for a member's: a
+session's files are found from the library's root as it is when they are
+looked for (`session_target` in `transfer.rs`, the sweep's read in
+`sweep.rs`), so one opened under a root and transferred, committed or swept
+after a move writes and clears a folder its bytes never were in. That is so
+before this decision, and a removal that trusts the sweep's question is not
+built on it. The move, in its transaction under the gate:
+
+- is refused, `409`, while a session of the library has not expired, or has
+  its lock held, tried and never waited for, as an account's deletion tries
+  it;
+- drops the rows of the sessions that have expired, their locks kept to the
+  end of the hold. Their files stay under the old root with everything else
+  that was there: a library is moved off a disk that died as well as off
+  one that works, and a session whose file can no longer be removed must
+  not hold the library on it.
+
+A sweep that read a session and its root before the move acts under that
+root, the one the session was opened on; one that reads after the move finds
+no row.
 
 **Nothing is restored.** RFC-021's grace window keeps a purged track's row
 because its file may reappear. This file will not: the track is deleted at
 once and is not among the purged tracks that can be restored. The same bytes
 sent again are a new track with a new id, and the confirmation in the web
 client says so.
+
+**What was set on that version goes with it.** The favourites and the
+ratings accounts put on that track, and its entries in their playlists, are
+deleted with the row, as the purge's are, each account's journal saying so.
+They are not carried to the version that stays: nothing reads a favourite
+through the group ("What is still open"), and moving one account's entry
+onto another track is a decision this route does not take for it. The
+answer of the route counts them, and the confirmation states the three
+counts before the manager agrees, in so many words rather than as "this
+cannot be undone".
 
 **What the first text said, and why not.** It had a record reserve its path:
 an upload's commit and a worker's publication were to wait for the record to
@@ -749,7 +814,8 @@ group of one.
   and Properties gains a Versions section listing them, with the pin for a
   manager.
 - **Maintenance**: a Duplicates page per library, with the pin and the
-  deletion of received files, confirmed.
+  deletion of received files, confirmed with the favourites, ratings and
+  playlist entries that go with the version (decision 8).
 
 Strings in the nine locales.
 
@@ -807,6 +873,16 @@ Strings in the nine locales.
   follows its return removes the files;
 - **a recorded path that has become a link** has its record removed and
   nothing touched;
+- **a recorded file whose bytes were replaced** while its record waited is
+  left where it is and its record removed; one whose length or time moves
+  between the hash and the look keeps its record and is not unlinked;
+- **a library with a member's session open** refuses a move of its root,
+  and one whose sessions have all expired moves, their rows gone and their
+  files left under the old root;
+- **a deletion** answers the favourites, ratings and playlist entries it
+  removed, and each account's journal carries them;
+- **an offer for bytes the account has a session open for** is handed that
+  session, with an identity that would otherwise be `same_track`;
 - **a record whose library was deleted, or whose root was moved**, removes
   no file;
 - **an offer that would redraw the groups** is answered with a track of the
