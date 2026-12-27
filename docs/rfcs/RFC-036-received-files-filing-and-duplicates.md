@@ -861,8 +861,13 @@ What the deletion adds to its text, or reads more narrowly:
   it would hold the records behind it and the sweeper. A read that ends
   after that is kept for the pass that follows, so a file that only takes
   longer is removed at the next one, not read again from its first byte.
-  Kept only where it rests on the file's bytes, with the length and the
-  date the file had, and believed later only if it still has them.
+  Kept only where it rests on the file's bytes, with the length, the date
+  and the time of the inode's last change the file had, and believed later
+  only if it still has them. Where the system keeps no such time, on
+  Windows, nothing is kept: a file that takes longer than two minutes to
+  read is read again at each pass, and the look that precedes a decision
+  rests on the length and the date alone, for the seconds between a read
+  and what it decides.
 - **The request waits ten seconds for its file to go**, then answers with
   what it knows, `file_removed` false and `removal_pending` as the record
   says: the pass runs on without it. And nothing after the transaction

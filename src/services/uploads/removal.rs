@@ -250,7 +250,11 @@ async fn inspect_within(
             Ok(()) => {
                 readings().remove(&key);
             }
-            Err(inspected) if inspected.noted().is_some() => {
+            // Only where the system says when an inode last changed: without
+            // that, a file rewritten in place with its length and its date
+            // kept would be believed hours later on a read of other bytes.
+            // There a late read is dropped, and the file read again.
+            Err(inspected) if cfg!(unix) && inspected.noted().is_some() => {
                 readings().insert(key, Reading::Late(inspected, std::time::Instant::now()));
             }
             Err(_) => {
