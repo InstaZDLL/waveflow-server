@@ -806,3 +806,59 @@ async fn the_sweep_of_an_expired_session_leaves_a_recorded_file_to_its_record() 
     assert_eq!(d.records().await, 0);
     assert!(d.root.join(&waiting).is_file());
 }
+
+#[tokio::test]
+async fn a_file_another_library_holds_is_not_deleted() {
+    let d = duplicated("shared").await;
+    let relative = d.relative_of(&d.received).await;
+    // A second library rooted in the first one's managed folder: the same
+    // file, under a path of its own, and its only copy there.
+    let inside = d.root.join(".waveflow-managed");
+    let nested = d
+        .state
+        .db
+        .create_library(
+            d.fixture.owner,
+            "nested",
+            &inside,
+            LibraryVisibility::Private,
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    scan_once(
+        &d.state,
+        d.fixture.owner,
+        LibraryRecord {
+            id: nested,
+            name: "nested".into(),
+            root_path: inside,
+        },
+    )
+    .await;
+    let theirs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track WHERE library_id = ?")
+        .bind(nested.to_string())
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(theirs, 1, "the nested library did not index the file");
+
+    let (status, _) = d
+        .call("DELETE", format!("/api/v2/tracks/{}/file", d.received))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(d.root.join(&relative).is_file());
+    assert_eq!(d.tracks().await, 3);
+    assert_eq!(d.records().await, 0);
+
+    // And a record made before that library was there removes nothing.
+    sqlx::query("DELETE FROM track WHERE id = ?")
+        .bind(&d.received)
+        .execute(d.state.db.pool())
+        .await
+        .unwrap();
+    d.record_removal(&relative, &d.root).await;
+    d.state.services.remove_recorded_files_now().await;
+    assert_eq!(d.records().await, 0);
+    assert!(d.root.join(&relative).is_file());
+}

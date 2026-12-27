@@ -326,8 +326,9 @@ cannot see.
 
 **Deleting a received file.** Only a version whose `received` is true, and
 only while its track has another available version: the last one is `409`,
-as is a library being scanned, and an upload or a worker's publication on
-the same bytes. `503` is a disk that did not say what is under the name,
+as is a library being scanned, an upload or a worker's publication on the
+same bytes, and a file another library holds a track on, which a library
+rooted inside this one's folder does. `503` is a disk that did not say what is under the name,
 away or slow: nothing was deleted, and the request can be sent again. Read
 the removal first and show its counts before asking for
 the deletion: favourites, ratings and playlist entries set on that version

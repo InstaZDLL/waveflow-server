@@ -273,6 +273,19 @@ impl DomainServices {
             }
             let track = track_id.to_string();
             let library = library_id.to_string();
+            // A library rooted inside this one's folder indexes the same
+            // file under a path of its own: a duplicate here may be its
+            // only copy there. Not deleted while it holds a track on it.
+            if crate::services::uploads::held_by_another_library(
+                &mut tx,
+                &library,
+                &received.root,
+                &received.relative,
+            )
+            .await?
+            {
+                return Err(ServiceError::Conflict);
+            }
             // The file is to go, under the root the library has now.
             sqlx::query(
                 "INSERT OR REPLACE INTO managed_file_removal \

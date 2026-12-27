@@ -853,6 +853,11 @@ What the deletion adds to its text, or reads more narrowly:
   dropped because the library moved meanwhile is not a file removed.
   **`removal_pending`** says beside it whether the server will try again:
   false with `file_removed` false is a file the server gave up on.
+- **A file another library holds a track on is not deleted**: `409`.
+  Nothing keeps a library from being rooted inside another's folder, its
+  managed folder included, and the two then index one file under two
+  paths; a duplicate in one may be the only copy in the other. The pass
+  asks the same before it unlinks, for a library rooted there since.
 - **The request deletes only the file the disk was asked about**: read
   again under the gate, a track whose root, path or hash is no longer the
   one looked at answers `409`, and is asked again.

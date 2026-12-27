@@ -295,6 +295,48 @@ pub(in crate::services) async fn deletable_on_disk(
     }
 }
 
+/// Whether another library holds a track on this very file. Nothing keeps a
+/// library from being rooted inside another's folder, its managed folder
+/// included, and the two then index the same file under two paths: what
+/// one of them deletes as its duplicate may be the other's only copy.
+///
+/// Read on the caller's connection, so that it is of one state with what
+/// the caller decides. A track of any availability counts, as for the
+/// library's own.
+pub(in crate::services) async fn held_by_another_library(
+    connection: &mut sqlx::SqliteConnection,
+    library_id: &str,
+    root: &std::path::Path,
+    relative: &str,
+) -> Result<bool, sqlx::Error> {
+    let file = root.join(relative);
+    let others: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, root_path FROM library WHERE id <> ?")
+            .bind(library_id)
+            .fetch_all(&mut *connection)
+            .await?;
+    for (other, other_root) in others {
+        let Ok(inside) = file.strip_prefix(&other_root) else {
+            continue;
+        };
+        let theirs = inside
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        let held: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM track WHERE library_id = ? AND relative_path = ?")
+                .bind(&other)
+                .bind(&theirs)
+                .fetch_optional(&mut *connection)
+                .await?;
+        if held.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// What the look under the gate says of a file inspected before it.
 enum Looked {
     /// The file noted, unchanged.
@@ -498,6 +540,12 @@ impl DomainServices {
         .bind(&extension)
         .fetch_one(&mut *tx)
         .await?;
+        // A track of another library on this very file has it for its own
+        // too: the deletion refuses that before it records anything, and a
+        // library rooted there since is no less that file's holder.
+        let tracked = tracked
+            || held_by_another_library(&mut tx, &record.library_id, &root, &record.relative)
+                .await?;
         if !tracked {
             if claimed {
                 // Whoever is there may make a track of the file, or leave
