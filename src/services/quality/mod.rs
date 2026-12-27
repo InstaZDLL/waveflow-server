@@ -246,6 +246,26 @@ pub struct TrackVersion {
     /// Sent by a client or delivered by a worker, and kept under the
     /// server's own folder, rather than filed on disk by the operator.
     pub received: bool,
+    /// Whether a manager pinned this version (decision 8): a pinned version
+    /// stands for its group before every other rule.
+    pub pinned: bool,
+}
+
+/// One group of a library's duplicates page: a track and its other versions.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DuplicateGroup {
+    /// Two of the versions are the same bytes at two paths.
+    pub exact: bool,
+    /// The version that stands for the group first.
+    pub versions: Vec<TrackVersion>,
+}
+
+/// A page of `GET /api/v2/libraries/{id}/duplicates`.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DuplicateGroups {
+    /// How many groups the library holds, whatever the page.
+    pub total: i64,
+    pub groups: Vec<DuplicateGroup>,
 }
 
 /// One track's quality, with the averaged spectrum it was judged on.

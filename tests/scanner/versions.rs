@@ -715,3 +715,200 @@ async fn a_version_is_shown_as_soon_as_the_one_that_stood_for_it_is_gone() {
         .unwrap();
     assert_eq!(songs.len(), 1);
 }
+
+async fn standing(state: &waveflow_server::AppState) -> String {
+    sqlx::query_scalar(
+        "SELECT relative_path FROM track \
+         WHERE is_available = 1 AND version_of IS NULL AND version_count > 1",
+    )
+    .fetch_one(state.db.pool())
+    .await
+    .unwrap()
+}
+
+/// Decision 8: a pin is the first rule, of two the one made last, held by
+/// the track through a redraw and while it is away, and a manager's to set.
+#[tokio::test]
+async fn a_pin_comes_first_and_stays_on_its_track() {
+    let (_temp, state, owner, library, root) = quiet_library("pins", |music| {
+        version(music, "a.flac", 300);
+        version(music, "b.flac", 410);
+        version(music, "c.flac", 520);
+    })
+    .await;
+    set(&state, "a.flac", "created_at = 1000").await;
+    set(&state, "b.flac", "created_at = 2000").await;
+    set(&state, "c.flac", "created_at = 3000").await;
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(standing(&state).await, "a.flac");
+    let (a, b) = (
+        uuid_of(&state, "a.flac").await,
+        uuid_of(&state, "b.flac").await,
+    );
+
+    // Somebody who only listens sets no pin, and is told nothing more than
+    // for a track that is not there.
+    let listener = insert_account(&state, "pins-listener", "user").await;
+    sqlx::query(
+        "INSERT INTO library_member (library_id, user_id, role, created_at) \
+         VALUES (?, ?, 'listener', ?)",
+    )
+    .bind(library.id.to_string())
+    .bind(listener.to_string())
+    .bind(now_ms())
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    assert!(matches!(
+        state.services.set_version_pin(listener, b, true).await,
+        Err(waveflow_server::services::ServiceError::Forbidden)
+    ));
+    assert_eq!(standing(&state).await, "a.flac");
+
+    let group = state
+        .services
+        .set_version_pin(owner, b, true)
+        .await
+        .unwrap();
+    // The pinned one first, and it alone pinned.
+    assert_eq!(group.len(), 3);
+    assert_eq!((group[0].song.id, group[0].pinned), (b, true));
+    assert!(group[1..].iter().all(|one| !one.pinned));
+    assert!(group[1..].iter().any(|one| one.song.id == a));
+    assert_eq!(standing(&state).await, "b.flac");
+    // A scan draws the same group: the pin is not a moment's choice.
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(standing(&state).await, "b.flac");
+
+    // Two pins in one group: the one made last, in the order they were
+    // made and not by the clock. The first is dated past anything the clock
+    // will say, as it would be had the clock since gone back.
+    set(&state, "b.flac", "version_pinned_at = 9000000000000").await;
+    // On the youngest of the three, which no other rule would choose.
+    let c = uuid_of(&state, "c.flac").await;
+    state
+        .services
+        .set_version_pin(owner, c, true)
+        .await
+        .unwrap();
+    assert_eq!(standing(&state).await, "c.flac");
+    // Pinning again a track that is pinned is no new decision: the request
+    // sent twice does not pass over the pin made in between.
+    state
+        .services
+        .set_version_pin(owner, b, true)
+        .await
+        .unwrap();
+    assert_eq!(standing(&state).await, "c.flac");
+    // Taken off, the other pin speaks again; taken off too, the rules do.
+    state
+        .services
+        .set_version_pin(owner, c, false)
+        .await
+        .unwrap();
+    assert_eq!(standing(&state).await, "b.flac");
+
+    // A pinned track that goes missing pins nothing, and pins again when it
+    // is back. No file arrives meanwhile: one that did, with the same tags,
+    // would be read as this track moved, and carry its pin.
+    let kept = std::fs::read(root.join("b.flac")).unwrap();
+    std::fs::remove_file(root.join("b.flac")).unwrap();
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(standing(&state).await, "a.flac");
+    assert!(matches!(
+        state.services.set_version_pin(owner, b, true).await,
+        Err(waveflow_server::services::ServiceError::NotFound)
+    ));
+    std::fs::write(root.join("b.flac"), kept).unwrap();
+    scan_once(&state, owner, library.clone()).await;
+    assert_eq!(standing(&state).await, "b.flac");
+    state
+        .services
+        .set_version_pin(owner, b, false)
+        .await
+        .unwrap();
+    assert_eq!(standing(&state).await, "a.flac");
+}
+
+/// Decision 8: the page lists a library's groups and no track alone, marks
+/// the same bytes at two paths, and is for those who manage the library.
+#[tokio::test]
+async fn the_duplicates_page_lists_groups_and_marks_the_same_bytes() {
+    let (_temp, state, owner, library, root) = quiet_library("page", |music| {
+        version(music, "a.flac", 300);
+        version(music, "b.flac", 410);
+        write_tagged_flac(&music.join("alone.flac"), "Another Song", "Same Album", 520);
+        write_tagged_flac(&music.join("twice.flac"), "Twice", "Same Album", 630);
+    })
+    .await;
+    std::fs::copy(root.join("twice.flac"), root.join("twice-again.flac")).unwrap();
+    scan_once(&state, owner, library.clone()).await;
+
+    let page = state
+        .services
+        .library_duplicates(owner, library.id, everything())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 2);
+    let listed: Vec<(bool, Vec<String>)> = page
+        .groups
+        .iter()
+        .map(|group| {
+            let mut paths: Vec<String> = group
+                .versions
+                .iter()
+                .map(|one| one.relative_path.clone())
+                .collect();
+            paths.sort();
+            (group.exact, paths)
+        })
+        .collect();
+    // In the order of the sleeve: by title, the numbers being absent.
+    assert_eq!(
+        listed,
+        [
+            (false, vec!["a.flac".to_owned(), "b.flac".to_owned()]),
+            (
+                true,
+                vec!["twice-again.flac".to_owned(), "twice.flac".to_owned()]
+            ),
+        ]
+    );
+    // Each group opens on the version that stands for it.
+    assert!(page
+        .groups
+        .iter()
+        .all(|group| group.versions[0].song.version_of.is_none()));
+
+    let second = state
+        .services
+        .library_duplicates(
+            owner,
+            library.id,
+            BrowsePage::new(Some(1), Some(1)).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.total, 2);
+    assert_eq!(second.groups.len(), 1);
+    assert!(second.groups[0].exact);
+
+    let listener = insert_account(&state, "page-listener", "user").await;
+    sqlx::query(
+        "INSERT INTO library_member (library_id, user_id, role, created_at) \
+         VALUES (?, ?, 'listener', ?)",
+    )
+    .bind(library.id.to_string())
+    .bind(listener.to_string())
+    .bind(now_ms())
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+    assert!(matches!(
+        state
+            .services
+            .library_duplicates(listener, library.id, everything())
+            .await,
+        Err(waveflow_server::services::ServiceError::Forbidden)
+    ));
+}

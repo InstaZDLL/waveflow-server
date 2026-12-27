@@ -259,7 +259,8 @@ library are **versions** of each other when their tags name the same track of
 the same album and their durations are within three seconds
 ([RFC-036](../rfcs/RFC-036-received-files-filing-and-duplicates.md) decisions
 4 to 6): the FLAC an operator filed and the MP3 of it a client sent, say. One
-of them stands for the group, chosen by the server: lossless before lossy, a
+of them stands for the group, chosen by the server: one a manager pinned
+(see below), then lossless before lossy, a
 lossless file measured as carrying a lossy signal counting as lossy, then the
 higher sample rate and bit depth or the higher bitrate, then a file the
 operator filed before one a client sent, then the older one. Every track
@@ -308,8 +309,31 @@ What is **not** narrowed:
 tracks, the one that stands for it first: each entry is the track, its
 `relative_path`, its measured `quality` as `GET
 /api/v2/tracks/{track_id}/quality` gives it without the spectrum, and
-`received`, true for a file a client sent or a worker delivered. A track
-alone answers itself.
+`received`, true for a file a client sent or a worker delivered, and
+`pinned`. A track alone answers itself.
+
+**The duplicates of a library, and the pin.** For a library's owners and
+managers; anyone else is answered `404`, as for a library or a track they
+cannot see.
+
+| Call | Use |
+|---|---|
+| `GET /api/v2/libraries/{library_id}/duplicates` | Every track that has another version, a page of groups at a time (`offset`, `limit`): `total`, and `groups`, each with its `versions` as above and `exact`, true when two of them are the same bytes at two paths |
+| `PUT /api/v2/tracks/{track_id}/preferred` | Pin this version: it stands for its group before every other rule |
+| `DELETE /api/v2/tracks/{track_id}/preferred` | Take the pin off; the rules choose again |
+
+Both writes answer the track's group as the change made it, read before the
+write is let go of. Pinning a version that is already pinned changes
+nothing: a request sent again is not a new decision, and does not pass over
+a pin somebody else made in between. To put a pinned version ahead of a
+later pin, take its pin off and set it again. A pin is
+for the library, not for the account that set it, and it is on a track: it
+holds for whatever group that track is in when the groups are drawn again. Of
+two pinned versions that end in one group, the one pinned last stands. A
+pinned track that goes missing pins nothing until it is back, and cannot be
+pinned while it is away (`404`). A track with no other version can be pinned
+all the same: the pin speaks the day it has one. A file moved or renamed on
+disk keeps its track, and so its pin.
 
 The groups are the server's to draw, and they move: a file that arrives, goes
 missing or is measured can change which version stands for a group, and what
