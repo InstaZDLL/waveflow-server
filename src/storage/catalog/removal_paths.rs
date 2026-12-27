@@ -34,13 +34,24 @@ pub(crate) async fn removal_paths(
     else {
         return Ok(Vec::new());
     };
-    let root = std::path::PathBuf::from(root);
+    // Only the records that can name a file under this root: this
+    // library's own, and those of a library rooted inside this one or
+    // around it. Told by the roots' text, which lets through a sibling
+    // whose name begins the same; the paths are compared below. Read in
+    // the write transaction of every batch a scan applies, so it must not
+    // grow with what other libraries are waiting to remove.
     let recorded: Vec<(String, String)> = sqlx::query_as(
         "SELECT r.root_path, r.relative_path FROM managed_file_removal r \
-         JOIN library l ON l.id = r.library_id AND l.root_path = r.root_path",
+         JOIN library l ON l.id = r.library_id AND l.root_path = r.root_path \
+         WHERE r.library_id = ?1 \
+            OR substr(r.root_path, 1, length(?2)) = ?2 \
+            OR substr(?2, 1, length(r.root_path)) = r.root_path",
     )
+    .bind(&library)
+    .bind(&root)
     .fetch_all(&mut *connection)
     .await?;
+    let root = std::path::PathBuf::from(root);
     let mut here = Vec::new();
     for (recorded_root, relative) in recorded {
         let file = std::path::Path::new(&recorded_root).join(&relative);
