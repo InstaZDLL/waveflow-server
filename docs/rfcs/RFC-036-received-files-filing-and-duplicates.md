@@ -875,12 +875,17 @@ the hold of the gate that commit is in:
 - for a publication that names the path, it writes no record either, and
   hands the file to that publication as today (`renamed`), so that an
   abandonment still takes it back;
-- for nobody, it writes the record, **if a file was seen under the name**.
-  That look is the one the sweep already takes before the gate, with the
-  session's lock held; the second look, the one taken under the gate,
-  goes. A file that came under the name between the look and the hold is
-  not the session's, whose commit cannot run while its lock is held, and
-  is somebody's the question finds.
+- for nobody, it writes the record, **whether a file was seen under the
+  name or not**, and looks at no disk to decide. The look the sweep takes
+  before the gate cannot be what decides: another session's commit, whose
+  file the catalogue could not read, leaves that file to this session when
+  it finds this one on the name (`final_name_is_held`), and drops its own
+  row; that can happen after the look and before the hold, and the file
+  would be left with nothing that remembers it. The look under the gate,
+  which sees it today, is what goes. So most records are made for a name
+  with no file, a session that never committed: the pass finds nothing
+  there and removes the record, at the price of a look per expired
+  session, outside the gate.
 
 A record made this way is read like any other: the pass hashes the file and
 removes it only if it holds the bytes its name says. That is narrower than
@@ -974,13 +979,17 @@ So a disk that does not answer an unlink holds no scan, of its library or
 of one that contains it.
 
 **A library moved or deleted while one of its names is being unlinked.**
-A move asked of the server is refused, `409`, as it is under an open
-upload: the server knows what it is unlinking. A move from the command
-line beside a running server does not see the set, as it does not see a
-session's lock; the unlink then lands under the root the library has left,
-on a file that was read, whose bytes were its name's, and whose deletion
-was asked. A library deleted takes its records with it; the second hold
-finds none, and has nothing to write.
+Either, asked of the server, is refused, `409`, as a move is under an open
+upload: the server knows what it is unlinking. A deletion has its own
+reason: the library's records go with it, and with them what keeps the
+scan of a library rooted inside it off the file, whose unlink is still to
+land. From the command line beside a running server neither sees the set,
+as neither sees a session's lock. A move then lets the unlink land under
+the root the library has left, on a file that was read, whose bytes were
+its name's, and whose deletion was asked. A deletion leaves the second
+hold with no record to remove, and, for a library rooted inside the one
+deleted, a scan that may write a track for a file about to go, which its
+next scan calls missing.
 
 **Two passes on one record.** The second finds the name in the set and
 leaves the record to the first. A stop of the server leaves a record and
@@ -997,9 +1006,8 @@ disk between them:
    never waited for, a held one refusing the deletion; **those sessions**
    emptied, by their ids, so that no row says more than the disk holds.
    The locks are kept to the end;
-2. **no gate**: under each session's lock, the name it leads to is looked
-   at, and its staged file removed, as the sweep does both. A file that
-   will not go, or a name that cannot be looked at, ends the deletion
+2. **no gate**: under each session's lock, its staged file is removed, as
+   the sweep removes one. A file that will not go ends the deletion
    there, the account kept and its sessions empty;
 3. one hold of the gate, one transaction: the refusals are read again,
    since an account can be given a library, or its deleter lose the right,
@@ -1027,14 +1035,16 @@ library waits for it.
   through at a later pass;
 - an expired session whose commit left a file under its name leaves a
   record and no session, and the pass removes the file; one whose file is
-  not the bytes its name says leaves the file; one with no file leaves no
-  record;
+  not the bytes its name says leaves the file; one with no file leaves a
+  record the pass removes; and a file another session's commit left to an
+  expired one, after that one was looked at, is removed all the same;
 - a scan running when a record is made writes no track for its file, and
   the pass waits for it; a library rooted inside another leaves out a file
   the other's record names;
 - a second hold that cannot write leaves the record, and the name out of
   the set: the next pass takes it;
-- a root is not moved while one of its names is being unlinked;
+- a root is not moved, nor its library deleted, while one of its names is
+  being unlinked;
 - an account is deleted with a staged file that will not go kept, its
   sessions empty; with a session opened between its two holds, `409`; and
   with a library given to it meanwhile, refused, the account and its
