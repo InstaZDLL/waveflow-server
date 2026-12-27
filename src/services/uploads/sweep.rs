@@ -486,6 +486,12 @@ pub(in crate::services) async fn settle_final_name(
     Ok(true)
 }
 
+/// How many staged files accounts being deleted may be removing at once.
+/// One deletion removes its files one after the other, so it takes one
+/// place; the bound is on what a disk that does not answer can take from
+/// everything else.
+pub(in crate::services) const STAGED_REMOVALS_AT_ONCE: usize = 8;
+
 /// A session whose files are to be let go of by something other than the
 /// sweep, which holds its lock and the writer gate: an account being
 /// deleted (RFC-036 decision 8).
@@ -527,7 +533,21 @@ impl DomainServices {
     ///
     /// It takes the turn an unlink takes, so that a test can stand in for
     /// that disk.
+    ///
+    /// And one of a few places, kept until the disk has answered: the
+    /// deletions of several accounts no longer wait for one another behind
+    /// the gate, and on a disk that answers none of them each would hold a
+    /// thread the scans and the hashing of what is received also work on.
+    /// With no place left the file is not tried, and the answer is the one
+    /// of a file that will not go: the account is kept, to be deleted again.
     pub(in crate::services) async fn remove_staged_file(&self, session: &Leaving) -> bool {
+        let Ok(_place) = self.staged_removals.try_acquire() else {
+            tracing::warn!(
+                session = %session.id,
+                "too many staged files are being removed for accounts; not trying another"
+            );
+            return false;
+        };
         let _turn = self.unlink_turn().await;
         staging_is_gone(
             &staging_path(std::path::Path::new(&session.root), session.id),

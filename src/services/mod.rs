@@ -58,6 +58,11 @@ pub struct DomainServices {
     /// What a test holds to stand in for a disk that does not answer an
     /// unlink. Nothing in the server takes it for writing.
     unlink_pause: Arc<tokio::sync::RwLock<()>>,
+    /// How many staged files accounts being deleted may be removing at
+    /// once, outside the writer gate (RFC-036 decision 8). Each one holds a
+    /// thread of the pool the scans and the hashing of what is received
+    /// work on, for as long as the disk takes.
+    staged_removals: Arc<tokio::sync::Semaphore>,
     canvas: crate::config::CanvasLimits,
     canvas_dir: PathBuf,
     /// Where covers and their thumbnails live. Read by the sweep only: the
@@ -456,6 +461,9 @@ impl DomainServices {
             upload_locks: Arc::new(dashmap::DashMap::new()),
             unlinking: uploads::Unlinking::default(),
             unlink_pause: Arc::new(tokio::sync::RwLock::new(())),
+            staged_removals: Arc::new(tokio::sync::Semaphore::new(
+                uploads::STAGED_REMOVALS_AT_ONCE,
+            )),
             seen_stream_clients: transcoding_profiles::SeenClients::default(),
             canvas: config.canvas,
             canvas_dir: config.canvas_dir.clone(),

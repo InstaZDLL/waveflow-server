@@ -1123,14 +1123,19 @@ removed between them under their sessions' locks. With these readings:
 - **a root is not moved from under the staged files meanwhile** because a
   move must take the lock of each session it drops, and this deletion
   holds them; nothing was added for it;
+- **no more than eight staged files are being removed for accounts at
+  once.** The deletions of several accounts no longer wait for one another
+  behind the gate; on a disk that answers none of them each would hold a
+  thread the scans also work on. Past eight, a deletion answers `503` as
+  for a file that will not go, its account kept;
 - **the audit row names the account as it is called at the second hold**,
   read there and not kept from the first;
 - **a session's lock entry is let go on every way out**, for each session
   whose row is gone: with the account, or with a library deleted between
   the two holds, which takes its sessions and asks for no lock;
 - **not covered by a test**: a staged file the disk refuses to remove, a
-  deleter who loses the right between the two holds, and a library deleted
-  between them. The session opened
+  deleter who loses the right between the two holds, a library deleted
+  between them, and the bound of eight. The session opened
   meanwhile, the library given meanwhile, and a write answered while a
   staged file does not go, each have theirs.
 
