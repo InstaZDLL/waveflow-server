@@ -296,6 +296,16 @@ impl DomainServices {
         (final_path, relative): (&std::path::Path, &str),
         session_id: Uuid,
     ) {
+        // A library deleted from under the commit keeps its files, this one
+        // with them (RFC-021 decision 5): nothing is let go of there.
+        let library_stands = sqlx::query_scalar::<_, i64>("SELECT 1 FROM library WHERE id = ?")
+            .bind(library_id)
+            .fetch_optional(self.db.pool())
+            .await;
+        if !matches!(library_stands, Ok(Some(_))) {
+            self.upload_locks.remove(&session_id);
+            return;
+        }
         let settled = match self.db.pool().acquire().await {
             Ok(mut connection) => settle_final_name(
                 &mut connection,

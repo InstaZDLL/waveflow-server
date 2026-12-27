@@ -54,6 +54,8 @@ struct Received {
     relative: String,
     hash: String,
     extension: String,
+    /// The root the library is on as the track was read.
+    root: std::path::PathBuf,
 }
 
 /// Reads the track as a received file the caller may delete. Anything else
@@ -64,13 +66,14 @@ async fn received_track(
     actor: LibraryActor,
     track_id: Uuid,
 ) -> Result<Received, ServiceError> {
-    let row: Option<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT library_id, relative_path, full_hash, is_available FROM track WHERE id = ?",
+    let row: Option<(String, String, String, bool, String)> = sqlx::query_as(
+        "SELECT t.library_id, t.relative_path, t.full_hash, t.is_available, l.root_path \
+         FROM track t JOIN library l ON l.id = t.library_id WHERE t.id = ?",
     )
     .bind(track_id.to_string())
     .fetch_optional(&mut *connection)
     .await?;
-    let (library, relative, full_hash, available) = row.ok_or(ServiceError::NotFound)?;
+    let (library, relative, full_hash, available, root) = row.ok_or(ServiceError::NotFound)?;
     let library_id = parse_uuid(library)?;
     if !standing_on(connection, actor, library_id).await?.curates() {
         return Err(ServiceError::Forbidden);
@@ -85,6 +88,7 @@ async fn received_track(
         hash: hash.to_owned(),
         extension: extension.to_owned(),
         relative,
+        root: root.into(),
     })
 }
 
@@ -169,19 +173,50 @@ impl DomainServices {
     /// The track is deleted as a purge deletes one, and not restored: its
     /// file will not come back. What accounts had set on it goes with it and
     /// their journals say so.
+    ///
+    /// In a task of its own, to its end whatever becomes of the request:
+    /// what follows the transaction, the file among it, is not left undone
+    /// by a caller that went away.
     pub async fn delete_received_file(
+        &self,
+        actor: LibraryActor,
+        track_id: Uuid,
+    ) -> Result<ReceivedFileRemoved, ServiceError> {
+        let services = self.clone();
+        tokio::spawn(async move { services.delete_received_file_now(actor, track_id).await })
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, %track_id, "a deletion did not run to its end");
+                ServiceError::Unavailable
+            })?
+    }
+
+    async fn delete_received_file_now(
         &self,
         actor: LibraryActor,
         track_id: Uuid,
     ) -> Result<ReceivedFileRemoved, ServiceError> {
         // Who and what before any lock: a `409` for a track the caller may
         // not delete would say that it exists.
-        let library_id = {
+        let asked = {
             let mut connection = self.db.pool().acquire().await?;
-            received_track(&mut connection, actor, track_id)
-                .await?
-                .library_id
+            received_track(&mut connection, actor, track_id).await?
         };
+        let library_id = asked.library_id;
+        // And what the disk holds under that name, before anything is
+        // deleted: a file reached through a link, or whose bytes are no
+        // longer those the track was read with, is not one this route
+        // deletes. Found only by the pass, after the track had gone, it
+        // would be a track deleted for a file left where it is.
+        if !crate::services::uploads::deletable_on_disk(
+            asked.root.clone(),
+            asked.relative.clone(),
+            asked.hash.clone(),
+        )
+        .await?
+        {
+            return Err(ServiceError::NotFound);
+        }
         // The sessions that have expired are swept first, as a negotiation
         // sweeps them: one nobody will finish does not refuse the deletion
         // until its turn comes. Before the gate, which the sweep takes.
@@ -191,7 +226,7 @@ impl DomainServices {
             .try_lock_library(library_id)
             .ok_or(ServiceError::Conflict)?;
         let now = now_ms();
-        let (taken, relative, canvases, receipts) = {
+        let (taken, relative, root, canvases, receipts) = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
             // Read again under the gate: the track may have moved, gone
@@ -305,7 +340,13 @@ impl DomainServices {
                 .journal_removed(&_writer, &mut tx, &std::mem::take(&mut purged.removed))
                 .await?;
             tx.commit().await?;
-            (taken, received.relative, purged.canvases, receipts)
+            (
+                taken,
+                received.relative,
+                received.root,
+                purged.canvases,
+                receipts,
+            )
         };
         drop(scan_lock);
         for (user_id, receipt) in receipts {
@@ -315,13 +356,17 @@ impl DomainServices {
         for hash in &canvases {
             self.release_canvas_blob(hash).await;
         }
-        // The file, now: a pass over the library's records, which runs to
-        // its end whatever becomes of this request. What it could not do is
+        // The file, now: the pass, for this record. What it could not do is
         // not this request's failure: the track is deleted, the record
         // stands, and the sweeper comes back to it.
-        if let Err(error) = self.remove_recorded_files(Some(library_id)).await {
+        if let Err(error) = self
+            .remove_recorded_files(Some((library_id, &relative)))
+            .await
+        {
             tracing::warn!(%error, %library_id, "could not remove a deleted received file yet");
         }
+        // Said gone only if it is: a record dropped for a file the pass
+        // would not touch, a library moved meanwhile, is not a file removed.
         let waiting: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM managed_file_removal \
                            WHERE library_id = ? AND relative_path = ?)",
@@ -330,11 +375,12 @@ impl DomainServices {
         .bind(&relative)
         .fetch_one(self.db.pool())
         .await?;
+        let gone = matches!(tokio::fs::try_exists(root.join(&relative)).await, Ok(false));
         Ok(ReceivedFileRemoved {
             favorites: taken.0,
             ratings: taken.1,
             playlist_entries: taken.2,
-            file_removed: !waiting,
+            file_removed: !waiting && gone,
         })
     }
 }

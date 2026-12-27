@@ -13,7 +13,7 @@ mod transfer;
 mod writable;
 
 pub(in crate::services) use negotiate::{clean_extension, clean_hash};
-pub(in crate::services) use removal::managed_name;
+pub(in crate::services) use removal::{deletable_on_disk, managed_name};
 pub(in crate::services) use sweep::{let_go_of_session_files, staging_is_gone, Leaving};
 pub(crate) use writable::prove_writable;
 

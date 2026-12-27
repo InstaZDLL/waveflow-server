@@ -839,6 +839,32 @@ What the deletion adds to its text, or reads more narrowly:
 - **A track that is missing is not deleted by this route**: it answers
   `404`. Its file is not there to remove, and the purge is what deals with
   it.
+- **The disk is read before the track goes, too.** The request looks at
+  the file and hashes it before its transaction, as the pass does after: a
+  file reached through a link, or whose bytes are no longer those its name
+  says, answers `404` and nothing is deleted. Left to the pass alone, the
+  track would have gone for a file left where it is. A disk that cannot say
+  refuses nothing; the record waits for it. The read before the deletion
+  does not look at the disk: it answers from the catalogue.
+- **`file_removed` is true only for a file that is gone**: the record
+  dropped and no file under the name. A record dropped because the library
+  moved meanwhile is not a file removed.
+- **The request answers for its own record**, and does not wait for every
+  other record of the library to be read; the sweeper's pass takes them
+  all, and one record that cannot be decided does not stop it at that one.
+- **The scan holds back a recorded path only under the root it was
+  recorded for**, as the pass resolves it only there.
+- **The deletion and an account's deletion each run in a task of their
+  own**, to their end whatever becomes of the request, as a commit does.
+- **A commit that finds its session gone with its library** leaves the
+  file where it is: a deleted library keeps its files (RFC-021 decision 5).
+- **Not changed, and worth knowing**: a session whose library is on a disk
+  that is not mounted reads as one with no files, here as in the sweep, so
+  its account can be deleted and its staged file is left on the disk for
+  when it returns. And the sessions' locks are the server's own: a root
+  moved or an account deleted from the command line beside a running
+  server does not see a commit at work in it; that commit then finds its
+  session gone, and makes no track.
 - **The read before the deletion** answers the sessions on the name as two
   counts, those that have expired and those that have not, rather than a
   list.

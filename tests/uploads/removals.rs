@@ -492,13 +492,21 @@ async fn a_scan_leaves_a_recorded_file_alone_and_the_same_bytes_are_received_aga
     )
     .await;
 
-    scan_once(&d.state, d.fixture.owner, d.record()).await;
+    let scan = scan_once(&d.state, d.fixture.owner, d.record()).await;
     assert_eq!(
         d.tracks().await,
         1,
         "a scan made a track of a recorded file"
     );
     assert_eq!(d.records().await, 1);
+    // Left out before it was read, not held back once it had been: the scan
+    // counts one file, the one on disk.
+    let walked: i64 = sqlx::query_scalar("SELECT total_files FROM scan_job WHERE id = ?")
+        .bind(scan.to_string())
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(walked, 1);
 
     // Sent again, the bytes are received: a new track, which takes the file
     // and the record with it.
@@ -516,7 +524,9 @@ async fn a_scan_leaves_a_recorded_file_alone_and_the_same_bytes_are_received_aga
     assert_eq!(d.records().await, 0);
     assert!(d.root.join(&relative).is_file());
 
-    // And a scan after it sees the new track's file, and marks nothing gone.
+    // And a scan sees the new track's file, and marks nothing gone, even
+    // with a record on its path that no pass has removed yet.
+    d.record_removal(&relative, &d.root).await;
     scan_once(&d.state, d.fixture.owner, d.record()).await;
     let available: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track WHERE is_available = 1")
         .fetch_one(d.state.db.pool())
@@ -687,4 +697,73 @@ async fn a_root_does_not_move_under_an_open_upload() {
         .await
         .unwrap();
     assert_eq!(std::path::PathBuf::from(root), elsewhere);
+}
+
+#[tokio::test]
+async fn deleting_the_version_that_stood_for_the_track_lets_the_other_stand() {
+    let d = duplicated("preferred").await;
+    let (status, _) = d
+        .call("PUT", format!("/api/v2/tracks/{}/preferred", d.received))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let pointing: Option<String> = sqlx::query_scalar("SELECT version_of FROM track WHERE id = ?")
+        .bind(&d.on_disk)
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(pointing.as_deref(), Some(d.received.as_str()));
+    let before: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(cursor), 0) FROM library_event")
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap();
+
+    let (status, removed) = d
+        .call("DELETE", format!("/api/v2/tracks/{}/file", d.received))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+
+    // The one that pointed at it stands alone, and the feed says so.
+    let left: Vec<(String, Option<String>, i64)> =
+        sqlx::query_as("SELECT id, version_of, version_count FROM track")
+            .fetch_all(d.state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(left, vec![(d.on_disk.clone(), None, 1)]);
+    let told: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM library_event \
+         WHERE cursor > ? AND entity_type = 'track' AND entity_id = ? AND action = 'upsert'",
+    )
+    .bind(before)
+    .bind(&d.on_disk)
+    .fetch_one(d.state.db.pool())
+    .await
+    .unwrap();
+    assert!(told >= 1, "the version left was not announced");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_that_is_no_longer_the_servers_is_not_deleted_with_its_track() {
+    let d = duplicated("not-ours").await;
+    let relative = d.relative_of(&d.received).await;
+    // Other bytes under the name since the track was read.
+    std::fs::write(d.root.join(&relative), b"somebody else's bytes").unwrap();
+    let (status, _) = d
+        .call("DELETE", format!("/api/v2/tracks/{}/file", d.received))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(d.tracks().await, 2);
+    assert_eq!(d.records().await, 0);
+    assert!(d.root.join(&relative).is_file());
+
+    // And a link where the file was.
+    let target = d.config.data_dir.join("elsewhere.flac");
+    std::fs::rename(d.root.join(&relative), &target).unwrap();
+    std::os::unix::fs::symlink(&target, d.root.join(&relative)).unwrap();
+    let (status, _) = d
+        .call("DELETE", format!("/api/v2/tracks/{}/file", d.received))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(d.tracks().await, 2);
+    assert!(target.is_file());
 }

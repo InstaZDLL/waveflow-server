@@ -97,6 +97,20 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
     }
 }
 
+/// Whether a received file is one the server may be asked to delete, as the
+/// disk has it now: under no link, and holding the bytes its name says. A
+/// disk that cannot say is not a refusal; the removal waits for it.
+pub(in crate::services) async fn deletable_on_disk(
+    root: std::path::PathBuf,
+    relative: String,
+    hash: String,
+) -> Result<bool, ServiceError> {
+    let inspected = tokio::task::spawn_blocking(move || inspect(&root, &relative, &hash))
+        .await
+        .map_err(|_| ServiceError::Unavailable)?;
+    Ok(!matches!(inspected, Inspected::Forget(_)))
+}
+
 /// What the look under the gate says of a file inspected before it.
 enum Looked {
     /// The file noted, unchanged.
@@ -150,19 +164,22 @@ impl DomainServices {
     /// before that end is the name free for a commit while its deletion is
     /// still to come.
     ///
-    /// Answers how many records are left.
+    /// `only` names one record, for the request that has just made it: it
+    /// answers for its own file, and does not wait on every other record of
+    /// the library to be read. Answers how many records are left.
     pub(in crate::services) async fn remove_recorded_files(
         &self,
-        library_id: Option<Uuid>,
+        only: Option<(Uuid, &str)>,
     ) -> Result<usize, ServiceError> {
-        let library = library_id.map(|id| id.to_string());
+        let library = only.map(|(id, _)| id.to_string());
         let records = sqlx::query(
             "SELECT r.library_id, r.relative_path, r.root_path, l.root_path AS current_root \
              FROM managed_file_removal r JOIN library l ON l.id = r.library_id \
-             WHERE ?1 IS NULL OR r.library_id = ?1 \
+             WHERE (?1 IS NULL OR r.library_id = ?1) AND (?2 IS NULL OR r.relative_path = ?2) \
              ORDER BY r.created_at, r.relative_path",
         )
         .bind(library.as_deref())
+        .bind(only.map(|(_, relative)| relative))
         .fetch_all(self.db.pool())
         .await?;
         let mut left = 0;
@@ -174,11 +191,20 @@ impl DomainServices {
                 current_root: row.try_get("current_root")?,
             };
             let services = self.clone();
-            let removed = tokio::spawn(async move { services.remove_recorded_file(record).await })
-                .await
-                .map_err(|_| ServiceError::Unavailable)??;
-            if !removed {
-                left += 1;
+            let (library_id, relative) = (record.library_id.clone(), record.relative.clone());
+            // One record that cannot be decided does not keep the pass from
+            // those behind it: it is left, with its reason, and asked again.
+            match tokio::spawn(async move { services.remove_recorded_file(record).await }).await {
+                Ok(Ok(true)) => {}
+                Ok(Ok(false)) => left += 1,
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, %library_id, file = %relative, "a recorded file could not be decided");
+                    left += 1;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, %library_id, file = %relative, "a recorded file's removal did not run to its end");
+                    left += 1;
+                }
             }
         }
         Ok(left)

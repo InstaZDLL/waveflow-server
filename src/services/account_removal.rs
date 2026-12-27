@@ -18,7 +18,23 @@ impl DomainServices {
     /// others is emptied, then has its files let go of as the sweep lets go
     /// of them; and a file that will not go keeps the account
     /// ([`ServiceError::Unavailable`]), to be deleted again.
+    ///
+    /// In a task of its own, which a request that goes away does not take
+    /// with it: the files are let go of under the gate, and an unlink given
+    /// up on with its request would still run to its end after the gate and
+    /// the sessions' locks were free.
     pub async fn delete_user(&self, actor_id: Uuid, username: &str) -> Result<(), ServiceError> {
+        let services = self.clone();
+        let username = username.to_owned();
+        tokio::spawn(async move { services.delete_user_now(actor_id, &username).await })
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "an account's deletion did not run to its end");
+                ServiceError::Unavailable
+            })?
+    }
+
+    async fn delete_user_now(&self, actor_id: Uuid, username: &str) -> Result<(), ServiceError> {
         self.require_admin(actor_id).await?;
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
