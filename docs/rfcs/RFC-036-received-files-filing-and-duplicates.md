@@ -584,8 +584,36 @@ manager to reach it. Two things bound it, short of removing it: the file is
 looked at first, under the gate and with the sweep's own bound (`LOOK`), and
 a disk that does not answer the look keeps the record and is not asked to
 unlink; and nothing is unlinked on a root that is not there. What is left is
-a disk that answers a look and then hangs on the unlink, and "What is still
-open" says what closing it would take.
+a disk that answers a look and then hangs on the unlink.
+
+**That is closed before this route is in a stable release.** A library on a
+share that stops answering is an ordinary thing for a server people run at
+home, and it must not stop the writes of every other library. The
+deletion's own pull request may be built as written above; the route is
+not registered in a stable release until a change of its own, to this
+route and to the sweep of expired sessions together, has made these hold:
+
+- **an unlink runs outside the writer gate, and with no transaction open.**
+  What protects the name meanwhile is a row, written under the gate before
+  the gate is let go: this name is being removed;
+- **everything that can put a file under a name reads that row first**: an
+  upload's commit before its rename, a worker's publication before its
+  move, and the scan, which already leaves a recorded path alone. Whether
+  they wait for the removal or go round it is that change's to decide, and
+  it moves a rename under a check it does not have today, which is why it
+  is not folded into the deletion;
+- **the sweep of expired sessions lets go of a final name the same way**,
+  so that the exposure it carries today goes with this one;
+- **the row survives a stop of the server**, and what finds it afterwards
+  finishes or gives up the removal without a second decision: asked twice,
+  it does once.
+
+Its tests, beside those below: an unlink that does not return in one
+library leaves a write to another library answered; a file received again
+under the name is not the one an older removal unlinks; a server stopped
+during a removal takes it up again, and taking it up twice changes nothing;
+and two passes on one record unlink one file once. The text of that change
+is written with it, in this section, as this one was.
 
 **What "the file" is.** The recorded root must still be the library's, must
 exist, and must not itself be a link, as decision 1 asks of a root before it
@@ -761,10 +789,17 @@ ratings accounts put on that track, and its entries in their playlists, are
 deleted with the row, as the purge's are, each account's journal saying so.
 They are not carried to the version that stays: nothing reads a favourite
 through the group ("What is still open"), and moving one account's entry
-onto another track is a decision this route does not take for it. The
-answer of the route counts them, and the confirmation states the three
-counts before the manager agrees, in so many words rather than as "this
-cannot be undone".
+onto another track is a decision this route does not take for it.
+
+**The manager is told before agreeing, so there is a read that says it.**
+`GET /tracks/{id}/file/removal`, for whoever may delete, writes nothing and
+answers what a deletion asked now would do: the three counts, over every
+account and naming none, and the refusal it would meet, if any, read as
+the route reads them but for the scan lock, which it does not take. The
+confirmation shows those counts in so many words rather than as "this
+cannot be undone". They are what was true when it was read: the `DELETE`
+answers the counts it actually removed, which a favourite set meanwhile
+makes different, and the client shows those once it is done.
 
 **What the first text said, and why not.** It had a record reserve its path:
 an upload's commit and a worker's publication were to wait for the record to
@@ -815,7 +850,8 @@ group of one.
   manager.
 - **Maintenance**: a Duplicates page per library, with the pin and the
   deletion of received files, confirmed with the favourites, ratings and
-  playlist entries that go with the version (decision 8).
+  playlist entries that go with the version, read before it is asked
+  (decision 8).
 
 Strings in the nine locales.
 
@@ -880,7 +916,9 @@ Strings in the nine locales.
   and one whose sessions have all expired moves, their rows gone and their
   files left under the old root;
 - **a deletion** answers the favourites, ratings and playlist entries it
-  removed, and each account's journal carries them;
+  removed, and each account's journal carries them; the read before it
+  answers the same counts and the refusal a deletion would meet, and
+  writes nothing;
 - **an offer for bytes the account has a session open for** is handed that
   session, with an identity that would otherwise be `same_track`;
 - **a record whose library was deleted, or whose root was moved**, removes
@@ -936,19 +974,17 @@ Strings in the nine locales.
    listing, the Subsonic run. One pull request.
 4. Decision 7 on the server. One pull request, then the desktop's.
 5. Decision 8 on the server: the page and the pin (#590), then the
-   deletion, a pull request of its own.
+   deletion, a pull request of its own, then the unlink taken out of the
+   writer gate, for the deletion and the sweep, another. The deletion is in
+   no stable release before that last one.
 6. The web client for decisions 6 and 8.
 
 ## What is still open
 
 - **An unlink that never answers holds the writer gate** (decision 8), as
-  the upload sweep's can today. Closing it means reserving a name apart
-  from the gate: a row that says "being removed", read by everything that
-  can put a file there, the commit's rename included, so that the unlink
-  can run outside the gate and a write to another library is not made to
-  wait for it. That moves a rename under a check it does not have, which is
-  what the second text of the deletion set out not to do; it is left for a
-  change of its own, to the sweep and to this route together.
+  the upload sweep's can today. It is no longer left open: decision 8 says
+  what must hold before the deletion is in a stable release, and how is
+  still to be written, with the change that does it.
 
 - **A favourite across versions.** It shows in the account's favourites
   (decision 6), and not on the album's row when another version is preferred.
