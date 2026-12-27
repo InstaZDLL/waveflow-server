@@ -37,34 +37,11 @@ impl DomainServices {
         user_id: Uuid,
         track_id: Uuid,
     ) -> Result<Vec<TrackVersion>, ServiceError> {
-        let rows = sqlx::query(versions_select!(
-            // The group is named by the track that stands for it. Three
-            // lookups by key rather than one join with alternatives, which
-            // reads the library: the track asked for, the one that stands
-            // for it, and those that point at that one, through the index
-            // on what they point at.
-            " AND t.id IN ( \
-                 SELECT ? \
-                 UNION SELECT COALESCE(me.version_of, me.id) FROM track me WHERE me.id = ? \
-                 UNION SELECT o.id FROM track me JOIN track o \
-                   ON o.version_of = COALESCE(me.version_of, me.id) \
-                  AND o.version_of IS NOT NULL \
-                 WHERE me.id = ?)"
-        ))
-        .bind(user_id.to_string())
-        .bind(track_id.to_string())
-        .bind(track_id.to_string())
-        .bind(track_id.to_string())
-        .fetch_all(self.db.pool())
-        .await?;
-        let versions = self.versions_from(user_id, rows).await?;
-        // A track that went missing keeps its group until the versions are
-        // drawn again, and its other versions would answer for it: the one
-        // asked for has to be among them.
-        if !versions.iter().any(|version| version.song.id == track_id) {
-            return Err(ServiceError::NotFound);
-        }
-        Ok(versions)
+        let rows = {
+            let mut connection = self.db.pool().acquire().await?;
+            version_rows(&mut connection, user_id, track_id).await?
+        };
+        self.versions_from(user_id, rows).await
     }
 
     /// The groups of a library, a page of them: every track that has another
@@ -169,7 +146,7 @@ impl DomainServices {
         pinned: bool,
     ) -> Result<Vec<TrackVersion>, ServiceError> {
         let track = track_id.to_string();
-        {
+        let rows = {
             let _writer = self.db.writer_guard().await;
             let mut tx = self.db.begin_write(&_writer).await?;
             // A track that is not there is in no group: its pin would do
@@ -186,11 +163,30 @@ impl DomainServices {
             let library_id = parse_uuid(library.ok_or(ServiceError::NotFound)?)?;
             curated_library(&mut tx, user_id, library_id).await?;
             let now = now_ms();
-            sqlx::query("UPDATE track SET version_pinned_at = ? WHERE id = ?")
-                .bind(pinned.then_some(now))
+            if pinned {
+                // Kept as it is on a track already pinned: a request sent
+                // again because its answer was lost is not a new decision,
+                // and must not pass over a pin somebody made in between.
+                // And later than every pin of the library, whatever the
+                // clock says: two made in one millisecond, or one made after
+                // the clock went back, are still ordered as they were made.
+                sqlx::query(
+                    "UPDATE track SET version_pinned_at = MAX(?, COALESCE( \
+                       (SELECT MAX(o.version_pinned_at) FROM track o \
+                        WHERE o.library_id = ? AND o.version_pinned_at IS NOT NULL), 0) + 1) \
+                     WHERE id = ? AND version_pinned_at IS NULL",
+                )
+                .bind(now)
+                .bind(library_id.to_string())
                 .bind(&track)
                 .execute(&mut *tx)
                 .await?;
+            } else {
+                sqlx::query("UPDATE track SET version_pinned_at = NULL WHERE id = ?")
+                    .bind(&track)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             crate::services::track_versions::draw_versions_of(
                 &mut tx,
                 library_id,
@@ -198,9 +194,14 @@ impl DomainServices {
                 now,
             )
             .await?;
+            // The group this write made, read before it is let go of: read
+            // after, it could be somebody else's later choice, or nothing
+            // at all for a track a scan has just marked missing.
+            let rows = version_rows(&mut tx, user_id, track_id).await?;
             tx.commit().await?;
-        }
-        self.track_versions(user_id, track_id).await
+            rows
+        };
+        self.versions_from(user_id, rows).await
     }
 
     async fn versions_from(
@@ -231,4 +232,47 @@ impl DomainServices {
             })
             .collect())
     }
+}
+
+/// The rows of the group a track is in, as [`versions_select!`] reads them,
+/// on the connection given: a write that answers with the group it made
+/// reads it before it commits. `NotFound` for a track the account cannot
+/// see, as for one that does not exist.
+async fn version_rows(
+    connection: &mut sqlx::SqliteConnection,
+    user_id: Uuid,
+    track_id: Uuid,
+) -> Result<Vec<sqlx::sqlite::SqliteRow>, ServiceError> {
+    let rows = sqlx::query(versions_select!(
+        // The group is named by the track that stands for it. Three lookups
+        // by key rather than one join with alternatives, which reads the
+        // library: the track asked for, the one that stands for it, and
+        // those that point at that one, through the index on what they
+        // point at.
+        " AND t.id IN ( \
+             SELECT ? \
+             UNION SELECT COALESCE(me.version_of, me.id) FROM track me WHERE me.id = ? \
+             UNION SELECT o.id FROM track me JOIN track o \
+               ON o.version_of = COALESCE(me.version_of, me.id) \
+              AND o.version_of IS NOT NULL \
+             WHERE me.id = ?)"
+    ))
+    .bind(user_id.to_string())
+    .bind(track_id.to_string())
+    .bind(track_id.to_string())
+    .bind(track_id.to_string())
+    .fetch_all(&mut *connection)
+    .await?;
+    // A track that went missing keeps its group until the versions are
+    // drawn again, and its other versions would answer for it: the one
+    // asked for has to be among them.
+    let asked = track_id.to_string();
+    let mut among = false;
+    for row in &rows {
+        among |= row.try_get::<String, _>("id")? == asked;
+    }
+    if !among {
+        return Err(ServiceError::NotFound);
+    }
+    Ok(rows)
 }

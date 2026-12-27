@@ -1417,9 +1417,13 @@ people already play.
 
 An owner or a manager of the library can overrule that order: pinning a
 version, from `PUT /api/v2/tracks/{id}/preferred`, makes it the one that is
-shown until the pin is taken off, and
-`GET /api/v2/libraries/{id}/duplicates` lists every group a library holds,
-marking those whose files are the same bytes at two paths.
+shown until the pin is taken off or another version of the group is pinned:
+of two pins in one group, the one made last stands, and the other is kept
+for the day the first is taken off.
+`GET /api/v2/libraries/{id}/duplicates` lists the groups a library holds,
+marking those whose files are the same bytes at two paths. It is paged, a
+hundred groups at a time unless `limit` says otherwise: read `total`, and
+ask again with `offset` until every group has been read.
 
 Nothing is deleted, moved or merged. Every file still plays by its own id, a
 playlist that holds a version plays that version, and a favourite or a rating

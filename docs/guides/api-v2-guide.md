@@ -322,7 +322,11 @@ cannot see.
 | `PUT /api/v2/tracks/{track_id}/preferred` | Pin this version: it stands for its group before every other rule |
 | `DELETE /api/v2/tracks/{track_id}/preferred` | Take the pin off; the rules choose again |
 
-Both writes answer the track's group as it stands with the change. A pin is
+Both writes answer the track's group as the change made it, read before the
+write is let go of. Pinning a version that is already pinned changes
+nothing: a request sent again is not a new decision, and does not pass over
+a pin somebody else made in between. To put a pinned version ahead of a
+later pin, take its pin off and set it again. A pin is
 for the library, not for the account that set it, and it is on a track: it
 holds for whatever group that track is in when the groups are drawn again. Of
 two pinned versions that end in one group, the one pinned last stands. A

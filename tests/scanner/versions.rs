@@ -780,14 +780,21 @@ async fn a_pin_comes_first_and_stays_on_its_track() {
     scan_once(&state, owner, library.clone()).await;
     assert_eq!(standing(&state).await, "b.flac");
 
-    // Two pins in one group: the one made last. Made in the same
-    // millisecond they would tie, so the first is dated back.
-    set(&state, "b.flac", "version_pinned_at = 1").await;
+    // Two pins in one group: the one made last, in the order they were
+    // made and not by the clock, which gives the same millisecond to both.
     // On the youngest of the three, which no other rule would choose.
     let c = uuid_of(&state, "c.flac").await;
     state
         .services
         .set_version_pin(owner, c, true)
+        .await
+        .unwrap();
+    assert_eq!(standing(&state).await, "c.flac");
+    // Pinning again a track that is pinned is no new decision: the request
+    // sent twice does not pass over the pin made in between.
+    state
+        .services
+        .set_version_pin(owner, b, true)
         .await
         .unwrap();
     assert_eq!(standing(&state).await, "c.flac");

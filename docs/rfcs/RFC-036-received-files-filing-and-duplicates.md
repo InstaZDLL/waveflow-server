@@ -568,7 +568,10 @@ resolves under the new root.
 What was built as written: the page is for owners and managers, paged, with
 each group's versions as decision 6 lists them and `exact` for two files of
 the same bytes; the pin is on a track, for the library, the one made last
-winning, doing nothing while its track is away. A track that is away cannot
+winning, doing nothing while its track is away. "Made last" is an order the
+server keeps, not the clock's: each pin is written later than every pin of
+its library. Pinning a track already pinned changes nothing, so a request
+sent again does not pass over a pin made in between. A track that is away cannot
 be pinned or unpinned: it answers `404` like any read of it. A track that is
 in no group, alone or without an album, can be pinned: the pin changes
 nothing then, and speaks the day the track has another version. And a pin
