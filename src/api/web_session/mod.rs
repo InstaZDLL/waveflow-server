@@ -165,6 +165,36 @@ pub(super) fn validate_web_origin(
     ingress: &Ingress,
     headers: &HeaderMap,
 ) -> Result<(), ApiError> {
+    verified_web_origin(state, ingress, headers).map(|_| ())
+}
+
+/// The issuer an authorization response names (RFC 9207): the origin the
+/// browser is on, as the page itself reads it in `window.location.origin`.
+///
+/// `WAVEFLOW_PUBLIC_URL` when it is set, whatever the request says, except on
+/// Home Assistant's ingress, where the browser is on Home Assistant's address.
+/// Otherwise the request's `Origin`, once [`validate_web_origin`]'s check has
+/// accepted it. `None` when it has not: a caller that is not the server's own
+/// page, such as a program holding an API token, is answered without an issuer
+/// rather than with one nobody verified.
+pub(super) fn response_issuer(
+    state: &AppState,
+    ingress: &Ingress,
+    headers: &HeaderMap,
+) -> Option<String> {
+    let origin = match state.public_url.as_deref().filter(|_| ingress.0.is_none()) {
+        Some(public_url) => url::Url::parse(public_url).ok()?.origin(),
+        None => verified_web_origin(state, ingress, headers).ok()?,
+    };
+    Some(origin.ascii_serialization())
+}
+
+/// The check behind [`validate_web_origin`], giving the origin it accepted.
+fn verified_web_origin(
+    state: &AppState,
+    ingress: &Ingress,
+    headers: &HeaderMap,
+) -> Result<url::Origin, ApiError> {
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
@@ -180,7 +210,7 @@ pub(super) fn validate_web_origin(
     if let Some(public_url) = state.public_url.as_deref().filter(|_| ingress.0.is_none()) {
         let expected = url::Url::parse(public_url).map_err(|_| ApiError::Unavailable)?;
         return if parsed.origin() == expected.origin() {
-            Ok(())
+            Ok(parsed.origin())
         } else {
             Err(ApiError::OriginRejected)
         };
@@ -207,7 +237,7 @@ pub(super) fn validate_web_origin(
         .flatten()
         .any(|address| authority.eq_ignore_ascii_case(address))
     {
-        Ok(())
+        Ok(parsed.origin())
     } else {
         Err(ApiError::OriginRejected)
     }

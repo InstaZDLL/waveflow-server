@@ -25,6 +25,8 @@ pub struct AuthorizationRequest<'a> {
     pub code_challenge_method: &'a str,
     pub device_name: &'a str,
     pub state: Option<&'a str>,
+    /// The origin the response names as its issuer (RFC 9207), when known.
+    pub issuer: Option<&'a str>,
     /// The scopes of the credential authorizing this grant. Recorded on the
     /// grant so the session redeemed from it inherits them, which is what
     /// keeps a session from ever being broader than what asked for it.

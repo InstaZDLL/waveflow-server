@@ -220,8 +220,8 @@ Native interactive clients should use the system browser:
 https://music.example.com/authorize?client_id=my.desktop&redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback&code_challenge=CHALLENGE&code_challenge_method=S256&state=STATE&device_name=WaveFlow%20Desktop
 ```
 
-5. After login and consent, validate `state` on the redirect and exchange the
-   returned `code`:
+5. After login and consent, validate `state` and the issuer `iss` on the
+   redirect, as described below, and exchange the returned `code`:
 
 ```bash
 curl -X POST https://music.example.com/api/v2/oauth/token \
@@ -240,6 +240,72 @@ schemes such as `com.example.player://auth`. There is intentionally no client
 registry or client secret. An authorization code expires after ten minutes and
 is consumed by its first token request, including a failed request; restart the
 authorization flow instead of retrying a spent code.
+
+A `redirect_uri` may carry a query of its own, but not one that names a
+parameter of the response: `code`, `state`, `error`, `error_description` or
+`iss`. The page refuses to show the consent for one that does, and
+`POST /api/v2/oauth/authorize` answers `422`.
+
+#### The issuer of the response
+
+The response names the server that issued it in `iss`
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), whether the person
+approved or refused:
+
+```text
+http://127.0.0.1:49152/callback?code=CODE&state=STATE&iss=https%3A%2F%2Fmusic.example.com
+http://127.0.0.1:49152/callback?error=access_denied&state=STATE&iss=https%3A%2F%2Fmusic.example.com
+```
+
+Its value is the origin the browser is on: `scheme://host`, then `:port` when
+it is not the scheme's default one, with no path and no trailing slash.
+
+| The page is open on | `iss` |
+|---|---|
+| a server with `WAVEFLOW_PUBLIC_URL` set | that URL |
+| a server without one | the address in the browser's address bar, such as `http://192.168.1.10:4533` or `http://[fd00::10]:4533` |
+| Home Assistant's ingress, public URL set or not | Home Assistant's origin, without the ingress path |
+
+`GET /api/v2/web/auth/methods` announces it with
+`"authorization_response_iss_parameter_supported": true`. A server that
+predates `iss` does not answer the field; read a missing field as `false`.
+
+What a client does with it, before it reads `code` or `error` and before it
+sends anything to a token endpoint:
+
+1. **A repeated `iss` is refused**, always, even when the values are equal.
+2. **An `iss` that is present must name the origin the client opened**, whatever
+   the server announced. Parse both and compare scheme, host and port, the
+   default port filled in; do not compare the strings, and leave out a path
+   the client's address may carry. A value that does not parse is refused.
+3. **An absent `iss` is refused when the server announced it**, and accepted
+   otherwise, since the server is then an older one.
+
+Read the announcement from the address about to be opened, before opening it.
+A refused response ends the attempt: discard the `code` and the verifier, and
+start again only when the person asks to.
+
+The origin compared is the one of the URL handed to the browser, and a redirect
+on the way changes the browser's. A client given `http://music.example.com` by
+someone whose proxy sends everybody to `https` would therefore refuse the
+response. Settle the address first: when a request to the server is redirected
+to another origin, take that origin as the server's address, for the browser
+and for every later request, the token exchange included. Never adopt an origin
+from the authorization response itself.
+
+Two limits are worth knowing:
+
+- RFC 9207 asks for an `https` issuer. A server on a local network over plain
+  `http` departs from it and names its `http` origin. The comparison is the
+  same, but nothing on such a network proves which machine answered.
+- An origin does not tell apart two servers published under two paths of one
+  host.
+
+A program that calls `POST /api/v2/oauth/authorize` itself, with an API token
+and no browser, is answered as before. On a server with no public URL, its
+`redirect_to` carries `iss` only when the request has an `Origin` that matches
+its `Host`: the server names no address it has not checked. That is the one
+response without `iss`; the consent page always sends one.
 
 ## Catalogue
 

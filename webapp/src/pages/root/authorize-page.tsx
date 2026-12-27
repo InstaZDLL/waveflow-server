@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { authorize, isAllowedRedirect } from "../../api";
+import { authorize, deniedRedirect, isAllowedRedirect } from "../../api";
 import { useI18n } from "../../state/i18n";
 
 /**
@@ -48,11 +48,9 @@ export function AuthorizePage() {
 
   function deny() {
     if (!isAllowedRedirect(redirectUri)) return;
-    const url = new URL(redirectUri);
-    url.searchParams.set("error", "access_denied");
-    const state = params.get("state");
-    if (state) url.searchParams.set("state", state);
-    window.location.assign(url.toString());
+    window.location.assign(
+      deniedRedirect(redirectUri, params.get("state"), window.location.origin),
+    );
   }
 
   if (missing) {

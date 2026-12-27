@@ -21,6 +21,10 @@ pub struct SignInMethods {
     pub autostart: bool,
     /// The provider, when one is configured.
     pub oidc: Option<OidcMethod>,
+    /// Whether the response of `/authorize` names its issuer in `iss`, under
+    /// the name RFC 9207 gives it. Always `true`; a server that predates the
+    /// parameter does not answer this field.
+    pub authorization_response_iss_parameter_supported: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -125,6 +129,7 @@ pub async fn sign_in_methods(
             name: oidc.settings().name.clone(),
             available_here: ingress.0.is_none(),
         }),
+        authorization_response_iss_parameter_supported: true,
     })
 }
 

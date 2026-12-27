@@ -22,7 +22,11 @@ pub(super) fn default_challenge_method() -> String {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AuthorizeResponse {
-    /// Where the consent screen must send the user agent.
+    /// Where the consent screen must send the user agent: the client's
+    /// `redirect_uri` with `code`, `state` when one was given, and `iss`, the
+    /// origin that issued the code (RFC 9207). `iss` is absent only when the
+    /// server has no public URL to name and the caller sent no `Origin` that
+    /// matches the address it reached.
     pub redirect_to: String,
 }
 
@@ -46,11 +50,14 @@ pub async fn oauth_authorize(
     // gone: the caller's scopes are recorded on the grant just below and the
     // redeemed session is issued under them, so this cannot widen a credential.
     Caller { user, .. }: Caller<Writes>,
+    ingress: crate::http::ingress::Ingress,
+    headers: HeaderMap,
     Json(request): Json<AuthorizeRequest>,
 ) -> Result<Json<AuthorizeResponse>, ApiError> {
     // Pairing a device opens a new way in: in the provider-only mode, only a
     // session the provider opened consents to one.
     require_provider_session(&state, &user)?;
+    let issuer = response_issuer(&state, &ingress, &headers);
     let redirect_to = state
         .services
         .authorize_native_client(
@@ -62,6 +69,7 @@ pub async fn oauth_authorize(
                 code_challenge_method: &request.code_challenge_method,
                 device_name: &request.device_name,
                 state: request.state.as_deref(),
+                issuer: issuer.as_deref(),
                 scopes: &user.scopes,
                 credential_expires_at: user.credential_expires_at,
                 // A session hands on how it began; an API token's consent is

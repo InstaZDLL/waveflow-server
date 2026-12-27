@@ -24,6 +24,7 @@ use support::*;
 
 mod first_library;
 mod ingress;
+mod issuer;
 mod lineage;
 mod oauth;
 mod origins;

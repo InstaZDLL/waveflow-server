@@ -16,6 +16,19 @@ export const authorize = (request: AuthorizeRequest) =>
   });
 
 /**
+ * The parameters an authorization response is made of. A redirect target that
+ * already names one is refused, as the server refuses it: the response would
+ * hold the parameter twice.
+ */
+const RESPONSE_PARAMETERS = [
+  "code",
+  "state",
+  "error",
+  "error_description",
+  "iss",
+];
+
+/**
  * Mirrors the server's `validate_redirect_uri` policy.
  *
  * The consent screen navigates to the client's redirect target itself when the
@@ -32,6 +45,9 @@ export function isAllowedRedirect(redirectUri: string): boolean {
     return false;
   }
   if (url.hash) return false;
+  if (RESPONSE_PARAMETERS.some((name) => url.searchParams.has(name))) {
+    return false;
+  }
   switch (url.protocol) {
     case "http:":
       return ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
@@ -42,6 +58,26 @@ export function isAllowedRedirect(redirectUri: string): boolean {
       // another application could plausibly claim.
       return url.protocol.slice(0, -1).includes(".");
   }
+}
+
+/**
+ * Where a refusal sends the browser: the client's redirect target with the
+ * error, its `state` and `iss`, the origin that answered (RFC 9207).
+ *
+ * `issuer` is the origin the page is on. An approval names the same one: a
+ * session opens only on the server's public URL or on the address its `Host`
+ * confirms, and that is what the server puts in `iss`.
+ */
+export function deniedRedirect(
+  redirectUri: string,
+  state: string | null,
+  issuer: string,
+): string {
+  const url = new URL(redirectUri);
+  url.searchParams.set("error", "access_denied");
+  if (state) url.searchParams.set("state", state);
+  url.searchParams.set("iss", issuer);
+  return url.toString();
 }
 
 /**

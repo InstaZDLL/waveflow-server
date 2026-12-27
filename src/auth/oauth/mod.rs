@@ -14,6 +14,12 @@ use url::Url;
 /// ten-minute maximum RFC 6749 allows rather than a comfort margin.
 pub const AUTHORIZATION_CODE_TTL_MS: i64 = 10 * 60 * 1_000;
 
+/// The parameters an authorization response is made of (RFC 6749 §4.1.2, and
+/// `iss` from RFC 9207). A redirect target may carry a query of its own, but
+/// none of these: the response would then hold the parameter twice, and which
+/// one a client reads depends on its URL library.
+const RESPONSE_PARAMETERS: [&str; 5] = ["code", "state", "error", "error_description", "iss"];
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum GrantError {
     UnsupportedRedirect,
@@ -28,9 +34,19 @@ pub enum GrantError {
 /// deliberately not compared. A private-use scheme (`waveflow://…`) is accepted
 /// too. Anything else — including `http://` to a non-loopback host, which would
 /// let a code leak to another machine in clear text — is rejected.
+///
+/// So is a target whose query already names a parameter of the response
+/// (`code`, `state`, `error`, `error_description`, `iss`), read decoded:
+/// `%69ss` is `iss`.
 pub fn validate_redirect_uri(redirect_uri: &str) -> Result<(), GrantError> {
     let url = Url::parse(redirect_uri).map_err(|_| GrantError::UnsupportedRedirect)?;
     if url.fragment().is_some() {
+        return Err(GrantError::UnsupportedRedirect);
+    }
+    if url
+        .query_pairs()
+        .any(|(name, _)| RESPONSE_PARAMETERS.contains(&name.as_ref()))
+    {
         return Err(GrantError::UnsupportedRedirect);
     }
     match url.scheme() {
@@ -89,13 +105,23 @@ pub fn verify_challenge(challenge: &str, verifier: &str) -> Result<(), GrantErro
     }
 }
 
-/// Appends `code` and `state` to the client's redirect target.
-pub fn redirect_with_code(redirect_uri: &str, code: &str, state: Option<&str>) -> String {
+/// Appends `code`, `state` and `iss` (RFC 9207) to the client's redirect
+/// target. `issuer` is absent when the server could not verify the address the
+/// caller is on, and the response then names none.
+pub fn redirect_with_code(
+    redirect_uri: &str,
+    code: &str,
+    state: Option<&str>,
+    issuer: Option<&str>,
+) -> String {
     match Url::parse(redirect_uri) {
         Ok(mut url) => {
             url.query_pairs_mut().append_pair("code", code);
             if let Some(state) = state {
                 url.query_pairs_mut().append_pair("state", state);
+            }
+            if let Some(issuer) = issuer {
+                url.query_pairs_mut().append_pair("iss", issuer);
             }
             url.to_string()
         }

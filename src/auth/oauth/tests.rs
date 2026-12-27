@@ -25,6 +25,37 @@ fn loopback_and_private_schemes_are_accepted_but_remote_http_is_not() {
 }
 
 #[test]
+fn a_redirect_naming_a_response_parameter_is_refused() {
+    for name in ["code", "state", "error", "error_description", "iss"] {
+        for target in [
+            format!("http://127.0.0.1:49152/wf/callback?{name}=x"),
+            format!("app.waveflow:/connexion?{name}=x"),
+            // No authority and no leading slash: still a query.
+            format!("app.waveflow:connexion?flow=1&{name}"),
+        ] {
+            assert_eq!(
+                validate_redirect_uri(&target),
+                Err(GrantError::UnsupportedRedirect),
+                "{target}"
+            );
+        }
+    }
+    // Compared as a client will read it, once decoded.
+    assert_eq!(
+        validate_redirect_uri("https://desktop.example.com/cb?%69ss=x"),
+        Err(GrantError::UnsupportedRedirect)
+    );
+    // The targets the known clients send, and a query that is their own.
+    for target in [
+        "http://127.0.0.1:49152/wf/callback",
+        "app.waveflow:/connexion",
+        "https://desktop.example.com/iss?flow=code&issuer=x",
+    ] {
+        assert!(validate_redirect_uri(target).is_ok(), "{target}");
+    }
+}
+
+#[test]
 fn only_s256_challenges_are_accepted() {
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(b"a".repeat(43)));
     assert!(validate_challenge("S256", &challenge).is_ok());
@@ -87,8 +118,24 @@ fn redirect_preserves_existing_query_and_state() {
         "http://127.0.0.1:49152/cb?flow=desktop",
         "the-code",
         Some("the-state"),
+        None,
     );
-    assert!(redirected.contains("flow=desktop"));
-    assert!(redirected.contains("code=the-code"));
-    assert!(redirected.contains("state=the-state"));
+    assert_eq!(
+        redirected,
+        "http://127.0.0.1:49152/cb?flow=desktop&code=the-code&state=the-state"
+    );
+}
+
+#[test]
+fn the_redirect_names_the_issuer_when_there_is_one() {
+    assert_eq!(
+        redirect_with_code(
+            "app.waveflow:/connexion",
+            "the-code",
+            Some("the-state"),
+            Some("https://music.example.com:8443"),
+        ),
+        "app.waveflow:/connexion?code=the-code&state=the-state\
+         &iss=https%3A%2F%2Fmusic.example.com%3A8443"
+    );
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   canvasUrl,
+  deniedRedirect,
   hasSession,
   isAllowedRedirect,
   listAlbums,
@@ -76,6 +77,60 @@ describe("isAllowedRedirect", () => {
     expect(isAllowedRedirect("https://desktop.example.com/cb#frag")).toBe(
       false,
     );
+  });
+});
+
+describe("a redirect target that names a response parameter", () => {
+  it.each(["code", "state", "error", "error_description", "iss"])(
+    "refuses %s",
+    (name) => {
+      expect(
+        isAllowedRedirect(`http://127.0.0.1:49152/wf/callback?${name}=x`),
+      ).toBe(false);
+      expect(isAllowedRedirect(`app.waveflow:/connexion?a=1&${name}`)).toBe(
+        false,
+      );
+    },
+  );
+
+  it("compares the name decoded, and leaves the client's own query alone", () => {
+    expect(isAllowedRedirect("https://desktop.example.com/cb?%69ss=x")).toBe(
+      false,
+    );
+    expect(isAllowedRedirect("http://127.0.0.1:49152/wf/callback")).toBe(true);
+    expect(isAllowedRedirect("app.waveflow:/connexion")).toBe(true);
+    expect(
+      isAllowedRedirect("https://desktop.example.com/iss?flow=code&issuer=x"),
+    ).toBe(true);
+  });
+});
+
+describe("deniedRedirect", () => {
+  it("names the error, the state and the issuer", () => {
+    expect(
+      deniedRedirect(
+        "app.waveflow:/connexion",
+        "the-state",
+        "https://music.example.com:8443",
+      ),
+    ).toBe(
+      "app.waveflow:/connexion?error=access_denied&state=the-state&iss=https%3A%2F%2Fmusic.example.com%3A8443",
+    );
+  });
+
+  it("keeps the client's query and names no state it was not given", () => {
+    const url = new URL(
+      deniedRedirect(
+        "http://127.0.0.1:49152/cb?flow=desktop",
+        null,
+        "http://192.168.1.10:4533",
+      ),
+    );
+    expect([...url.searchParams]).toEqual([
+      ["flow", "desktop"],
+      ["error", "access_denied"],
+      ["iss", "http://192.168.1.10:4533"],
+    ]);
   });
 });
 
