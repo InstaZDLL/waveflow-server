@@ -213,7 +213,7 @@ impl DomainServices {
             asked.relative.clone(),
             asked.hash.clone(),
         )
-        .await?
+        .await
         {
             return Err(ServiceError::NotFound);
         }
@@ -232,6 +232,15 @@ impl DomainServices {
             // Read again under the gate: the track may have moved, gone
             // missing or lost its last other version since.
             let received = received_track(&mut tx, actor, track_id).await?;
+            // The file looked at above is the one this deletes, or nothing
+            // is deleted: a library moved since, a track rewritten, is a
+            // root or a name the disk was never asked about. Asked again,
+            // the request reads the disk where the track now is.
+            if (&received.root, &received.relative, &received.hash)
+                != (&asked.root, &asked.relative, &asked.hash)
+            {
+                return Err(ServiceError::Conflict);
+            }
             let facts = removal_facts(&mut tx, &received, track_id, now).await?;
             // An expired session still there is one the sweep had to keep,
             // its lock held or its file not gone: somebody is on the name.

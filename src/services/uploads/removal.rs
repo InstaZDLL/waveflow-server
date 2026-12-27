@@ -97,6 +97,45 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
     }
 }
 
+/// How long a pass waits for one file to be looked at and read. A received
+/// file is hashed in seconds, on a share too; one that has not answered by
+/// then is on a disk that stopped answering, and the pass goes on to the
+/// records behind it.
+const INSPECTION: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The files being read now, by root and path. A read given up on still
+/// holds its thread until the disk answers: a pass does not start another
+/// on the same file behind it, at every tick for as long as the disk is
+/// away.
+static INSPECTING: std::sync::Mutex<std::collections::BTreeSet<(std::path::PathBuf, String)>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// [`inspect`], waited for [`INSPECTION`] at most. A file that could not be
+/// read in that time, or is still being read for an earlier pass, is one
+/// nothing can be said of now.
+async fn inspect_within(root: std::path::PathBuf, relative: String, hash: String) -> Inspected {
+    let key = (root.clone(), relative.clone());
+    if !INSPECTING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key.clone())
+    {
+        return Inspected::Keep;
+    }
+    let reading = tokio::task::spawn_blocking(move || {
+        let inspected = inspect(&root, &relative, &hash);
+        INSPECTING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&key);
+        inspected
+    });
+    match tokio::time::timeout(INSPECTION, reading).await {
+        Ok(Ok(inspected)) => inspected,
+        Ok(Err(_)) | Err(_) => Inspected::Keep,
+    }
+}
+
 /// Whether a received file is one the server may be asked to delete, as the
 /// disk has it now: under no link, and holding the bytes its name says. A
 /// disk that cannot say is not a refusal; the removal waits for it.
@@ -104,11 +143,11 @@ pub(in crate::services) async fn deletable_on_disk(
     root: std::path::PathBuf,
     relative: String,
     hash: String,
-) -> Result<bool, ServiceError> {
-    let inspected = tokio::task::spawn_blocking(move || inspect(&root, &relative, &hash))
-        .await
-        .map_err(|_| ServiceError::Unavailable)?;
-    Ok(!matches!(inspected, Inspected::Forget(_)))
+) -> bool {
+    !matches!(
+        inspect_within(root, relative, hash).await,
+        Inspected::Forget(_)
+    )
 }
 
 /// What the look under the gate says of a file inspected before it.
@@ -235,14 +274,11 @@ impl DomainServices {
         let noted = if record.current_root != record.root {
             None
         } else {
-            let inspected = tokio::task::spawn_blocking({
-                let root = root.clone();
-                let relative = record.relative.clone();
-                let hash = hash.clone();
-                move || inspect(&root, &relative, &hash)
-            })
-            .await
-            .map_err(|_| ServiceError::Unavailable)?;
+            // Bounded: a disk that stops answering here holds no gate, but
+            // it would hold the pass, the records behind this one, and the
+            // sweeper that runs the pass.
+            let inspected =
+                inspect_within(root.clone(), record.relative.clone(), hash.clone()).await;
             match inspected {
                 Inspected::Keep => return Ok(false),
                 Inspected::Forget(reason) => return self.forget_removal(&record, &reason).await,
