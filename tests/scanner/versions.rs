@@ -781,7 +781,9 @@ async fn a_pin_comes_first_and_stays_on_its_track() {
     assert_eq!(standing(&state).await, "b.flac");
 
     // Two pins in one group: the one made last, in the order they were
-    // made and not by the clock, which gives the same millisecond to both.
+    // made and not by the clock. The first is dated past anything the clock
+    // will say, as it would be had the clock since gone back.
+    set(&state, "b.flac", "version_pinned_at = 9000000000000").await;
     // On the youngest of the three, which no other rule would choose.
     let c = uuid_of(&state, "c.flac").await;
     state
