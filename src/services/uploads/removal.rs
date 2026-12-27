@@ -16,16 +16,30 @@ struct Recorded {
     relative: String,
     root: String,
     current_root: String,
+    /// When the record was made: what tells it from a later one for the
+    /// same path, made after the same bytes were received and deleted again.
+    created_at: i64,
 }
+
+/// The length and the modification time a file had when its bytes were read.
+type Noted = (u64, Option<std::time::SystemTime>);
 
 /// What a recorded path turned out to be, looked at outside the writer gate.
 enum Inspected {
     /// Nothing can be said now: a disk that is not mounted, or does not
     /// answer. The record stays.
     Keep,
-    /// Not a file the server put there, or no longer the bytes its name
-    /// says. The record goes and nothing is touched.
+    /// Not a file the server put there. The record goes and nothing is
+    /// touched.
     Forget(String),
+    /// A plain file that no longer holds the bytes its name says, as long
+    /// and as old as this when it was read. The record goes and nothing is
+    /// touched.
+    Changed {
+        read: String,
+        length: u64,
+        modified: Option<std::time::SystemTime>,
+    },
     /// No file under the name, its folder being there.
     Gone,
     /// The file whose deletion was asked, as long and as old as this when
@@ -34,6 +48,21 @@ enum Inspected {
         length: u64,
         modified: Option<std::time::SystemTime>,
     },
+}
+
+impl Inspected {
+    /// What the file looked like when its bytes were read, for the two
+    /// findings that rest on a read: they hold for as long as it still
+    /// looks like that.
+    fn noted(&self) -> Option<Noted> {
+        match self {
+            Self::Ours { length, modified }
+            | Self::Changed {
+                length, modified, ..
+            } => Some((*length, *modified)),
+            Self::Keep | Self::Forget(_) | Self::Gone => None,
+        }
+    }
 }
 
 /// The hash and the extension a managed name is made of: the name the server
@@ -89,9 +118,11 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
             length: found.len(),
             modified: found.modified().ok(),
         },
-        Ok(read) => Inspected::Forget(format!(
-            "the file holds {read}, not the bytes its name says"
-        )),
+        Ok(read) => Inspected::Changed {
+            read,
+            length: found.len(),
+            modified: found.modified().ok(),
+        },
         Err(_) if !path.exists() => Inspected::Gone,
         Err(_) => Inspected::Keep,
     }
@@ -103,25 +134,36 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
 /// records behind it.
 const INSPECTION: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// How long what a late read found is kept for a call that never comes.
+const KEPT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// A read in progress, or one that ended after its caller had stopped
+/// waiting, with what it found and when.
+enum Reading {
+    Running,
+    Late(Inspected, std::time::Instant),
+}
+
+type Readings = std::collections::BTreeMap<(std::path::PathBuf, String), Reading>;
+
 /// The files being read now, by root and path, and those whose read ended
-/// after the pass had stopped waiting for it, with what it found.
+/// after the pass had stopped waiting for it.
 ///
 /// A read given up on still holds its thread until the disk answers: a pass
 /// does not start another on the same file behind it, at every tick for as
 /// long as the disk is away. And a file that only takes longer than a pass
 /// waits is not read from its first byte at every pass, never to be
-/// removed: what its read found is kept for the pass that follows. That is
-/// safe to act on later: the look under the gate compares the file with the
-/// length and the date the read noted.
-static INSPECTING: std::sync::Mutex<
-    std::collections::BTreeMap<(std::path::PathBuf, String), Option<Inspected>>,
-> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// removed: what its read found is kept for the call that follows.
+///
+/// Kept only when it can be checked: a finding that rests on the file's
+/// bytes comes with the length and the date the file had then, and is
+/// believed later only if the file still has them. Anything else a late
+/// read found, a file not there, a link, a disk away, is dropped: it costs
+/// no read to find out again, and nothing says it is still so.
+static READINGS: std::sync::Mutex<Readings> = std::sync::Mutex::new(Readings::new());
 
-fn inspecting() -> std::sync::MutexGuard<
-    'static,
-    std::collections::BTreeMap<(std::path::PathBuf, String), Option<Inspected>>,
-> {
-    INSPECTING
+fn readings() -> std::sync::MutexGuard<'static, Readings> {
+    READINGS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -135,29 +177,55 @@ async fn inspect_within(
     hash: String,
 ) -> Option<Inspected> {
     let key = (root.clone(), relative.clone());
-    {
-        let mut reads = inspecting();
-        match reads.get(&key) {
-            // Still being read.
-            Some(None) => return None,
-            // Read since an earlier call stopped waiting.
-            Some(Some(_)) => return reads.remove(&key).flatten(),
-            None => {
-                reads.insert(key.clone(), None);
+    let late = {
+        let mut reads = readings();
+        // What nobody came back for goes, so the map holds no more than the
+        // reads of a day.
+        reads.retain(|_, reading| match reading {
+            Reading::Running => true,
+            Reading::Late(_, at) => at.elapsed() < KEPT,
+        });
+        match reads.remove(&key) {
+            Some(Reading::Running) => {
+                reads.insert(key, Reading::Running);
+                return None;
             }
+            Some(Reading::Late(inspected, _)) => Some(inspected),
+            None => None,
         }
+    };
+    // Believed only if the file is still as it was read; if not, it is read
+    // again, now.
+    if let Some(inspected) = late {
+        if matches!(
+            look(&root, &relative, inspected.noted()).await,
+            Looked::Same
+        ) {
+            return Some(inspected);
+        }
+    }
+    {
+        let mut reads = readings();
+        if reads.contains_key(&key) {
+            // Another call began a read while this one looked.
+            return None;
+        }
+        reads.insert(key.clone(), Reading::Running);
     }
     let (found, finding) = tokio::sync::oneshot::channel();
     tokio::task::spawn_blocking(move || {
         let inspected = inspect(&root, &relative, &hash);
-        // Handed to the caller if it is still waiting, kept for the next
-        // one if it is not.
+        // Handed to the caller if it is still waiting; if it is not, kept
+        // for the next one when it can be checked then.
         match found.send(inspected) {
             Ok(()) => {
-                inspecting().remove(&key);
+                readings().remove(&key);
             }
-            Err(inspected) => {
-                inspecting().insert(key, Some(inspected));
+            Err(inspected) if inspected.noted().is_some() => {
+                readings().insert(key, Reading::Late(inspected, std::time::Instant::now()));
+            }
+            Err(_) => {
+                readings().remove(&key);
             }
         }
     });
@@ -169,24 +237,25 @@ async fn inspect_within(
 
 /// Whether a received file is one the server may be asked to delete, as the
 /// disk has it now: under no link, and holding the bytes its name says.
-/// `None` when the disk did not say, which is not a yes: a file not there
-/// under a folder that is there counts as said, a disk that is away, a read
-/// that did not end in time, or one still running for another call do not.
+/// `None` when the disk did not say, which is not a yes: a disk that is
+/// away, a read that did not end in time, one still running for another
+/// call, or a file that is no longer what was just found.
 pub(in crate::services) async fn deletable_on_disk(
     root: std::path::PathBuf,
     relative: String,
     hash: String,
 ) -> Option<bool> {
-    match inspect_within(root.clone(), relative.clone(), hash).await? {
+    let inspected = inspect_within(root.clone(), relative.clone(), hash).await?;
+    // Looked at once more before a yes: a deletion goes on only on a file
+    // that is, now, what the read found, there or not.
+    match inspected {
         Inspected::Keep => None,
-        Inspected::Forget(_) => Some(false),
-        Inspected::Gone => Some(true),
-        // What was read may be what an earlier call stopped waiting for,
-        // kept since: the file is looked at again now, and must still be
-        // as long and as old as when its bytes were read. One that moved
-        // is not said to be anything; asked again, it is read afresh.
-        Inspected::Ours { length, modified } => matches!(
-            look(&root, &relative, Some((length, modified))).await,
+        Inspected::Forget(_) | Inspected::Changed { .. } => Some(false),
+        Inspected::Gone => {
+            matches!(look(&root, &relative, None).await, Looked::Gone).then_some(true)
+        }
+        Inspected::Ours { .. } => matches!(
+            look(&root, &relative, inspected.noted()).await,
             Looked::Same
         )
         .then_some(true),
@@ -205,11 +274,7 @@ enum Looked {
 }
 
 /// The look under the gate, bounded as the sweep's is ([`LOOK`]).
-async fn look(
-    root: &std::path::Path,
-    relative: &str,
-    noted: Option<(u64, Option<std::time::SystemTime>)>,
-) -> Looked {
+async fn look(root: &std::path::Path, relative: &str, noted: Option<Noted>) -> Looked {
     let path = root.join(relative);
     let folder = root.join(MANAGED_DIR);
     let looked = tokio::time::timeout(LOOK, async {
@@ -255,7 +320,8 @@ impl DomainServices {
     ) -> Result<usize, ServiceError> {
         let library = only.map(|(id, _)| id.to_string());
         let records = sqlx::query(
-            "SELECT r.library_id, r.relative_path, r.root_path, l.root_path AS current_root \
+            "SELECT r.library_id, r.relative_path, r.root_path, r.created_at, \
+                    l.root_path AS current_root \
              FROM managed_file_removal r JOIN library l ON l.id = r.library_id \
              WHERE (?1 IS NULL OR r.library_id = ?1) AND (?2 IS NULL OR r.relative_path = ?2) \
              ORDER BY r.created_at, r.relative_path",
@@ -271,6 +337,7 @@ impl DomainServices {
                 relative: row.try_get("relative_path")?,
                 root: row.try_get("root_path")?,
                 current_root: row.try_get("current_root")?,
+                created_at: row.try_get("created_at")?,
             };
             let services = self.clone();
             let (library_id, relative) = (record.library_id.clone(), record.relative.clone());
@@ -325,6 +392,10 @@ impl DomainServices {
             match inspected.unwrap_or(Inspected::Keep) {
                 Inspected::Keep => return Ok(false),
                 Inspected::Forget(reason) => return self.forget_removal(&record, &reason).await,
+                Inspected::Changed { read, .. } => {
+                    let reason = format!("the file holds {read}, not the bytes its name says");
+                    return self.forget_removal(&record, &reason).await;
+                }
                 Inspected::Gone => None,
                 Inspected::Ours { length, modified } => Some((length, modified)),
             }
@@ -336,15 +407,19 @@ impl DomainServices {
         let standing: Option<String> = sqlx::query_scalar(
             "SELECT l.root_path FROM managed_file_removal r \
              JOIN library l ON l.id = r.library_id \
-             WHERE r.library_id = ? AND r.relative_path = ? AND r.root_path = ?",
+             WHERE r.library_id = ? AND r.relative_path = ? AND r.root_path = ? \
+               AND r.created_at = ?",
         )
         .bind(&record.library_id)
         .bind(&record.relative)
         .bind(&record.root)
+        .bind(record.created_at)
         .fetch_optional(&mut *tx)
         .await?;
         let Some(current_root) = standing else {
-            // Another pass, or the track that took the file, got there first.
+            // Another pass, or the track that took the file, got there
+            // first; a record there now is a later one, and not this
+            // pass's to decide on what it read for this one.
             return Ok(true);
         };
         let forget = "DELETE FROM managed_file_removal WHERE library_id = ? AND relative_path = ?";
@@ -425,13 +500,16 @@ impl DomainServices {
             "not removing the file of a deleted received track"
         );
         let _writer = self.db.writer_guard().await;
+        // This record, and not one made since for the same path: the same
+        // bytes received and deleted again while this pass was reading.
         sqlx::query(
             "DELETE FROM managed_file_removal \
-             WHERE library_id = ? AND relative_path = ? AND root_path = ?",
+             WHERE library_id = ? AND relative_path = ? AND root_path = ? AND created_at = ?",
         )
         .bind(&record.library_id)
         .bind(&record.relative)
         .bind(&record.root)
+        .bind(record.created_at)
         .execute(self.db.pool())
         .await?;
         Ok(true)

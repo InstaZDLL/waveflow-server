@@ -52,6 +52,11 @@ pub struct ReceivedFileRemoved {
     pub removal_pending: bool,
 }
 
+/// How long the request waits, once its track is deleted, for the file to
+/// go and then for the disk to say so. Past that it answers with what it
+/// knows: the removal goes on without it.
+const ANSWER: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// A track this route may delete: the caller looks after its library, it is
 /// available, and it stands under the name the server gave its bytes.
 struct Received {
@@ -377,33 +382,49 @@ impl DomainServices {
         }
         // The file, now: the pass, for this record. What it could not do is
         // not this request's failure: the track is deleted, the record
-        // stands, and the sweeper comes back to it.
-        if let Err(error) = self
-            .remove_recorded_files(Some((library_id, &relative)))
-            .await
+        // stands, and the sweeper comes back to it. Waited for a moment
+        // only: the pass runs to its end in a task of its own whoever
+        // waits, and a caller made to wait past its own time would never
+        // hear that its deletion was done.
+        match tokio::time::timeout(
+            ANSWER,
+            self.remove_recorded_files(Some((library_id, &relative))),
+        )
+        .await
         {
-            tracing::warn!(%error, %library_id, "could not remove a deleted received file yet");
+            Ok(Ok(_)) | Err(_) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, %library_id, "could not remove a deleted received file yet");
+            }
         }
-        // Said gone only if it is: a record dropped for a file the pass
-        // would not touch, a library moved meanwhile, is not a file removed.
-        let waiting: bool = sqlx::query_scalar(
+        // Nothing below can fail the request: the track is gone, and an
+        // error here would read as a deletion that did not happen. A record
+        // that cannot be read is taken to be there, which the server acts
+        // on either way.
+        let waiting = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM managed_file_removal \
                            WHERE library_id = ? AND relative_path = ?)",
         )
         .bind(library_id.to_string())
         .bind(&relative)
         .fetch_one(self.db.pool())
-        .await?;
-        // The name itself, not what it leads to: a link left dangling
-        // there is still a path that was not removed.
-        // And under a folder that is there: on a disk that went away
-        // nothing is found, which is not a file removed.
+        .await
+        .unwrap_or(true);
+        // Said gone only if it is: a record dropped for a file the pass
+        // would not touch, a library moved meanwhile, is not a file removed.
+        // The name itself, not what it leads to, and under a folder that is
+        // there: on a disk that went away nothing is found, which is not a
+        // file removed. A disk that does not answer in time has not said.
         let folder = root.join(crate::services::uploads::MANAGED_DIR);
-        let gone = matches!(tokio::fs::symlink_metadata(&folder).await, Ok(found) if found.is_dir())
-            && matches!(
-                tokio::fs::symlink_metadata(root.join(&relative)).await,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound
-            );
+        let gone = tokio::time::timeout(ANSWER, async {
+            matches!(tokio::fs::symlink_metadata(&folder).await, Ok(found) if found.is_dir())
+                && matches!(
+                    tokio::fs::symlink_metadata(root.join(&relative)).await,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                )
+        })
+        .await
+        .unwrap_or(false);
         Ok(ReceivedFileRemoved {
             favorites: taken.0,
             ratings: taken.1,
