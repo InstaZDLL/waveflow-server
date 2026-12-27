@@ -2,6 +2,7 @@ name: Bug report
 description: Something is broken or behaving wrong in waveflow-server (server or embedded web player).
 title: '[Bug] '
 labels: ['type: fix', 'needs triage']
+type: Bug
 body:
   - type: markdown
     attributes:

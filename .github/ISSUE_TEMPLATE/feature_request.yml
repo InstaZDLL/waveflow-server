@@ -2,6 +2,7 @@ name: Feature request
 description: Suggest a new capability for waveflow-server (server or embedded web player).
 title: '[Feature] '
 labels: ['type: feat', 'needs triage']
+type: Feature
 body:
   - type: markdown
     attributes:
