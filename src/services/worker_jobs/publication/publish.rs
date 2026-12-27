@@ -207,15 +207,15 @@ impl DomainServices {
         // A name being unlinked is neither moved onto nor counted on: the
         // unlink may land at any moment (RFC-036 decision 8). Not a block,
         // which waits for its owner or for a start of the server: the job
-        // stays as it is and is taken again at the next pass.
+        // stays as it is and is taken again at the next pass. Read without
+        // the gate: a name is entered only by a removal that found no
+        // publication naming the path, and this one's rows have named it
+        // since its manifest was accepted.
+        if staged
+            .iter()
+            .any(|entry| self.is_being_unlinked(&root.join(&entry.relative_path)))
         {
-            let _writer = self.db.writer_guard().await;
-            if staged
-                .iter()
-                .any(|entry| self.is_being_unlinked(&root.join(&entry.relative_path)))
-            {
-                return Ok(false);
-            }
+            return Ok(false);
         }
         for entry in &staged {
             let free = match tokio::fs::symlink_metadata(root.join(&entry.relative_path)).await {

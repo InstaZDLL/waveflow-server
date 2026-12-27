@@ -639,7 +639,10 @@ async fn a_commit_that_finds_its_session_gone_makes_no_track() {
     let (status, _) = committing.await.unwrap();
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(d.tracks().await, 2);
+    // Let go of through a record, which the pass takes up.
+    d.state.services.remove_recorded_files_now().await;
     assert!(!final_path.exists());
+    assert_eq!(d.records().await, 0);
 }
 
 #[tokio::test]

@@ -40,10 +40,11 @@ impl Drop for BeingUnlinked {
 }
 
 impl DomainServices {
-    /// Whether an unlink of this file may land at any moment. Asked under
-    /// the writer gate by whatever is about to put a file under the name: a
-    /// name is entered under the gate, so the answer holds for as long as
-    /// the caller holds it.
+    /// Whether an unlink of this file may land at any moment. Asked by
+    /// whatever is about to put a file under the name, which is on the name
+    /// already, a session or a publication the removal's question finds: no
+    /// name is entered under it from then on, so what it reads is a name
+    /// entered before, there or gone, and it needs no gate to read it.
     pub(in crate::services) fn is_being_unlinked(&self, file: &std::path::Path) -> bool {
         names(&self.unlinking).contains_key(file)
     }

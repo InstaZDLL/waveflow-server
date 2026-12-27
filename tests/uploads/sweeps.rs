@@ -340,6 +340,8 @@ async fn a_file_stuck_under_its_final_name_is_reclaimed_unless_claimed() {
 
     let (status, _) = negotiate(&config, &state, &fixture, vec![offer(556, 4096, "flac")]).await;
     assert_eq!(status, StatusCode::OK);
+    // Through a record, which the pass takes up outside the gate.
+    state.services.remove_recorded_files_now().await;
     assert!(
         !stuck.exists(),
         "and one nobody is using must not outlive the row that remembers it"
@@ -471,6 +473,8 @@ async fn a_file_is_not_spared_for_a_session_under_another_extension() {
 
     let (status, _) = negotiate(&config, &state, &fixture, vec![offer(445, 4096, "flac")]).await;
     assert_eq!(status, StatusCode::OK);
+    // Through a record, which the pass takes up outside the gate.
+    state.services.remove_recorded_files_now().await;
 
     assert!(
         !stuck.exists(),
