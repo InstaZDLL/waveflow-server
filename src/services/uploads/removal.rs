@@ -325,7 +325,15 @@ async fn look(root: &std::path::Path, relative: &str, noted: Option<Noted>) -> L
                 }
                 _ => Looked::Unsure,
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Looked::Gone,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // The folder again, after the file: a disk that went away
+                // between the two looks answers "not found" for the file
+                // too, and that is not a file removed.
+                match tokio::fs::symlink_metadata(&folder).await {
+                    Ok(found) if found.is_dir() => Looked::Gone,
+                    _ => Looked::Unsure,
+                }
+            }
             Err(_) => Looked::Unsure,
         }
     })
