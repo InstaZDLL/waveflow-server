@@ -77,9 +77,11 @@ impl DomainServices {
         library_id: Uuid,
         page: BrowsePage,
     ) -> Result<DuplicateGroups, ServiceError> {
+        // One read transaction for the check and the three reads: a pin set
+        // between two of them would name a group by one track in the page
+        // and by another in its versions, and the group would be in neither.
         let mut tx = self.db.pool().begin().await?;
         curated_library(&mut tx, user_id, library_id).await?;
-        tx.commit().await?;
         let library = library_id.to_string();
         // A group is named by the track that stands for it, and that track
         // is found from those that point at it: a group is a track another
@@ -99,7 +101,7 @@ impl DomainServices {
         let total: i64 =
             sqlx::query_scalar(concat!("SELECT COUNT(*) FROM track t WHERE ", standing!()))
                 .bind(&library)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *tx)
                 .await?;
         let standing: Vec<String> = sqlx::query_scalar(concat!(
             "SELECT t.id FROM track t LEFT JOIN track_override ovr ON ovr.track_id = t.id \
@@ -113,7 +115,7 @@ impl DomainServices {
         .bind(&library)
         .bind(page.limit)
         .bind(page.offset)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await?;
         let named = serde_json::to_string(&standing).map_err(|_| ServiceError::Invalid)?;
         let rows = sqlx::query(versions_select!(
@@ -128,8 +130,9 @@ impl DomainServices {
         .bind(&library)
         .bind(&named)
         .bind(&named)
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
         let mut by_group: HashMap<Uuid, Vec<TrackVersion>> = HashMap::new();
         for version in self.versions_from(user_id, rows).await? {
             by_group
