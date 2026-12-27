@@ -497,30 +497,16 @@ pub(in crate::services) struct Leaving {
     pub(in crate::services) root: String,
 }
 
-/// Lets go of a session's files under the sweep's guards, for a caller that
-/// holds the session's lock and the writer gate and drops the row itself:
-/// the staged file removed, the final name left unless nobody else is on
-/// it. `false` when a file will not go or a name cannot be asked about, and
-/// then the row must stay.
-///
-/// The name is asked about first and decided last, as the sweep does: one
-/// that cannot be asked about keeps everything, the staged file too.
-pub(in crate::services) async fn let_go_of_session_files(
+/// Settles the final name of a session whose row its caller is about to
+/// drop: recorded as one to remove if nobody else is on it, left to whoever
+/// is. The caller holds the session's lock and the writer gate, and is in
+/// the transaction that drops the row. No disk is touched.
+pub(in crate::services) async fn settle_session_name(
     connection: &mut sqlx::SqliteConnection,
     session: &Leaving,
-) -> Result<bool, ServiceError> {
-    let root = std::path::Path::new(&session.root);
+) -> Result<(), ServiceError> {
     let relative = relative_final(&session.declared_hash, &session.extension);
-    let final_path = root.join(&relative);
-    if final_file_is_there(&final_path, &relative, session.id, Some(LOOK))
-        .await
-        .is_none()
-    {
-        return Ok(false);
-    }
-    if !staging_is_gone(&staging_path(root, session.id), session.id).await {
-        return Ok(false);
-    }
+    let final_path = std::path::Path::new(&session.root).join(&relative);
     settle_final_name(
         connection,
         &session.library_id,
@@ -529,7 +515,26 @@ pub(in crate::services) async fn let_go_of_session_files(
         (&final_path, &relative),
         session.id,
     )
-    .await
+    .await?;
+    Ok(())
+}
+
+impl DomainServices {
+    /// Removes a session's staged file, for a caller that holds the
+    /// session's lock and **not** the writer gate: a disk that does not
+    /// answer here holds that session, and no write. `false` when the file
+    /// will not go, and then the row must stay.
+    ///
+    /// It takes the turn an unlink takes, so that a test can stand in for
+    /// that disk.
+    pub(in crate::services) async fn remove_staged_file(&self, session: &Leaving) -> bool {
+        let _turn = self.unlink_turn().await;
+        staging_is_gone(
+            &staging_path(std::path::Path::new(&session.root), session.id),
+            session.id,
+        )
+        .await
+    }
 }
 
 /// An expired session, as the sweep read it.

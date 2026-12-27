@@ -84,7 +84,7 @@ impl DomainServices {
 
     /// The turn an unlink takes before it calls the disk: free, unless a
     /// test holds it.
-    pub(super) async fn unlink_turn(&self) -> tokio::sync::OwnedRwLockReadGuard<()> {
+    pub(in crate::services) async fn unlink_turn(&self) -> tokio::sync::OwnedRwLockReadGuard<()> {
         Arc::clone(&self.unlink_pause).read_owned().await
     }
 }
