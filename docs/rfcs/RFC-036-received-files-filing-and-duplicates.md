@@ -571,6 +571,16 @@ question and the unlink run in a task of their own, detached from the
 request or the pass that started it, holding the gate until the unlink has
 answered.
 
+The gate is the server's one writer, so a disk that never answers an unlink
+holds every write of every library, not this one's alone. The sweep carries
+that exposure today, for sessions that expire; this route adds a way for a
+manager to reach it. Two things bound it, short of removing it: the file is
+looked at first, under the gate and with the sweep's own bound (`LOOK`), and
+a disk that does not answer the look keeps the record and is not asked to
+unlink; and nothing is unlinked on a root that is not there. What is left is
+a disk that answers a look and then hangs on the unlink, and "What is still
+open" says what closing it would take.
+
 **What "the file" is.** The recorded root must still be the library's, must
 exist, and must not itself be a link, as decision 1 asks of a root before it
 writes there. The path is then resolved as a stream resolves one, links
@@ -591,17 +601,21 @@ harmed:
 - **an upload's commit** renames outside the writer gate, but its session
   was opened under it, at the negotiation, and is deleted in the transaction
   that makes the track. From the rename to the track there is a session;
-  after it there is a track. One thing removes a session meanwhile: deleting
-  its account, which takes the row with it, and can do so before the rename
-  as well as after. So **a commit whose session is gone when it comes to
-  make its track makes none, and lets go of the name** as the sweep lets go
-  of an expired session's (`let_go_of_final_name`): under the gate, the file
-  it may have put there is removed unless a track, another session or a
-  publication is on it. That is a change to the commit, small and right on
-  its own: an account that no longer exists adds nothing to a library, and
-  its file is not left for a scan to make a track of. Whichever came first,
-  the removal that found nobody or the rename, no track is made and no file
-  is left that nothing names;
+  after it there is a track. One thing removes a session under a commit
+  today, and is changed: **deleting an account** takes its sessions with it
+  by cascade, whatever one of them is doing. A commit between its rename
+  and its track is then on a name nothing says it is on, and, the server
+  stopping there, its file is left with nothing that remembers it, for the
+  next scan to make a track of. That is so before this decision; this
+  decision would add a removal able to delete that file under the commit.
+  So an account's sessions are let go of **before** the account's row, one
+  by one and as the sweep lets go of an expired one (`sweep_session`): its
+  lock taken, which waits for a commit at work to end, its files removed
+  under the sweep's own guards, its row dropped. No session disappears
+  under a commit any more. And as a second line, **a commit whose session
+  is gone when it comes to make its track makes none, and lets go of the
+  name** the same way (`let_go_of_final_name`), rather than leave a track
+  to an account that no longer exists;
 - **a worker's publication** puts its file in place while its job is
   `publishing`, a state entered under the gate with the manifest's rows, and
   its tracks are made in the transaction that ends that state;
@@ -744,9 +758,10 @@ Strings in the nine locales.
   publication abandoned after it found the file in place) keeps the record,
   the scan indexes nothing meanwhile, and the pass after it is gone removes
   the file;
-- **a commit whose account was deleted**, before its rename or after it,
-  makes no track and leaves no file under the name, whether the removal ran
-  before the rename or after;
+- **an account deleted while one of its sessions commits** waits for that
+  commit; one deleted with sessions open leaves none of their files, staged
+  or under a final name nobody else is on; and a commit made to find its
+  session gone makes no track and leaves no file under the name;
 - **a scan run after the same bytes were received again**, the record
   still there, sees the new track's file and marks nothing gone; and the
   commit that made that track removed the record;
@@ -811,6 +826,15 @@ Strings in the nine locales.
 6. The web client for decisions 6 and 8.
 
 ## What is still open
+
+- **An unlink that never answers holds the writer gate** (decision 8), as
+  the upload sweep's can today. Closing it means reserving a name apart
+  from the gate: a row that says "being removed", read by everything that
+  can put a file there, the commit's rename included, so that the unlink
+  can run outside the gate and a write to another library is not made to
+  wait for it. That moves a rename under a check it does not have, which is
+  what the second text of the deletion set out not to do; it is left for a
+  change of its own, to the sweep and to this route together.
 
 - **A favourite across versions.** It shows in the account's favourites
   (decision 6), and not on the album's row when another version is preferred.
