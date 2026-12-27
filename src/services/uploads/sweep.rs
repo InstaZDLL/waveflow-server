@@ -88,13 +88,26 @@ impl DomainServices {
         &self,
         now: i64,
     ) -> Result<(), ServiceError> {
+        self.sweep_expired_sessions_of(None, now).await
+    }
+
+    /// The sweep, for one library's sessions or for all of them. A caller
+    /// that needs one library's expired sessions gone, to delete a received
+    /// file of it, does not wait on the disks of the others.
+    pub(in crate::services) async fn sweep_expired_sessions_of(
+        &self,
+        library_id: Option<Uuid>,
+        now: i64,
+    ) -> Result<(), ServiceError> {
+        let library = library_id.map(|id| id.to_string());
         let expired = sqlx::query(
             "SELECT s.id, s.library_id, s.declared_hash, s.extension, l.root_path \
              FROM upload_session s \
              JOIN library l ON l.id = s.library_id \
-             WHERE s.expires_at <= ?",
+             WHERE s.expires_at <= ?1 AND (?2 IS NULL OR s.library_id = ?2)",
         )
         .bind(now)
+        .bind(library.as_deref())
         .fetch_all(self.db.pool())
         .await?;
         // One wait for the whole pass, not one for each session: a

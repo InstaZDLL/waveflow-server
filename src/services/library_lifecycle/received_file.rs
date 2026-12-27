@@ -236,8 +236,11 @@ impl DomainServices {
         }
         // The sessions that have expired are swept first, as a negotiation
         // sweeps them: one nobody will finish does not refuse the deletion
-        // until its turn comes. Before the gate, which the sweep takes.
-        self.sweep_expired_sessions(now_ms()).await?;
+        // until its turn comes. Before the gate, which the sweep takes, and
+        // this library's only: the deletion does not wait on the disks of
+        // the others.
+        self.sweep_expired_sessions_of(Some(library_id), now_ms())
+            .await?;
         let scan_lock = self
             .scanner
             .try_lock_library(library_id)
