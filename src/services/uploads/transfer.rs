@@ -309,6 +309,19 @@ impl DomainServices {
         // the recomputed hash leads to.
         let relative = target.relative_final(&target.declared_hash);
         let final_path = target.root.join(&relative);
+        // A name being unlinked is not renamed onto, nor resumed on: the
+        // unlink of a file removed under it may land at any moment (RFC-036
+        // decision 8). The session is kept, and the commit is asked again.
+        //
+        // Read without the gate, which this commit would otherwise wait for
+        // before it has done anything. A name is entered only by a removal
+        // that asked, under the gate, whether a session leads to it, and
+        // found none: this one has stood since its negotiation, so no name
+        // of its own is entered from here to its track. What is read is a
+        // name entered before the session was, and it is there or gone.
+        if self.is_being_unlinked(&final_path) {
+            return Err(ServiceError::Unavailable);
+        }
         let received = match received_file(&staging, &final_path, session_id).await? {
             Some(received) => received,
             None => {
@@ -661,8 +674,8 @@ impl DomainServices {
     /// drops its own row, so this one is then the only row that remembers
     /// the file. Dropped here, on bytes that were not the ones declared,
     /// say, it would leave that file to nobody. Kept, it leads the sweep
-    /// to the name once it expires, and the sweep removes the file unless a
-    /// track, another session or a publication holds it. It is kept empty,
+    /// to the name once it expires, and the sweep records the file as one
+    /// to remove unless a track, another session or a publication holds it. It is kept empty,
     /// as a session that has received nothing, so that no later commit of
     /// it takes that file for its own.
     ///

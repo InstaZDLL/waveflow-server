@@ -115,9 +115,10 @@ impl ScanManager {
         // read. Held back only where the scan writes, it would already have
         // been read, and a missing track's place claimed for it; and its
         // removal landing between the read and the write would leave a batch
-        // writing a track for a file that is gone. Read once: no record is
-        // made while this scan holds the library's lock, and one that goes
-        // meanwhile leaves either no file or a track the scan did not make.
+        // writing a track for a file that is gone. Read once: a record made
+        // while this scan runs, by the sweep of an expired session, which
+        // takes no scan lock, is held back where the scan writes, and its
+        // file is not unlinked while this scan holds the library's lock.
         let held_back: HashSet<String> = {
             let mut connection = self.db.pool().acquire().await?;
             crate::storage::catalog::removal_paths(&mut connection, library.id)

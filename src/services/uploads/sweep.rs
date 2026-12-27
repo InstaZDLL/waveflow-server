@@ -93,9 +93,9 @@ impl DomainServices {
     ///
     /// Run before the writer gate is taken. File I/O has no business happening
     /// while the process-wide gate is held, and a session that expires during
-    /// this sweep is one the next sweep gets. The one exception is the final
-    /// name, decided in the hold that drops the row
-    /// ([`Self::let_go_of_final_name`]).
+    /// this sweep is one the next sweep gets. The final name is decided in
+    /// the hold that drops the row ([`Self::let_go_of_final_name`]), which
+    /// touches no disk either: a file to remove there is left to a record.
     pub(in crate::services) async fn sweep_expired_sessions(
         &self,
         now: i64,
@@ -278,24 +278,19 @@ impl DomainServices {
     /// its own track exists. None of them, and the only thing that could have
     /// put a file there is the commit this session gave up on.
     ///
-    /// The gate is held from the look at the file to the row's deletion, a
-    /// look and one unlink, the exception to running this sweep's file work
-    /// outside it, and the writes are one transaction. The look gives up
-    /// after [`LOOK`], so a mount that stopped answering since the first one
-    /// does not hold every write of the instance behind it. The unlink has
-    /// no such bound, and cannot: one given up on still runs to its end, and
-    /// the gate let go before that end is the name free for a publication
-    /// while its deletion is still to come. A worker's manifest is
-    /// accepted under the gate, so it lands either before the question, which
-    /// then spares the file, or after the deletion, and its publication moves
-    /// its own copy into the free name. And a publication abandoned while
-    /// this session is swept reads the session's lock as a commit that may
-    /// have just moved the file there, and leaves the file: were the row
-    /// dropped in a later hold than the one that spared the file for that
-    /// publication, the abandonment could run between the two, and the file
-    /// would be left with nothing that remembers it. In one hold, it runs
-    /// before, and the question finds no publication and removes the file, or
-    /// after, and finds no session and removes it itself.
+    /// The gate is held from the question to the row's deletion, and no
+    /// disk is touched in it: where the file is nobody's, a record of it is
+    /// written in the transaction that drops the row, and the pass removes
+    /// it outside the gate (RFC-036 decision 8, *Removals out of the writer
+    /// gate*). A worker's manifest is accepted under the gate, so it lands
+    /// either before the question, which then hands it the file, or after,
+    /// and its publication finds a recorded file the pass spares for it.
+    /// And a publication abandoned while this session is swept reads the
+    /// session's lock as a commit that may have just moved the file there,
+    /// and leaves the file: were the row dropped in a later hold than the
+    /// one that handed the file to that publication, the abandonment could
+    /// run between the two, and the file would be left with nothing that
+    /// remembers it.
     async fn let_go_of_final_name(
         &self,
         library_id: &str,
@@ -383,13 +378,13 @@ impl DomainServices {
 }
 
 /// Decides what becomes of the file under a session's final name, for a
-/// session that is letting go of it: removed if nobody else is on the name,
-/// left to whoever is. `false` when the name cannot be asked about, or the
-/// file will not go: the caller keeps what remembers it.
+/// session that is letting go of it: recorded as one to remove if nobody
+/// else is on the name, left to whoever is. It touches no disk, and always
+/// answers `true`: the answer is kept for the callers that keep what
+/// remembers a file when it is `false`.
 ///
-/// The caller holds the writer gate, and this is the look and the unlink of
-/// one hold: see `let_go_of_final_name`, the sweep's use of it, for why
-/// they are not apart.
+/// The caller holds the writer gate: the question and what it writes are of
+/// one hold. See `let_go_of_final_name`, the sweep's use of it.
 pub(in crate::services) async fn settle_final_name(
     connection: &mut sqlx::SqliteConnection,
     library_id: &str,
@@ -398,12 +393,7 @@ pub(in crate::services) async fn settle_final_name(
     (path, relative): (&std::path::Path, &str),
     session_id: Uuid,
 ) -> Result<bool, ServiceError> {
-    // Looked at again, under the gate: a publication may have moved its
-    // file there since the first look.
-    let Some(there) = final_file_is_there(path, relative, session_id, Some(LOOK)).await else {
-        return Ok(false);
-    };
-    if there {
+    {
         // Both guards in one statement, so they read one state of the
         // database. Asked one after the other, a commit landing between
         // them — its track inserted and its session deleted in a single
@@ -462,22 +452,34 @@ pub(in crate::services) async fn settle_final_name(
         .execute(&mut *connection)
         .await?
         .rows_affected();
-        // Somebody else's, either already or possibly, and the row goes
-        // anyway: keeping it would hold a reservation against a file this
-        // session no longer owns. Nobody's, and it goes first.
+        // Somebody else's, either already or possibly, and nothing is
+        // written. Nobody's, and the file, if there is one, is to go: a
+        // record says so, and the pass removes it outside the gate, having
+        // read it first (RFC-036 decision 8, *Removals out of the writer
+        // gate*). Written whether a file was seen or not, and with no look
+        // at the disk: another session's commit can leave its file to this
+        // one after any look this session's sweep took. A record whose name
+        // holds no file is removed by the pass at the price of a look.
+        //
+        // Only under the root the name was built on: a library moved since
+        // leaves the file where it is. And over a record left from before a
+        // move, which the question above does not count and which names
+        // another file: left in place it would keep this one from being
+        // written, and the file would be nobody's.
         if others == 0 && handed == 0 {
-            match tokio::fs::remove_file(path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    tracing::warn!(
-                        %error,
-                        session = %session_id,
-                        file = %relative,
-                        "cannot remove a stuck file; keeping the session so the sweep retries"
-                    );
-                    return Ok(false);
-                }
+            if let Some(root) = path.ancestors().nth(depth) {
+                sqlx::query(
+                    "INSERT OR REPLACE INTO managed_file_removal \
+                       (library_id, relative_path, root_path, generation, created_at) \
+                     SELECT id, ?, root_path, ?, ? FROM library WHERE id = ? AND root_path = ?",
+                )
+                .bind(relative)
+                .bind(Uuid::new_v4().to_string())
+                .bind(now_ms())
+                .bind(library_id)
+                .bind(root.to_string_lossy().into_owned())
+                .execute(&mut *connection)
+                .await?;
             }
         }
     }

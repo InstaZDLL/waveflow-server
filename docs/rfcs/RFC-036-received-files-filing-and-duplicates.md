@@ -3,10 +3,10 @@
 - **Status**: Proposed
 - **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3), #589
   (decisions 4 to 6, on the server; see *As built* under decision 6), #590
-  (of decision 8, the page and the pin) and #595 (of decision 8, the
-  deletion of a received file, but for the unlink out of the writer gate;
-  see *As built* under decision 8). Decision 7 and decision 9 are not
-  built. The *Status* field above never flips in
+  (of decision 8, the page and the pin), #595 (of decision 8, the
+  deletion of a received file) and #599 (of decision 8, the unlink out of
+  the writer gate, but for an account's deletion; see *As built* under
+  decision 8). Decision 7 and decision 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -832,7 +832,7 @@ answered for every record.
 ### Removals out of the writer gate
 
 *Written on 2026-12-27, after the deletion was built (#595), for issue
-#596. Nothing of it is built.*
+#596. What is built of it is said at its end.*
 
 **Where the gate is held across the disk today.** Five places remove a file
 under a library's root while they hold the server's one writer:
@@ -1071,6 +1071,48 @@ expose a session's lock: nothing in the server takes it.
 scan and the sweep; one for the account's deletion. The first is what the
 route's stable release waits for; the second closes what #595 added to an
 account's deletion, and is asked for by the same issue.
+
+**As built, the first of the two (#599).** The set, the pass, the two checks, the
+scan and the sweep are built as written, with these readings:
+
+- **the set is read without the gate** by a commit and by a publication.
+  The text had them read it under the gate, in a hold of their own. Neither
+  needs one: a name is entered only by a removal that found, under the
+  gate, no session and no publication on it, and the commit's session has
+  stood since its negotiation, as the publication's rows have since its
+  manifest was accepted. So no name of theirs is entered while they work,
+  and what they read was entered before: it is there or gone. A hold would
+  have made a commit wait for the gate before it had read a byte;
+- **the files of expired sessions are removed by the pass, at its next
+  turn**, an hour by default, and no longer by the sweep that found them.
+  Nothing takes the pass up sooner for them;
+- **not covered by a test**: a publication on a name being unlinked, the
+  check being the commit's on the same set; a scan that read a file before
+  its record was made, which the hold-back where the scan writes is for;
+  and a library rooted inside another whose scan is running when the pass
+  comes;
+- **the pass a deletion runs for its own file** decides nothing if a scan
+  of the library has taken its lock in between: the file then waits for
+  the sweeper's pass, the answer saying `removal_pending`;
+- **nothing was added for a second hold that cannot write**: the record
+  stays, the name leaves the set, and the next pass finds no file. No test
+  makes a write fail there.
+
+An account's deletion is not rebuilt: it still removes each session's
+staged file, and looks at each final name, under the gate. It no longer
+unlinks a final name there, `settle_final_name` having stopped. So what
+*Deleting a received file* says of it changes for one of the two files: a
+**staged** file that will not go still keeps the account, to be deleted
+again; a file under a **final** name is recorded, the account goes, and
+the pass removes the file, or tries again if the disk refuses. An
+administrator who deletes the account again finds none, and the file's
+removal is the server's to finish.
+
+- **no more than eight unlinks are out at once.** A pass takes its records
+  one after the other, so that many are out only on a disk that answers its
+  looks and no unlink; each holds a thread the scans and the hashing of
+  what is received also work on. Past eight, a record waits for a later
+  pass.
 
 ### As built
 
@@ -1344,7 +1386,8 @@ Strings in the nine locales.
 - **An unlink that never answers holds the writer gate** (decision 8), as
   the upload sweep's can today. Decision 8 says how it is taken out, for
   the removal of a received file, the sweep and an account's deletion
-  (*Removals out of the writer gate*, #596); none of it is built.
+  (*Removals out of the writer gate*, #596); the first of its two pull
+  requests is built, the account's deletion is not.
 - **Two removals stay under the gate** once that is built: a commit that
   takes back a file the catalogue cannot read, and the abandonment of a
   worker's publication, which also looks at each of its files there with

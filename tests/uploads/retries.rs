@@ -151,16 +151,25 @@ async fn a_commit_called_again_leaves_a_file_it_did_not_declare_to_the_sweep() {
     assert_eq!(session_rows(&state, &session).await, 1);
     assert_eq!(tracks(&state, &fixture).await, 0);
 
-    // Expired, the session takes the file with it: no track and no other
-    // session holds the name.
+    // Expired, the session lets go of the name: no track and no other
+    // session holds it.
     sqlx::query("UPDATE upload_session SET expires_at=1")
         .execute(state.db.pool())
         .await
         .unwrap();
     let (status, _) = negotiate(&config, &state, &fixture, vec![offer(557, 4096, "flac")]).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!placed.exists());
     assert_eq!(session_rows(&state, &session).await, 0);
+    // The file is left to the pass, which reads it: not the bytes its name
+    // says, so not a file the server put there, and it stays (RFC-036
+    // decision 8). The sweep used to remove whatever stood under the name.
+    state.services.remove_recorded_files_now().await;
+    assert_eq!(std::fs::read(&placed).unwrap(), other);
+    let records: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM managed_file_removal")
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(records, 0);
 }
 
 /// A file under neither name leaves nothing to remember: the session goes,
@@ -301,6 +310,8 @@ async fn a_file_left_to_another_session_is_not_orphaned_by_that_session() {
         .unwrap();
     let (status, _) = negotiate(&config, &state, &first, vec![offer(558, 4096, "wav")]).await;
     assert_eq!(status, StatusCode::OK);
+    // Through a record, which the pass takes up outside the gate.
+    state.services.remove_recorded_files_now().await;
     assert!(!placed.exists(), "and takes it along when it expires");
     assert_eq!(session_rows(&state, &other_session).await, 0);
 }

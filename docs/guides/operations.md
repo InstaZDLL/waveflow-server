@@ -1431,7 +1431,9 @@ version (`DELETE /api/v2/tracks/{id}/file`). The track goes at once, with
 the favourites, ratings and playlist entries set on it, and is not restored;
 its file goes right after. A disk that refuses, or is not mounted then,
 keeps the file for a later try: at each pass of the upload sweeper and when
-the server starts. While that try is pending, a scan does not index the file
+the server starts. A disk that never answers holds that one removal and
+nothing else: the file is removed outside the server's one writer, so the
+other libraries, and that one, go on being written. While that try is pending, a scan does not index the file
 again. Before it removes anything the server reads the file: one whose bytes
 are no longer those its name says, or that has become a link, is left where
 it is, with a warning in the log, and the try is given up. A file left that

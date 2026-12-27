@@ -138,6 +138,11 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
 /// records behind it.
 const INSPECTION: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// How many unlinks may be out at once. A pass takes its records one after
+/// the other, so more than one is out only when a disk does not answer;
+/// the bound is on what that disk can take from everything else.
+const UNLINKS_AT_ONCE: usize = 8;
+
 /// How long what a late read found is kept for a call that never comes.
 const KEPT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
@@ -424,7 +429,17 @@ impl DomainServices {
             let (library_id, relative) = (record.library_id.clone(), record.relative.clone());
             // One record that cannot be decided does not keep the pass from
             // those behind it: it is left, with its reason, and asked again.
-            match tokio::spawn(async move { services.remove_recorded_file(record).await }).await {
+            //
+            // Waited for as long as a file's read is, and no longer: the
+            // unlink runs outside the gate now, on a disk that may never
+            // answer, and the task goes on to its end on its own. What it
+            // holds then is its own file's removal, not the records behind.
+            let task = tokio::spawn(async move { services.remove_recorded_file(record).await });
+            let Ok(ended) = tokio::time::timeout(INSPECTION + LOOK + LOOK, task).await else {
+                left += 1;
+                continue;
+            };
+            match ended {
                 Ok(Ok(true)) => {}
                 Ok(Ok(false)) => left += 1,
                 Ok(Err(error)) => {
@@ -460,6 +475,11 @@ impl DomainServices {
         };
         let (hash, extension) = (hash.to_owned(), extension.to_owned());
         let root = std::path::PathBuf::from(&record.root);
+        let file = root.join(&record.relative);
+        // Another pass has it, its unlink still out: left to that one.
+        if self.is_being_unlinked(&file) {
+            return Ok(false);
+        }
         // A relative path is never resolved under a root it was not recorded
         // for. Read again under the gate below, which a move takes.
         let noted = if record.current_root != record.root {
@@ -490,22 +510,26 @@ impl DomainServices {
             }
         };
 
-        // A library rooted inside this one's folder may be reading the file
-        // now, for a track it has not written yet: the question below would
-        // find nobody, and its scan would then write a track for a file
-        // that is gone. So no library the file is also in is being scanned
-        // while this decides; one that is leaves the record for the next
-        // pass. Tried and never waited for, and kept to the end.
+        // A scan may be reading the file now, for a track it has not written
+        // yet: the question below would find nobody, and that scan would
+        // then write a track for a file that is gone. The record's own
+        // library's, since the sweep writes records with no scan lock held;
+        // and a library rooted inside this one's folder, or around it. So
+        // no library the file is in is being scanned while this decides;
+        // one that is leaves the record for the next pass, and holds the
+        // path back where it writes. Tried and never waited for, and kept
+        // until the gate is let go: a scan that starts after that reads the
+        // records first, and leaves the file out.
         let mut scans = Vec::new();
         let mut scanned = std::collections::BTreeSet::new();
-        let file = root.join(&record.relative);
         {
-            let others: Vec<(String, String)> =
-                sqlx::query_as("SELECT id, root_path FROM library WHERE id <> ?")
-                    .bind(&record.library_id)
-                    .fetch_all(self.db.pool())
-                    .await?;
+            let others: Vec<(String, String)> = sqlx::query_as("SELECT id, root_path FROM library")
+                .fetch_all(self.db.pool())
+                .await?;
             for (other, other_root) in others {
+                // The record's own library is asked only while it is on
+                // the root the record was made for: moved since, the file
+                // is not in it, and the record is forgotten below.
                 if !file.starts_with(&other_root) {
                     continue;
                 }
@@ -517,17 +541,26 @@ impl DomainServices {
             }
         }
 
-        // The question and the unlink, in one hold of the gate.
+        // The question, in one hold of the gate. The unlink is not in it.
         let _writer = self.db.writer_guard().await;
+        // Entered since this pass looked, by another: left to that one.
+        if self.is_being_unlinked(&file) {
+            return Ok(false);
+        }
+        // Each unlink that is out holds a thread of the pool the scans and
+        // the hashing of what is received also work on. One disk that
+        // answers its looks and then no unlink must not take them all, a
+        // file at a time: past a few, the next ones wait for a later pass.
+        if self.unlinks_in_flight() >= UNLINKS_AT_ONCE {
+            return Ok(false);
+        }
         let mut tx = self.db.begin_write(&_writer).await?;
         // The libraries the file is in, read again now that none can be
         // made or moved: one that came since the locks above were taken may
         // be scanning it, unseen. The next pass takes its lock too.
-        let now_in: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, root_path FROM library WHERE id <> ?")
-                .bind(&record.library_id)
-                .fetch_all(&mut *tx)
-                .await?;
+        let now_in: Vec<(String, String)> = sqlx::query_as("SELECT id, root_path FROM library")
+            .fetch_all(&mut *tx)
+            .await?;
         if now_in
             .iter()
             .any(|(other, other_root)| file.starts_with(other_root) && !scanned.contains(other))
@@ -597,10 +630,22 @@ impl DomainServices {
                 Looked::Gone => {}
                 Looked::Unsure => return Ok(false),
                 Looked::Same => {
-                    // No bound, and not given up on: see the sweep's own.
-                    match tokio::fs::remove_file(root.join(&record.relative)).await {
-                        Ok(()) => {}
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    // The transaction only read: it is closed here, and
+                    // then, still in the hold, the name is entered among
+                    // those being unlinked. Nothing that can fail stands
+                    // between that and the call to the disk.
+                    tx.rollback().await?;
+                    let being = self.enter_unlinking(&record.library_id, file.clone());
+                    drop(_writer);
+                    drop(scans);
+                    // No gate, no transaction, no bound, and not given up
+                    // on: an unlink abandoned still runs to its end.
+                    let turn = self.unlink_turn().await;
+                    let unlinked = tokio::fs::remove_file(&file).await;
+                    drop(turn);
+                    let gone = match unlinked {
+                        Ok(()) => true,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
                         Err(error) => {
                             tracing::warn!(
                                 %error,
@@ -609,9 +654,20 @@ impl DomainServices {
                                 "cannot remove the file of a deleted received track; \
                                  keeping its record so a later pass retries"
                             );
-                            return Ok(false);
+                            false
                         }
-                    }
+                    };
+                    // A second hold for the record. Should it fail, the
+                    // record stays and the next pass finds no file; the name
+                    // leaves the set either way, when `being` goes.
+                    let removed = if gone {
+                        self.forget_removed(&record).await
+                    } else {
+                        Ok(())
+                    };
+                    drop(being);
+                    removed?;
+                    return Ok(gone);
                 }
             }
         }
@@ -627,6 +683,23 @@ impl DomainServices {
         Ok(true)
     }
 
+    /// Removes the record of a file that is gone: this record, by its
+    /// generation, in a hold of the gate of its own.
+    async fn forget_removed(&self, record: &Recorded) -> Result<(), ServiceError> {
+        let _writer = self.db.writer_guard().await;
+        sqlx::query(
+            "DELETE FROM managed_file_removal \
+             WHERE library_id = ? AND relative_path = ? AND root_path = ? AND generation = ?",
+        )
+        .bind(&record.library_id)
+        .bind(&record.relative)
+        .bind(&record.root)
+        .bind(&record.generation)
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
     /// Drops a record whose path is not a file the server may remove, and
     /// says why. Nothing on disk is touched.
     async fn forget_removal(&self, record: &Recorded, reason: &str) -> Result<bool, ServiceError> {
@@ -637,6 +710,10 @@ impl DomainServices {
             "not removing the file of a deleted received track"
         );
         let _writer = self.db.writer_guard().await;
+        // Not from under another pass whose unlink of this name is out.
+        if self.is_being_unlinked(&std::path::Path::new(&record.root).join(&record.relative)) {
+            return Ok(false);
+        }
         // This record, and not one made since for the same path: the same
         // bytes received and deleted again while this pass was reading.
         sqlx::query(

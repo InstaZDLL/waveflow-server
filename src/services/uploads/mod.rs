@@ -10,11 +10,13 @@ mod negotiate;
 mod removal;
 mod sweep;
 mod transfer;
+mod unlinking;
 mod writable;
 
 pub(in crate::services) use negotiate::{clean_extension, clean_hash};
 pub(in crate::services) use removal::{deletable_on_disk, held_by_another_library, managed_name};
 pub(in crate::services) use sweep::{let_go_of_session_files, staging_is_gone, Leaving};
+pub(in crate::services) use unlinking::Unlinking;
 pub(crate) use writable::prove_writable;
 
 /// The one directory in a library the server writes to.
