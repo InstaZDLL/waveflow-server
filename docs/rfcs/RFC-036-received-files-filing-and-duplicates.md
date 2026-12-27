@@ -879,7 +879,13 @@ What the deletion adds to its text, or reads more narrowly:
 - **Not changed, and worth knowing**: a session whose library is on a disk
   that is not mounted reads as one with no files, here as in the sweep, so
   its account can be deleted and its staged file is left on the disk for
-  when it returns. And the sessions' locks are the server's own: a root
+  when it returns. A disk that is away is told from a file that is gone
+  by its managed folder not being there; a mount point that holds a
+  `.waveflow-managed` of its own under the unmounted disk reads as a folder
+  with no such file, and the record is dropped: nothing is deleted, and
+  when the disk returns the file is there for the next scan to index
+  again, the duplicate back. Nothing the server can read tells the two
+  apart from the path alone. And the sessions' locks are the server's own: a root
   moved or an account deleted from the command line beside a running
   server does not see a commit at work in it; that commit then finds its
   session gone, and makes no track.
