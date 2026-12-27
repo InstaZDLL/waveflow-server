@@ -832,7 +832,7 @@ answered for every record.
 ### Removals out of the writer gate
 
 *Written on 2026-12-27, after the deletion was built (#595), for issue
-#596. Nothing of it is built.*
+#596. What is built of it is said at its end.*
 
 **Where the gate is held across the disk today.** Five places remove a file
 under a library's root while they hold the server's one writer:
@@ -1086,8 +1086,14 @@ scan and the sweep are built as written, with these readings:
 - **the files of expired sessions are removed by the pass, at its next
   turn**, an hour by default, and no longer by the sweep that found them.
   Nothing takes the pass up sooner for them;
-- **a publication on a name being unlinked** is not covered by a test: the
-  check is the commit's, on the same set;
+- **not covered by a test**: a publication on a name being unlinked, the
+  check being the commit's on the same set; a scan that read a file before
+  its record was made, which the hold-back where the scan writes is for;
+  and a library rooted inside another whose scan is running when the pass
+  comes;
+- **the pass a deletion runs for its own file** decides nothing if a scan
+  of the library has taken its lock in between: the file then waits for
+  the sweeper's pass, the answer saying `removal_pending`;
 - **nothing was added for a second hold that cannot write**: the record
   stays, the name leaves the set, and the next pass finds no file. No test
   makes a write fail there.
@@ -1368,7 +1374,8 @@ Strings in the nine locales.
 - **An unlink that never answers holds the writer gate** (decision 8), as
   the upload sweep's can today. Decision 8 says how it is taken out, for
   the removal of a received file, the sweep and an account's deletion
-  (*Removals out of the writer gate*, #596); none of it is built.
+  (*Removals out of the writer gate*, #596); the first of its two pull
+  requests is built, the account's deletion is not.
 - **Two removals stay under the gate** once that is built: a commit that
   takes back a file the catalogue cannot read, and the abandonment of a
   worker's publication, which also looks at each of its files there with

@@ -674,8 +674,8 @@ impl DomainServices {
     /// drops its own row, so this one is then the only row that remembers
     /// the file. Dropped here, on bytes that were not the ones declared,
     /// say, it would leave that file to nobody. Kept, it leads the sweep
-    /// to the name once it expires, and the sweep removes the file unless a
-    /// track, another session or a publication holds it. It is kept empty,
+    /// to the name once it expires, and the sweep records the file as one
+    /// to remove unless a track, another session or a publication holds it. It is kept empty,
     /// as a session that has received nothing, so that no later commit of
     /// it takes that file for its own.
     ///

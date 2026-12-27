@@ -41,26 +41,37 @@ pub(crate) async fn removal_paths(
     )
     .fetch_all(&mut *connection)
     .await?;
-    let mut paths = Vec::new();
+    let mut here = Vec::new();
     for (recorded_root, relative) in recorded {
         let file = std::path::Path::new(&recorded_root).join(&relative);
-        let Ok(inside) = file.strip_prefix(&root) else {
-            continue;
-        };
-        let here = inside
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        let held: Option<i64> =
-            sqlx::query_scalar("SELECT 1 FROM track WHERE library_id = ? AND relative_path = ?")
-                .bind(&library)
-                .bind(&here)
-                .fetch_optional(&mut *connection)
-                .await?;
-        if held.is_none() {
-            paths.push(here);
+        if let Ok(inside) = file.strip_prefix(&root) {
+            here.push(
+                inside
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            );
         }
     }
+    if here.is_empty() {
+        return Ok(here);
+    }
+    // One statement for all of them: this is read in the write transaction
+    // of every batch a scan applies.
+    let held: std::collections::HashSet<String> = sqlx::query_scalar(
+        "SELECT relative_path FROM track WHERE library_id = ? \
+           AND relative_path IN (SELECT value FROM json_each(?))",
+    )
+    .bind(&library)
+    .bind(serde_json::to_string(&here).expect("a list of strings serializes"))
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .collect();
+    let paths: Vec<String> = here
+        .into_iter()
+        .filter(|path| !held.contains(path))
+        .collect();
     Ok(paths)
 }

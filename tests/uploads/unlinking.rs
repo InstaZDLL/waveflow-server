@@ -156,11 +156,15 @@ async fn a_removal_a_stop_cut_short_is_taken_up_again_and_twice_changes_nothing(
     d.state.services.remove_recorded_files_now().await;
     assert_eq!(d.records().await, 0);
 
-    // Taken up once more: nothing to do, and nothing done to a file put
-    // there since.
+    // Taken up once more, the record made again over a file put back: it
+    // does once what it is asked once.
     std::fs::write(d.root.join(&relative), &bytes).unwrap();
+    d.record_removal(&relative, &d.root).await;
     d.state.services.remove_recorded_files_now().await;
-    assert!(d.root.join(&relative).is_file());
+    d.state.services.remove_recorded_files_now().await;
+    assert!(!d.root.join(&relative).exists());
+    assert_eq!(d.records().await, 0);
+    assert_eq!(d.state.services.unlinks_in_flight(), 0);
 }
 
 #[tokio::test]
@@ -276,17 +280,6 @@ async fn an_expired_session_lets_go_of_its_final_name_through_a_record() {
 async fn a_library_rooted_inside_another_leaves_out_a_file_the_others_record_names() {
     let d = duplicated("outer").await;
     let (relative, _) = waiting_removal(&d).await;
-    // Somebody on the name keeps the pass off the file, as a disk that
-    // refuses would: the record waits.
-    let sender = plain_account(&d.state, "sender").await;
-    session_row(
-        &d.state,
-        d.fixture.library,
-        sender,
-        (&hash_in(&relative), "flac"),
-        now_ms() + 600_000,
-    )
-    .await;
     let inside = d.root.join(".waveflow-managed");
     let nested = d
         .state
@@ -320,4 +313,35 @@ async fn a_library_rooted_inside_another_leaves_out_a_file_the_others_record_nam
         "a scan made a track of a file another library is removing"
     );
     assert!(d.root.join(&relative).is_file());
+}
+
+#[tokio::test]
+async fn a_pass_decides_nothing_while_the_library_is_scanned_and_holds_no_scan_while_it_unlinks() {
+    let d = duplicated("scanned").await;
+    let (relative, _) = waiting_removal(&d).await;
+
+    // A scan of the record's own library is running: it may have read the
+    // file for a track it has not written yet. The pass leaves the record.
+    let scanning = d
+        .state
+        .scanner
+        .try_lock_library(d.fixture.library)
+        .expect("nothing else scans this library");
+    d.state.services.remove_recorded_files_now().await;
+    assert_eq!(d.records().await, 1);
+    assert!(d.root.join(&relative).is_file());
+    assert_eq!(d.state.services.unlinks_in_flight(), 0);
+    drop(scanning);
+
+    // The scan over, the pass unlinks, and holds no scan while the disk
+    // does not answer.
+    let held = d.state.services.hold_unlinks().await;
+    let pass = pass_reaching_its_unlink(&d).await;
+    let free = d.state.scanner.try_lock_library(d.fixture.library);
+    assert!(free.is_some(), "an unlink held the scan of its library");
+    drop(free);
+    drop(held);
+    pass.await.unwrap();
+    assert!(!d.root.join(&relative).exists());
+    assert_eq!(d.records().await, 0);
 }

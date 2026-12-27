@@ -4,7 +4,7 @@
 //! A file under a final name is unlinked outside the writer gate, so that a
 //! disk that never answers holds no write. What protects the name meanwhile
 //! is this set: entered under the gate, in the hold that asked who is on
-//! the name, and read under the gate by whatever puts a file under one.
+//! the name, and read by whatever puts a file under one.
 //!
 //! In memory, and not beside the record of the removal. That a file is to go
 //! stays true across a stop of the server, and the record says it. That an

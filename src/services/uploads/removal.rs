@@ -430,7 +430,7 @@ impl DomainServices {
             // answer, and the task goes on to its end on its own. What it
             // holds then is its own file's removal, not the records behind.
             let task = tokio::spawn(async move { services.remove_recorded_file(record).await });
-            let Ok(ended) = tokio::time::timeout(INSPECTION, task).await else {
+            let Ok(ended) = tokio::time::timeout(INSPECTION + LOOK + LOOK, task).await else {
                 left += 1;
                 continue;
             };
@@ -698,6 +698,10 @@ impl DomainServices {
             "not removing the file of a deleted received track"
         );
         let _writer = self.db.writer_guard().await;
+        // Not from under another pass whose unlink of this name is out.
+        if self.is_being_unlinked(&std::path::Path::new(&record.root).join(&record.relative)) {
+            return Ok(false);
+        }
         // This record, and not one made since for the same path: the same
         // bytes received and deleted again while this pass was reading.
         sqlx::query(
