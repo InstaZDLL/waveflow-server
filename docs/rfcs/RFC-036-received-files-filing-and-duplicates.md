@@ -608,11 +608,22 @@ harmed:
   stopping there, its file is left with nothing that remembers it, for the
   next scan to make a track of. That is so before this decision; this
   decision would add a removal able to delete that file under the commit.
-  So an account's sessions are let go of **before** the account's row, one
-  by one and as the sweep lets go of an expired one (`sweep_session`): its
-  lock taken, which waits for a commit at work to end, its files removed
-  under the sweep's own guards, its row dropped. No session disappears
-  under a commit any more. And as a second line, **a commit whose session
+  So an account's sessions are let go of **before** the account's row, in
+  three steps, the gate never held while a session's lock is waited for:
+  1. under the gate, the account is disabled, if it is not already. From
+     there no session is opened for it: a negotiation reads the account as
+     enabled **in the transaction that inserts its session**, so one that
+     was authenticated before the deletion began, and reaches the gate
+     after, opens nothing;
+  2. each of its sessions is let go of as the sweep lets go of an expired
+     one (`sweep_session`): its lock taken, which waits for a commit at work
+     to end, its files removed under the sweep's own guards, its row
+     dropped;
+  3. under the gate again, the account's row is deleted in a transaction
+     that reads no session of its is left, and goes back to step 2 if one
+     is, rather than take it by cascade.
+
+  No session disappears under a commit any more. And as a second line, **a commit whose session
   is gone when it comes to make its track makes none, and lets go of the
   name** the same way (`let_go_of_final_name`), rather than leave a track
   to an account that no longer exists;
@@ -760,7 +771,9 @@ Strings in the nine locales.
   the file;
 - **an account deleted while one of its sessions commits** waits for that
   commit; one deleted with sessions open leaves none of their files, staged
-  or under a final name nobody else is on; and a commit made to find its
+  or under a final name nobody else is on; a negotiation that was
+  authenticated before the deletion began and inserts after it opens no
+  session; and a commit made to find its
   session gone makes no track and leaves no file under the name;
 - **a scan run after the same bytes were received again**, the record
   still there, sees the new track's file and marks nothing gone; and the
