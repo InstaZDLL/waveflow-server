@@ -9,7 +9,10 @@ use super::*;
 mod edit;
 mod missing;
 mod purge;
+mod received_file;
 mod retention;
+
+pub use received_file::{ReceivedFileRemoval, ReceivedFileRemoved};
 
 /// What a library may be changed into. A field left out is left as it is.
 #[derive(Debug, Default, Clone, Deserialize, ToSchema)]

@@ -110,6 +110,29 @@ impl ScanManager {
             }
         })
         .await??;
+        // A received file whose track was deleted, and that the disk has
+        // not let go of yet (RFC-036 decision 8), is left out before it is
+        // read. Held back only where the scan writes, it would already have
+        // been read, and a missing track's place claimed for it; and its
+        // removal landing between the read and the write would leave a batch
+        // writing a track for a file that is gone. Read once: no record is
+        // made while this scan holds the library's lock, and one that goes
+        // meanwhile leaves either no file or a track the scan did not make.
+        let held_back: HashSet<String> = {
+            let mut connection = self.db.pool().acquire().await?;
+            crate::storage::catalog::removal_paths(&mut connection, library.id)
+                .await?
+                .into_iter()
+                .collect()
+        };
+        let paths: Vec<_> = if held_back.is_empty() {
+            paths
+        } else {
+            paths
+                .into_iter()
+                .filter(|(_, relative)| !held_back.contains(relative))
+                .collect()
+        };
         let unreadable_folders: Vec<String> = unreadable
             .iter()
             .map(|folder| folder.folder.clone())

@@ -314,6 +314,14 @@ pub fn router(state: AppState) -> Router {
             put(pin_track_version).delete(unpin_track_version),
         )
         .route(
+            "/api/v2/tracks/{track_id}/file",
+            delete(delete_received_file),
+        )
+        .route(
+            "/api/v2/tracks/{track_id}/file/removal",
+            get(received_file_removal),
+        )
+        .route(
             "/api/v2/libraries/{library_id}/duplicates",
             get(library_duplicates),
         )

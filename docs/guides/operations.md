@@ -1425,7 +1425,22 @@ marking those whose files are the same bytes at two paths. It is paged, a
 hundred groups at a time unless `limit` says otherwise: read `total`, and
 ask again with `offset` until every group has been read.
 
-Nothing is deleted, moved or merged. Every file still plays by its own id, a
+A manager may delete one version from that page, and only one the server
+received: a file under `.waveflow-managed`, while its track has another
+version (`DELETE /api/v2/tracks/{id}/file`). The track goes at once, with
+the favourites, ratings and playlist entries set on it, and is not restored;
+its file goes right after. A disk that refuses, or is not mounted then,
+keeps the file for a later try: at each pass of the upload sweeper and when
+the server starts. While that try is pending, a scan does not index the file
+again. Before it removes anything the server reads the file: one whose bytes
+are no longer those its name says, or that has become a link, is left where
+it is, with a warning in the log, and the try is given up. A file left that
+way is the operator's again, and the next scan indexes it like any other it
+finds. Moving a library's root is refused while a member's
+upload to it is open, and deleting an account is refused while one of its
+uploads is being written or committed; both are asked again a moment later.
+
+Nothing else is deleted, moved or merged. Every file still plays by its own id, a
 playlist that holds a version plays that version, and a favourite or a rating
 stays on the file it was set on. The groups are worked out again at the end
 of each scan, when a file is received or measured, and at every boot, which

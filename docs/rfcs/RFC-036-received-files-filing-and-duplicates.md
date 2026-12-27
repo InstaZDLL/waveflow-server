@@ -2,10 +2,11 @@
 
 - **Status**: Proposed
 - **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3), #589
-  (decisions 4 to 6, on the server; see *As built* under decision 6) and
-  #590 (of decision 8, the page and the
-  pin; see *As built* under decision 8). Decision 7, the deletion of decision
-  8 and decision 9 are not built. The *Status* field above never flips in
+  (decisions 4 to 6, on the server; see *As built* under decision 6), #590
+  (of decision 8, the page and the pin) and #595 (of decision 8, the
+  deletion of a received file, but for the unlink out of the writer gate;
+  see *As built* under decision 8). Decision 7 and decision 9 are not
+  built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -825,9 +826,112 @@ answered for every record.
 
 ### As built
 
-The page and the pin are built (#590); the deletion of a received file is
-not. It was specified again, above, after the first text was found to rest
-on things the code does not do.
+The page and the pin are built (#590). The deletion of a received file is
+built as specified again above, but for the unlink taken out of the writer
+gate, which is the change that must land before the route is in a stable
+release; decision 7 not being built, neither is the place an open session
+takes before `same_track`.
+
+What the deletion adds to its text, or reads more narrowly:
+
+- **`file_removed`** in the answer of the `DELETE`, beside the three
+  counts: whether the file has left the disk when the request answers. A
+  client that shows "deleted" for a file a disk refused would be lying.
+- **A track that is missing is not deleted by this route**: it answers
+  `404`. Its file is not there to remove, and the purge is what deals with
+  it.
+- **The disk is read before the track goes, too.** The request looks at
+  the file and hashes it before its transaction, as the pass does after: a
+  file reached through a link, or whose bytes are no longer those its name
+  says, answers `404` and nothing is deleted. Left to the pass alone, the
+  track would have gone for a file left where it is. A disk that does not
+  say, away, too slow, or already being read for another request, is not a
+  yes: the request answers `503` and deletes nothing. The read before the
+  deletion does not look at the disk: it answers from the catalogue.
+- **`file_removed` is true only for a file that is gone**: the record
+  dropped and nothing under the name, in a folder that is there. A record
+  dropped because the library moved meanwhile is not a file removed.
+  **`removal_pending`** says beside it whether the server will try again:
+  false with `file_removed` false is a file the server gave up on.
+- **A file another library holds a track on is not deleted**: `409`.
+  Nothing keeps a library from being rooted inside another's folder, its
+  managed folder included, and the two then index one file under two
+  paths; a duplicate in one may be the only copy in the other. The pass
+  asks the same before it unlinks, for a library rooted there since, and
+  decides nothing while such a library is being scanned: its scan may have
+  read the file for a track it has not written yet. The sweep of expired
+  sessions and an account's deletion ask it too, before they let go of a
+  final name; they do not wait on such a scan, as the sweep never did, so
+  a library rooted inside another's managed folder can still have a track
+  written for a file a session's cleanup has just removed, which its next
+  scan calls missing.
+- **The pass runs beside the sweep of expired sessions, not behind it**: a
+  sweep held up by one library's disk does not keep the removals the
+  server owes from being taken up again.
+- **The request deletes only the file the disk was asked about**: read
+  again under the gate, a track whose root, path or hash is no longer the
+  one looked at answers `409`, and is asked again.
+- **A pass waits two minutes for one file to be read**, then leaves its
+  record and goes on: a disk that stops answering there holds no gate, but
+  it would hold the records behind it and the sweeper. A read that ends
+  after that is kept for the pass that follows, so a file that only takes
+  longer is removed at the next one, not read again from its first byte.
+  Kept only where it rests on the file's bytes, with the length, the date
+  and the time of the inode's last change the file had, and believed later
+  only if it still has them. Where the system keeps no such time, on
+  Windows, nothing is kept: a file that takes longer than two minutes to
+  read is read again at each pass, and the look that precedes a decision
+  rests on the length and the date alone, for the seconds between a read
+  and what it decides.
+- **The request waits ten seconds for its file to go**, then answers with
+  what it knows, `file_removed` false and `removal_pending` as the record
+  says: the pass runs on without it. And nothing after the transaction
+  fails the request, whose track is already gone.
+- **The sweep of expired sessions leaves a recorded file to its record**:
+  with its track gone, a session can be opened for those bytes and expire
+  having put nothing there, and the sweep would have removed, unread, a
+  file the pass reads first. And **a sweep that read a session before a
+  move** reads it again under its lock: gone, or its library on another
+  root, it cleans nothing up.
+- **The request answers for its own record**, and does not wait for every
+  other record of the library to be read; the sweeper's pass takes them
+  all, and one record that cannot be decided does not stop it at that one.
+- **The scan holds back a recorded path only under the root it was
+  recorded for**, as the pass resolves it only there.
+- **The deletion and an account's deletion each run in a task of their
+  own**, to their end whatever becomes of the request, as a commit does.
+- **A commit that finds its session gone with its library** leaves the
+  file where it is: a deleted library keeps its files (RFC-021 decision 5).
+- **Not changed, and worth knowing**: a session whose library is on a disk
+  that is not mounted reads as one with no files, here as in the sweep, so
+  its account can be deleted and its staged file is left on the disk for
+  when it returns. A disk that is away is told from a file that is gone
+  by its managed folder not being there; a mount point that holds a
+  `.waveflow-managed` of its own under the unmounted disk reads as a folder
+  with no such file, and the record is dropped: nothing is deleted, and
+  when the disk returns the file is there for the next scan to index
+  again, the duplicate back. Nothing the server can read tells the two
+  apart from the path alone. And the sessions' locks are the server's own:
+  a root moved from the command line beside a running server does not see
+  a commit at work in it; that commit then finds its session gone, and
+  makes no track. An account is deleted only from within the server, the
+  command line having no such command.
+- **The read before the deletion** answers the sessions on the name as two
+  counts, those that have expired and those that have not, rather than a
+  list.
+- **A root that is itself a link, or a managed folder that is one**, is
+  read as a path that leads through a link: the record is removed and
+  nothing is touched. A root that is there with no managed folder under it
+  is read as a disk not all there, and keeps the record.
+- **An expired session still on the name once the deletion has swept**
+  refuses it like one that has not expired: the sweep kept it, its lock
+  held or its file not gone.
+- **The record goes with the track that takes the file** wherever a track
+  is written, not in the commit and the publication each: the catalogue's
+  one apply removes the record of the path it writes.
+- **A move drops the expired sessions it finds** only if each one's lock is
+  free: one whose lock is held refuses the move like a session that has not
+  expired.
 
 What was built as written: the page is for owners and managers, paged, with
 each group's versions as decision 6 lists them and `exact` for two files of

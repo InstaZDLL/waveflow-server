@@ -52,6 +52,22 @@ impl DomainServices {
                 services.sweep_now().await;
             }
         });
+        // The files of received tracks that were deleted, and that the disk
+        // had not let go of (RFC-036 decision 8): at boot and at each pass,
+        // never inside a negotiation, which has a client waiting. In a task
+        // of its own, beside the sweep and not behind it: a sweep held up
+        // by the disk of one library must not keep every removal the server
+        // owes from being taken up again.
+        let services = self.clone();
+        tokio::spawn(async move {
+            services.remove_recorded_files_now().await;
+            let mut ticker = tokio::time::interval(interval);
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                services.remove_recorded_files_now().await;
+            }
+        });
     }
 
     async fn sweep_now(&self) {
@@ -84,13 +100,26 @@ impl DomainServices {
         &self,
         now: i64,
     ) -> Result<(), ServiceError> {
+        self.sweep_expired_sessions_of(None, now).await
+    }
+
+    /// The sweep, for one library's sessions or for all of them. A caller
+    /// that needs one library's expired sessions gone, to delete a received
+    /// file of it, does not wait on the disks of the others.
+    pub(in crate::services) async fn sweep_expired_sessions_of(
+        &self,
+        library_id: Option<Uuid>,
+        now: i64,
+    ) -> Result<(), ServiceError> {
+        let library = library_id.map(|id| id.to_string());
         let expired = sqlx::query(
             "SELECT s.id, s.library_id, s.declared_hash, s.extension, l.root_path \
              FROM upload_session s \
              JOIN library l ON l.id = s.library_id \
-             WHERE s.expires_at <= ?",
+             WHERE s.expires_at <= ?1 AND (?2 IS NULL OR s.library_id = ?2)",
         )
         .bind(now)
+        .bind(library.as_deref())
         .fetch_all(self.db.pool())
         .await?;
         // One wait for the whole pass, not one for each session: a
@@ -162,6 +191,26 @@ impl DomainServices {
         let Ok(held) = tokio::time::timeout_at(until, lock.lock()).await else {
             return Ok(());
         };
+        // Read again, under the lock: this pass read its sessions before it
+        // took any of their locks, and a library's move takes the lock of an
+        // expired session, drops its row and leaves its files under the old
+        // root (RFC-036 decision 8). A session gone since, or whose library
+        // is no longer on the root this pass read, is not this pass's to
+        // clean up: its files stay where they are.
+        let standing: Option<String> = sqlx::query_scalar(
+            "SELECT l.root_path FROM upload_session s \
+             JOIN library l ON l.id = s.library_id WHERE s.id = ?",
+        )
+        .bind(session_id.to_string())
+        .fetch_optional(self.db.pool())
+        .await?;
+        if standing.as_deref() != Some(root.as_str()) {
+            drop(held);
+            if standing.is_none() {
+                self.upload_locks.remove(&session_id);
+            }
+            return Ok(());
+        }
         // A commit that got as far as renaming and could neither move the
         // file back nor remove it leaves one under the final name. Nothing
         // else would ever look there, so the sweep does — under two guards,
@@ -258,64 +307,17 @@ impl DomainServices {
     ) -> Result<bool, ServiceError> {
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
-        // Looked at again, under the gate: a publication may have moved its
-        // file there since the first look.
-        let Some(there) = final_file_is_there(path, relative, session_id, Some(LOOK)).await else {
+        if !settle_final_name(
+            &mut tx,
+            library_id,
+            declared_hash,
+            extension,
+            (path, relative),
+            session_id,
+        )
+        .await?
+        {
             return Ok(false);
-        };
-        if there {
-            // Both guards in one statement, so they read one state of the
-            // database. Asked one after the other, a commit landing between
-            // them — its track inserted and its session deleted in a single
-            // transaction — answered "no track yet" to the first and "no
-            // session any more" to the second, and the sweep deleted the file
-            // of the track just committed.
-            let others: i64 = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
-                     OR EXISTS(SELECT 1 FROM upload_session \
-                               WHERE library_id=? AND declared_hash=? AND id<>? AND extension=?)",
-            )
-            .bind(library_id)
-            .bind(relative)
-            .bind(library_id)
-            .bind(declared_hash)
-            .bind(session_id.to_string())
-            .bind(extension)
-            .fetch_one(&mut *tx)
-            .await?;
-            // A worker's publication of the same bytes found this file in
-            // place and counts on it. The file becomes that publication's to
-            // take back, should it be abandoned: this session lets go, and
-            // something must still hold it.
-            let handed: u64 = sqlx::query(
-                "UPDATE worker_publication_file SET renamed = 1 \
-                 WHERE relative_path = ? \
-                   AND job_id IN (SELECT id FROM worker_job \
-                                  WHERE library_id = ? AND state = 'publishing')",
-            )
-            .bind(relative)
-            .bind(library_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            // Somebody else's, either already or possibly, and the row goes
-            // anyway: keeping it would hold a reservation against a file this
-            // session no longer owns. Nobody's, and it goes first.
-            if others == 0 && handed == 0 {
-                match tokio::fs::remove_file(path).await {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => {
-                        tracing::warn!(
-                            %error,
-                            session = %session_id,
-                            file = %relative,
-                            "cannot remove a stuck file; keeping the session so the sweep retries"
-                        );
-                        return Ok(false);
-                    }
-                }
-            }
         }
         sqlx::query("DELETE FROM upload_session WHERE id=? AND expires_at <= ?")
             .bind(session_id.to_string())
@@ -325,6 +327,207 @@ impl DomainServices {
         tx.commit().await?;
         Ok(true)
     }
+}
+
+impl DomainServices {
+    /// What a commit does on finding its session gone, with the account or
+    /// the library it belonged to: it makes no track, there being no member
+    /// to make one for, and lets go of the name its file is under as the
+    /// sweep lets go of one. The caller holds the writer gate, and no
+    /// transaction.
+    pub(super) async fn let_go_without_session(
+        &self,
+        (library_id, declared_hash, extension): (&str, &str, &str),
+        (final_path, relative): (&std::path::Path, &str),
+        session_id: Uuid,
+    ) {
+        // A library deleted from under the commit keeps its files, this one
+        // with them (RFC-021 decision 5), and one moved since leaves under
+        // its old root everything that was there: nothing is let go of
+        // unless the library is still on the root this commit wrote under.
+        let standing_root =
+            sqlx::query_scalar::<_, String>("SELECT root_path FROM library WHERE id = ?")
+                .bind(library_id)
+                .fetch_optional(self.db.pool())
+                .await;
+        let on_its_root = matches!(
+            &standing_root,
+            Ok(Some(current)) if std::path::Path::new(current).join(relative) == final_path
+        );
+        if !on_its_root {
+            self.upload_locks.remove(&session_id);
+            return;
+        }
+        let settled = match self.db.pool().acquire().await {
+            Ok(mut connection) => settle_final_name(
+                &mut connection,
+                library_id,
+                declared_hash,
+                extension,
+                (final_path, relative),
+                session_id,
+            )
+            .await
+            .unwrap_or(false),
+            Err(_) => false,
+        };
+        if !settled {
+            tracing::warn!(
+                session = %session_id,
+                file = %relative,
+                "a commit found its session gone and could not let go of its file"
+            );
+        }
+        self.upload_locks.remove(&session_id);
+    }
+}
+
+/// Decides what becomes of the file under a session's final name, for a
+/// session that is letting go of it: removed if nobody else is on the name,
+/// left to whoever is. `false` when the name cannot be asked about, or the
+/// file will not go: the caller keeps what remembers it.
+///
+/// The caller holds the writer gate, and this is the look and the unlink of
+/// one hold: see `let_go_of_final_name`, the sweep's use of it, for why
+/// they are not apart.
+pub(in crate::services) async fn settle_final_name(
+    connection: &mut sqlx::SqliteConnection,
+    library_id: &str,
+    declared_hash: &str,
+    extension: &str,
+    (path, relative): (&std::path::Path, &str),
+    session_id: Uuid,
+) -> Result<bool, ServiceError> {
+    // Looked at again, under the gate: a publication may have moved its
+    // file there since the first look.
+    let Some(there) = final_file_is_there(path, relative, session_id, Some(LOOK)).await else {
+        return Ok(false);
+    };
+    if there {
+        // Both guards in one statement, so they read one state of the
+        // database. Asked one after the other, a commit landing between
+        // them — its track inserted and its session deleted in a single
+        // transaction — answered "no track yet" to the first and "no
+        // session any more" to the second, and the sweep deleted the file
+        // of the track just committed.
+        //
+        // A file whose track was deleted, and that waits to be removed, is
+        // not this session's either (RFC-036 decision 8): with its track
+        // gone, a session can be opened for those bytes and expire without
+        // having put anything there. The file is left to the pass that
+        // holds its record, which reads it before it removes it. Only a
+        // record made under the root the library is on: one left from
+        // before a move is about another file, and will remove nothing.
+        let others: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
+                 OR EXISTS(SELECT 1 FROM managed_file_removal r \
+                           JOIN library l ON l.id=r.library_id AND l.root_path=r.root_path \
+                           WHERE r.library_id=? AND r.relative_path=?) \
+                 OR EXISTS(SELECT 1 FROM upload_session \
+                           WHERE library_id=? AND declared_hash=? AND id<>? AND extension=?)",
+        )
+        .bind(library_id)
+        .bind(relative)
+        .bind(library_id)
+        .bind(relative)
+        .bind(library_id)
+        .bind(declared_hash)
+        .bind(session_id.to_string())
+        .bind(extension)
+        .fetch_one(&mut *connection)
+        .await?;
+        // Nor is it this session's if another library holds a track on
+        // this very file: one rooted inside this library's folder indexes
+        // it under a path of its own, and may have no other copy.
+        let depth = std::path::Path::new(relative).components().count();
+        let elsewhere = match path.ancestors().nth(depth) {
+            Some(root) => {
+                super::held_by_another_library(connection, library_id, root, relative).await?
+            }
+            None => false,
+        };
+        let others = others + i64::from(elsewhere);
+        // A worker's publication of the same bytes found this file in
+        // place and counts on it. The file becomes that publication's to
+        // take back, should it be abandoned: this session lets go, and
+        // something must still hold it.
+        let handed: u64 = sqlx::query(
+            "UPDATE worker_publication_file SET renamed = 1 \
+             WHERE relative_path = ? \
+               AND job_id IN (SELECT id FROM worker_job \
+                              WHERE library_id = ? AND state = 'publishing')",
+        )
+        .bind(relative)
+        .bind(library_id)
+        .execute(&mut *connection)
+        .await?
+        .rows_affected();
+        // Somebody else's, either already or possibly, and the row goes
+        // anyway: keeping it would hold a reservation against a file this
+        // session no longer owns. Nobody's, and it goes first.
+        if others == 0 && handed == 0 {
+            match tokio::fs::remove_file(path).await {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        session = %session_id,
+                        file = %relative,
+                        "cannot remove a stuck file; keeping the session so the sweep retries"
+                    );
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// A session whose files are to be let go of by something other than the
+/// sweep, which holds its lock and the writer gate: an account being
+/// deleted (RFC-036 decision 8).
+pub(in crate::services) struct Leaving {
+    pub(in crate::services) id: Uuid,
+    pub(in crate::services) library_id: String,
+    pub(in crate::services) declared_hash: String,
+    pub(in crate::services) extension: String,
+    pub(in crate::services) root: String,
+}
+
+/// Lets go of a session's files under the sweep's guards, for a caller that
+/// holds the session's lock and the writer gate and drops the row itself:
+/// the staged file removed, the final name left unless nobody else is on
+/// it. `false` when a file will not go or a name cannot be asked about, and
+/// then the row must stay.
+///
+/// The name is asked about first and decided last, as the sweep does: one
+/// that cannot be asked about keeps everything, the staged file too.
+pub(in crate::services) async fn let_go_of_session_files(
+    connection: &mut sqlx::SqliteConnection,
+    session: &Leaving,
+) -> Result<bool, ServiceError> {
+    let root = std::path::Path::new(&session.root);
+    let relative = relative_final(&session.declared_hash, &session.extension);
+    let final_path = root.join(&relative);
+    if final_file_is_there(&final_path, &relative, session.id, Some(LOOK))
+        .await
+        .is_none()
+    {
+        return Ok(false);
+    }
+    if !staging_is_gone(&staging_path(root, session.id), session.id).await {
+        return Ok(false);
+    }
+    settle_final_name(
+        connection,
+        &session.library_id,
+        &session.declared_hash,
+        &session.extension,
+        (&final_path, &relative),
+        session.id,
+    )
+    .await
 }
 
 /// An expired session, as the sweep read it.
