@@ -595,9 +595,9 @@ not registered in a stable release until a change of its own, to this
 route and to the sweep of expired sessions together, has made these hold:
 
 - **an unlink runs outside the writer gate, and with no transaction open.**
-  What protects the name meanwhile is a row, written under the gate before
-  the gate is let go: this name is being removed;
-- **everything that can put a file under a name reads that row first**: an
+  What protects the name meanwhile is said under the gate before the gate
+  is let go: this name is being removed;
+- **everything that can put a file under a name reads that first**: an
   upload's commit before its rename, a worker's publication before its
   move, and the scan, which already leaves a recorded path alone. Whether
   they wait for the removal or go round it is that change's to decide, and
@@ -605,9 +605,14 @@ route and to the sweep of expired sessions together, has made these hold:
   is not folded into the deletion;
 - **the sweep of expired sessions lets go of a final name the same way**,
   so that the exposure it carries today goes with this one;
-- **the row survives a stop of the server**, and what finds it afterwards
-  finishes or gives up the removal without a second decision: asked twice,
-  it does once.
+- **the removal survives a stop of the server**, and what finds it
+  afterwards finishes or gives it up without a second decision: asked
+  twice, it does once.
+
+These were first written as one row doing both, saying that a file is to
+go and that its unlink is in flight. The text below keeps them apart, and
+says why: the record says the first and survives a stop; the second is the
+process's own to know, and is kept in its memory.
 
 Its tests, beside those below: an unlink that does not return in one
 library leaves a write to another library answered; a file received again
@@ -855,14 +860,21 @@ decision does not otherwise touch.
 **One way to remove a final name: a record, and the pass.** The deletion
 already has both. A record (`managed_file_removal`) says a file under a
 name is to go, survives a stop, keeps the scan off the file, and is taken
-up by a pass that reads the file before it removes it. So nothing else
-unlinks a final name any more. `settle_final_name` asks what it asks
-today, of the database alone, and where it would have unlinked it writes a
-record, in the transaction that drops the session's row:
+up by a pass that reads the file before it removes it. So
+`settle_final_name` no longer unlinks, and neither does anything that
+calls it; the commit that takes its file back and the abandonment of a
+publication still do, as said above. It asks what it asks today, of the
+database alone, and where it would have unlinked it writes a record, in
+the transaction that drops the session's row; for a commit that finds its
+session gone, which has no row to drop, in a transaction of its own, in
+the hold of the gate that commit is in:
 
-- for a track at the path, another session for those bytes, a publication
-  that names the path, a track of another library on the file, or a record
-  already there, it writes nothing, as today;
+- for a track at the path, another session for those bytes, a track of
+  another library on the file, or a record already there, it writes no
+  record, as today it unlinks nothing;
+- for a publication that names the path, it writes no record either, and
+  hands the file to that publication as today (`renamed`), so that an
+  abandonment still takes it back;
 - for nobody, it writes the record, **if a file was seen under the name**.
   That look is the one the sweep already takes before the gate, with the
   session's lock held; the second look, the one taken under the gate,
@@ -991,7 +1003,10 @@ disk between them:
    there, the account kept and its sessions empty;
 3. one hold of the gate, one transaction: the refusals are read again,
    since an account can be given a library, or its deleter lose the right,
-   while the disk was at work. The account's sessions are read again: one
+   while the disk was at work. Refused there, the account is kept as a
+   deletion that fails on a file keeps it: its sessions empty and their
+   staged files gone, which the first hold could not know it would come
+   to. The account's sessions are read again: one
    that is not among those locked was opened since the first hold, and the
    deletion answers `409` and is asked again, that session untouched, row
    and files. Otherwise each final name is settled, which writes records
@@ -1022,7 +1037,8 @@ library waits for it.
 - a root is not moved while one of its names is being unlinked;
 - an account is deleted with a staged file that will not go kept, its
   sessions empty; with a session opened between its two holds, `409`; and
-  with a library given to it meanwhile, refused, nothing deleted.
+  with a library given to it meanwhile, refused, the account and its
+  library kept, its sessions empty.
 
 A test holds an unlink by a pause the services expose for it, as they
 expose a session's lock: nothing in the server takes it.
