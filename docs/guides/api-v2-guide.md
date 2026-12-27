@@ -321,6 +321,20 @@ cannot see.
 | `GET /api/v2/libraries/{library_id}/duplicates` | Every track that has another version, a page of groups at a time (`offset`, `limit`): `total`, and `groups`, each with its `versions` as above and `exact`, true when two of them are the same bytes at two paths |
 | `PUT /api/v2/tracks/{track_id}/preferred` | Pin this version: it stands for its group before every other rule |
 | `DELETE /api/v2/tracks/{track_id}/preferred` | Take the pin off; the rules choose again |
+| `GET /api/v2/tracks/{track_id}/file/removal` | What deleting this received file would take, over every account and naming none (`favorites`, `ratings`, `playlist_entries`), and what stands in the way now: `last_version`, `upload_sessions`, `expired_upload_sessions`, `publishing`. Writes nothing |
+| `DELETE /api/v2/tracks/{track_id}/file` | Delete a file the server received, and its track: the three counts it removed, and `file_removed` |
+
+**Deleting a received file.** Only a version whose `received` is true, and
+only while its track has another available version: the last one is `409`,
+as is a library being scanned, and an upload or a worker's publication on
+the same bytes. Read the removal first and show its counts before asking for
+the deletion: favourites, ratings and playlist entries set on that version
+go with it and are not carried to the version that stays. An
+`expired_upload_sessions` above zero does not forbid asking: the deletion
+sweeps those sessions before it decides. The deletion is not undone, and the
+same bytes sent again are a new track with a new id. `file_removed` is false
+when the disk did not let go of the file: the track is deleted all the same,
+and the server tries the file again on its own.
 
 Both writes answer the track's group as the change made it, read before the
 write is let go of. Pinning a version that is already pinned changes

@@ -825,9 +825,36 @@ answered for every record.
 
 ### As built
 
-The page and the pin are built (#590); the deletion of a received file is
-not. It was specified again, above, after the first text was found to rest
-on things the code does not do.
+The page and the pin are built (#590). The deletion of a received file is
+built as specified again above, but for the unlink taken out of the writer
+gate, which is the change that must land before the route is in a stable
+release; decision 7 not being built, neither is the place an open session
+takes before `same_track`.
+
+What the deletion adds to its text, or reads more narrowly:
+
+- **`file_removed`** in the answer of the `DELETE`, beside the three
+  counts: whether the file has left the disk when the request answers. A
+  client that shows "deleted" for a file a disk refused would be lying.
+- **A track that is missing is not deleted by this route**: it answers
+  `404`. Its file is not there to remove, and the purge is what deals with
+  it.
+- **The read before the deletion** answers the sessions on the name as two
+  counts, those that have expired and those that have not, rather than a
+  list.
+- **A root that is itself a link, or a managed folder that is one**, is
+  read as a path that leads through a link: the record is removed and
+  nothing is touched. A root that is there with no managed folder under it
+  is read as a disk not all there, and keeps the record.
+- **An expired session still on the name once the deletion has swept**
+  refuses it like one that has not expired: the sweep kept it, its lock
+  held or its file not gone.
+- **The record goes with the track that takes the file** wherever a track
+  is written, not in the commit and the publication each: the catalogue's
+  one apply removes the record of the path it writes.
+- **A move drops the expired sessions it finds** only if each one's lock is
+  free: one whose lock is held refuses the move like a session that has not
+  expired.
 
 What was built as written: the page is for owners and managers, paged, with
 each group's versions as decision 6 lists them and `exact` for two files of
