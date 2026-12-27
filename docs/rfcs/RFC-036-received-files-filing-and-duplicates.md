@@ -613,8 +613,8 @@ Its tests, beside those below: an unlink that does not return in one
 library leaves a write to another library answered; a file received again
 under the name is not the one an older removal unlinks; a server stopped
 during a removal takes it up again, and taking it up twice changes nothing;
-and two passes on one record unlink one file once. The text of that change
-is written with it, in this section, as this one was.
+and two passes on one record unlink one file once. How it is done is
+written below, under *Removals out of the writer gate* (#596).
 
 **What "the file" is.** The recorded root must still be the library's, must
 exist, and must not itself be a link, as decision 1 asks of a root before it
@@ -823,6 +823,157 @@ before the first one's track exists, which "no available track and no
 publication names the path" let through. It also had a file already gone
 count as removed whatever was missing, which a disk not mounted would have
 answered for every record.
+
+### Removals out of the writer gate
+
+*Written on 2026-12-27, after the deletion was built (#595), for issue
+#596. Nothing of it is built.*
+
+**Where the gate is held across the disk today.** Five places remove a file
+under a final name, or under a session's own, while they hold the server's
+one writer:
+
+- the pass that removes a deleted received file (`uploads/removal.rs`): its
+  question and its unlink are one hold;
+- the sweep of expired sessions (`settle_final_name`, `uploads/sweep.rs`),
+  and with it the three that go through the same function: an account's
+  deletion, the deletion's own sweep of its library, and a commit that
+  finds its session gone;
+- an account's deletion again, for each session's staged file
+  (`let_go_of_session_files`);
+- a commit whose file the catalogue cannot read, which moves it back under
+  its staging name or removes it (`uploads/transfer.rs`);
+- the abandonment of a worker's publication, which deletes the files it
+  moved (`worker_jobs/publication/actions.rs`).
+
+The first three are what #596 names and what this section closes. The last
+two are left as they are, and "What is still open" says so: each is its own
+change, to code this decision does not otherwise touch.
+
+**One way to remove a final name: a record, and the pass.** The deletion
+already has both. A record (`managed_file_removal`) says a file under a
+name is to go, survives a stop, keeps the scan off the file, and is taken
+up by a pass that reads the file before it removes it. So nothing else
+unlinks a final name any more. Whatever lets go of one writes a record, in
+the transaction that drops what remembered the file until then, and leaves
+the disk to the pass:
+
+- **the sweep**, for an expired session whose commit left a file under its
+  final name. `settle_final_name` asks what it asks today, in the same
+  hold; where it would have unlinked, it writes the record, and the
+  session's row goes in that transaction. Where it would have spared the
+  file, for a track, another session, a publication, another library or a
+  record already there, it writes nothing, as today;
+- **an account's deletion** and **a commit that finds its session gone**,
+  which call that function, get the same.
+
+A record made this way is read like any other: the pass hashes the file and
+removes it only if it holds the bytes its name says. That is narrower than
+the sweep is today, which removes whatever stands under the name once
+nobody else is on it, bytes the session never sent included. A file that is
+not the name's is left where it is, with a warning, as the deletion leaves
+one.
+
+**The unlink leaves the gate, behind a mark.** The pass keeps its order up
+to the unlink: the file read and hashed outside the gate, then, in one hold
+and one transaction, the record still there by its generation, the
+libraries the file is in, the question, the look. Where it unlinked, it
+now marks the record, `unlinking_at`, commits, and lets the gate go. The
+unlink runs with no gate and no transaction, without a bound and not given
+up on, as before. Then a second hold removes the record, or, the disk
+having refused, takes the mark off and leaves the record for the next pass.
+
+What the mark says is narrow: an unlink of this name may land at any
+moment. A record without it is a file waiting, which the same bytes
+received again may take, as decision 8 has it. A record with it is a name
+nothing may be put under:
+
+- **an upload's commit** reads it, in a hold of the gate of its own, before
+  it renames, and before it resumes on a file already under the name. A
+  marked name is not renamed onto: the commit answers `503`, its session
+  kept, and is asked again. That is the rename under a check it does not
+  have today;
+- **a worker's publication** reads it the same way before it moves a file
+  into place, and before it counts on one it finds there. A marked name
+  holds the publication back as a disk that does not answer does, to be
+  tried again;
+- **the scan** already leaves a recorded path alone, marked or not, where
+  it reads and where it writes.
+
+Neither waits. A removal whose disk never answers would hold a waiting
+commit for as long; refused, the client decides. And on such a disk the
+rename would not have returned either.
+
+**Why a check before the rename is enough.** The mark is written in the
+hold that asked the question, and the question finds a session of the
+library for those bytes, or a publication that names the path. So of a
+commit and a removal on one name, one of two things is true. The commit's
+session was there when the question was asked: the removal spares the file
+and marks nothing. Or it was not: the mark was written before the session
+was opened, a negotiation needing the gate to insert one, and the commit
+reads it before it renames. A publication's rows are written under the gate
+when its manifest is accepted, and stand in the same way.
+
+**A stop of the server.** A mark outlives the process that wrote it, and
+the unlink it announced does not. When the server starts serving, before
+its first pass, every mark is taken off: no unlink of this process is in
+flight yet. The initialisation every command of the CLI runs beside a live
+server does not do this. The pass then reads each record as it reads any:
+a file gone is a record removed, a file there is read and removed. Taken up
+twice, it does once.
+
+**Two passes on one record.** The second finds the mark and leaves the
+record to the first. A pass never unlinks a name it did not mark itself, in
+the hold before.
+
+**Libraries rooted inside one another.** The pass takes, without waiting,
+the scan lock of every other library the file is in, and keeps them to the
+end (as built, #595). It keeps them across the unlink too: a disk that does
+not answer then holds the scans of the libraries on it, and of no other.
+
+**An account's deletion, with no disk under the gate.** It keeps what it
+refuses and in what order. Then:
+
+1. each session's lock is tried, never waited for, and a held one refuses
+   the deletion, as today. The locks are kept to the end;
+2. one hold of the gate, one transaction: the sessions are emptied, as
+   today, so that no row says more than the disk holds;
+3. **no gate**: each staged file is removed, under its session's lock, as
+   the sweep removes one. A file that will not go ends the deletion there,
+   the account kept and its sessions empty;
+4. one hold of the gate, one transaction: the account's sessions are read
+   again. One that is not among those locked was opened since step 2: the
+   deletion answers `409` and is asked again, having removed nothing of
+   that session. Otherwise each final name is settled, which writes
+   records and touches no disk, and the account goes with its sessions.
+
+The gate is held twice and briefly. What step 3 can no longer do is keep a
+session from being opened behind it, which is why step 4 looks.
+
+**The schema.** One column, `managed_file_removal.unlinking_at`, null for
+a file waiting. A new migration: the one that made the table is merged.
+
+**What the tests hold**, beside the four above:
+
+- a commit on a marked name answers `503` and keeps its session, and
+  commits once the mark is gone;
+- a publication on a marked name is held back, and goes through once the
+  mark is gone;
+- an expired session whose commit left a file under its name leaves a
+  record and no session, and the pass removes the file; one whose file is
+  not the bytes its name says leaves the file;
+- a mark found at start is taken off, and the pass that follows removes
+  the file, or, the file gone, the record alone;
+- an account is deleted with a staged file that will not go kept, its
+  sessions empty; and with a session opened between its two holds, `409`.
+
+A test holds an unlink by a pause the services expose for it, as they
+expose a session's lock: nothing in the server takes it.
+
+**The order.** One pull request for the mark, the pass, the two checks and
+the sweep; one for the account's deletion. The first is what the route's
+stable release waits for; the second closes what #595 added to an
+account's deletion, and is asked for by the same issue.
 
 ### As built
 
@@ -1085,17 +1236,22 @@ Strings in the nine locales.
    listing, the Subsonic run. One pull request.
 4. Decision 7 on the server. One pull request, then the desktop's.
 5. Decision 8 on the server: the page and the pin (#590), then the
-   deletion, a pull request of its own, then the unlink taken out of the
-   writer gate, for the deletion and the sweep, another. The deletion is in
-   no stable release before that last one.
+   deletion, a pull request of its own (#595), then the removals taken
+   out of the writer gate (#596): one pull request for the deletion and
+   the sweep, one for an account's deletion. The deletion is in no stable
+   release before the first of those two.
 6. The web client for decisions 6 and 8.
 
 ## What is still open
 
 - **An unlink that never answers holds the writer gate** (decision 8), as
-  the upload sweep's can today. It is no longer left open: decision 8 says
-  what must hold before the deletion is in a stable release, and how is
-  still to be written, with the change that does it.
+  the upload sweep's can today. Decision 8 says how it is taken out, for
+  the removal of a received file, the sweep and an account's deletion
+  (*Removals out of the writer gate*, #596); none of it is built.
+- **Two removals stay under the gate** once that is built: a commit that
+  takes back a file the catalogue cannot read, and the abandonment of a
+  worker's publication. Each could write a record and leave the disk to
+  the pass as the sweep will; neither is specified here.
 
 - **A favourite across versions.** It shows in the account's favourites
   (decision 6), and not on the album's row when another version is preferred.
