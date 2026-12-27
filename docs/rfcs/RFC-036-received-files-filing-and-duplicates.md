@@ -903,13 +903,27 @@ one the server is removing; it is not counted again.
 **The unlink leaves the gate.** The pass keeps its order up to the unlink:
 the file read and hashed outside the gate, then, in one hold and one
 transaction, the record still there by its generation, the libraries the
-file is in, the question, the look. Where it unlinked, it now enters the
-name among **the names being unlinked**, a set the process keeps in
-memory, commits what it read, and lets the gate go. The unlink runs with no
-gate and no transaction, without a bound and not given up on, as before.
-When it returns, whatever it returned, a second hold removes the record,
-or leaves it for the next pass if the disk refused, and the name leaves the
-set, whether that second hold could write or not.
+file is in, the question, the look. Where it unlinked, it now closes that
+transaction, which only read, and then, still in the hold, enters the name
+among **the names being unlinked**, a set the process keeps in memory, and
+lets the gate go. Nothing that can fail stands between the name entering
+the set and the unlink being called. The unlink runs with no gate and no
+transaction, without a bound and not given up on, as before. When it
+returns, whatever it returned, a second hold removes the record, or leaves
+it for the next pass if the disk refused. **The name leaves the set on
+every way out of the pass from the moment it entered**: the unlink
+returned, the second hold could not write, or the task itself ended some
+other way. A name left in the set would be closed to every commit until
+the server was started again.
+
+**What a disk that never answers still holds.** Not a write, and not a
+scan. It holds the task that called the unlink, and the removal of that one
+file. So that it holds nothing else, a pass waits for one record's task as
+long as it waits for a file to be read, two minutes, and goes on to the
+records behind it, the task left to finish on its own; the passes that
+follow find the name in the set and leave it. Writes being answered and
+removals going forward are two things, and only the first is what the
+route's stable release waits for.
 
 **Why the set is in memory, and the record on disk.** They say two things.
 The record says a file is to go, which stays true across a stop. That an
