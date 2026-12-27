@@ -896,10 +896,11 @@ What the deletion adds to its text, or reads more narrowly:
   with no such file, and the record is dropped: nothing is deleted, and
   when the disk returns the file is there for the next scan to index
   again, the duplicate back. Nothing the server can read tells the two
-  apart from the path alone. And the sessions' locks are the server's own: a root
-  moved or an account deleted from the command line beside a running
-  server does not see a commit at work in it; that commit then finds its
-  session gone, and makes no track.
+  apart from the path alone. And the sessions' locks are the server's own:
+  a root moved from the command line beside a running server does not see
+  a commit at work in it; that commit then finds its session gone, and
+  makes no track. An account is deleted only from within the server, the
+  command line having no such command.
 - **The read before the deletion** answers the sessions on the name as two
   counts, those that have expired and those that have not, rather than a
   list.
