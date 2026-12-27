@@ -539,9 +539,9 @@ transaction, as in RFC-008, and here the row goes first:
 2. the file is removed (below);
 3. the record is removed.
 
-The quota needs nothing: it is the sum of the sizes of the library's
-available tracks and of what its open sessions declared, so the row gone is
-the bytes given back.
+The quota needs nothing: it is computed, from the sizes of the library's
+available tracks, what its open sessions declared and what its workers'
+deliveries reserved, so the row gone is the bytes given back.
 
 **Removing the file is one question and one unlink, in one hold of the
 writer gate, by a task nothing can cancel.** The question is the one the
@@ -553,7 +553,9 @@ path, whatever its availability, an upload session of the library for that
 hash and extension, or a job in `publishing` that names the path?
 
 - **a track**: the record is removed and the file stays. It is that
-  track's;
+  track's. A pass rarely gets to say so: the transaction that makes a track
+  at a recorded path, an upload's commit or a publication, removes the
+  record itself;
 - **a session or a publication, and no track**: nothing is done, and the
   record stays. Whoever is there may make a track of the file, or leave it:
   a session that sent the wrong bytes, a publication abandoned after it
@@ -590,20 +592,29 @@ harmed:
   was opened under it, at the negotiation, and is deleted in the transaction
   that makes the track. From the rename to the track there is a session;
   after it there is a track. One thing removes a session meanwhile: deleting
-  its account, which takes the row with it. So **a commit whose session is
-  gone when it comes to make its track makes none** (a change to the commit,
-  small and right on its own: an account that no longer exists adds nothing
-  to a library). The removal that found nobody in between has then removed
-  a file no track was ever made for;
+  its account, which takes the row with it, and can do so before the rename
+  as well as after. So **a commit whose session is gone when it comes to
+  make its track makes none, and lets go of the name** as the sweep lets go
+  of an expired session's (`let_go_of_final_name`): under the gate, the file
+  it may have put there is removed unless a track, another session or a
+  publication is on it. That is a change to the commit, small and right on
+  its own: an account that no longer exists adds nothing to a library, and
+  its file is not left for a scan to make a track of. Whichever came first,
+  the removal that found nobody or the rename, no track is made and no file
+  is left that nothing names;
 - **a worker's publication** puts its file in place while its job is
   `publishing`, a state entered under the gate with the manifest's rows, and
   its tracks are made in the transaction that ends that state;
 - **a scan** would index a file it finds there. Two things are added to it,
   and the second is not a refinement: the sweeper's pass takes no scan lock,
   so a scan can be reading the library while a record waits.
-  - a path a record names joins the paths the apply holds back
-    (`reserved_paths`, `src/storage/catalog/apply.rs`, read in the write
-    transaction of each batch, and today only a publication's);
+  - a path a record names, **and that no track of the library holds**,
+    joins the paths the apply holds back (`reserved_paths`,
+    `src/storage/catalog/apply.rs`, read in the write transaction of each
+    batch, and today only a publication's, under the same condition). A
+    track at the path is the library's: the same bytes received again, whose
+    record a pass has not removed yet. The scan must go on seeing its file,
+    or it would mark a track gone whose file is there;
   - the scan leaves such a path out of what it found **before it reads the
     file**. Held back only at the apply, the file would already have been
     read, and a missing track's place claimed for it; and a removal landing
@@ -733,8 +744,12 @@ Strings in the nine locales.
   publication abandoned after it found the file in place) keeps the record,
   the scan indexes nothing meanwhile, and the pass after it is gone removes
   the file;
-- **a commit whose account was deleted after its rename** makes no track,
-  and the removal that ran in between removed a file nothing names;
+- **a commit whose account was deleted**, before its rename or after it,
+  makes no track and leaves no file under the name, whether the removal ran
+  before the rename or after;
+- **a scan run after the same bytes were received again**, the record
+  still there, sees the new track's file and marks nothing gone; and the
+  commit that made that track removed the record;
 - **a root that is not mounted** keeps every record, and the pass that
   follows its return removes the files;
 - **a recorded path that has become a link** has its record removed and
