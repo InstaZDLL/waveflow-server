@@ -384,7 +384,12 @@ impl DomainServices {
         .bind(&relative)
         .fetch_one(self.db.pool())
         .await?;
-        let gone = matches!(tokio::fs::try_exists(root.join(&relative)).await, Ok(false));
+        // The name itself, not what it leads to: a link left dangling
+        // there is still a path that was not removed.
+        let gone = matches!(
+            tokio::fs::symlink_metadata(root.join(&relative)).await,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        );
         Ok(ReceivedFileRemoved {
             favorites: taken.0,
             ratings: taken.1,

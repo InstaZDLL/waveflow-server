@@ -1431,10 +1431,12 @@ version (`DELETE /api/v2/tracks/{id}/file`). The track goes at once, with
 the favourites, ratings and playlist entries set on it, and is not restored;
 its file goes right after. A disk that refuses, or is not mounted then,
 keeps the file for a later try: at each pass of the upload sweeper and when
-the server starts. Until it is gone, a scan does not index it again. Before
-it removes anything the server reads the file: one whose bytes are no longer
-those its name says, or that has become a link, is left where it is, with a
-warning in the log. Moving a library's root is refused while a member's
+the server starts. While that try is pending, a scan does not index the file
+again. Before it removes anything the server reads the file: one whose bytes
+are no longer those its name says, or that has become a link, is left where
+it is, with a warning in the log, and the try is given up. A file left that
+way is the operator's again, and the next scan indexes it like any other it
+finds. Moving a library's root is refused while a member's
 upload to it is open, and deleting an account is refused while one of its
 uploads is being written or committed; both are asked again a moment later.
 

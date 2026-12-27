@@ -297,12 +297,19 @@ impl DomainServices {
         session_id: Uuid,
     ) {
         // A library deleted from under the commit keeps its files, this one
-        // with them (RFC-021 decision 5): nothing is let go of there.
-        let library_stands = sqlx::query_scalar::<_, i64>("SELECT 1 FROM library WHERE id = ?")
-            .bind(library_id)
-            .fetch_optional(self.db.pool())
-            .await;
-        if !matches!(library_stands, Ok(Some(_))) {
+        // with them (RFC-021 decision 5), and one moved since leaves under
+        // its old root everything that was there: nothing is let go of
+        // unless the library is still on the root this commit wrote under.
+        let standing_root =
+            sqlx::query_scalar::<_, String>("SELECT root_path FROM library WHERE id = ?")
+                .bind(library_id)
+                .fetch_optional(self.db.pool())
+                .await;
+        let on_its_root = matches!(
+            &standing_root,
+            Ok(Some(current)) if std::path::Path::new(current).join(relative) == final_path
+        );
+        if !on_its_root {
             self.upload_locks.remove(&session_id);
             return;
         }
