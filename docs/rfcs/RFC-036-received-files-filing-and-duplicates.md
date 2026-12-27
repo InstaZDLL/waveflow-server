@@ -848,8 +848,22 @@ What the deletion adds to its text, or reads more narrowly:
   refuses nothing; the record waits for it. The read before the deletion
   does not look at the disk: it answers from the catalogue.
 - **`file_removed` is true only for a file that is gone**: the record
-  dropped and no file under the name. A record dropped because the library
-  moved meanwhile is not a file removed.
+  dropped and nothing under the name, in a folder that is there. A record
+  dropped because the library moved meanwhile is not a file removed.
+  **`removal_pending`** says beside it whether the server will try again:
+  false with `file_removed` false is a file the server gave up on.
+- **The request deletes only the file the disk was asked about**: read
+  again under the gate, a track whose root, path or hash is no longer the
+  one looked at answers `409`, and is asked again.
+- **A pass waits two minutes for one file to be read**, then leaves its
+  record and goes on: a disk that stops answering there holds no gate, but
+  it would hold the records behind it and the sweeper.
+- **The sweep of expired sessions leaves a recorded file to its record**:
+  with its track gone, a session can be opened for those bytes and expire
+  having put nothing there, and the sweep would have removed, unread, a
+  file the pass reads first. And **a sweep that read a session before a
+  move** reads it again under its lock: gone, or its library on another
+  root, it cleans nothing up.
 - **The request answers for its own record**, and does not wait for every
   other record of the library to be read; the sweeper's pass takes them
   all, and one record that cannot be decided does not stop it at that one.

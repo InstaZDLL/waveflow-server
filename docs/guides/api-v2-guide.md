@@ -322,7 +322,7 @@ cannot see.
 | `PUT /api/v2/tracks/{track_id}/preferred` | Pin this version: it stands for its group before every other rule |
 | `DELETE /api/v2/tracks/{track_id}/preferred` | Take the pin off; the rules choose again |
 | `GET /api/v2/tracks/{track_id}/file/removal` | What deleting this received file would take, over every account and naming none (`favorites`, `ratings`, `playlist_entries`), and what stands in the way now: `last_version`, `upload_sessions`, `expired_upload_sessions`, `publishing`. Writes nothing |
-| `DELETE /api/v2/tracks/{track_id}/file` | Delete a file the server received, and its track: the three counts it removed, and `file_removed` |
+| `DELETE /api/v2/tracks/{track_id}/file` | Delete a file the server received, and its track: the three counts it removed, `file_removed` and `removal_pending` |
 
 **Deleting a received file.** Only a version whose `received` is true, and
 only while its track has another available version: the last one is `409`,
@@ -333,8 +333,11 @@ go with it and are not carried to the version that stays. An
 `expired_upload_sessions` above zero does not forbid asking: the deletion
 sweeps those sessions before it decides. The deletion is not undone, and the
 same bytes sent again are a new track with a new id. `file_removed` is false
-when the disk did not let go of the file: the track is deleted all the same,
-and the server tries the file again on its own.
+when the file is still on the disk; the track is deleted all the same. With
+`removal_pending` true the disk did not let go of it and the server tries
+again on its own. With both false the server will not: the file is no longer
+one it may remove, having become a link or other bytes, or its library
+having moved meanwhile, and it stays where it is for the next scan to read.
 
 Both writes answer the track's group as the change made it, read before the
 write is let go of. Pinning a version that is already pinned changes

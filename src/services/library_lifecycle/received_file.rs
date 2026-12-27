@@ -45,6 +45,11 @@ pub struct ReceivedFileRemoved {
     /// let go of it: the track is deleted all the same, and the server tries
     /// the file again on its own.
     pub file_removed: bool,
+    /// Whether the server will try the file again. With `file_removed`
+    /// false, `false` here means it will not: the file is no longer one the
+    /// server may remove, a link, other bytes, a library moved meanwhile,
+    /// and it stays where it is.
+    pub removal_pending: bool,
 }
 
 /// A track this route may delete: the caller looks after its library, it is
@@ -386,15 +391,20 @@ impl DomainServices {
         .await?;
         // The name itself, not what it leads to: a link left dangling
         // there is still a path that was not removed.
-        let gone = matches!(
-            tokio::fs::symlink_metadata(root.join(&relative)).await,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound
-        );
+        // And under a folder that is there: on a disk that went away
+        // nothing is found, which is not a file removed.
+        let folder = root.join(crate::services::uploads::MANAGED_DIR);
+        let gone = matches!(tokio::fs::symlink_metadata(&folder).await, Ok(found) if found.is_dir())
+            && matches!(
+                tokio::fs::symlink_metadata(root.join(&relative)).await,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            );
         Ok(ReceivedFileRemoved {
             favorites: taken.0,
             ratings: taken.1,
             playlist_entries: taken.2,
             file_removed: !waiting && gone,
+            removal_pending: waiting,
         })
     }
 }

@@ -228,6 +228,7 @@ async fn deleting_a_received_file_takes_its_track_and_its_file() {
     assert_eq!(removed["favorites"], 1);
     assert_eq!(removed["ratings"], 1);
     assert_eq!(removed["file_removed"], true);
+    assert_eq!(removed["removal_pending"], false);
     assert!(!d.root.join(&relative).exists());
     assert_eq!(d.records().await, 0);
 
@@ -766,4 +767,40 @@ async fn a_file_that_is_no_longer_the_servers_is_not_deleted_with_its_track() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(d.tracks().await, 2);
     assert!(target.is_file());
+}
+
+#[tokio::test]
+async fn the_sweep_of_an_expired_session_leaves_a_recorded_file_to_its_record() {
+    let d = duplicated("swept").await;
+    // A file whose track was deleted and that waits to be removed, and a
+    // session for its name that expired having put nothing there.
+    let bytes = b"what an operator put under the name since";
+    let hash = "d".repeat(64);
+    let waiting = format!(".waveflow-managed/{hash}.flac");
+    std::fs::write(d.root.join(&waiting), bytes).unwrap();
+    d.record_removal(&waiting, &d.root).await;
+    let sender = plain_account(&d.state, "sender").await;
+    session_row(&d.state, d.fixture.library, sender, (&hash, "flac"), 1).await;
+
+    // A negotiation sweeps what has expired before it answers.
+    let (status, _) = negotiate(&d.config, &d.state, &d.fixture, vec![offer(7, 10, "flac")]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM upload_session WHERE user_id = ?")
+            .bind(sender.to_string())
+            .fetch_one(d.state.db.pool())
+            .await
+            .unwrap(),
+        0,
+        "the expired session was not swept"
+    );
+    assert!(
+        d.root.join(&waiting).is_file(),
+        "the sweep removed, unread, a file the pass reads first"
+    );
+
+    // The pass reads it: not the bytes its name says, so it stays.
+    d.state.services.remove_recorded_files_now().await;
+    assert_eq!(d.records().await, 0);
+    assert!(d.root.join(&waiting).is_file());
 }

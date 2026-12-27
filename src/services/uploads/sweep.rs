@@ -166,6 +166,26 @@ impl DomainServices {
         let Ok(held) = tokio::time::timeout_at(until, lock.lock()).await else {
             return Ok(());
         };
+        // Read again, under the lock: this pass read its sessions before it
+        // took any of their locks, and a library's move takes the lock of an
+        // expired session, drops its row and leaves its files under the old
+        // root (RFC-036 decision 8). A session gone since, or whose library
+        // is no longer on the root this pass read, is not this pass's to
+        // clean up: its files stay where they are.
+        let standing: Option<String> = sqlx::query_scalar(
+            "SELECT l.root_path FROM upload_session s \
+             JOIN library l ON l.id = s.library_id WHERE s.id = ?",
+        )
+        .bind(session_id.to_string())
+        .fetch_optional(self.db.pool())
+        .await?;
+        if standing.as_deref() != Some(root.as_str()) {
+            drop(held);
+            if standing.is_none() {
+                self.upload_locks.remove(&session_id);
+            }
+            return Ok(());
+        }
         // A commit that got as far as renaming and could neither move the
         // file back nor remove it leaves one under the final name. Nothing
         // else would ever look there, so the sweep does — under two guards,
@@ -365,11 +385,21 @@ pub(in crate::services) async fn settle_final_name(
         // transaction — answered "no track yet" to the first and "no
         // session any more" to the second, and the sweep deleted the file
         // of the track just committed.
+        //
+        // A file whose track was deleted, and that waits to be removed, is
+        // not this session's either (RFC-036 decision 8): with its track
+        // gone, a session can be opened for those bytes and expire without
+        // having put anything there. The file is left to the pass that
+        // holds its record, which reads it before it removes it.
         let others: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
+                 OR EXISTS(SELECT 1 FROM managed_file_removal \
+                           WHERE library_id=? AND relative_path=?) \
                  OR EXISTS(SELECT 1 FROM upload_session \
                            WHERE library_id=? AND declared_hash=? AND id<>? AND extension=?)",
         )
+        .bind(library_id)
+        .bind(relative)
         .bind(library_id)
         .bind(relative)
         .bind(library_id)
