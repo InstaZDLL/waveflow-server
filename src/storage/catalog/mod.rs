@@ -15,6 +15,7 @@ mod identity;
 mod libraries;
 mod named_rows;
 mod overrides;
+mod removal_paths;
 mod scan_jobs;
 mod tracks;
 mod unicode61;
@@ -27,7 +28,6 @@ pub use libraries::{LibraryAccess, LibraryRecord, LibraryScanSettings};
 pub use scan_jobs::ScanJobRecord;
 pub use tracks::{StreamTrack, TrackRecord, MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_TERMS};
 
-pub(crate) use apply::removal_paths;
 pub(crate) use credits::{credit_decisions, recompute_track_participants, write_track_credits};
 pub(crate) use fills::{
     settle_album_cover, settle_album_fill, settle_track_fill, stored_album_fallback,
@@ -36,6 +36,7 @@ pub(crate) use fills::{
 pub(crate) use overrides::{
     apply_track_override_lists, display_of, track_override_lists, TrackOverrideLists,
 };
+pub(crate) use removal_paths::removal_paths;
 pub(crate) use tracks::fts_prefix_query;
 
 /// Appends one fact to a library's change feed.

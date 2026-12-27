@@ -162,32 +162,8 @@ async fn reserved_paths(
     .fetch_all(&mut **tx)
     .await?;
     let mut paths: std::collections::HashSet<String> = paths.into_iter().collect();
-    paths.extend(removal_paths(tx, library_id).await?);
+    paths.extend(super::removal_paths(tx, library_id).await?);
     Ok(paths)
-}
-
-/// The paths of `library_id` whose file is to be removed and that no track
-/// holds (RFC-036 decision 8): a received file whose track was deleted, and
-/// that the disk has not let go of yet. A scan would make a track of it.
-///
-/// Only a record made under the root the library is on now: a library
-/// moved since holds a file of its own under that name. And a track at the
-/// path, available or not, is the library's, the same bytes received again:
-/// the scan must go on seeing its file, or it would call the track missing.
-pub(crate) async fn removal_paths(
-    connection: &mut sqlx::SqliteConnection,
-    library_id: Uuid,
-) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT r.relative_path FROM managed_file_removal r \
-         JOIN library l ON l.id = r.library_id AND l.root_path = r.root_path \
-         WHERE r.library_id = ?1 \
-           AND NOT EXISTS (SELECT 1 FROM track t WHERE t.library_id = ?1 \
-                           AND t.relative_path = r.relative_path)",
-    )
-    .bind(library_id.to_string())
-    .fetch_all(connection)
-    .await
 }
 
 impl Database {

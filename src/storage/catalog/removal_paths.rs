@@ -1,0 +1,66 @@
+//! The paths a scan leaves alone because a file there is to be removed
+//! (RFC-036 decision 8).
+
+use sqlx::SqliteConnection;
+use uuid::Uuid;
+
+/// The paths of `library_id`, relative to its root, where a file stands
+/// that a record says is to go and that no track of this library holds: a
+/// received file whose track was deleted, or one a session let go of, that
+/// the disk has not let go of yet. A scan would make a track of it.
+///
+/// **Any library's record**, by the place its file stands at, and not only
+/// this library's own by their relative paths. A library can be rooted
+/// inside another's folder, and then reads the other's received files as
+/// its own under paths of its own; and since the unlink runs outside the
+/// writer gate, with no scan lock held, the record is what keeps a scan
+/// that starts meanwhile off the file.
+///
+/// Only a record made under the root its library is on now: a library moved
+/// since holds a file of its own under that name. And a track of this
+/// library at the path, available or not, is this library's: the same bytes
+/// received again. The scan must go on seeing that file, or it would call
+/// the track missing.
+pub(crate) async fn removal_paths(
+    connection: &mut SqliteConnection,
+    library_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    let library = library_id.to_string();
+    let Some(root): Option<String> =
+        sqlx::query_scalar("SELECT root_path FROM library WHERE id = ?")
+            .bind(&library)
+            .fetch_optional(&mut *connection)
+            .await?
+    else {
+        return Ok(Vec::new());
+    };
+    let root = std::path::PathBuf::from(root);
+    let recorded: Vec<(String, String)> = sqlx::query_as(
+        "SELECT r.root_path, r.relative_path FROM managed_file_removal r \
+         JOIN library l ON l.id = r.library_id AND l.root_path = r.root_path",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut paths = Vec::new();
+    for (recorded_root, relative) in recorded {
+        let file = std::path::Path::new(&recorded_root).join(&relative);
+        let Ok(inside) = file.strip_prefix(&root) else {
+            continue;
+        };
+        let here = inside
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        let held: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM track WHERE library_id = ? AND relative_path = ?")
+                .bind(&library)
+                .bind(&here)
+                .fetch_optional(&mut *connection)
+                .await?;
+        if held.is_none() {
+            paths.push(here);
+        }
+    }
+    Ok(paths)
+}

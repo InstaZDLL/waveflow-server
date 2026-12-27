@@ -204,6 +204,19 @@ impl DomainServices {
         // delivered ones and that nothing else holds. A staged copy whose
         // bytes were found in place is kept until the tracks are written:
         // the file found may be a member's commit that has yet to hold.
+        // A name being unlinked is neither moved onto nor counted on: the
+        // unlink may land at any moment (RFC-036 decision 8). Not a block,
+        // which waits for its owner or for a start of the server: the job
+        // stays as it is and is taken again at the next pass.
+        {
+            let _writer = self.db.writer_guard().await;
+            if staged
+                .iter()
+                .any(|entry| self.is_being_unlinked(&root.join(&entry.relative_path)))
+            {
+                return Ok(false);
+            }
+        }
         for entry in &staged {
             let free = match tokio::fs::symlink_metadata(root.join(&entry.relative_path)).await {
                 Ok(_) => false,

@@ -52,6 +52,12 @@ pub struct DomainServices {
     /// happening while the process-wide gate is held. The same shape the
     /// scanner uses for its per-library lock.
     upload_locks: Arc<dashmap::DashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// The files under a final name that are being unlinked now, outside the
+    /// writer gate (RFC-036 decision 8). See `uploads::unlinking`.
+    unlinking: uploads::Unlinking,
+    /// What a test holds to stand in for a disk that does not answer an
+    /// unlink. Nothing in the server takes it for writing.
+    unlink_pause: Arc<tokio::sync::RwLock<()>>,
     canvas: crate::config::CanvasLimits,
     canvas_dir: PathBuf,
     /// Where covers and their thumbnails live. Read by the sweep only: the
@@ -448,6 +454,8 @@ impl DomainServices {
             link_roots: crate::library::link_roots::LinkRoots::new(config.link_roots.clone()),
             api_token_ttl: config.api_token_ttl,
             upload_locks: Arc::new(dashmap::DashMap::new()),
+            unlinking: uploads::Unlinking::default(),
+            unlink_pause: Arc::new(tokio::sync::RwLock::new(())),
             seen_stream_clients: transcoding_profiles::SeenClients::default(),
             canvas: config.canvas,
             canvas_dir: config.canvas_dir.clone(),

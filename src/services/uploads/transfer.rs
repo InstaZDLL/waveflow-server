@@ -309,6 +309,18 @@ impl DomainServices {
         // the recomputed hash leads to.
         let relative = target.relative_final(&target.declared_hash);
         let final_path = target.root.join(&relative);
+        // A name being unlinked is not renamed onto, nor resumed on: the
+        // unlink of a file removed under it may land at any moment (RFC-036
+        // decision 8). Read under the gate, where names are entered; the
+        // session is kept, and the commit is asked again. A name entered
+        // after this is entered by a removal that found this session on it,
+        // and spared the file.
+        {
+            let _writer = self.db.writer_guard().await;
+            if self.is_being_unlinked(&final_path) {
+                return Err(ServiceError::Unavailable);
+            }
+        }
         let received = match received_file(&staging, &final_path, session_id).await? {
             Some(received) => received,
             None => {

@@ -189,6 +189,11 @@ impl DomainServices {
             // longer be removed must not hold the library on it. Their locks
             // are kept to the end of the hold.
             let mut left_behind = Vec::new();
+            // Nor while one of its files is being unlinked: the server
+            // knows what it is unlinking, and under which root.
+            if moved && self.unlinking_in_library(library_id) {
+                return Err(ServiceError::Conflict);
+            }
             if moved {
                 let now = now_ms();
                 let sessions: Vec<(String, i64)> = sqlx::query_as(
@@ -413,6 +418,12 @@ impl DomainServices {
         let receipts: Vec<(Uuid, MutationReceipt)>;
         {
             let _writer = self.db.writer_guard().await;
+            // Not while one of its files is being unlinked: its records go
+            // with it, and with them what keeps the scan of a library
+            // rooted inside it off a file whose unlink is still to land.
+            if self.unlinking_in_library(library_id) {
+                return Err(ServiceError::Conflict);
+            }
             let mut tx = self.db.begin_write(&_writer).await?;
             // Read again under the scan lock and the gate: the root read above
             // may have moved since, and the files below live under this one.
