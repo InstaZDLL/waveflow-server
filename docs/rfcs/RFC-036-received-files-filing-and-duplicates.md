@@ -1098,15 +1098,30 @@ scan and the sweep are built as written, with these readings:
   stays, the name leaves the set, and the next pass finds no file. No test
   makes a write fail there.
 
-An account's deletion is not rebuilt: it still removes each session's
-staged file, and looks at each final name, under the gate. It no longer
-unlinks a final name there, `settle_final_name` having stopped. So what
-*Deleting a received file* says of it changes for one of the two files: a
-**staged** file that will not go still keeps the account, to be deleted
-again; a file under a **final** name is recorded, the account goes, and
-the pass removes the file, or tries again if the disk refuses. An
-administrator who deletes the account again finds none, and the file's
-removal is the server's to finish.
+What *Deleting a received file* says of an account's deletion changes for
+one of the two files: a **staged** file that will not go still keeps the
+account, to be deleted again; a file under a **final** name is recorded,
+the account goes, and the pass removes the file, or tries again if the disk
+refuses. An administrator who deletes the account again finds none, and the
+file's removal is the server's to finish.
+
+**As built, the second of the two.** An account's deletion is rebuilt as
+written: two holds of the gate, each one transaction, and the staged files
+removed between them under their sessions' locks. With these readings:
+
+- **the two holds are taken whether the account has sessions or not.** One
+  that has none still has its refusals read twice, and a session opened
+  for it between the two refuses the deletion, `409`, as for any other;
+- **the second hold finds the account by its id**, not by its name again:
+  an account renamed meanwhile is still the one being deleted, and one
+  gone is `404`;
+- **a root is not moved from under the staged files meanwhile** because a
+  move must take the lock of each session it drops, and this deletion
+  holds them; nothing was added for it;
+- **not covered by a test**: a staged file the disk refuses to remove, and
+  a deleter who loses the right between the two holds. The session opened
+  meanwhile, the library given meanwhile, and a write answered while a
+  staged file does not go, each have theirs.
 
 - **no more than eight unlinks are out at once.** A pass takes its records
   one after the other, so that many are out only on a disk that answers its
@@ -1386,8 +1401,8 @@ Strings in the nine locales.
 - **An unlink that never answers holds the writer gate** (decision 8), as
   the upload sweep's can today. Decision 8 says how it is taken out, for
   the removal of a received file, the sweep and an account's deletion
-  (*Removals out of the writer gate*, #596); the first of its two pull
-  requests is built, the account's deletion is not.
+  (*Removals out of the writer gate*, #596); both of its pull requests
+  are built.
 - **Two removals stay under the gate** once that is built: a commit that
   takes back a file the catalogue cannot read, and the abandonment of a
   worker's publication, which also looks at each of its files there with
