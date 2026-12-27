@@ -392,7 +392,13 @@ includes a compilation, a joined credit with a decision and one without, and
 a file with no album artist, the identity a client reads from the file gives
 the album id and the hint the scan of that file gives.
 
-`present` is looked for first, on the bytes, as today. Then, for an offer
+`present` is looked for first, on the bytes, as today. **A session the
+account already has open for those bytes comes next, and is handed back as
+today**, identity or not: the client had started sending them, on an answer
+it was given, and there is no route that closes a session, so `same_track`
+answered over one would leave its reservation counting until it expired for
+a file the client was told not to send. Finished, it is a version like any
+other received (decision 5). Then, for an offer
 with an identity and without `keep`, the offer is placed in its set as
 decision 4 would place the file: by its album, its hint and its duration,
 with the tracks already there. If the group it lands in holds a track, the
@@ -485,53 +491,292 @@ on the disk.
 
 ### Deleting a received file
 
+*Specified again on 2026-12-27, after the page and the pin were built
+(#590): the first text rested on three things the code does not do. What it
+said and why it was dropped is at the end of this section.*
+
 **What may be deleted.** A track whose `relative_path` is exactly
 `.waveflow-managed/<full_hash>.<extension>`, with its own `full_hash`: the
 name the server gave it (RFC-008 decision 5). Nothing under `.delivery`, and
-nothing reached through a link: the path is resolved and must still be a
-plain file in that folder of that library's root. Anything else is `404`.
+nothing reached through a link. Anything else is `404`, as is a track the
+caller does not manage.
 
-**What refuses it, `409` each:**
+**What refuses it, `409` each**, read in this order, the first two before
+anything is written:
 
 - **a scan of the library is running.** The request takes the library's scan
-  lock (`try_lock_library`), as the purge does, and holds it to the end;
-- **a worker holds the track**: a job claimed and not finished that reads it;
+  lock (`try_lock_library`), as the purge does, and holds it to the end of
+  its transaction;
 - **it is the last one.** A track with no other available version is not
   deleted by this route. The page is for duplicates; removing the only copy
-  of a track is not offered here.
+  of a track is not offered here;
+- **somebody else is on that name.** An upload session of the library for
+  the same hash and extension, whoever opened it, or a worker's job in
+  `publishing` whose manifest names the track or its path. Either may be
+  between putting a file under that name and making its track. Sessions
+  that have expired are swept first, as a negotiation sweeps them, so that
+  one nobody will finish does not refuse the deletion until its turn comes.
+
+A worker's job that is only claimed or delivering records nothing about the
+tracks it was told the library holds, so it refuses nothing. One that was
+answered `present` for these bytes and names the track in its manifest
+after the track is gone has that manifest refused when it is accepted, as
+any manifest naming a track that is not there is.
 
 **The order, and what a crash leaves.** SQLite and the disk share no
 transaction, as in RFC-008, and here the row goes first:
 
-1. one transaction under the writer gate: the removal is recorded
-   (`managed_file_removal`: the library, the path), the track is deleted as
-   RFC-021's purge deletes one, with the same journal entries for the
-   accounts concerned and a `delete` in the library event stream; the quota
-   is given back; the track's set is computed again (decision 5);
-2. the file is removed;
+1. one transaction, under the scan lock and the writer gate:
+   - the refusals above are read again, in it;
+   - the removal is recorded: `managed_file_removal`, with the library, the
+     relative path, and **the library's root as it is then**;
+   - the track's set is drawn again without it (decision 5), **before the
+     row goes**. The track is first marked unavailable, and the versions
+     that pointed at it let go and announced, exactly as the scan's sweep
+     does for a file it no longer finds; then the set is drawn. A version
+     that then stands for the group, or stands alone, is announced, which a
+     row deleted first would hide from the draw, its `version_of` already
+     emptied by the deletion;
+   - the track is deleted as RFC-021's purge deletes one, with the same
+     journal entries for the accounts concerned. The purge writes no library
+     event, because the scan wrote one when it marked the track missing;
+     here the track was there, so this transaction writes its `delete`;
+   - an audit row.
+2. the file is removed (below);
 3. the record is removed.
 
-A crash after 1, or a removal the disk refuses for a while, leaves a file no
-row names and a record that says why. Boot, before any scan starts, and the
-upload sweeper finish every record: remove the file if it is there, then the
-record. Doing it twice changes nothing.
+The quota needs nothing: it is computed, from the sizes of the library's
+available tracks, what its open sessions declared and what its workers'
+deliveries reserved, so the row gone is the bytes given back.
 
-**A recorded path is reserved until its record is gone.** The name is the
-hash, so the same bytes sent again would take the same path, and a removal
-finished late would then delete the new file. Three things close that:
+**Removing the file is one question and one unlink, in one hold of the
+writer gate, by a task nothing can cancel.** The question is the one the
+upload sweep already asks before it removes a file under a final name
+(`let_go_of_final_name`, `src/services/uploads/sweep.rs`), in one
+transaction, the track and the sessions in one statement so that they are
+read in one state of the database: is there a track of the library at that
+path, whatever its availability, an upload session of the library for that
+hash and extension, or a job in `publishing` that names the path?
 
-- **a scan never indexes a path a record names**, so the file cannot come
-  back as a new track in between;
-- **nothing is renamed onto it.** A record is one more way a final name is
-  held, beside those `final_name_is_held` already knows
-  (`src/services/uploads/transfer.rs`): an upload's commit and a worker's
-  publication for that path wait for the record to go. The negotiation
-  opens the session as usual, the bytes are not on any track, and the commit
-  first finishes the removal itself, under the writer gate, then renames;
-- **the removal looks again before it deletes.** In one transaction under
-  the writer gate it reads that no available track, and no publication,
-  names the path; only then is the file removed. If one does, the record is
-  dropped and the file stays: it is somebody's.
+- **a track**: the record is removed and the file stays. It is that
+  track's. A pass rarely gets to say so: the transaction that makes a track
+  at a recorded path, an upload's commit or a publication, removes the
+  record itself;
+- **a session or a publication, and no track**: nothing is done, and the
+  record stays. Whoever is there may make a track of the file, or leave it:
+  a session that sent the wrong bytes, a publication abandoned after it
+  found the file in place. Until one of the other answers is read, the path
+  stays out of the scan's reach, and the next pass asks again;
+- **nobody**: the file is unlinked and the record removed;
+- **the disk refuses**: the record stays, and the next pass asks again.
+
+The unlink has no time limit and is not given up on, for the reason the
+sweep gives for its own: one abandoned still runs to its end, after the gate
+is free, and could then land on a file a commit has just put there. So the
+question and the unlink run in a task of their own, detached from the
+request or the pass that started it, holding the gate until the unlink has
+answered.
+
+The gate is the server's one writer, so a disk that never answers an unlink
+holds every write of every library, not this one's alone. The sweep carries
+that exposure today, for sessions that expire; this route adds a way for a
+manager to reach it. Two things bound it, short of removing it: the file is
+looked at first, under the gate and with the sweep's own bound (`LOOK`), and
+a disk that does not answer the look keeps the record and is not asked to
+unlink; and nothing is unlinked on a root that is not there. What is left is
+a disk that answers a look and then hangs on the unlink.
+
+**That is closed before this route is in a stable release.** A library on a
+share that stops answering is an ordinary thing for a server people run at
+home, and it must not stop the writes of every other library. The
+deletion's own pull request may be built as written above; the route is
+not registered in a stable release until a change of its own, to this
+route and to the sweep of expired sessions together, has made these hold:
+
+- **an unlink runs outside the writer gate, and with no transaction open.**
+  What protects the name meanwhile is a row, written under the gate before
+  the gate is let go: this name is being removed;
+- **everything that can put a file under a name reads that row first**: an
+  upload's commit before its rename, a worker's publication before its
+  move, and the scan, which already leaves a recorded path alone. Whether
+  they wait for the removal or go round it is that change's to decide, and
+  it moves a rename under a check it does not have today, which is why it
+  is not folded into the deletion;
+- **the sweep of expired sessions lets go of a final name the same way**,
+  so that the exposure it carries today goes with this one;
+- **the row survives a stop of the server**, and what finds it afterwards
+  finishes or gives up the removal without a second decision: asked twice,
+  it does once.
+
+Its tests, beside those below: an unlink that does not return in one
+library leaves a write to another library answered; a file received again
+under the name is not the one an older removal unlinks; a server stopped
+during a removal takes it up again, and taking it up twice changes nothing;
+and two passes on one record unlink one file once. The text of that change
+is written with it, in this section, as this one was.
+
+**What "the file" is.** The recorded root must still be the library's, must
+exist, and must not itself be a link, as decision 1 asks of a root before it
+writes there. The path is then resolved as a stream resolves one, links
+refused at every component whatever the library's own policy, and must be a
+plain file in `.waveflow-managed`. Then:
+
+- **the file is not there, its folder being there**: it counts as removed;
+- **the root or the folder is not there**: a disk that is not mounted. The
+  record stays;
+- **the path leads through a link, or is not a plain file**: it is not a
+  file the server put there. The record is removed and nothing is touched,
+  with a warning in the log.
+
+**And it must still be the bytes its name says.** A record can wait: the
+disk refused, or was not mounted, and between the transaction and the pass
+that gets to the file, somebody with a shell may have put other bytes under
+that name. A path that checks out says nothing about that. So a pass reads
+the file and computes its hash before it asks anything, **outside the
+gate**, as a commit hashes what it received, and notes the length and the
+modification time it read them at:
+
+- **the hash is not the one in the name**: the file is not the one whose
+  deletion was asked. The record is removed, nothing is touched, and the
+  log says so with the path and both hashes. The next scan reads that file
+  as it reads any other it finds;
+- **the file cannot be read**: the record stays, as for a disk that refuses;
+- **the hash is the name's**: the pass goes on to the question. Its look
+  under the gate, which it already takes, compares the length and the
+  modification time with those noted: if either moved, nothing is unlinked,
+  the record stays, and the next pass hashes again.
+
+What is left is a file replaced, by something other than the server, in the
+instant between that look and the unlink, with its length and its time kept
+or the swap made inside the hold. No call the server can make closes that:
+an unlink names a path, not a content. Everything the server itself does to
+that name takes the gate or is seen by the question.
+
+**Nothing waits for a removal, and nothing has to.** A file reaches a final
+name in three ways, and each is seen by that question before it can be
+harmed:
+
+- **an upload's commit** renames outside the writer gate, but its session
+  was opened under it, at the negotiation, and is deleted in the transaction
+  that makes the track. From the rename to the track there is a session;
+  after it there is a track. One thing removes a session under a commit
+  today, and is changed: **deleting an account** takes its sessions with it
+  by cascade, whatever one of them is doing. A commit between its rename
+  and its track is then on a name nothing says it is on, and, the server
+  stopping there, its file is left with nothing that remembers it, for the
+  next scan to make a track of. That is so before this decision; this
+  decision would add a removal able to delete that file under the commit.
+  So the deletion of an account, which stays the one transaction under the
+  gate that it is, first makes sure of its sessions, in that same hold and
+  after the refusals it already has (an account that is not there, the
+  caller's own, the owner of a library), so that a deletion they refuse
+  has changed nothing:
+  - **a session whose lock is held refuses the deletion**, `409`: a
+    transfer or a commit is at work on it. The lock is tried and never
+    waited for, since the commit that holds it will want the gate; the
+    administrator asks again once it is over. Each lock the deletion takes
+    is kept to the end of the hold, so nothing starts on a session behind
+    it, and no session is opened for the account meanwhile, a negotiation
+    needing the gate to insert one;
+  - **each session is emptied before its files are touched**: its row set
+    back to nothing received (`next_chunk` and `received_bytes` at zero), in
+    a write committed on its own within the hold, as a commit that finds its
+    staged file gone already does (`abandon`,
+    `src/services/uploads/transfer.rs`). A row never says more than the disk
+    holds, whatever stops the deletion after that;
+  - **its files are then let go of under the sweep's guards**: the
+    staged file removed, the final name left unless nobody else is on it
+    (`let_go_of_final_name`). That function drops the row of an expired
+    session only; here the rows are not its to drop, and go with the
+    account in the transaction that follows, expired or not;
+  - a file that will not go keeps the account: the deletion fails, as a
+    sweep that cannot remove a file keeps its session, and is asked again.
+
+  The account is there with its sessions, or neither is. What a deletion
+  that fails on a file, or a server that stops between the files and the
+  transaction, leaves behind is an account still there, to be deleted
+  again, and sessions that have received nothing. The negotiation hands
+  such a session back to a client that offers the file again, as it does
+  any open session, and the transfer starts from the first fragment: over
+  the staged file if the stop left it, which is at most as long as what is
+  sent again, or into a new one. Without the emptying, the row would keep
+  its count, the transfer would resume at an offset of a file that is no
+  longer there, and only the commit would find out, reading a hash that is
+  not the one declared and abandoning the session then: a whole transfer
+  sent for nothing. A session nobody takes up again is dropped by the sweep
+  when it expires, as any other.
+
+  No session disappears under a commit any more. And as a second line, **a commit whose session
+  is gone when it comes to make its track makes none, and lets go of the
+  name** the same way (`let_go_of_final_name`), rather than leave a track
+  to an account that no longer exists;
+- **a worker's publication** puts its file in place while its job is
+  `publishing`, a state entered under the gate with the manifest's rows, and
+  its tracks are made in the transaction that ends that state;
+- **a scan** would index a file it finds there. Two things are added to it,
+  and the second is not a refinement: the sweeper's pass takes no scan lock,
+  so a scan can be reading the library while a record waits.
+  - a path a record names, **and that no track of the library holds**,
+    joins the paths the apply holds back (`reserved_paths`,
+    `src/storage/catalog/apply.rs`, read in the write transaction of each
+    batch, and today only a publication's, under the same condition). A
+    track at the path is the library's: the same bytes received again, whose
+    record a pass has not removed yet. The scan must go on seeing its file,
+    or it would mark a track gone whose file is there;
+  - the scan leaves such a path out of what it found **before it reads the
+    file**. Held back only at the apply, the file would already have been
+    read, and a missing track's place claimed for it; and a removal landing
+    between the read and the apply would leave the batch writing a track for
+    a file that is gone.
+
+So the same bytes sent again while a removal waits are simply received: the
+negotiation finds them on no track and opens a session, the commit renames
+onto the name, over the file that was waiting if it is still there, and
+makes a new track. The removal, run before, during or after, finds the
+session or the track and lets the file be. What stands under a final name is
+read, measured and hashed by every commit and every publication that finds
+it there, so a file left behind is never taken for what it is not.
+
+**Who starts a pass over the records.** The request itself, once its
+transaction has committed; the upload sweeper, at each of its passes; and
+the server as it starts serving. Not the initialisation every command of the
+CLI runs beside a live server. The scans of the boot do not wait for it: a
+recorded path is out of their reach until its record is gone. A pass run
+twice changes nothing.
+
+**A record does not outlive what it was about:**
+
+- **the library is deleted**: its records go with it, and the files stay,
+  as every received file of a deleted library does (RFC-021 decision 5);
+- **the library's root is moved**: a record whose root is no longer the
+  library's is removed and its file left where it is, under the old root,
+  with everything else that was there. A relative path is never resolved
+  under a root it was not recorded for. A pass reads the library's root in
+  the hold in which it unlinks, and a move takes the gate, so a pass
+  already started unlinks under the root it compared or not at all.
+
+**A root does not move under an open upload.** A move is refused today
+while a worker's session of the library exists
+(`src/services/library_lifecycle/edit.rs`), and not for a member's: a
+session's files are found from the library's root as it is when they are
+looked for (`session_target` in `transfer.rs`, the sweep's read in
+`sweep.rs`), so one opened under a root and transferred, committed or swept
+after a move writes and clears a folder its bytes never were in. That is so
+before this decision, and a removal that trusts the sweep's question is not
+built on it. The move, in its transaction under the gate:
+
+- is refused, `409`, while a session of the library has not expired, or has
+  its lock held, tried and never waited for, as an account's deletion tries
+  it;
+- drops the rows of the sessions that have expired, their locks kept to the
+  end of the hold. Their files stay under the old root with everything else
+  that was there: a library is moved off a disk that died as well as off
+  one that works, and a session whose file can no longer be removed must
+  not hold the library on it.
+
+A sweep that read a session and its root before the move acts under that
+root, the one the session was opened on; one that reads after the move finds
+no row.
 
 **Nothing is restored.** RFC-021's grace window keeps a purged track's row
 because its file may reappear. This file will not: the track is deleted at
@@ -539,31 +784,50 @@ once and is not among the purged tracks that can be restored. The same bytes
 sent again are a new track with a new id, and the confirmation in the web
 client says so.
 
+**What was set on that version goes with it.** The favourites and the
+ratings accounts put on that track, and its entries in their playlists, are
+deleted with the row, as the purge's are, each account's journal saying so.
+They are not carried to the version that stays: nothing reads a favourite
+through the group ("What is still open"), and moving one account's entry
+onto another track is a decision this route does not take for it.
+
+**The manager is told before agreeing, so there is a read that says it.**
+`GET /tracks/{id}/file/removal`, for whoever may delete, writes nothing and
+answers what a deletion asked now would do: the three counts, over every
+account and naming none, and what stands in the way of a deletion as
+things are, if anything: the last version, or somebody on the name. It
+does not promise the deletion's own answer, and cannot, writing nothing:
+it takes no scan lock, and it sweeps no session, where the deletion sweeps
+the expired ones first. So a session on the name is answered with whether
+it has expired. One that has is most often gone by the time the deletion
+has swept, and sometimes not, the sweep keeping a session whose lock is
+held or whose file will not go; the client says so and still offers the
+deletion, which alone decides. The confirmation shows the counts in so
+many words rather than as "this cannot be undone". They are what was true
+when it was read: the `DELETE` answers the counts it actually removed,
+which a favourite set meanwhile makes different, and the client shows
+those once it is done.
+
+**What the first text said, and why not.** It had a record reserve its path:
+an upload's commit and a worker's publication were to wait for the record to
+go, the commit finishing the removal itself under the writer gate before it
+renamed, through `final_name_is_held`. That function has one caller, a
+commit whose received file cannot be read, and decides whether to leave the
+file; a publication never asks it, and a commit renames before it takes the
+gate. Making either wait meant moving a rename under the gate for the sake
+of a route used a few times a year. The question above leaves both where
+they are, but for the commit that finds its session gone, and closes the
+case the first text did not see: a second session for the same bytes, open
+before the first one's track exists, which "no available track and no
+publication names the path" let through. It also had a file already gone
+count as removed whatever was missing, which a disk not mounted would have
+answered for every record.
+
 ### As built
 
-The page and the pin are built; the deletion of a received file is not, and
-three things the text above rests on are not how the code stands. They are
-written here so that the deletion is specified again before it is built:
-
-- **`final_name_is_held` makes nothing wait.** It has one caller, an upload
-  commit whose received file cannot be read, and it answers whether to leave
-  the file; a worker's publication never asks it. Adding a record to what it
-  knows does not make a commit or a publication wait for a removal;
-- **an upload's commit renames outside the writer gate**, before the
-  transaction that makes the track. "The commit first finishes the removal
-  itself, under the writer gate, then renames" asks for the rename to move
-  under the gate, or for the record to be read again in the commit's own
-  transaction;
-- **a second session for the same bytes** can be open before the first
-  one's track exists, and rename onto the path while that track is being
-  deleted: the removal's last look, "no available track and no publication
-  names the path", does not see it. Open sessions for the hash have to count
-  too.
-
-Two more places a pending record matters, which the text does not name:
-deleting a library, where a record that goes with it leaves a file nothing
-remembers, and moving a library's root, after which a recorded relative path
-resolves under the new root.
+The page and the pin are built (#590); the deletion of a received file is
+not. It was specified again, above, after the first text was found to rest
+on things the code does not do.
 
 What was built as written: the page is for owners and managers, paged, with
 each group's versions as decision 6 lists them and `exact` for two files of
@@ -592,7 +856,9 @@ group of one.
   and Properties gains a Versions section listing them, with the pin for a
   manager.
 - **Maintenance**: a Duplicates page per library, with the pin and the
-  deletion of received files, confirmed.
+  deletion of received files, confirmed with the favourites, ratings and
+  playlist entries that go with the version, read before it is asked
+  (decision 8).
 
 Strings in the nine locales.
 
@@ -620,12 +886,50 @@ Strings in the nine locales.
   in `getStarred2`, and absent from the album's listing;
 - **the announced identity** gives the scan's album id and hint for each file
   of decision 7's set;
-- **the deletion**: refused during a scan, for the last version, for a path
-  outside the folder and through a link; a crash after the transaction is
-  finished by the next boot, and a scan in between indexes nothing;
-- **the same bytes sent again while a removal waits**: the commit finishes
-  the removal first, the new file is there afterwards with a new track, and
-  a removal run late deletes nothing;
+- **the deletion**: refused during a scan, for the last version, while an
+  upload session or a publication is on the same name, for a path outside
+  the folder and through a link; a crash after the transaction is finished
+  by the next start and by the sweeper, and a scan in between indexes
+  nothing and moves no missing track onto the file;
+- **what the deletion says**: a `delete` for the track and an `upsert` for
+  each version whose fields it changed, the one that now stands for the
+  group included, and the journal entries a purge would write;
+- **the same bytes sent again while a removal waits**: the session opens,
+  the commit makes a new track, and the removal, run before the rename,
+  between the rename and the track, or after, leaves the file; a second
+  session for the bytes, open when the deletion is asked, refuses it, and an
+  expired one does not;
+- **a session on the name that makes no track** (the wrong bytes sent, a
+  publication abandoned after it found the file in place) keeps the record,
+  the scan indexes nothing meanwhile, and the pass after it is gone removes
+  the file;
+- **an account deleted while one of its sessions commits or receives** is
+  refused and left as it was; one deleted with sessions open, expired or
+  not, leaves none of their rows and none of their files, staged or under a
+  final name nobody else is on; the owner of a library is refused before
+  any of its sessions is touched; and a commit made to find its
+  session gone makes no track and leaves no file under the name;
+- **a scan run after the same bytes were received again**, the record
+  still there, sees the new track's file and marks nothing gone; and the
+  commit that made that track removed the record;
+- **a root that is not mounted** keeps every record, and the pass that
+  follows its return removes the files;
+- **a recorded path that has become a link** has its record removed and
+  nothing touched;
+- **a recorded file whose bytes were replaced** while its record waited is
+  left where it is and its record removed; one whose length or time moves
+  between the hash and the look keeps its record and is not unlinked;
+- **a library with a member's session open** refuses a move of its root,
+  and one whose sessions have all expired moves, their rows gone and their
+  files left under the old root;
+- **a deletion** answers the favourites, ratings and playlist entries it
+  removed, and each account's journal carries them; the read before it
+  answers the same counts and what stands in the way, an expired session
+  marked as one the deletion sweeps first, and writes nothing;
+- **an offer for bytes the account has a session open for** is handed that
+  session, with an identity that would otherwise be `same_track`;
+- **a record whose library was deleted, or whose root was moved**, removes
+  no file;
 - **an offer that would redraw the groups** is answered with a track of the
   group it lands in, and leaves every `version_of` as it was;
 - **each rule of decision 5**, with the rules above it held equal, and a
@@ -676,10 +980,18 @@ Strings in the nine locales.
 3. Decisions 4 to 6 on the server: the migration, the computation, every
    listing, the Subsonic run. One pull request.
 4. Decision 7 on the server. One pull request, then the desktop's.
-5. Decision 8 on the server.
+5. Decision 8 on the server: the page and the pin (#590), then the
+   deletion, a pull request of its own, then the unlink taken out of the
+   writer gate, for the deletion and the sweep, another. The deletion is in
+   no stable release before that last one.
 6. The web client for decisions 6 and 8.
 
 ## What is still open
+
+- **An unlink that never answers holds the writer gate** (decision 8), as
+  the upload sweep's can today. It is no longer left open: decision 8 says
+  what must hold before the deletion is in a stable release, and how is
+  still to be written, with the change that does it.
 
 - **A favourite across versions.** It shows in the account's favourites
   (decision 6), and not on the album's row when another version is preferred.
