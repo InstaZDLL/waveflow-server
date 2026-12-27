@@ -497,8 +497,9 @@ impl DomainServices {
         // while this decides; one that is leaves the record for the next
         // pass. Tried and never waited for, and kept to the end.
         let mut scans = Vec::new();
+        let mut scanned = std::collections::BTreeSet::new();
+        let file = root.join(&record.relative);
         {
-            let file = root.join(&record.relative);
             let others: Vec<(String, String)> =
                 sqlx::query_as("SELECT id, root_path FROM library WHERE id <> ?")
                     .bind(&record.library_id)
@@ -508,16 +509,31 @@ impl DomainServices {
                 if !file.starts_with(&other_root) {
                     continue;
                 }
-                match self.scanner.try_lock_library(parse_uuid(other)?) {
+                match self.scanner.try_lock_library(parse_uuid(other.clone())?) {
                     Some(held) => scans.push(held),
                     None => return Ok(false),
                 }
+                scanned.insert(other);
             }
         }
 
         // The question and the unlink, in one hold of the gate.
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        // The libraries the file is in, read again now that none can be
+        // made or moved: one that came since the locks above were taken may
+        // be scanning it, unseen. The next pass takes its lock too.
+        let now_in: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, root_path FROM library WHERE id <> ?")
+                .bind(&record.library_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        if now_in
+            .iter()
+            .any(|(other, other_root)| file.starts_with(other_root) && !scanned.contains(other))
+        {
+            return Ok(false);
+        }
         let standing: Option<String> = sqlx::query_scalar(
             "SELECT l.root_path FROM managed_file_removal r \
              JOIN library l ON l.id = r.library_id \

@@ -861,7 +861,10 @@ What the deletion adds to its text, or reads more narrowly:
   decides nothing while such a library is being scanned: its scan may have
   read the file for a track it has not written yet. The sweep of expired
   sessions and an account's deletion ask it too, before they let go of a
-  final name.
+  final name; they do not wait on such a scan, as the sweep never did, so
+  a library rooted inside another's managed folder can still have a track
+  written for a file a session's cleanup has just removed, which its next
+  scan calls missing.
 - **The pass runs beside the sweep of expired sessions, not behind it**: a
   sweep held up by one library's disk does not keep the removals the
   server owes from being taken up again.
