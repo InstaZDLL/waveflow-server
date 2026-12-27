@@ -367,7 +367,8 @@ pub use library_folders::{
 };
 pub use library_lifecycle::{
     LibraryActor, LibraryDeleted, LibrarySettings, LibraryUpdate, LibraryUpdated, PurgeOutcome,
-    PurgeRequest, RestoreOutcome, UnavailableTrack, UnavailableTracks,
+    PurgeRequest, ReceivedFileRemoval, ReceivedFileRemoved, RestoreOutcome, UnavailableTrack,
+    UnavailableTracks,
 };
 pub use library_tree::{DiskFolder, DiskListing, DiskTrack};
 pub use lyrics_uploads::{LyricsFile, MAX_UPLOAD_BYTES as MAX_LYRICS_UPLOAD_BYTES};

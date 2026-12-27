@@ -161,7 +161,32 @@ async fn reserved_paths(
     .bind(library_id.to_string())
     .fetch_all(&mut **tx)
     .await?;
-    Ok(paths.into_iter().collect())
+    let mut paths: std::collections::HashSet<String> = paths.into_iter().collect();
+    paths.extend(removal_paths(&mut **tx, library_id).await?);
+    Ok(paths)
+}
+
+/// The paths of `library_id` whose file is to be removed and that no track
+/// holds (RFC-036 decision 8): a received file whose track was deleted, and
+/// that the disk has not let go of yet. A scan that met it would make a
+/// track of it again.
+///
+/// A track at the path, available or not, is the library's: the same bytes
+/// received again, whose record no pass has removed yet. The scan must go on
+/// seeing its file, or it would call a track missing whose file is there.
+pub(crate) async fn removal_paths(
+    connection: &mut sqlx::SqliteConnection,
+    library_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT r.relative_path FROM managed_file_removal r \
+         WHERE r.library_id = ?1 \
+           AND NOT EXISTS (SELECT 1 FROM track t WHERE t.library_id = ?1 \
+                           AND t.relative_path = r.relative_path)",
+    )
+    .bind(library_id.to_string())
+    .fetch_all(connection)
+    .await
 }
 
 impl Database {
@@ -309,6 +334,15 @@ impl Database {
     ) -> Result<ApplyOutcome, sqlx::Error> {
         let input = &apply.input;
         let existing_id = apply.existing_id;
+        // A track written at a path whose file was to be removed takes the
+        // file for its own (RFC-036 decision 8): the same bytes received
+        // again, by an upload or a publication. The record goes in the
+        // transaction that makes the track, so that no pass finds both.
+        sqlx::query("DELETE FROM managed_file_removal WHERE library_id = ? AND relative_path = ?")
+            .bind(library_id.to_string())
+            .bind(&input.relative_path)
+            .execute(&mut **tx)
+            .await?;
         // Credits are derived here rather than by the scanner because this is
         // where identity is written: the test suite applies catalogue rows
         // directly, and reading the tag values one way there and another way

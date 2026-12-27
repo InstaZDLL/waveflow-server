@@ -496,6 +496,21 @@ impl DomainServices {
 
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
+        // The session is what this commit stands on, and it was read before
+        // the file was. Nothing takes one from under a commit while its lock
+        // is held; this is the second line (RFC-036 decision 8).
+        let standing: Option<i64> = sqlx::query_scalar("SELECT 1 FROM upload_session WHERE id = ?")
+            .bind(session_id.to_string())
+            .fetch_optional(&mut *tx)
+            .await?;
+        if standing.is_none() {
+            tx.rollback().await?;
+            let library = target.library_id.to_string();
+            let named = (library.as_str(), hash.as_str(), target.extension.as_str());
+            self.let_go_without_session(named, (&final_path, &relative), session_id)
+                .await;
+            return Err(ServiceError::NotFound);
+        }
         // A track may already sit at this name — the same bytes uploaded again
         // after their track went unavailable. Reviving it is what keeps a
         // second row from claiming a path the schema makes unique anyway.

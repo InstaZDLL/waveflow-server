@@ -27,6 +27,7 @@ pub use libraries::{LibraryAccess, LibraryRecord, LibraryScanSettings};
 pub use scan_jobs::ScanJobRecord;
 pub use tracks::{StreamTrack, TrackRecord, MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_TERMS};
 
+pub(crate) use apply::removal_paths;
 pub(crate) use credits::{credit_decisions, recompute_track_participants, write_track_credits};
 pub(crate) use fills::{
     settle_album_cover, settle_album_fill, settle_track_fill, stored_album_fallback,

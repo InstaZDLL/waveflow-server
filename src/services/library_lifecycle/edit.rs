@@ -176,6 +176,44 @@ impl DomainServices {
                     return Err(ServiceError::Conflict);
                 }
             }
+            // Nor does a root move under a member's upload (RFC-036 decision
+            // 8): a session's files are found from the root the library has
+            // when they are looked for, so one opened under a root and
+            // transferred, committed or swept after a move would write and
+            // clear a folder its bytes never were in. One that has not
+            // expired refuses the move, and so does one at work, its lock
+            // tried and never waited for. Those that have expired go with
+            // the move, their files left under the old root with everything
+            // else that was there: a library is moved off a disk that died
+            // as well as off one that works, and a session whose file can no
+            // longer be removed must not hold the library on it. Their locks
+            // are kept to the end of the hold.
+            let mut left_behind = Vec::new();
+            if moved {
+                let now = now_ms();
+                let sessions: Vec<(String, i64)> = sqlx::query_as(
+                    "SELECT id, expires_at FROM upload_session WHERE library_id = ?",
+                )
+                .bind(library_id.to_string())
+                .fetch_all(&mut *tx)
+                .await?;
+                for (session, expires_at) in sessions {
+                    if expires_at > now {
+                        return Err(ServiceError::Conflict);
+                    }
+                    let session = parse_uuid(session)?;
+                    let held = self
+                        .session_lock(session)
+                        .try_lock_owned()
+                        .map_err(|_| ServiceError::Conflict)?;
+                    left_behind.push((session, held));
+                }
+                sqlx::query("DELETE FROM upload_session WHERE library_id = ? AND expires_at <= ?")
+                    .bind(library_id.to_string())
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             // Read under the writer, for the audit below: `before` was read
             // ahead of it, and two edits crossing would otherwise leave the
             // log saying the opposite of what is stored.
@@ -295,6 +333,10 @@ impl DomainServices {
                 None
             };
             tx.commit().await?;
+            for (session, held) in left_behind {
+                drop(held);
+                self.upload_locks.remove(&session);
+            }
             scan_id
         };
         drop(_scan_lock);

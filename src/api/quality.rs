@@ -174,6 +174,47 @@ pub async fn unpin_track_version(
         .map_err(track_error)
 }
 
+/// What deleting this received file would take, and what stands in the way
+/// of it as things are (RFC-036 decision 8): the favourites, ratings and
+/// playlist entries set on this version over every account, whether it is
+/// the last version of its track, and who else is on its name. Owners,
+/// managers and administrators; writes nothing, and promises nothing: the
+/// deletion sweeps expired upload sessions before it decides.
+#[utoipa::path(get, path = "/api/v2/tracks/{track_id}/file/removal", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::services::ReceivedFileRemoval), (status = 401, body = ErrorResponse), (status = 404, description = "`track_not_found`: no such track, not a file the server received, or a library the account does not manage", body = ErrorResponse)))]
+pub async fn received_file_removal(
+    State(state): State<AppState>,
+    Path(track_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<crate::services::ReceivedFileRemoval>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Read).await?;
+    state
+        .services
+        .received_file_removal(library_actor(&user), track_id)
+        .await
+        .map(Json)
+        .map_err(track_error)
+}
+
+/// Deletes a file the server received, and its track with it (RFC-036
+/// decision 8). Only a track under `.waveflow-managed`, and only while its
+/// track has another available version. Not undone: the same bytes sent
+/// again are a new track. Answers what went with it, and whether the file
+/// has left the disk yet.
+#[utoipa::path(delete, path = "/api/v2/tracks/{track_id}/file", tag = "catalog", params(("track_id" = Uuid, Path)), responses((status = 200, body = crate::services::ReceivedFileRemoved), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, description = "`track_not_found`: no such track, not a file the server received, or a library the account does not manage", body = ErrorResponse), (status = 409, description = "The library is being scanned, the track has no other available version, or an upload or a worker's publication is on its name", body = ErrorResponse), (status = 503, body = ErrorResponse)))]
+pub async fn delete_received_file(
+    State(state): State<AppState>,
+    Path(track_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<crate::services::ReceivedFileRemoved>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Write).await?;
+    state
+        .services
+        .delete_received_file(library_actor(&user), track_id)
+        .await
+        .map(Json)
+        .map_err(track_error)
+}
+
 /// The track's spectrogram, drawn by FFmpeg on demand: WebP, or JPEG when
 /// FFmpeg has no libwebp. The browser may keep it but asks again before every
 /// use; the answer is `304` only once the caller's access has been checked.

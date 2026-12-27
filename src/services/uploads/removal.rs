@@ -1,0 +1,333 @@
+//! Removing the file of a received track that was deleted (RFC-036
+//! decision 8).
+//!
+//! The track went first, in the transaction that recorded the removal
+//! (`managed_file_removal`); the file goes here, and the record with it. A
+//! pass may be run by the request that deleted the track, by the upload
+//! sweeper, and at boot, any number of times: each record is decided under
+//! the writer gate, and one that is gone is nobody's any more.
+
+use super::sweep::LOOK;
+use super::*;
+
+/// A record, as a pass read it, with the root its library has now.
+struct Recorded {
+    library_id: String,
+    relative: String,
+    root: String,
+    current_root: String,
+}
+
+/// What a recorded path turned out to be, looked at outside the writer gate.
+enum Inspected {
+    /// Nothing can be said now: a disk that is not mounted, or does not
+    /// answer. The record stays.
+    Keep,
+    /// Not a file the server put there, or no longer the bytes its name
+    /// says. The record goes and nothing is touched.
+    Forget(String),
+    /// No file under the name, its folder being there.
+    Gone,
+    /// The file whose deletion was asked, as long and as old as this when
+    /// its bytes were read.
+    Ours {
+        length: u64,
+        modified: Option<std::time::SystemTime>,
+    },
+}
+
+/// The hash and the extension a managed name is made of: the name the server
+/// gives a received file, and no other (`relative_final`).
+pub(in crate::services) fn managed_name(relative: &str) -> Option<(&str, &str)> {
+    let name = relative.strip_prefix(MANAGED_DIR)?.strip_prefix('/')?;
+    let (hash, extension) = name.split_once('.')?;
+    let hex = hash.len() == 64
+        && hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    let plain = !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    (hex && plain).then_some((hash, extension))
+}
+
+/// Looks at a recorded file and reads it, on the blocking pool and outside
+/// the gate: no write waits behind this, whatever the disk takes.
+///
+/// Links are refused at every component the server made, whatever the
+/// library's own policy: a file reached through one is not a file the server
+/// put there.
+fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
+    use std::io::ErrorKind::NotFound;
+    match std::fs::symlink_metadata(root) {
+        // A disk that is not mounted answers for nothing under it.
+        Err(_) => return Inspected::Keep,
+        Ok(found) if found.file_type().is_symlink() => {
+            return Inspected::Forget("the library's root is a link".into())
+        }
+        Ok(found) if !found.is_dir() => {
+            return Inspected::Forget("the library's root is not a folder".into())
+        }
+        Ok(_) => {}
+    }
+    match std::fs::symlink_metadata(root.join(MANAGED_DIR)) {
+        Err(_) => return Inspected::Keep,
+        Ok(found) if found.file_type().is_symlink() || !found.is_dir() => {
+            return Inspected::Forget("the managed folder is not a plain folder".into())
+        }
+        Ok(_) => {}
+    }
+    let path = root.join(relative);
+    let found = match std::fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == NotFound => return Inspected::Gone,
+        Err(_) => return Inspected::Keep,
+        Ok(found) => found,
+    };
+    if !found.is_file() {
+        return Inspected::Forget("the path is not a plain file".into());
+    }
+    match waveflow_core::scanner::hash_file_full(&path) {
+        Ok(read) if read == hash => Inspected::Ours {
+            length: found.len(),
+            modified: found.modified().ok(),
+        },
+        Ok(read) => Inspected::Forget(format!(
+            "the file holds {read}, not the bytes its name says"
+        )),
+        Err(_) if !path.exists() => Inspected::Gone,
+        Err(_) => Inspected::Keep,
+    }
+}
+
+/// What the look under the gate says of a file inspected before it.
+enum Looked {
+    /// The file noted, unchanged.
+    Same,
+    /// No file, and the folder it would be in is there.
+    Gone,
+    /// Anything else: changed since, not answered in time, or a folder that
+    /// is not there. Nothing is done on it.
+    Unsure,
+}
+
+/// The look under the gate, bounded as the sweep's is ([`LOOK`]).
+async fn look(
+    root: &std::path::Path,
+    relative: &str,
+    noted: Option<(u64, Option<std::time::SystemTime>)>,
+) -> Looked {
+    let path = root.join(relative);
+    let folder = root.join(MANAGED_DIR);
+    let looked = tokio::time::timeout(LOOK, async {
+        match tokio::fs::symlink_metadata(&path).await {
+            Ok(found) => match noted {
+                Some((length, modified))
+                    if found.is_file()
+                        && found.len() == length
+                        && found.modified().ok() == modified =>
+                {
+                    Looked::Same
+                }
+                _ => Looked::Unsure,
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // A file that is not there under a folder that is not there
+                // either is a disk that went away, not a file removed.
+                match tokio::fs::symlink_metadata(&folder).await {
+                    Ok(found) if found.is_dir() => Looked::Gone,
+                    _ => Looked::Unsure,
+                }
+            }
+            Err(_) => Looked::Unsure,
+        }
+    })
+    .await;
+    looked.unwrap_or(Looked::Unsure)
+}
+
+impl DomainServices {
+    /// One pass over every record, or over one library's. Each record in a
+    /// task of its own, which a caller that goes away does not take with it:
+    /// an unlink given up on still runs to its end, and the gate let go
+    /// before that end is the name free for a commit while its deletion is
+    /// still to come.
+    ///
+    /// Answers how many records are left.
+    pub(in crate::services) async fn remove_recorded_files(
+        &self,
+        library_id: Option<Uuid>,
+    ) -> Result<usize, ServiceError> {
+        let library = library_id.map(|id| id.to_string());
+        let records = sqlx::query(
+            "SELECT r.library_id, r.relative_path, r.root_path, l.root_path AS current_root \
+             FROM managed_file_removal r JOIN library l ON l.id = r.library_id \
+             WHERE ?1 IS NULL OR r.library_id = ?1 \
+             ORDER BY r.created_at, r.relative_path",
+        )
+        .bind(library.as_deref())
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut left = 0;
+        for row in records {
+            let record = Recorded {
+                library_id: row.try_get("library_id")?,
+                relative: row.try_get("relative_path")?,
+                root: row.try_get("root_path")?,
+                current_root: row.try_get("current_root")?,
+            };
+            let services = self.clone();
+            let removed = tokio::spawn(async move { services.remove_recorded_file(record).await })
+                .await
+                .map_err(|_| ServiceError::Unavailable)??;
+            if !removed {
+                left += 1;
+            }
+        }
+        Ok(left)
+    }
+
+    /// One pass, with what it could not do left to the log: for the sweeper
+    /// and the boot, which have nobody to answer.
+    pub(in crate::services) async fn remove_recorded_files_now(&self) {
+        if let Err(error) = self.remove_recorded_files(None).await {
+            tracing::warn!(%error, "could not remove the files of deleted received tracks");
+        }
+    }
+
+    /// One record, to its end. Answers whether the record is gone.
+    async fn remove_recorded_file(&self, record: Recorded) -> Result<bool, ServiceError> {
+        let Some((hash, extension)) = managed_name(&record.relative) else {
+            // Nothing writes such a record; one that is there names no file
+            // of the server's.
+            return self
+                .forget_removal(&record, "the path is not a managed name")
+                .await;
+        };
+        let (hash, extension) = (hash.to_owned(), extension.to_owned());
+        let root = std::path::PathBuf::from(&record.root);
+        // A relative path is never resolved under a root it was not recorded
+        // for. Read again under the gate below, which a move takes.
+        let noted = if record.current_root != record.root {
+            None
+        } else {
+            let inspected = tokio::task::spawn_blocking({
+                let root = root.clone();
+                let relative = record.relative.clone();
+                let hash = hash.clone();
+                move || inspect(&root, &relative, &hash)
+            })
+            .await
+            .map_err(|_| ServiceError::Unavailable)?;
+            match inspected {
+                Inspected::Keep => return Ok(false),
+                Inspected::Forget(reason) => return self.forget_removal(&record, &reason).await,
+                Inspected::Gone => None,
+                Inspected::Ours { length, modified } => Some((length, modified)),
+            }
+        };
+
+        // The question and the unlink, in one hold of the gate.
+        let _writer = self.db.writer_guard().await;
+        let mut tx = self.db.begin_write(&_writer).await?;
+        let standing: Option<String> = sqlx::query_scalar(
+            "SELECT l.root_path FROM managed_file_removal r \
+             JOIN library l ON l.id = r.library_id \
+             WHERE r.library_id = ? AND r.relative_path = ? AND r.root_path = ?",
+        )
+        .bind(&record.library_id)
+        .bind(&record.relative)
+        .bind(&record.root)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(current_root) = standing else {
+            // Another pass, or the track that took the file, got there first.
+            return Ok(true);
+        };
+        let forget = "DELETE FROM managed_file_removal WHERE library_id = ? AND relative_path = ?";
+        if current_root != record.root {
+            // The library moved: the file stays under the old root, with
+            // everything else that was there.
+            sqlx::query(forget)
+                .bind(&record.library_id)
+                .bind(&record.relative)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            return Ok(true);
+        }
+        // One statement, so the track and the sessions are read in one state
+        // of the database, as the sweep reads them for a final name.
+        let (tracked, claimed): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS(SELECT 1 FROM track WHERE library_id = ?1 AND relative_path = ?2), \
+                    EXISTS(SELECT 1 FROM upload_session \
+                           WHERE library_id = ?1 AND declared_hash = ?3 AND extension = ?4) \
+                    OR EXISTS(SELECT 1 FROM worker_publication_file f \
+                              JOIN worker_job j ON j.id = f.job_id \
+                              WHERE j.library_id = ?1 AND j.state = 'publishing' \
+                                AND f.relative_path = ?2)",
+        )
+        .bind(&record.library_id)
+        .bind(&record.relative)
+        .bind(&hash)
+        .bind(&extension)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !tracked {
+            if claimed {
+                // Whoever is there may make a track of the file, or leave
+                // it. The next pass asks again.
+                return Ok(false);
+            }
+            match look(&root, &record.relative, noted).await {
+                Looked::Gone => {}
+                Looked::Unsure => return Ok(false),
+                Looked::Same => {
+                    // No bound, and not given up on: see the sweep's own.
+                    match tokio::fs::remove_file(root.join(&record.relative)).await {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => {
+                            tracing::warn!(
+                                %error,
+                                library_id = %record.library_id,
+                                file = %record.relative,
+                                "cannot remove the file of a deleted received track; \
+                                 keeping its record so a later pass retries"
+                            );
+                            return Ok(false);
+                        }
+                    }
+                }
+            }
+        }
+        // A track at the path has the file for its own; nobody at all, and
+        // the file is gone.
+        sqlx::query(forget)
+            .bind(&record.library_id)
+            .bind(&record.relative)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Drops a record whose path is not a file the server may remove, and
+    /// says why. Nothing on disk is touched.
+    async fn forget_removal(&self, record: &Recorded, reason: &str) -> Result<bool, ServiceError> {
+        tracing::warn!(
+            library_id = %record.library_id,
+            file = %record.relative,
+            reason,
+            "not removing the file of a deleted received track"
+        );
+        let _writer = self.db.writer_guard().await;
+        sqlx::query(
+            "DELETE FROM managed_file_removal \
+             WHERE library_id = ? AND relative_path = ? AND root_path = ?",
+        )
+        .bind(&record.library_id)
+        .bind(&record.relative)
+        .bind(&record.root)
+        .execute(self.db.pool())
+        .await?;
+        Ok(true)
+    }
+}
