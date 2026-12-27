@@ -857,7 +857,14 @@ What the deletion adds to its text, or reads more narrowly:
   Nothing keeps a library from being rooted inside another's folder, its
   managed folder included, and the two then index one file under two
   paths; a duplicate in one may be the only copy in the other. The pass
-  asks the same before it unlinks, for a library rooted there since.
+  asks the same before it unlinks, for a library rooted there since, and
+  decides nothing while such a library is being scanned: its scan may have
+  read the file for a track it has not written yet. The sweep of expired
+  sessions and an account's deletion ask it too, before they let go of a
+  final name.
+- **The pass runs beside the sweep of expired sessions, not behind it**: a
+  sweep held up by one library's disk does not keep the removals the
+  server owes from being taken up again.
 - **The request deletes only the file the disk was asked about**: read
   again under the gate, a track whose root, path or hash is no longer the
   one looked at answers `409`, and is asked again.

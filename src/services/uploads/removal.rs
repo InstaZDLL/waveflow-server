@@ -490,6 +490,31 @@ impl DomainServices {
             }
         };
 
+        // A library rooted inside this one's folder may be reading the file
+        // now, for a track it has not written yet: the question below would
+        // find nobody, and its scan would then write a track for a file
+        // that is gone. So no library the file is also in is being scanned
+        // while this decides; one that is leaves the record for the next
+        // pass. Tried and never waited for, and kept to the end.
+        let mut scans = Vec::new();
+        {
+            let file = root.join(&record.relative);
+            let others: Vec<(String, String)> =
+                sqlx::query_as("SELECT id, root_path FROM library WHERE id <> ?")
+                    .bind(&record.library_id)
+                    .fetch_all(self.db.pool())
+                    .await?;
+            for (other, other_root) in others {
+                if !file.starts_with(&other_root) {
+                    continue;
+                }
+                match self.scanner.try_lock_library(parse_uuid(other)?) {
+                    Some(held) => scans.push(held),
+                    None => return Ok(false),
+                }
+            }
+        }
+
         // The question and the unlink, in one hold of the gate.
         let _writer = self.db.writer_guard().await;
         let mut tx = self.db.begin_write(&_writer).await?;
@@ -582,6 +607,7 @@ impl DomainServices {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        drop(scans);
         Ok(true)
     }
 

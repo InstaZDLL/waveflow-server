@@ -52,16 +52,28 @@ impl DomainServices {
                 services.sweep_now().await;
             }
         });
+        // The files of received tracks that were deleted, and that the disk
+        // had not let go of (RFC-036 decision 8): at boot and at each pass,
+        // never inside a negotiation, which has a client waiting. In a task
+        // of its own, beside the sweep and not behind it: a sweep held up
+        // by the disk of one library must not keep every removal the server
+        // owes from being taken up again.
+        let services = self.clone();
+        tokio::spawn(async move {
+            services.remove_recorded_files_now().await;
+            let mut ticker = tokio::time::interval(interval);
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                services.remove_recorded_files_now().await;
+            }
+        });
     }
 
     async fn sweep_now(&self) {
         if let Err(error) = self.sweep_expired_sessions(now_ms()).await {
             tracing::warn!(%error, "could not sweep expired upload sessions");
         }
-        // The files of received tracks that were deleted, and that the disk
-        // had not let go of (RFC-036 decision 8): at boot and at each pass,
-        // never inside a negotiation, which has a client waiting.
-        self.remove_recorded_files_now().await;
     }
 
     /// Removes what expired sessions left behind, before anything counts them.
@@ -424,6 +436,17 @@ pub(in crate::services) async fn settle_final_name(
         .bind(extension)
         .fetch_one(&mut *connection)
         .await?;
+        // Nor is it this session's if another library holds a track on
+        // this very file: one rooted inside this library's folder indexes
+        // it under a path of its own, and may have no other copy.
+        let depth = std::path::Path::new(relative).components().count();
+        let elsewhere = match path.ancestors().nth(depth) {
+            Some(root) => {
+                super::held_by_another_library(connection, library_id, root, relative).await?
+            }
+            None => false,
+        };
+        let others = others + i64::from(elsewhere);
         // A worker's publication of the same bytes found this file in
         // place and counts on it. The file becomes that publication's to
         // take back, should it be abandoned: this session lets go, and
