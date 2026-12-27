@@ -177,10 +177,19 @@ pub(in crate::services) async fn deletable_on_disk(
     relative: String,
     hash: String,
 ) -> Option<bool> {
-    match inspect_within(root, relative, hash).await? {
+    match inspect_within(root.clone(), relative.clone(), hash).await? {
         Inspected::Keep => None,
         Inspected::Forget(_) => Some(false),
-        Inspected::Gone | Inspected::Ours { .. } => Some(true),
+        Inspected::Gone => Some(true),
+        // What was read may be what an earlier call stopped waiting for,
+        // kept since: the file is looked at again now, and must still be
+        // as long and as old as when its bytes were read. One that moved
+        // is not said to be anything; asked again, it is read afresh.
+        Inspected::Ours { length, modified } => matches!(
+            look(&root, &relative, Some((length, modified))).await,
+            Looked::Same
+        )
+        .then_some(true),
     }
 }
 
