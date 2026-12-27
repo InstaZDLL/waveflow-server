@@ -138,6 +138,11 @@ fn inspect(root: &std::path::Path, relative: &str, hash: &str) -> Inspected {
 /// records behind it.
 const INSPECTION: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// How many unlinks may be out at once. A pass takes its records one after
+/// the other, so more than one is out only when a disk does not answer;
+/// the bound is on what that disk can take from everything else.
+const UNLINKS_AT_ONCE: usize = 8;
+
 /// How long what a late read found is kept for a call that never comes.
 const KEPT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
@@ -540,6 +545,13 @@ impl DomainServices {
         let _writer = self.db.writer_guard().await;
         // Entered since this pass looked, by another: left to that one.
         if self.is_being_unlinked(&file) {
+            return Ok(false);
+        }
+        // Each unlink that is out holds a thread of the pool the scans and
+        // the hashing of what is received also work on. One disk that
+        // answers its looks and then no unlink must not take them all, a
+        // file at a time: past a few, the next ones wait for a later pass.
+        if self.unlinks_in_flight() >= UNLINKS_AT_ONCE {
             return Ok(false);
         }
         let mut tx = self.db.begin_write(&_writer).await?;

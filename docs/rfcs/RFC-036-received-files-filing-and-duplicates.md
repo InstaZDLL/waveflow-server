@@ -1100,7 +1100,19 @@ scan and the sweep are built as written, with these readings:
 
 An account's deletion is not rebuilt: it still removes each session's
 staged file, and looks at each final name, under the gate. It no longer
-unlinks a final name there, `settle_final_name` having stopped.
+unlinks a final name there, `settle_final_name` having stopped. So what
+*Deleting a received file* says of it changes for one of the two files: a
+**staged** file that will not go still keeps the account, to be deleted
+again; a file under a **final** name is recorded, the account goes, and
+the pass removes the file, or tries again if the disk refuses. An
+administrator who deletes the account again finds none, and the file's
+removal is the server's to finish.
+
+- **no more than eight unlinks are out at once.** A pass takes its records
+  one after the other, so that many are out only on a disk that answers its
+  looks and no unlink; each holds a thread the scans and the hashing of
+  what is received also work on. Past eight, a record waits for a later
+  pass.
 
 ### As built
 
