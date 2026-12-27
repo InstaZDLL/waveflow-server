@@ -192,23 +192,19 @@ async fn deleting_a_received_file_takes_its_track_and_its_file() {
     let d = duplicated("deleted").await;
     let relative = d.relative_of(&d.received).await;
     assert!(d.root.join(&relative).is_file());
-    for table in ["user_star", "user_rating"] {
-        let extra = if table == "user_star" {
-            "starred_at"
-        } else {
-            "rating, updated_at"
-        };
-        let values = if table == "user_star" { "?" } else { "4, ?" };
-        sqlx::query(&format!(
-            "INSERT INTO {table} (user_id, entity_type, entity_id, {extra}) \
-             VALUES (?, 'track', ?, {values})"
-        ))
-        .bind(d.fixture.owner.to_string())
-        .bind(&d.received)
-        .bind(now_ms())
-        .execute(d.state.db.pool())
-        .await
-        .unwrap();
+    for statement in [
+        "INSERT INTO user_star (user_id, entity_type, entity_id, starred_at) \
+         VALUES (?, 'track', ?, ?)",
+        "INSERT INTO user_rating (user_id, entity_type, entity_id, rating, updated_at) \
+         VALUES (?, 'track', ?, 4, ?)",
+    ] {
+        sqlx::query(statement)
+            .bind(d.fixture.owner.to_string())
+            .bind(&d.received)
+            .bind(now_ms())
+            .execute(d.state.db.pool())
+            .await
+            .unwrap();
     }
 
     // The read before it says what would go, and writes nothing.
@@ -599,9 +595,14 @@ async fn a_commit_that_finds_its_session_gone_makes_no_track() {
         .join(".waveflow-managed")
         .join(format!("{}.flac", blake3_of(&bytes)));
 
-    // The commit is held at the gate, past its rename, and its session
-    // taken from under it there.
-    let gate = d.state.db.writer_guard().await;
+    // The commit is held where it writes, past its rename, and its session
+    // taken from under it there: the database's own write lock is held by
+    // this test, on one connection, until the session is gone.
+    let mut holding = d.state.db.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *holding)
+        .await
+        .unwrap();
     let committing = tokio::spawn({
         let (config, state, token) = (d.config.clone(), d.state.clone(), d.fixture.token.clone());
         let session = session.clone();
@@ -614,14 +615,13 @@ async fn a_commit_that_finds_its_session_gone_makes_no_track() {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
     assert!(final_path.is_file(), "the commit never renamed its file");
-    // Time for the read of the file to end and the commit to reach the gate.
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     sqlx::query("DELETE FROM upload_session WHERE id = ?")
         .bind(&session)
-        .execute(d.state.db.pool())
+        .execute(&mut *holding)
         .await
         .unwrap();
-    drop(gate);
+    sqlx::query("COMMIT").execute(&mut *holding).await.unwrap();
+    drop(holding);
 
     let (status, _) = committing.await.unwrap();
     assert_eq!(status, StatusCode::NOT_FOUND);
