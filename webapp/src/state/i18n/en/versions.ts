@@ -10,8 +10,6 @@ export const versions = {
   "versions.filed": "On disk",
   "versions.pin": "Show this one",
   "versions.unpin": "Unpin",
-  "versions.pinOne": "Show the version at {path}",
-  "versions.unpinOne": "Unpin the version at {path}",
   "versions.pinFailed": "The choice could not be saved.",
   "versions.loadError": "The versions could not be loaded.",
   "duplicates.total": {
@@ -26,7 +24,6 @@ export const versions = {
   "duplicates.exact": "Same bytes",
   "duplicates.more": "Show more",
   "duplicates.delete": "Delete file",
-  "duplicates.deleteOne": "Delete the file at {path}",
   "duplicates.confirmTitle": "Delete this file?",
   "duplicates.confirmBody":
     "The file and its track are deleted and are not restored. The same file sent again would be a new track.",

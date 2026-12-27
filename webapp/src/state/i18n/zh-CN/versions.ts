@@ -13,8 +13,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "versions.filed": "在磁盘上",
   "versions.pin": "显示这一个",
   "versions.unpin": "取消固定",
-  "versions.pinOne": "显示位于 {path} 的版本",
-  "versions.unpinOne": "取消固定位于 {path} 的版本",
   "versions.pinFailed": "无法保存所选项。",
   "versions.loadError": "无法加载版本。",
   "duplicates.total": {
@@ -28,7 +26,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.exact": "字节相同",
   "duplicates.more": "显示更多",
   "duplicates.delete": "删除文件",
-  "duplicates.deleteOne": "删除位于 {path} 的文件",
   "duplicates.confirmTitle": "删除此文件？",
   "duplicates.confirmBody":
     "文件及其曲目将被删除，且无法恢复。再次发送同一文件会成为一首新曲目。",

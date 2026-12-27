@@ -32,7 +32,7 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
 
   await group
     .getByRole("button", {
-      name: "Show the version at .waveflow-managed/0f3a.flac",
+      name: "Show this one: .waveflow-managed/0f3a.flac",
     })
     .click();
   // The pinned one now stands for the group, and comes first.
@@ -41,7 +41,7 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
 
   await group
     .getByRole("button", {
-      name: "Unpin the version at .waveflow-managed/0f3a.flac",
+      name: "Unpin: .waveflow-managed/0f3a.flac",
     })
     .click();
   await expect(rows.first()).not.toContainText("Pinned");
@@ -56,11 +56,11 @@ test("says what a deletion takes before deleting a received file", async ({
   const group = page.getByRole("region", { name: "Hidden Place" });
   // Only the file the server received can go: the one on disk has no button.
   await expect(
-    group.getByRole("button", { name: /^Delete the file at/ }),
+    group.getByRole("button", { name: /^Delete file:/ }),
   ).toHaveCount(1);
   await group
     .getByRole("button", {
-      name: "Delete the file at .waveflow-managed/0f3a.flac",
+      name: "Delete file: .waveflow-managed/0f3a.flac",
     })
     .click();
 
@@ -87,7 +87,7 @@ test("closes the deletion while an upload of the same file is in progress", asyn
   const state = await serveDuplicates(page);
   state.removal.upload_sessions = 1;
   await page.goto("/maintenance/duplicates");
-  await page.getByRole("button", { name: /^Delete the file at/ }).click();
+  await page.getByRole("button", { name: /^Delete file:/ }).click();
   const dialog = page.getByRole("dialog", { name: "Delete this file?" });
   await expect(
     dialog.getByText("An upload of the same file is in progress."),
@@ -104,12 +104,15 @@ test("says so when the server refuses the deletion", async ({ page }) => {
   const state = await serveDuplicates(page);
   state.deletion.status = 409;
   await page.goto("/maintenance/duplicates");
-  await page.getByRole("button", { name: /^Delete the file at/ }).click();
+  await page.getByRole("button", { name: /^Delete file:/ }).click();
   await page
     .getByRole("dialog", { name: "Delete this file?" })
     .getByRole("button", { name: "Delete", exact: true })
     .click();
-  await expect(page.getByRole("alert")).toContainText("Not deleted");
+  // The page's own alert: the player bar may hold one of its own.
+  await expect(
+    page.locator(".duplicates-page").getByRole("alert"),
+  ).toContainText("Not deleted");
   // Nothing went: the group still shows both versions.
   await expect(page.locator(".version-list > li")).toHaveCount(2);
 });
@@ -121,7 +124,7 @@ test("tells a deleted track from a file the disk has not let go of", async ({
   state.deletion.body.file_removed = false;
   state.deletion.body.removal_pending = true;
   await page.goto("/maintenance/duplicates");
-  await page.getByRole("button", { name: /^Delete the file at/ }).click();
+  await page.getByRole("button", { name: /^Delete file:/ }).click();
   await page
     .getByRole("dialog", { name: "Delete this file?" })
     .getByRole("button", { name: "Delete", exact: true })
@@ -168,7 +171,7 @@ test("marks a track that has versions and lists them in its properties", async (
   await expect(dialog.locator(".version-list > li")).toHaveCount(2);
   await dialog
     .getByRole("button", {
-      name: "Show the version at .waveflow-managed/0f3a.flac",
+      name: "Show this one: .waveflow-managed/0f3a.flac",
     })
     .click();
   await expect(dialog.locator(".version-list > li").first()).toContainText(

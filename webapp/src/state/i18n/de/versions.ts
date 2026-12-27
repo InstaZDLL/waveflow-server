@@ -13,8 +13,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "versions.filed": "Auf dem Datenträger",
   "versions.pin": "Diese anzeigen",
   "versions.unpin": "Lösen",
-  "versions.pinOne": "Die Version unter {path} anzeigen",
-  "versions.unpinOne": "Die Version unter {path} lösen",
   "versions.pinFailed": "Die Auswahl konnte nicht gespeichert werden.",
   "versions.loadError": "Die Versionen konnten nicht geladen werden.",
   "duplicates.total": {
@@ -29,7 +27,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.exact": "Gleiche Bytes",
   "duplicates.more": "Mehr anzeigen",
   "duplicates.delete": "Datei löschen",
-  "duplicates.deleteOne": "Die Datei unter {path} löschen",
   "duplicates.confirmTitle": "Diese Datei löschen?",
   "duplicates.confirmBody":
     "Die Datei und ihr Titel werden gelöscht und nicht wiederhergestellt. Dieselbe Datei, erneut gesendet, wäre ein neuer Titel.",

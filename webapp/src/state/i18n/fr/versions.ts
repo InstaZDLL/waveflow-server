@@ -13,8 +13,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "versions.filed": "Sur le disque",
   "versions.pin": "Afficher celle-ci",
   "versions.unpin": "Désépingler",
-  "versions.pinOne": "Afficher la version située à {path}",
-  "versions.unpinOne": "Désépingler la version située à {path}",
   "versions.pinFailed": "Le choix n’a pas pu être enregistré.",
   "versions.loadError": "Les versions n’ont pas pu être chargées.",
   "duplicates.total": {
@@ -29,7 +27,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.exact": "Mêmes octets",
   "duplicates.more": "Afficher plus",
   "duplicates.delete": "Supprimer le fichier",
-  "duplicates.deleteOne": "Supprimer le fichier situé à {path}",
   "duplicates.confirmTitle": "Supprimer ce fichier ?",
   "duplicates.confirmBody":
     "Le fichier et sa piste sont supprimés et ne sont pas restaurés. Le même fichier envoyé de nouveau serait une nouvelle piste.",

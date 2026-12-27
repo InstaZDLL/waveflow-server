@@ -16,8 +16,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "versions.filed": "ディスク上",
   "versions.pin": "これを表示",
   "versions.unpin": "固定を解除",
-  "versions.pinOne": "{path} にあるバージョンを表示",
-  "versions.unpinOne": "{path} にあるバージョンの固定を解除",
   "versions.pinFailed": "選択を保存できませんでした。",
   "versions.loadError": "バージョンを読み込めませんでした。",
   "duplicates.total": {
@@ -32,7 +30,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.exact": "同一のバイト",
   "duplicates.more": "さらに表示",
   "duplicates.delete": "ファイルを削除",
-  "duplicates.deleteOne": "{path} にあるファイルを削除",
   "duplicates.confirmTitle": "このファイルを削除しますか？",
   "duplicates.confirmBody":
     "ファイルとそのトラックは削除され、復元されません。同じファイルを再度送信すると、新しいトラックになります。",

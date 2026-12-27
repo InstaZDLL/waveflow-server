@@ -13,8 +13,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "versions.filed": "디스크에 있음",
   "versions.pin": "이 버전 표시",
   "versions.unpin": "고정 해제",
-  "versions.pinOne": "{path}에 있는 버전 표시",
-  "versions.unpinOne": "{path}에 있는 버전 고정 해제",
   "versions.pinFailed": "선택을 저장하지 못했습니다.",
   "versions.loadError": "버전을 불러오지 못했습니다.",
   "duplicates.total": {
@@ -29,7 +27,6 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.exact": "동일한 바이트",
   "duplicates.more": "더 보기",
   "duplicates.delete": "파일 삭제",
-  "duplicates.deleteOne": "{path}에 있는 파일 삭제",
   "duplicates.confirmTitle": "이 파일을 삭제할까요?",
   "duplicates.confirmBody":
     "파일과 해당 트랙이 삭제되며 복원되지 않습니다. 같은 파일을 다시 보내면 새 트랙이 됩니다.",

@@ -73,10 +73,7 @@ export function VersionsSection({ song }: { song: Song }) {
                     type="button"
                     disabled={busy}
                     onClick={() => void pin(version)}
-                    aria-label={t(
-                      version.pinned ? "versions.unpinOne" : "versions.pinOne",
-                      { path: version.relative_path },
-                    )}
+                    aria-label={`${t(version.pinned ? "versions.unpin" : "versions.pin")}: ${version.relative_path}`}
                   >
                     {t(version.pinned ? "versions.unpin" : "versions.pin")}
                   </button>

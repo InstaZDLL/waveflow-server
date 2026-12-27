@@ -167,12 +167,7 @@ export function DuplicatesPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => void pin(version)}
-                        aria-label={t(
-                          version.pinned
-                            ? "versions.unpinOne"
-                            : "versions.pinOne",
-                          { path: version.relative_path },
-                        )}
+                        aria-label={`${t(version.pinned ? "versions.unpin" : "versions.pin")}: ${version.relative_path}`}
                       >
                         {t(version.pinned ? "versions.unpin" : "versions.pin")}
                       </button>
@@ -182,9 +177,7 @@ export function DuplicatesPage() {
                           className="danger"
                           disabled={busy}
                           onClick={() => setRemoving(version)}
-                          aria-label={t("duplicates.deleteOne", {
-                            path: version.relative_path,
-                          })}
+                          aria-label={`${t("duplicates.delete")}: ${version.relative_path}`}
                         >
                           {t("duplicates.delete")}
                         </button>
