@@ -37,24 +37,38 @@ pub(crate) async fn removal_paths(
     // Only the records that can name a file under this root: this
     // library's own, and those of a library rooted inside this one or
     // around it. Told by the roots' text, which lets through a sibling
-    // whose name begins the same; the paths are compared below. The
-    // libraries are chosen first, there being few, and their records then
-    // read by the table's key: this runs in the write transaction of every
-    // batch a scan applies, and must not walk what other libraries are
+    // whose name begins the same; the paths are compared below.
+    //
+    // The libraries first, there being few, then each one's records by an
+    // equality on the head of the table's key. Two steps and not one
+    // statement, so that no plan the engine prefers once it has statistics
+    // walks the table: this runs in the write transaction of every batch a
+    // scan applies, and must not grow with what other libraries are
     // waiting to remove.
-    let recorded: Vec<(String, String)> = sqlx::query_as(
-        "SELECT r.root_path, r.relative_path FROM managed_file_removal r \
-         JOIN library l ON l.id = r.library_id AND l.root_path = r.root_path \
-         WHERE r.library_id IN ( \
-            SELECT id FROM library \
-            WHERE id = ?1 \
-               OR substr(root_path, 1, length(?2)) = ?2 \
-               OR substr(?2, 1, length(root_path)) = root_path)",
+    let libraries: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, root_path FROM library \
+         WHERE id = ?1 \
+            OR substr(root_path, 1, length(?2)) = ?2 \
+            OR substr(?2, 1, length(root_path)) = root_path",
     )
     .bind(&library)
     .bind(&root)
     .fetch_all(&mut *connection)
     .await?;
+    let mut recorded: Vec<(String, String)> = Vec::new();
+    for (id, standing_root) in libraries {
+        // Only a record made under the root its library is on now.
+        recorded.extend(
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT root_path, relative_path FROM managed_file_removal \
+                 WHERE library_id = ? AND root_path = ?",
+            )
+            .bind(&id)
+            .bind(&standing_root)
+            .fetch_all(&mut *connection)
+            .await?,
+        );
+    }
     let root = std::path::PathBuf::from(root);
     let mut here = Vec::new();
     for (recorded_root, relative) in recorded {
