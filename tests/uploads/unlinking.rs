@@ -345,3 +345,165 @@ async fn a_pass_decides_nothing_while_the_library_is_scanned_and_holds_no_scan_w
     assert!(!d.root.join(&relative).exists());
     assert_eq!(d.records().await, 0);
 }
+
+/// An account with one session that has received ten bytes, staged on disk.
+async fn leaving_with_a_staged_file(
+    d: &Duplicated,
+) -> (uuid::Uuid, uuid::Uuid, std::path::PathBuf) {
+    let leaving = plain_account(&d.state, "leaving-member").await;
+    let session = session_row(
+        &d.state,
+        d.fixture.library,
+        leaving,
+        (&"b".repeat(64), "flac"),
+        now_ms() + 600_000,
+    )
+    .await;
+    let staged = d
+        .root
+        .join(".waveflow-managed")
+        .join(format!("{session}.part"));
+    std::fs::write(&staged, b"0123456789").unwrap();
+    (leaving, session, staged)
+}
+
+async fn received_bytes(d: &Duplicated, session: uuid::Uuid) -> Option<i64> {
+    sqlx::query_scalar("SELECT received_bytes FROM upload_session WHERE id = ?")
+        .bind(session.to_string())
+        .fetch_optional(d.state.db.pool())
+        .await
+        .unwrap()
+}
+
+async fn accounts(d: &Duplicated, account: uuid::Uuid) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM account WHERE id = ?")
+        .bind(account.to_string())
+        .fetch_one(d.state.db.pool())
+        .await
+        .unwrap()
+}
+
+/// Starts the deletion and waits until its first hold is over, its sessions
+/// emptied, and it stands at a staged file `hold_unlinks` keeps from going.
+async fn deletion_reaching_the_disk(
+    d: &Duplicated,
+    session: uuid::Uuid,
+) -> tokio::task::JoinHandle<Result<(), ServiceError>> {
+    let (services, actor) = (d.state.services.clone(), d.fixture.owner);
+    let deleting = tokio::spawn(async move { services.delete_user(actor, "leaving-member").await });
+    for _ in 0..400 {
+        if received_bytes(d, session).await == Some(0) {
+            return deleting;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the deletion never emptied its session");
+}
+
+#[tokio::test]
+async fn an_accounts_deletion_holds_no_write_while_a_staged_file_will_not_go() {
+    let d = duplicated("slow-account").await;
+    let (leaving, session, staged) = leaving_with_a_staged_file(&d).await;
+    let held = d.state.services.hold_unlinks().await;
+    let deleting = deletion_reaching_the_disk(&d, session).await;
+
+    // The disk does not answer: a write is answered all the same.
+    let written = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        d.state.services.update_library(
+            admin(&d),
+            d.fixture.library,
+            LibraryUpdate {
+                name: Some("still writing".into()),
+                ..LibraryUpdate::default()
+            },
+        ),
+    )
+    .await
+    .expect("a write waited on the staged file of an account being deleted");
+    assert!(written.is_ok());
+    assert!(staged.is_file());
+    assert_eq!(accounts(&d, leaving).await, 1);
+
+    drop(held);
+    deleting.await.unwrap().unwrap();
+    assert!(!staged.exists());
+    assert_eq!(accounts(&d, leaving).await, 0);
+    assert_eq!(received_bytes(&d, session).await, None);
+}
+
+#[tokio::test]
+async fn an_accounts_deletion_does_not_drop_a_session_opened_between_its_two_holds() {
+    let d = duplicated("late-session").await;
+    let (leaving, session, staged) = leaving_with_a_staged_file(&d).await;
+    let held = d.state.services.hold_unlinks().await;
+    let deleting = deletion_reaching_the_disk(&d, session).await;
+
+    // Nothing keeps a session from being opened while the gate is free.
+    let late = session_row(
+        &d.state,
+        d.fixture.library,
+        leaving,
+        (&"c".repeat(64), "flac"),
+        now_ms() + 600_000,
+    )
+    .await;
+    drop(held);
+
+    assert!(matches!(
+        deleting.await.unwrap(),
+        Err(ServiceError::Conflict)
+    ));
+    assert_eq!(accounts(&d, leaving).await, 1);
+    // The late session is untouched; the first one is empty, its file gone.
+    assert_eq!(received_bytes(&d, late).await, Some(10));
+    assert_eq!(received_bytes(&d, session).await, Some(0));
+    assert!(!staged.exists());
+
+    // Asked again, the deletion takes both.
+    d.state
+        .services
+        .delete_user(d.fixture.owner, "leaving-member")
+        .await
+        .unwrap();
+    assert_eq!(accounts(&d, leaving).await, 0);
+    assert_eq!(open_sessions(&d.state).await, 0);
+}
+
+#[tokio::test]
+async fn an_account_given_a_library_between_the_two_holds_is_kept() {
+    let d = duplicated("late-owner").await;
+    let (leaving, session, _staged) = leaving_with_a_staged_file(&d).await;
+    let held = d.state.services.hold_unlinks().await;
+    let deleting = deletion_reaching_the_disk(&d, session).await;
+
+    sqlx::query("UPDATE library SET owner_user_id = ? WHERE id = ?")
+        .bind(leaving.to_string())
+        .bind(d.fixture.library.to_string())
+        .execute(d.state.db.pool())
+        .await
+        .unwrap();
+    drop(held);
+
+    assert!(matches!(
+        deleting.await.unwrap(),
+        Err(ServiceError::Conflict)
+    ));
+    assert_eq!(accounts(&d, leaving).await, 1);
+    assert_eq!(received_bytes(&d, session).await, Some(0));
+    // The locks are let go: given back its library, the first owner
+    // deletes the account, which still has its session.
+    sqlx::query("UPDATE library SET owner_user_id = ? WHERE id = ?")
+        .bind(d.fixture.owner.to_string())
+        .bind(d.fixture.library.to_string())
+        .execute(d.state.db.pool())
+        .await
+        .unwrap();
+    d.state
+        .services
+        .delete_user(d.fixture.owner, "leaving-member")
+        .await
+        .unwrap();
+    assert_eq!(accounts(&d, leaving).await, 0);
+    assert_eq!(d.state.services.tracked_upload_locks(), 0);
+}

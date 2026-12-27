@@ -4,9 +4,9 @@
 - **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3), #589
   (decisions 4 to 6, on the server; see *As built* under decision 6), #590
   (of decision 8, the page and the pin), #595 (of decision 8, the
-  deletion of a received file) and #599 (of decision 8, the unlink out of
-  the writer gate, but for an account's deletion; see *As built* under
-  decision 8). Decision 7 and decision 9 are not built. The *Status* field above never flips in
+  deletion of a received file), #599 (of decision 8, the unlink out of
+  the writer gate) and #600 (of decision 8, an account's deletion out of
+  it; see *As built* under decision 8). Decision 7 and decision 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -845,7 +845,7 @@ under a library's root while they hold the server's one writer:
   negotiation, a worker's delivery, the deletion of a received file), an
   account's deletion, and a commit that finds its session gone;
 - an account's deletion again, for each session's staged file
-  (`let_go_of_session_files`);
+  (`let_go_of_session_files`, as it was then);
 - a commit whose file the catalogue cannot read, which moves it back under
   its staging name or removes it (`uploads/transfer.rs`);
 - the abandonment of a worker's publication, which deletes the files it
@@ -1037,7 +1037,11 @@ disk between them:
 What is left is what the sweep has too: a staged file on a share that
 never answers keeps its session's lock, and an account whose session is
 there cannot be deleted until the server is started again. No write of any
-library waits for it.
+library waits for it. What does wait is what waits on that lock, as on the
+lock of a commit stuck on its file: once the session has expired, each
+negotiation waits for it the few seconds a sweep gives a held lock; a
+transfer or a commit of that session waits its request out; and its
+library cannot be moved, a move needing the lock of a session it drops.
 
 **The schema** does not change.
 
@@ -1060,7 +1064,8 @@ library waits for it.
 - a root is not moved, nor its library deleted, while one of its names is
   being unlinked;
 - an account is deleted with a staged file that will not go kept, its
-  sessions empty; with a session opened between its two holds, `409`; and
+  sessions empty (not held by a test: see *As built*); with a session
+  opened between its two holds, `409`; and
   with a library given to it meanwhile, refused, the account and its
   library kept, its sessions empty.
 
@@ -1098,15 +1103,41 @@ scan and the sweep are built as written, with these readings:
   stays, the name leaves the set, and the next pass finds no file. No test
   makes a write fail there.
 
-An account's deletion is not rebuilt: it still removes each session's
-staged file, and looks at each final name, under the gate. It no longer
-unlinks a final name there, `settle_final_name` having stopped. So what
-*Deleting a received file* says of it changes for one of the two files: a
-**staged** file that will not go still keeps the account, to be deleted
-again; a file under a **final** name is recorded, the account goes, and
-the pass removes the file, or tries again if the disk refuses. An
-administrator who deletes the account again finds none, and the file's
-removal is the server's to finish.
+What *Deleting a received file* says of an account's deletion changes for
+one of the two files: a **staged** file that will not go still keeps the
+account, to be deleted again; a file under a **final** name is recorded,
+the account goes, and the pass removes the file, or tries again if the disk
+refuses. An administrator who deletes the account again finds none, and the
+file's removal is the server's to finish.
+
+**As built, the second of the two (#600).** An account's deletion is rebuilt as
+written: two holds of the gate, each one transaction, and the staged files
+removed between them under their sessions' locks. With these readings:
+
+- **the two holds are taken whether the account has sessions or not.** One
+  that has none still has its refusals read twice, and a session opened
+  for it between the two refuses the deletion, `409`, as for any other;
+- **the second hold finds the account by its id**, not by its name again:
+  an account renamed meanwhile is still the one being deleted, and one
+  gone is `404`;
+- **a root is not moved from under the staged files meanwhile** because a
+  move must take the lock of each session it drops, and this deletion
+  holds them; nothing was added for it;
+- **no more than eight staged files are being removed for accounts at
+  once.** The deletions of several accounts no longer wait for one another
+  behind the gate; on a disk that answers none of them each would hold a
+  thread the scans also work on. Past eight, a deletion answers `503` as
+  for a file that will not go, its account kept;
+- **the audit row names the account as it is called at the second hold**,
+  read there and not kept from the first;
+- **a session's lock entry is let go on every way out**, for each session
+  whose row is gone: with the account, or with a library deleted between
+  the two holds, which takes its sessions and asks for no lock;
+- **not covered by a test**: a staged file the disk refuses to remove, a
+  deleter who loses the right between the two holds, a library deleted
+  between them, and the bound of eight. The session opened
+  meanwhile, the library given meanwhile, and a write answered while a
+  staged file does not go, each have theirs.
 
 - **no more than eight unlinks are out at once.** A pass takes its records
   one after the other, so that many are out only on a disk that answers its
@@ -1386,8 +1417,8 @@ Strings in the nine locales.
 - **An unlink that never answers holds the writer gate** (decision 8), as
   the upload sweep's can today. Decision 8 says how it is taken out, for
   the removal of a received file, the sweep and an account's deletion
-  (*Removals out of the writer gate*, #596); the first of its two pull
-  requests is built, the account's deletion is not.
+  (*Removals out of the writer gate*, #596); both of its pull requests
+  are built.
 - **Two removals stay under the gate** once that is built: a commit that
   takes back a file the catalogue cannot read, and the abandonment of a
   worker's publication, which also looks at each of its files there with

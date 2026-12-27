@@ -1440,7 +1440,8 @@ it is, with a warning in the log, and the try is given up. A file left that
 way is the operator's again, and the next scan indexes it like any other it
 finds. Moving a library's root is refused while a member's
 upload to it is open, and deleting an account is refused while one of its
-uploads is being written or committed; both are asked again a moment later.
+uploads is being written or committed, or if one was opened while the
+deletion was removing its files; both are asked again a moment later.
 
 Nothing else is deleted, moved or merged. Every file still plays by its own id, a
 playlist that holds a version plays that version, and a favourite or a rating
