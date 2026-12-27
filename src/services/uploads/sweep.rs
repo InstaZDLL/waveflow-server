@@ -390,11 +390,14 @@ pub(in crate::services) async fn settle_final_name(
         // not this session's either (RFC-036 decision 8): with its track
         // gone, a session can be opened for those bytes and expire without
         // having put anything there. The file is left to the pass that
-        // holds its record, which reads it before it removes it.
+        // holds its record, which reads it before it removes it. Only a
+        // record made under the root the library is on: one left from
+        // before a move is about another file, and will remove nothing.
         let others: i64 = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM track WHERE library_id=? AND relative_path=?) \
-                 OR EXISTS(SELECT 1 FROM managed_file_removal \
-                           WHERE library_id=? AND relative_path=?) \
+                 OR EXISTS(SELECT 1 FROM managed_file_removal r \
+                           JOIN library l ON l.id=r.library_id AND l.root_path=r.root_path \
+                           WHERE r.library_id=? AND r.relative_path=?) \
                  OR EXISTS(SELECT 1 FROM upload_session \
                            WHERE library_id=? AND declared_hash=? AND id<>? AND extension=?)",
         )
