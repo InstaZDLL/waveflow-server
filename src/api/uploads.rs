@@ -116,7 +116,8 @@ pub async fn upload_chunk(
         (status = 401, body = ErrorResponse),
         (status = 404, body = ErrorResponse),
         (status = 409, body = ErrorResponse),
-        (status = 422, body = ErrorResponse)
+        (status = 422, body = ErrorResponse),
+        (status = 503, description = "The disk did not answer, or a file of these bytes that was deleted is still being removed: the session is kept, commit again", body = ErrorResponse)
     )
 )]
 pub async fn commit_upload(

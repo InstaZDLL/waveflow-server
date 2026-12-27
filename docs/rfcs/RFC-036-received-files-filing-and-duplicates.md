@@ -1072,6 +1072,30 @@ scan and the sweep; one for the account's deletion. The first is what the
 route's stable release waits for; the second closes what #595 added to an
 account's deletion, and is asked for by the same issue.
 
+**As built, the first of the two.** The set, the pass, the two checks, the
+scan and the sweep are built as written, with these readings:
+
+- **the set is read without the gate** by a commit and by a publication.
+  The text had them read it under the gate, in a hold of their own. Neither
+  needs one: a name is entered only by a removal that found, under the
+  gate, no session and no publication on it, and the commit's session has
+  stood since its negotiation, as the publication's rows have since its
+  manifest was accepted. So no name of theirs is entered while they work,
+  and what they read was entered before: it is there or gone. A hold would
+  have made a commit wait for the gate before it had read a byte;
+- **the files of expired sessions are removed by the pass, at its next
+  turn**, an hour by default, and no longer by the sweep that found them.
+  Nothing takes the pass up sooner for them;
+- **a publication on a name being unlinked** is not covered by a test: the
+  check is the commit's, on the same set;
+- **nothing was added for a second hold that cannot write**: the record
+  stays, the name leaves the set, and the next pass finds no file. No test
+  makes a write fail there.
+
+An account's deletion is not rebuilt: it still removes each session's
+staged file, and looks at each final name, under the gate. It no longer
+unlinks a final name there, `settle_final_name` having stopped.
+
 ### As built
 
 The page and the pin are built (#590). The deletion of a received file is
