@@ -162,7 +162,7 @@ async fn reserved_paths(
     .fetch_all(&mut **tx)
     .await?;
     let mut paths: std::collections::HashSet<String> = paths.into_iter().collect();
-    paths.extend(removal_paths(&mut **tx, library_id).await?);
+    paths.extend(removal_paths(tx, library_id).await?);
     Ok(paths)
 }
 

@@ -185,8 +185,9 @@ impl DomainServices {
     }
 
     /// One pass, with what it could not do left to the log: for the sweeper
-    /// and the boot, which have nobody to answer.
-    pub(in crate::services) async fn remove_recorded_files_now(&self) {
+    /// and the boot, which have nobody to answer. Public so a test can run
+    /// the pass the sweeper runs.
+    pub async fn remove_recorded_files_now(&self) {
         if let Err(error) = self.remove_recorded_files(None).await {
             tracing::warn!(%error, "could not remove the files of deleted received tracks");
         }

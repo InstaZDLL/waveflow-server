@@ -14,9 +14,7 @@ mod writable;
 
 pub(in crate::services) use negotiate::{clean_extension, clean_hash};
 pub(in crate::services) use removal::managed_name;
-pub(in crate::services) use sweep::{
-    let_go_of_session_files, settle_final_name, staging_is_gone, Leaving,
-};
+pub(in crate::services) use sweep::{let_go_of_session_files, staging_is_gone, Leaving};
 pub(crate) use writable::prove_writable;
 
 /// The one directory in a library the server writes to.
