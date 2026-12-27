@@ -31,7 +31,19 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "Die Datei und ihr Titel werden gelöscht und nicht wiederhergestellt. Dieselbe Datei, erneut gesendet, wäre ein neuer Titel.",
   "duplicates.cost":
-    "Mit ihr gehen, über alle Konten hinweg: {favorites} Favoriten, {ratings} Bewertungen, {playlists} Playlist-Einträge. Sie werden nicht auf die verbleibende Version übertragen.",
+    "Mit ihr gehen, über alle Konten hinweg: {list}. Sie werden nicht auf die verbleibende Version übertragen.",
+  "duplicates.cost.favorites": {
+    one: "{count} Favorit",
+    other: "{count} Favoriten",
+  },
+  "duplicates.cost.ratings": {
+    one: "{count} Bewertung",
+    other: "{count} Bewertungen",
+  },
+  "duplicates.cost.playlists": {
+    one: "{count} Playlist-Eintrag",
+    other: "{count} Playlist-Einträge",
+  },
   "duplicates.costNone":
     "Auf dieser Version liegt nichts: kein Favorit, keine Bewertung, kein Playlist-Eintrag.",
   "duplicates.blocked.last":
@@ -52,6 +64,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
     "Nicht gelöscht: Die Bibliothek wird gerade gescannt, dies ist die letzte Version oder die Datei wird verwendet. Versuchen Sie es gleich noch einmal.",
   "duplicates.unavailable":
     "Der Datenträger hat nicht geantwortet. Es wurde nichts gelöscht; versuchen Sie es erneut.",
+  "duplicates.gone":
+    "Diese Datei lässt sich hier nicht mehr löschen: Sie ist verschwunden oder nicht mehr die Datei, die der Server empfangen hat.",
   "duplicates.failed": "Die Datei konnte nicht gelöscht werden.",
   "duplicates.previewFailed":
     "Was das Löschen mitnehmen würde, konnte nicht gelesen werden.",

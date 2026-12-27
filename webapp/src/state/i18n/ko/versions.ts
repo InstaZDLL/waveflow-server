@@ -31,7 +31,16 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "파일과 해당 트랙이 삭제되며 복원되지 않습니다. 같은 파일을 다시 보내면 새 트랙이 됩니다.",
   "duplicates.cost":
-    "모든 계정에 걸쳐 함께 삭제되는 항목: 즐겨찾기 {favorites}개, 평점 {ratings}개, 재생목록 항목 {playlists}개. 남는 버전으로 옮겨지지 않습니다.",
+    "모든 계정에 걸쳐 함께 삭제되는 항목: {list}. 남는 버전으로 옮겨지지 않습니다.",
+  "duplicates.cost.favorites": {
+    one: "즐겨찾기 {count}개",
+    other: "즐겨찾기 {count}개",
+  },
+  "duplicates.cost.ratings": { one: "평점 {count}개", other: "평점 {count}개" },
+  "duplicates.cost.playlists": {
+    one: "재생목록 항목 {count}개",
+    other: "재생목록 항목 {count}개",
+  },
   "duplicates.costNone":
     "이 버전에는 설정된 것이 없습니다. 즐겨찾기도, 평점도, 재생목록 항목도 없습니다.",
   "duplicates.blocked.last":
@@ -52,6 +61,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
     "삭제되지 않았습니다: 라이브러리를 스캔 중이거나, 마지막 버전이거나, 파일이 사용 중입니다. 잠시 후 다시 시도하세요.",
   "duplicates.unavailable":
     "디스크가 응답하지 않았습니다. 아무것도 삭제되지 않았습니다. 다시 시도하세요.",
+  "duplicates.gone":
+    "이 파일은 더 이상 여기에서 삭제할 수 없습니다. 사라졌거나, 서버가 수신한 파일이 아니게 되었습니다.",
   "duplicates.failed": "파일을 삭제하지 못했습니다.",
   "duplicates.previewFailed": "삭제로 함께 사라질 항목을 읽지 못했습니다.",
 };

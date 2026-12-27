@@ -28,7 +28,19 @@ export const versions = {
   "duplicates.confirmBody":
     "The file and its track are deleted and are not restored. The same file sent again would be a new track.",
   "duplicates.cost":
-    "Going with it, across every account: {favorites} favourites, {ratings} ratings, {playlists} playlist entries. They are not carried to the version that stays.",
+    "Going with it, across every account: {list}. They are not carried to the version that stays.",
+  "duplicates.cost.favorites": {
+    one: "{count} favourite",
+    other: "{count} favourites",
+  },
+  "duplicates.cost.ratings": {
+    one: "{count} rating",
+    other: "{count} ratings",
+  },
+  "duplicates.cost.playlists": {
+    one: "{count} playlist entry",
+    other: "{count} playlist entries",
+  },
   "duplicates.costNone":
     "Nothing is set on this version: no favourite, no rating, no playlist entry.",
   "duplicates.blocked.last":
@@ -49,6 +61,8 @@ export const versions = {
     "Not deleted: the library is being scanned, this is the last version, or the file is in use. Try again in a moment.",
   "duplicates.unavailable":
     "The disk did not answer. Nothing was deleted; try again.",
+  "duplicates.gone":
+    "This file can no longer be deleted from here: it is gone, or it is no longer the file the server received.",
   "duplicates.failed": "The file could not be deleted.",
   "duplicates.previewFailed": "What the deletion would take could not be read.",
 };

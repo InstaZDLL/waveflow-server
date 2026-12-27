@@ -31,7 +31,16 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "Le fichier et sa piste sont supprimés et ne sont pas restaurés. Le même fichier envoyé de nouveau serait une nouvelle piste.",
   "duplicates.cost":
-    "Partent avec lui, tous comptes confondus : {favorites} favoris, {ratings} notes, {playlists} entrées de playlist. Ils ne sont pas reportés sur la version qui reste.",
+    "Partent avec lui, tous comptes confondus : {list}. Ils ne sont pas reportés sur la version qui reste.",
+  "duplicates.cost.favorites": {
+    one: "{count} favori",
+    other: "{count} favoris",
+  },
+  "duplicates.cost.ratings": { one: "{count} note", other: "{count} notes" },
+  "duplicates.cost.playlists": {
+    one: "{count} entrée de playlist",
+    other: "{count} entrées de playlist",
+  },
   "duplicates.costNone":
     "Rien n’est posé sur cette version : ni favori, ni note, ni entrée de playlist.",
   "duplicates.blocked.last":
@@ -52,6 +61,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
     "Non supprimé : la bibliothèque est en cours de scan, c’est la dernière version, ou le fichier est utilisé. Réessayez dans un instant.",
   "duplicates.unavailable":
     "Le disque n’a pas répondu. Rien n’a été supprimé ; réessayez.",
+  "duplicates.gone":
+    "Ce fichier ne peut plus être supprimé d’ici : il a disparu, ou ce n’est plus le fichier que le serveur a reçu.",
   "duplicates.failed": "Le fichier n’a pas pu être supprimé.",
   "duplicates.previewFailed":
     "Ce que la suppression emporterait n’a pas pu être lu.",

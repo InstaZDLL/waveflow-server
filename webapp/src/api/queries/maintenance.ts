@@ -237,8 +237,10 @@ export const duplicatesQuery = (libraryId: string) =>
     queryFn: ({ pageParam, signal }) =>
       listDuplicates(libraryId, pageParam, DUPLICATES_PAGE, signal),
     initialPageParam: 0,
+    // By the total, which the server counts over the whole library: a page
+    // that happens to be full is not a promise of another.
     getNextPageParam: (last, _pages, lastParam) =>
-      last.groups.length < DUPLICATES_PAGE
+      last.groups.length === 0 || lastParam + last.groups.length >= last.total
         ? undefined
         : lastParam + DUPLICATES_PAGE,
   });

@@ -12,7 +12,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "versions.received": "Ricevuta",
   "versions.filed": "Sul disco",
   "versions.pin": "Mostra questa",
-  "versions.unpin": "Rimuovi blocco",
+  "versions.unpin": "Non fissare più",
   "versions.pinFailed": "Impossibile salvare la scelta.",
   "versions.loadError": "Impossibile caricare le versioni.",
   "duplicates.total": {
@@ -31,7 +31,19 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "Il file e il suo brano vengono eliminati e non vengono ripristinati. Lo stesso file inviato di nuovo sarebbe un brano nuovo.",
   "duplicates.cost":
-    "Se ne vanno con lui, fra tutti gli account: {favorites} preferiti, {ratings} valutazioni, {playlists} voci di playlist. Non vengono trasferiti alla versione che resta.",
+    "Se ne vanno con lui, fra tutti gli account: {list}. Non vengono trasferiti alla versione che resta.",
+  "duplicates.cost.favorites": {
+    one: "{count} preferito",
+    other: "{count} preferiti",
+  },
+  "duplicates.cost.ratings": {
+    one: "{count} valutazione",
+    other: "{count} valutazioni",
+  },
+  "duplicates.cost.playlists": {
+    one: "{count} voce di playlist",
+    other: "{count} voci di playlist",
+  },
   "duplicates.costNone":
     "Su questa versione non c’è nulla: nessun preferito, nessuna valutazione, nessuna voce di playlist.",
   "duplicates.blocked.last":
@@ -52,6 +64,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
     "Non eliminato: la libreria è in scansione, è l’ultima versione, oppure il file è in uso. Riprova tra un momento.",
   "duplicates.unavailable":
     "Il disco non ha risposto. Non è stato eliminato nulla; riprova.",
+  "duplicates.gone":
+    "Questo file non può più essere eliminato da qui: è scomparso o non è più il file ricevuto dal server.",
   "duplicates.failed": "Impossibile eliminare il file.",
   "duplicates.previewFailed":
     "Impossibile leggere ciò che l’eliminazione porterebbe via.",

@@ -39,13 +39,31 @@ export function RemovalDialog({
 
   useEffect(() => {
     const node = dialog.current;
+    // What had the focus when the dialog opened. `close()` hands it back on
+    // its own; a dialog taken away while open does not, and the answer to a
+    // deletion takes this one away.
+    const opener = document.activeElement;
     if (node && !node.open) node.showModal();
+    return () => {
+      queueMicrotask(() => {
+        if (node?.isConnected) return;
+        if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      });
+    };
   }, []);
 
-  const number = new Intl.NumberFormat(locale);
-  const nothing =
-    data !== undefined &&
-    data.favorites + data.ratings + data.playlist_entries === 0;
+  // Only what is set on the version, each count in its own number.
+  const taken = data
+    ? [
+        t("duplicates.cost.favorites", { count: data.favorites }),
+        t("duplicates.cost.ratings", { count: data.ratings }),
+        t("duplicates.cost.playlists", { count: data.playlist_entries }),
+      ].filter(
+        (_, index) =>
+          [data.favorites, data.ratings, data.playlist_entries][index] !== 0,
+      )
+    : [];
+  const nothing = data !== undefined && taken.length === 0;
   // What the server would refuse for, as things are.
   const blocked = data
     ? data.last_version
@@ -82,9 +100,10 @@ export function RemovalDialog({
             {nothing
               ? t("duplicates.costNone")
               : t("duplicates.cost", {
-                  favorites: number.format(data.favorites),
-                  ratings: number.format(data.ratings),
-                  playlists: number.format(data.playlist_entries),
+                  list: new Intl.ListFormat(locale, {
+                    style: "long",
+                    type: "conjunction",
+                  }).format(taken),
                 })}
           </p>
           {blocked ? (

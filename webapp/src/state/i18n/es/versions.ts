@@ -31,7 +31,19 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "El archivo y su pista se eliminan y no se restauran. El mismo archivo enviado de nuevo sería una pista nueva.",
   "duplicates.cost":
-    "Se van con él, entre todas las cuentas: {favorites} favoritos, {ratings} valoraciones, {playlists} entradas de lista. No se trasladan a la versión que queda.",
+    "Se van con él, entre todas las cuentas: {list}. No se trasladan a la versión que queda.",
+  "duplicates.cost.favorites": {
+    one: "{count} favorito",
+    other: "{count} favoritos",
+  },
+  "duplicates.cost.ratings": {
+    one: "{count} valoración",
+    other: "{count} valoraciones",
+  },
+  "duplicates.cost.playlists": {
+    one: "{count} entrada de lista",
+    other: "{count} entradas de lista",
+  },
   "duplicates.costNone":
     "No hay nada puesto en esta versión: ni favorito, ni valoración, ni entrada de lista.",
   "duplicates.blocked.last":
@@ -52,6 +64,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
     "No eliminado: la biblioteca se está escaneando, es la última versión o el archivo está en uso. Inténtelo de nuevo en un momento.",
   "duplicates.unavailable":
     "El disco no respondió. No se eliminó nada; inténtelo de nuevo.",
+  "duplicates.gone":
+    "Este archivo ya no se puede eliminar desde aquí: ha desaparecido o ya no es el archivo que recibió el servidor.",
   "duplicates.failed": "No se pudo eliminar el archivo.",
   "duplicates.previewFailed":
     "No se pudo leer lo que se llevaría la eliminación.",

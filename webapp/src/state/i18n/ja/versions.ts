@@ -34,7 +34,19 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "ファイルとそのトラックは削除され、復元されません。同じファイルを再度送信すると、新しいトラックになります。",
   "duplicates.cost":
-    "すべてのアカウントで、次のものも一緒に削除されます: お気に入り {favorites} 件、評価 {ratings} 件、プレイリスト項目 {playlists} 件。残るバージョンには引き継がれません。",
+    "すべてのアカウントで、次のものも一緒に削除されます: {list}。残るバージョンには引き継がれません。",
+  "duplicates.cost.favorites": {
+    one: "お気に入り {count} 件",
+    other: "お気に入り {count} 件",
+  },
+  "duplicates.cost.ratings": {
+    one: "評価 {count} 件",
+    other: "評価 {count} 件",
+  },
+  "duplicates.cost.playlists": {
+    one: "プレイリスト項目 {count} 件",
+    other: "プレイリスト項目 {count} 件",
+  },
   "duplicates.costNone":
     "このバージョンには何も設定されていません。お気に入りも、評価も、プレイリスト項目もありません。",
   "duplicates.blocked.last":
@@ -55,6 +67,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
     "削除されませんでした: ライブラリのスキャン中、最後のバージョン、またはファイルが使用中です。しばらくしてからもう一度お試しください。",
   "duplicates.unavailable":
     "ディスクが応答しませんでした。何も削除されていません。もう一度お試しください。",
+  "duplicates.gone":
+    "このファイルはここからは削除できなくなりました。すでに存在しないか、サーバーが受信したファイルではなくなっています。",
   "duplicates.failed": "ファイルを削除できませんでした。",
   "duplicates.previewFailed":
     "削除によって失われるものを読み取れませんでした。",

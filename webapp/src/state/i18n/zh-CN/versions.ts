@@ -30,7 +30,16 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "文件及其曲目将被删除，且无法恢复。再次发送同一文件会成为一首新曲目。",
   "duplicates.cost":
-    "将随之删除（涵盖所有账户）：{favorites} 个收藏、{ratings} 个评分、{playlists} 个播放列表条目。它们不会转移到保留的版本上。",
+    "将随之删除（涵盖所有账户）：{list}。它们不会转移到保留的版本上。",
+  "duplicates.cost.favorites": {
+    one: "{count} 个收藏",
+    other: "{count} 个收藏",
+  },
+  "duplicates.cost.ratings": { one: "{count} 个评分", other: "{count} 个评分" },
+  "duplicates.cost.playlists": {
+    one: "{count} 个播放列表条目",
+    other: "{count} 个播放列表条目",
+  },
   "duplicates.costNone": "此版本上没有任何设置：没有收藏、评分或播放列表条目。",
   "duplicates.blocked.last": "这是该曲目的唯一版本，无法在此删除。",
   "duplicates.blocked.upload": "同一文件正在上传。请在上传结束后重试。",
@@ -47,6 +56,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.refused":
     "未删除：音乐库正在扫描、这是最后一个版本，或文件正在使用中。请稍后重试。",
   "duplicates.unavailable": "磁盘没有响应。未删除任何内容；请重试。",
+  "duplicates.gone":
+    "此文件已无法在此删除：它已不存在，或已不是服务器接收的那个文件。",
   "duplicates.failed": "无法删除该文件。",
   "duplicates.previewFailed": "无法读取删除将带走的内容。",
 };

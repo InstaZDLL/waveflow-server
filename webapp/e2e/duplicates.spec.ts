@@ -32,7 +32,7 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
 
   await group
     .getByRole("button", {
-      name: "Show this one: .waveflow-managed/0f3a.flac",
+      name: "Show this one: .waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
     })
     .click();
   // The pinned one now stands for the group, and comes first.
@@ -41,7 +41,7 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
 
   await group
     .getByRole("button", {
-      name: "Unpin: .waveflow-managed/0f3a.flac",
+      name: "Unpin: .waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
     })
     .click();
   await expect(rows.first()).not.toContainText("Pinned");
@@ -60,16 +60,17 @@ test("says what a deletion takes before deleting a received file", async ({
   ).toHaveCount(1);
   await group
     .getByRole("button", {
-      name: "Delete file: .waveflow-managed/0f3a.flac",
+      name: "Delete file: .waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
     })
     .click();
 
   const dialog = page.getByRole("dialog", { name: "Delete this file?" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(
-    "2 favourites, 1 ratings, 3 playlist entries",
+    "2 favourites, 1 rating, and 3 playlist entries",
   );
   expect(state.writes).toEqual([]);
+  expect(state.previews).toBe(1);
   await expectNoWcagViolations(page);
 
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
@@ -77,6 +78,13 @@ test("says what a deletion takes before deleting a received file", async ({
     page.getByText("Deleted, with what was set on it."),
   ).toBeVisible();
   expect(state.writes).toEqual(["DELETE song-42"]);
+  // The dialog went with the answer, before anything was read again: it
+  // never asked what deleting a track that is gone would take.
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".duplicates-page").getByRole("alert")).toHaveCount(
+    0,
+  );
+  expect(state.previews).toBe(1);
   // One version left: the track is no longer a duplicate.
   await expect(page.getByText("No track has several versions.")).toBeVisible();
 });
@@ -171,7 +179,7 @@ test("marks a track that has versions and lists them in its properties", async (
   await expect(dialog.locator(".version-list > li")).toHaveCount(2);
   await dialog
     .getByRole("button", {
-      name: "Show this one: .waveflow-managed/0f3a.flac",
+      name: "Show this one: .waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
     })
     .click();
   await expect(dialog.locator(".version-list > li").first()).toContainText(

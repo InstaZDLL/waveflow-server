@@ -30,7 +30,16 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.confirmBody":
     "檔案及其曲目將被刪除，且無法復原。再次傳送同一檔案會成為一首新曲目。",
   "duplicates.cost":
-    "將一併刪除（涵蓋所有帳號）：{favorites} 個最愛、{ratings} 個評分、{playlists} 個播放清單項目。它們不會轉移到保留的版本上。",
+    "將一併刪除（涵蓋所有帳號）：{list}。它們不會轉移到保留的版本上。",
+  "duplicates.cost.favorites": {
+    one: "{count} 個最愛",
+    other: "{count} 個最愛",
+  },
+  "duplicates.cost.ratings": { one: "{count} 個評分", other: "{count} 個評分" },
+  "duplicates.cost.playlists": {
+    one: "{count} 個播放清單項目",
+    other: "{count} 個播放清單項目",
+  },
   "duplicates.costNone": "此版本上沒有任何設定：沒有最愛、評分或播放清單項目。",
   "duplicates.blocked.last": "這是該曲目的唯一版本，無法在此刪除。",
   "duplicates.blocked.upload": "同一檔案正在上傳。請在上傳結束後再試一次。",
@@ -47,6 +56,8 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.refused":
     "未刪除：音樂庫正在掃描、這是最後一個版本，或檔案正在使用中。請稍後再試。",
   "duplicates.unavailable": "磁碟沒有回應。未刪除任何內容；請再試一次。",
+  "duplicates.gone":
+    "此檔案已無法在此刪除：它已不存在，或已不是伺服器接收的那個檔案。",
   "duplicates.failed": "無法刪除該檔案。",
   "duplicates.previewFailed": "無法讀取刪除將帶走的內容。",
 };

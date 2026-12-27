@@ -69,7 +69,8 @@ export async function serveDuplicates(page: Page) {
         received: false,
       }),
       version(42, "Hidden Place", {
-        relative_path: ".waveflow-managed/0f3a.flac",
+        relative_path:
+          ".waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
         received: true,
         version_of: "song-41",
       }),
@@ -109,6 +110,14 @@ export async function serveDuplicates(page: Page) {
   });
   await page.route("**/api/v2/tracks/*/file/removal", (route) => {
     state.previews += 1;
+    const id = new URL(route.request().url()).pathname.split("/")[4];
+    // As the server does: a track that is gone has nothing to say.
+    if (!state.versions.some((entry) => entry.id === id)) {
+      return route.fulfill({
+        status: 404,
+        json: { error: { code: "not_found", message: "not found" } },
+      });
+    }
     return route.fulfill({ json: state.removal });
   });
   await page.route("**/api/v2/tracks/*/file", (route) => {

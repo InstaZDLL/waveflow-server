@@ -85,6 +85,8 @@ export function DuplicatesPage() {
       await client.invalidateQueries();
     } catch {
       setNotice({ error: true, text: t("versions.pinFailed") });
+      // A refusal says the list is out of date: the version went meanwhile.
+      await client.invalidateQueries();
     } finally {
       setBusy(false);
     }
@@ -93,9 +95,10 @@ export function DuplicatesPage() {
   async function remove(version: TrackVersion) {
     setBusy(true);
     setNotice(null);
+    let said: { error: boolean; text: string };
     try {
       const outcome = await deleteReceivedFile(version.id);
-      setNotice({
+      said = {
         error: false,
         // The track is gone in all three; what differs is the file.
         text: outcome.file_removed
@@ -103,23 +106,32 @@ export function DuplicatesPage() {
           : outcome.removal_pending
             ? t("duplicates.deletedPending")
             : t("duplicates.deletedLeft"),
-      });
-      await client.invalidateQueries();
+      };
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
-      setNotice({
+      said = {
         error: true,
         text:
           status === 409
             ? t("duplicates.refused")
             : status === 503
               ? t("duplicates.unavailable")
-              : t("duplicates.failed"),
-      });
-    } finally {
-      setBusy(false);
-      setRemoving(null);
+              : status === 404
+                ? t("duplicates.gone")
+                : t("duplicates.failed"),
+      };
     }
+    // The dialog goes before anything is read again: left open, it would
+    // ask what deleting a track that is gone would take, and say it could
+    // not be read.
+    setRemoving(null);
+    setNotice(said);
+    setBusy(false);
+    // After a refusal too: it says the list is out of date. Not the
+    // dialog's own reading, which is still mounted at this point.
+    await client.invalidateQueries({
+      predicate: (query) => query.queryKey[0] !== "received-file-removal",
+    });
   }
 
   return (
@@ -188,6 +200,11 @@ export function DuplicatesPage() {
               </section>
             );
           })}
+          {duplicates.isFetchNextPageError ? (
+            <p className="error" role="alert">
+              {t("common.loadError")}
+            </p>
+          ) : null}
           {duplicates.hasNextPage ? (
             <button
               type="button"

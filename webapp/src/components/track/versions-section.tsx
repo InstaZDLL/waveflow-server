@@ -45,6 +45,8 @@ export function VersionsSection({ song }: { song: Song }) {
       await client.invalidateQueries();
     } catch {
       setFailed(true);
+      // A refusal says the list is out of date: the version went meanwhile.
+      await client.invalidateQueries();
     } finally {
       setBusy(false);
     }
