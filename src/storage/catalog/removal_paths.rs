@@ -41,10 +41,12 @@ pub(crate) async fn removal_paths(
     //
     // The libraries first, there being few, then each one's records by an
     // equality on the head of the table's key. Two steps and not one
-    // statement, so that no plan the engine prefers once it has statistics
-    // walks the table: this runs in the write transaction of every batch a
-    // scan applies, and must not grow with what other libraries are
-    // waiting to remove.
+    // statement, and the key named to the engine (`INDEXED BY`, the index
+    // the table's primary key makes): the server gathers no statistics,
+    // but with some, gathered by hand, the engine prefers to walk the
+    // table when one library holds nearly all of it. This runs in the
+    // write transaction of every batch a scan applies, and must not grow
+    // with what other libraries are waiting to remove.
     let libraries: Vec<(String, String)> = sqlx::query_as(
         "SELECT id, root_path FROM library \
          WHERE id = ?1 \
@@ -61,6 +63,7 @@ pub(crate) async fn removal_paths(
         recorded.extend(
             sqlx::query_as::<_, (String, String)>(
                 "SELECT root_path, relative_path FROM managed_file_removal \
+                 INDEXED BY sqlite_autoindex_managed_file_removal_1 \
                  WHERE library_id = ? AND root_path = ?",
             )
             .bind(&id)
