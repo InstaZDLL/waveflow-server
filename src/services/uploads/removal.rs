@@ -25,6 +25,7 @@ struct Recorded {
 type Noted = (u64, Option<std::time::SystemTime>);
 
 /// What a recorded path turned out to be, looked at outside the writer gate.
+#[derive(Clone)]
 enum Inspected {
     /// Nothing can be said now: a disk that is not mounted, or does not
     /// answer. The record stays.
@@ -157,7 +158,10 @@ type Readings = std::collections::BTreeMap<(std::path::PathBuf, String), Reading
 ///
 /// Kept only when it can be checked: a finding that rests on the file's
 /// bytes comes with the length and the date the file had then, and is
-/// believed later only if the file still has them. Anything else a late
+/// believed later only if the file still has them, under folders that are
+/// still plain folders. That is what a scan trusts to skip a file, and it
+/// has the same limit: bytes rewritten in place with their length and
+/// their date kept are not seen. Anything else a late
 /// read found, a file not there, a link, a disk away, is dropped: it costs
 /// no read to find out again, and nothing says it is still so.
 static READINGS: std::sync::Mutex<Readings> = std::sync::Mutex::new(Readings::new());
@@ -190,17 +194,22 @@ async fn inspect_within(
                 reads.insert(key, Reading::Running);
                 return None;
             }
-            Some(Reading::Late(inspected, _)) => Some(inspected),
+            Some(Reading::Late(inspected, at)) => Some((inspected, at)),
             None => None,
         }
     };
     // Believed only if the file is still as it was read; if not, it is read
-    // again, now.
-    if let Some(inspected) = late {
+    // again, now. Kept for the calls after this one too: what follows may
+    // refuse for a reason of its own, a session on the name, a scan, and a
+    // read of minutes is not thrown away for it.
+    if let Some((inspected, at)) = late {
         if matches!(
             look(&root, &relative, inspected.noted()).await,
             Looked::Same
         ) {
+            readings()
+                .entry(key.clone())
+                .or_insert_with(|| Reading::Late(inspected.clone(), at));
             return Some(inspected);
         }
     }
@@ -214,6 +223,19 @@ async fn inspect_within(
     }
     let (found, finding) = tokio::sync::oneshot::channel();
     tokio::task::spawn_blocking(move || {
+        // A read that ends any other way than below, a panic in what reads
+        // the file, must not leave the file marked as being read for good:
+        // nothing would ever read it again.
+        struct Ended((std::path::PathBuf, String));
+        impl Drop for Ended {
+            fn drop(&mut self) {
+                let mut reads = readings();
+                if matches!(reads.get(&self.0), Some(Reading::Running)) {
+                    reads.remove(&self.0);
+                }
+            }
+        }
+        let _ended = Ended(key.clone());
         let inspected = inspect(&root, &relative, &hash);
         // Handed to the caller if it is still waiting; if it is not, kept
         // for the next one when it can be checked then.
@@ -274,10 +296,21 @@ enum Looked {
 }
 
 /// The look under the gate, bounded as the sweep's is ([`LOOK`]).
+///
+/// The root and the managed folder are looked at too, each time: a file
+/// found through a folder that has become a link since it was read is not
+/// the file that was read, whatever its length and its date.
 async fn look(root: &std::path::Path, relative: &str, noted: Option<Noted>) -> Looked {
     let path = root.join(relative);
     let folder = root.join(MANAGED_DIR);
     let looked = tokio::time::timeout(LOOK, async {
+        for plain in [root, folder.as_path()] {
+            match tokio::fs::symlink_metadata(plain).await {
+                Ok(found) if found.is_dir() => {}
+                // A link, something else, or a disk that went away.
+                _ => return Looked::Unsure,
+            }
+        }
         match tokio::fs::symlink_metadata(&path).await {
             Ok(found) => match noted {
                 Some((length, modified))
@@ -289,14 +322,7 @@ async fn look(root: &std::path::Path, relative: &str, noted: Option<Noted>) -> L
                 }
                 _ => Looked::Unsure,
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                // A file that is not there under a folder that is not there
-                // either is a disk that went away, not a file removed.
-                match tokio::fs::symlink_metadata(&folder).await {
-                    Ok(found) if found.is_dir() => Looked::Gone,
-                    _ => Looked::Unsure,
-                }
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Looked::Gone,
             Err(_) => Looked::Unsure,
         }
     })

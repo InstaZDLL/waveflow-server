@@ -46,9 +46,10 @@ pub struct ReceivedFileRemoved {
     /// the file again on its own.
     pub file_removed: bool,
     /// Whether the server will try the file again. With `file_removed`
-    /// false, `false` here means it will not: the file is no longer one the
-    /// server may remove, a link, other bytes, a library moved meanwhile,
-    /// and it stays where it is.
+    /// false, `false` here means it will not: either the file is no longer
+    /// one the server may remove, a link, other bytes, a library moved
+    /// meanwhile, and it stays where it is; or it was removed and the disk
+    /// did not say so in time for this answer.
     pub removal_pending: bool,
 }
 

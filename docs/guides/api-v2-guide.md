@@ -339,7 +339,9 @@ when the file is still on the disk; the track is deleted all the same. With
 `removal_pending` true the disk did not let go of it and the server tries
 again on its own. With both false the server will not: the file is no longer
 one it may remove, having become a link or other bytes, or its library
-having moved meanwhile, and it stays where it is for the next scan to read.
+having moved meanwhile, and it stays where it is for the next scan to read;
+or, on a disk slow to answer, it was removed and the disk had not said so
+when the request answered.
 
 Both writes answer the track's group as the change made it, read before the
 write is let go of. Pinning a version that is already pinned changes
