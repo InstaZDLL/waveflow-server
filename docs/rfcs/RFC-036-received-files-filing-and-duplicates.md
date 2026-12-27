@@ -3,10 +3,10 @@
 - **Status**: Proposed
 - **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3), #589
   (decisions 4 to 6, on the server; see *As built* under decision 6), #590
-  (of decision 8, the page and the pin) and #595 (of decision 8, the
-  deletion of a received file, but for the unlink out of the writer gate;
-  see *As built* under decision 8). Decision 7 and decision 9 are not
-  built. The *Status* field above never flips in
+  (of decision 8, the page and the pin), #595 (of decision 8, the
+  deletion of a received file) and #599 (of decision 8, the unlink out of
+  the writer gate, but for an account's deletion; see *As built* under
+  decision 8). Decision 7 and decision 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -1072,7 +1072,7 @@ scan and the sweep; one for the account's deletion. The first is what the
 route's stable release waits for; the second closes what #595 added to an
 account's deletion, and is asked for by the same issue.
 
-**As built, the first of the two.** The set, the pass, the two checks, the
+**As built, the first of the two (#599).** The set, the pass, the two checks, the
 scan and the sweep are built as written, with these readings:
 
 - **the set is read without the gate** by a commit and by a publication.
