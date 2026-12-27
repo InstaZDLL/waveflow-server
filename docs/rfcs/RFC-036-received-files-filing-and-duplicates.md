@@ -4,9 +4,9 @@
 - **Implemented by**: #587 (decision 1), #588 (decisions 2 and 3), #589
   (decisions 4 to 6, on the server; see *As built* under decision 6), #590
   (of decision 8, the page and the pin), #595 (of decision 8, the
-  deletion of a received file) and #599 (of decision 8, the unlink out of
-  the writer gate, but for an account's deletion; see *As built* under
-  decision 8). Decision 7 and decision 9 are not built. The *Status* field above never flips in
+  deletion of a received file), #599 (of decision 8, the unlink out of
+  the writer gate) and #600 (of decision 8, an account's deletion out of
+  it; see *As built* under decision 8). Decision 7 and decision 9 are not built. The *Status* field above never flips in
   this project; this line is the one that says what is running.
 - **Date**: 2026-12-26
 - **Revised**: 2026-12-26, after an external review. A version is now bounded
@@ -1110,7 +1110,7 @@ the account goes, and the pass removes the file, or tries again if the disk
 refuses. An administrator who deletes the account again finds none, and the
 file's removal is the server's to finish.
 
-**As built, the second of the two.** An account's deletion is rebuilt as
+**As built, the second of the two (#600).** An account's deletion is rebuilt as
 written: two holds of the gate, each one transaction, and the staged files
 removed between them under their sessions' locks. With these readings:
 
