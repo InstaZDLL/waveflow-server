@@ -53,4 +53,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.approve": "許可",
   "authorize.account": "{username} としてサインインしています。",
   "authorize.switch": "別のアカウントを使用",
+  "authorize.changed":
+    "このブラウザでサインインしているアカウントが変わりました。確認してから、もう一度承認してください。",
 };

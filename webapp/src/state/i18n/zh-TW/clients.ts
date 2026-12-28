@@ -50,4 +50,5 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.approve": "授權",
   "authorize.account": "已登入為 {username}。",
   "authorize.switch": "使用其他帳號",
+  "authorize.changed": "此瀏覽器中登入的帳號已變更。請確認後重新授權。",
 };

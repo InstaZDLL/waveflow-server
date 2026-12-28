@@ -1,10 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
+  ApiError,
   authorize,
   currentUser,
   deniedRedirect,
   isAllowedRedirect,
+  renewSession,
 } from "../../api";
 import { signOut } from "../../lib/sign-out";
 import { useI18n } from "../../state/i18n";
@@ -21,7 +23,7 @@ export function AuthorizePage() {
   const navigate = useNavigate();
   // The account the device would be linked to: the browser's session, which
   // on a shared browser is not always the person holding the device.
-  const user = currentUser();
+  const [user, setUser] = useState(currentUser);
   const params = new URLSearchParams(window.location.search);
   const clientId = params.get("client_id") ?? "";
   const redirectUri = params.get("redirect_uri") ?? "";
@@ -40,15 +42,41 @@ export function AuthorizePage() {
   async function approve() {
     setBusy(true);
     setError(null);
+    const request = {
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      code_challenge: params.get("code_challenge") ?? "",
+      code_challenge_method: params.get("code_challenge_method") ?? "S256",
+      state: params.get("state"),
+      device_name: params.get("device_name") ?? clientId,
+    };
     try {
-      const response = await authorize({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        code_challenge: params.get("code_challenge") ?? "",
-        code_challenge_method: params.get("code_challenge_method") ?? "S256",
-        state: params.get("state"),
-        device_name: params.get("device_name") ?? clientId,
-      });
+      let response: { redirect_to: string };
+      try {
+        response = await authorize(request);
+      } catch (failure) {
+        if (!(failure instanceof ApiError) || failure.status !== 401) {
+          throw failure;
+        }
+        // The session this page was drawn with is over. The browser's cookie
+        // may be another account's by now, signed in from another tab, and
+        // consenting with it would link the device to an account this page
+        // never named. So the page renews, looks at who came back, and asks
+        // again only when it is the account it showed.
+        if (!(await renewSession())) {
+          // Nobody is signed in: the renewal has sent the browser to the
+          // sign-in page, and the session gate remembers this address.
+          return;
+        }
+        const now = currentUser();
+        if (now?.id !== user?.id) {
+          setUser(now);
+          setError(t("authorize.changed"));
+          setBusy(false);
+          return;
+        }
+        response = await authorize(request);
+      }
       window.location.assign(response.redirect_to);
     } catch {
       setError(t("authorize.error"));

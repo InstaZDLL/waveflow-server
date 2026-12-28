@@ -49,4 +49,6 @@ export const clients = {
   "authorize.approve": "Authorise",
   "authorize.account": "Signed in as {username}.",
   "authorize.switch": "Use another account",
+  "authorize.changed":
+    "The account signed in on this browser has changed. Check it, then authorise again.",
 } as const;

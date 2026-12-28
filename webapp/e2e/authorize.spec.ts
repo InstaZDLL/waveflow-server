@@ -56,14 +56,27 @@ test("a redirect that already names an issuer is not offered", async ({
  * comes back to the same request (issue #592): the parameters are the native
  * client's, and it is waiting on them.
  */
+/** Another account than the one the suite signs in with. */
+const nocturne = {
+  access_token: "e2e-access-token-of-nocturne",
+  user: { id: "user-2", username: "nocturne", role: "user" },
+  device_id: "device-2",
+};
+
 test("names the account and keeps the request through a change of account", async ({
   page,
 }) => {
   const request = consentPage(CALLBACK);
-  // The sign-in the change of account ends in, answered as the server does.
-  await page.route("**/api/v2/web/auth/login", (route) =>
-    route.fulfill({ json: session }),
+  // Whose session the browser's cookie is: the sign-in changes it, and the
+  // document the browser loads next renews from it.
+  let signedIn: typeof session = session;
+  await page.route("**/api/v2/web/auth/refresh", (route) =>
+    route.fulfill({ json: signedIn }),
   );
+  await page.route("**/api/v2/web/auth/login", (route) => {
+    signedIn = nocturne;
+    return route.fulfill({ json: signedIn });
+  });
   const asked: string[] = [];
   await page.route("**/api/v2/web/auth/logout", (route) => {
     asked.push(route.request().method());
@@ -88,5 +101,62 @@ test("names the account and keeps the request through a change of account", asyn
   await page.getByLabel("Password").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL((url) => url.pathname + url.search === request);
-  await expect(page.locator(".consent-actions")).toBeVisible();
+  // The same request, and the other account's name on it.
+  await expect(page.locator(".consent-account")).toContainText(
+    "Signed in as nocturne.",
+  );
+});
+
+/**
+ * The account a consent links is the one the page names. A session ended
+ * from another tab, and another account signed in there, leave this page
+ * naming the first: its consent must not be given as the second without the
+ * page saying so first.
+ */
+test("does not consent as an account the page has not named", async ({
+  page,
+}) => {
+  await listen(page);
+  // The cookie is another account's by the time the page consents.
+  let signedIn: typeof session = session;
+  await page.route("**/api/v2/web/auth/refresh", (route) =>
+    route.fulfill({ json: signedIn }),
+  );
+  const consents: Array<string | null> = [];
+  await page.route("**/api/v2/oauth/authorize", async (route) => {
+    const bearer = await route.request().headerValue("authorization");
+    consents.push(bearer);
+    // The first session is over; the second consents.
+    if (bearer !== `Bearer ${nocturne.access_token}`) {
+      return route.fulfill({ status: 401, json: { error: "unauthorized" } });
+    }
+    return route.fulfill({
+      json: { redirect_to: `${CALLBACK}?code=c&state=opaque-state` },
+    });
+  });
+  await page.goto(consentPage(CALLBACK));
+  await expect(page.locator(".consent-account")).toContainText(
+    "Signed in as listener.",
+  );
+  signedIn = nocturne;
+
+  await page.getByRole("button", { name: "Authorise", exact: true }).click();
+  // Asked once, as the account shown, and refused; not asked again as the
+  // other one. The page names who is signed in now and waits.
+  await expect(page.locator(".consent-account")).toContainText(
+    "Signed in as nocturne.",
+  );
+  await expect(page.locator("p.error")).toContainText(
+    "The account signed in on this browser has changed.",
+  );
+  expect(consents).toEqual(["Bearer e2e-access-token"]);
+  await expect(page).toHaveURL(/\/authorize\?/);
+
+  // Named, and consented to: now it goes through.
+  await page.getByRole("button", { name: "Authorise", exact: true }).click();
+  await page.waitForURL(`${CALLBACK}?**`);
+  expect(consents).toEqual([
+    "Bearer e2e-access-token",
+    `Bearer ${nocturne.access_token}`,
+  ]);
 });

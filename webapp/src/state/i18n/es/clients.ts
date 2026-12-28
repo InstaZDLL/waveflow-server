@@ -53,4 +53,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.approve": "Autorizar",
   "authorize.account": "Sesión iniciada como {username}.",
   "authorize.switch": "Usar otra cuenta",
+  "authorize.changed":
+    "La cuenta con sesión iniciada en este navegador ha cambiado. Compruébela y autorice de nuevo.",
 };

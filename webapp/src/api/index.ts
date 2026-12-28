@@ -100,6 +100,7 @@ export {
   logout,
   ORIGIN_REJECTED,
   onSessionOwner,
+  renewSession,
   SETUP_TOKEN_REJECTED,
   sessionGeneration,
   setupRequired,

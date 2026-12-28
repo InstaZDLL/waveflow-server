@@ -52,4 +52,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.approve": "Autorisieren",
   "authorize.account": "Angemeldet als {username}.",
   "authorize.switch": "Anderes Konto verwenden",
+  "authorize.changed":
+    "Das in diesem Browser angemeldete Konto hat sich geändert. Prüfen Sie es und autorisieren Sie dann erneut.",
 };
