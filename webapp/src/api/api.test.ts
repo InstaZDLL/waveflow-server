@@ -671,6 +671,67 @@ describe("logout", () => {
     expect(hasSession()).toBe(false);
   });
 
+  it("waits for a renewal already out before asking whom the cookie signs in", async () => {
+    // The renewal has retired the token while its answer is on the way: a
+    // second one sent meanwhile would be refused, and read as nobody being
+    // signed in, with a live session left behind a sign-in page.
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    let release = () => {};
+    const firstAnswer = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let renewals = 0;
+    let out = 0;
+    let most = 0;
+    let reads = 0;
+    const signOuts: number[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/web/auth/login")) {
+          return new Response(JSON.stringify(held), { status: 200 });
+        }
+        if (url.endsWith("/web/auth/refresh")) {
+          renewals += 1;
+          out += 1;
+          most = Math.max(most, out);
+          if (renewals === 1) await firstAnswer;
+          out -= 1;
+          return new Response(JSON.stringify(held), { status: 200 });
+        }
+        if (url.endsWith("/web/auth/logout")) {
+          signOuts.push(renewals);
+          return new Response(null, {
+            status: signOuts.length === 1 ? 409 : 204,
+          });
+        }
+        // A read in the background: refused once, which starts the renewal.
+        reads += 1;
+        return reads === 1
+          ? new Response(null, { status: 401 })
+          : new Response("[]", { status: 200 });
+      }),
+    );
+    await login("listener", "password");
+    const reading = listLibraries();
+    await vi.waitFor(() => expect(renewals).toBe(1));
+
+    const leaving = logout();
+    await vi.waitFor(() => expect(signOuts).toHaveLength(1));
+    // Refused, and nothing asked of the cookie while the renewal is out.
+    expect(renewals).toBe(1);
+
+    release();
+    await expect(leaving).resolves.toBeNull();
+    expect(most).toBe(1);
+    expect(renewals).toBe(2);
+    expect(signOuts).toHaveLength(2);
+    expect(hasSession()).toBe(false);
+    await reading.catch(() => undefined);
+  });
+
   it("ends nothing when the cookie is another account's", async () => {
     const sent = signedIn([answer(409)], {
       ...held,
@@ -681,6 +742,55 @@ describe("logout", () => {
     // Not asked again as the other account, and nothing dropped here.
     expect(sent).toHaveLength(1);
     expect(hasSession()).toBe(true);
+  });
+
+  it("goes on naming the account it was asked for when the session changes meanwhile", async () => {
+    // A renewal on the way puts another account's session in this document
+    // while the sign-out is out. Asked whom the cookie signs in, it must not
+    // take that account for its own and end its session.
+    const other = {
+      ...held,
+      user: { id: "other-id", username: "other", role: "user" },
+    };
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    const named: Array<string | null> = [];
+    let refuse = () => {};
+    const heldSignOut = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/web/auth/login")) {
+          return new Response(JSON.stringify(held), { status: 200 });
+        }
+        // The cookie is the other account's by now.
+        if (url.endsWith("/web/auth/refresh")) {
+          return new Response(JSON.stringify(other), { status: 200 });
+        }
+        if (url.endsWith("/web/auth/logout")) {
+          named.push(new Headers(init?.headers).get("x-waveflow-account"));
+          if (named.length === 1) await heldSignOut;
+          return new Response(null, { status: named.length === 1 ? 409 : 204 });
+        }
+        reads += 1;
+        return reads === 1
+          ? new Response(null, { status: 401 })
+          : new Response("[]", { status: 200 });
+      }),
+    );
+    await login("listener", "password");
+    const leaving = logout();
+    await vi.waitFor(() => expect(named).toHaveLength(1));
+    // A read in the background, whose renewal installs the other session.
+    await listLibraries();
+
+    refuse();
+    await expect(leaving).rejects.toMatchObject({ code: "session_changed" });
+    expect(named).toEqual(["user-id"]);
   });
 
   it("ignores an address the browser should not open", async () => {
