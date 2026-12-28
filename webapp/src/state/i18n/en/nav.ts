@@ -14,7 +14,7 @@ export const nav = {
   "nav.admin": "Admin",
   "nav.signOut": "Sign out",
   "nav.signOutFailed":
-    "The sign-out could not be confirmed: the server did not answer. You are still signed in; try again.",
+    "The sign-out could not be confirmed. You are still signed in; try again.",
   "nav.skip": "Skip to content",
   "nav.home": "WaveFlow server, home",
   "nav.server": "server",

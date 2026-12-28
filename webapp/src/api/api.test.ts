@@ -571,8 +571,21 @@ describe("logout", () => {
     await expect(logout()).resolves.toBeNull();
   });
 
-  /** A session to sign out of, and what the sign-out is answered. */
-  function signedIn(answer: () => Response) {
+  const held = {
+    access_token: "test-access",
+    user: { id: "user-id", username: "listener", role: "user" },
+    device_id: "device-id",
+  };
+
+  /**
+   * A session to sign out of, what each sign-out is answered in turn, and
+   * whom the browser's cookie signs in when it is asked afterwards: a
+   * session, or `null` for nobody.
+   */
+  function signedIn(
+    answers: Array<() => Response>,
+    cookie: typeof held | null = null,
+  ) {
     // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
     document.cookie = "waveflow-csrf=test-csrf; Path=/";
     const sent: Headers[] = [];
@@ -582,65 +595,92 @@ describe("logout", () => {
         const url = String(input);
         if (url.endsWith("/web/auth/login")) {
           return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                access_token: "test-access",
-                user: { id: "user-id", username: "listener", role: "user" },
-                device_id: "device-id",
-              }),
-              { status: 200 },
-            ),
+            new Response(JSON.stringify(held), { status: 200 }),
           );
         }
         if (url.endsWith("/web/auth/logout")) {
           sent.push(new Headers(init?.headers));
-          return Promise.resolve(answer());
+          const answer = answers[Math.min(sent.length, answers.length) - 1];
+          return Promise.resolve(answer?.() ?? new Response(null));
         }
-        // The renewal a `401` starts: the cookie opens nothing either.
+        if (url.endsWith("/web/auth/refresh")) {
+          return Promise.resolve(
+            cookie
+              ? new Response(JSON.stringify(cookie), { status: 200 })
+              : new Response(null, { status: 401 }),
+          );
+        }
         return Promise.resolve(new Response(null, { status: 401 }));
       }),
     );
     return sent;
   }
+  const answer = (status: number) => () => new Response(null, { status });
 
   it("names the account whose session it means to end", async () => {
     // The browser's cookie is every tab's: the server ends the session of
     // the account named here, or nothing.
-    const sent = signedIn(() => new Response(null, { status: 204 }));
+    const sent = signedIn([answer(204)]);
     await login("listener", "password");
     await logout();
     expect(sent).toHaveLength(1);
     expect(sent[0]?.get("x-waveflow-account")).toBe("user-id");
   });
 
-  it("keeps the session when the server did not end it", async () => {
+  it("keeps the session when the server could not end it", async () => {
     // A sign-out nobody heard is not one: the cookie is still good, and a
     // document that forgot its session would only hide it.
-    for (const status of [503, 409]) {
-      signedIn(() => new Response(null, { status }));
-      await login("listener", "password");
-      await expect(logout()).rejects.toMatchObject({ status });
-      expect(hasSession(), String(status)).toBe(true);
-    }
+    signedIn([answer(503)], held);
+    await login("listener", "password");
+    await expect(logout()).rejects.toMatchObject({ status: 503 });
+    expect(hasSession()).toBe(true);
   });
 
   it("keeps the session when the request never left", async () => {
-    signedIn(() => {
-      throw new TypeError("network unavailable");
-    });
+    signedIn([
+      () => {
+        throw new TypeError("network unavailable");
+      },
+    ]);
     await login("listener", "password");
     await expect(logout()).rejects.toBeInstanceOf(TypeError);
     expect(hasSession()).toBe(true);
   });
 
-  it("takes a session that is already over for a sign-out", async () => {
-    // No session left to end: the renewal tried on the way says so too.
-    signedIn(() => new Response(null, { status: 401 }));
-    await login("listener", "password");
-    await expect(logout()).resolves.toBeNull();
-    expect(hasSession()).toBe(false);
+  it("takes a refusal for the sign-out when the cookie opens nothing", async () => {
+    // Signed out from another tab, or ended on the server: the refusal is
+    // of a session that is over, and asking again would be refused for ever.
+    for (const status of [401, 403, 409]) {
+      const sent = signedIn([answer(status)], null);
+      await login("listener", "password");
+      await expect(logout(), String(status)).resolves.toBeNull();
+      expect(hasSession(), String(status)).toBe(false);
+      expect(sent, String(status)).toHaveLength(1);
+    }
     // Signing out is not an expiry: nobody is sent anywhere by it.
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("asks once more when a renewal had crossed the sign-out", async () => {
+    // The cookie is still this account's: the token it left with had been
+    // rotated on the way. With the renewed one the server hears it.
+    const sent = signedIn([answer(409), answer(204)], held);
+    await login("listener", "password");
+    await expect(logout()).resolves.toBeNull();
+    expect(sent).toHaveLength(2);
+    expect(hasSession()).toBe(false);
+  });
+
+  it("ends nothing when the cookie is another account's", async () => {
+    const sent = signedIn([answer(409)], {
+      ...held,
+      user: { id: "other-id", username: "other", role: "user" },
+    });
+    await login("listener", "password");
+    await expect(logout()).rejects.toMatchObject({ code: "session_changed" });
+    // Not asked again as the other account, and nothing dropped here.
+    expect(sent).toHaveLength(1);
+    expect(hasSession()).toBe(true);
   });
 
   it("ignores an address the browser should not open", async () => {

@@ -7,7 +7,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type MouseEvent, useRef, useState } from "react";
 
-import { currentUser, serverUrl } from "../api";
+import { ApiError, currentUser, SESSION_CHANGED, serverUrl } from "../api";
 import {
   albumsQuery,
   artistsQuery,
@@ -183,7 +183,15 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
     void signOut(
       () => navigate({ to: "/login" }),
       undefined,
-      () => setSignOutRefused(true),
+      (failure) => {
+        // The browser is another account's by now, signed in from another
+        // tab: this page shows the wrong one, and is read again.
+        if (failure instanceof ApiError && failure.code === SESSION_CHANGED) {
+          window.location.reload();
+          return;
+        }
+        setSignOutRefused(true);
+      },
     );
   };
   const { active } = useLibraryScope();

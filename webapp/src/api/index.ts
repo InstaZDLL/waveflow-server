@@ -90,7 +90,6 @@ export {
 export type { SessionUser, WebSession } from "./client";
 export {
   ApiError,
-  bootstrapAdmin,
   completeOidcSignIn,
   currentUser,
   ensureSession,
@@ -101,6 +100,7 @@ export {
   ORIGIN_REJECTED,
   onSessionOwner,
   renewSession,
+  SESSION_CHANGED,
   SETUP_TOKEN_REJECTED,
   sessionGeneration,
   setupRequired,
@@ -406,6 +406,7 @@ export type { ServerIdentity } from "./server";
 export { getServerIdentity } from "./server";
 export type { UpdateManifest, UpdateStatus } from "./server-update";
 export { getUpdateStatus, setUpdateCheck } from "./server-update";
+export { bootstrapAdmin } from "./setup";
 export type { Share } from "./shares";
 export { createShare, deleteShare, listShares } from "./shares";
 export type {

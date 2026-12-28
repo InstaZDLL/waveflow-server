@@ -205,16 +205,24 @@ another tab may have signed another account in since, or a renewal may have
 rotated the token while the request was on its way. With the header, the
 server ends the session only when the cookie is that account's live one.
 Otherwise it answers `409` with `session_changed`, ends nothing and leaves
-the cookies as they are, and the page reads itself again to learn who is
-signed in. A value that is not an account id is `422`. Without the header the
+the cookies as they are. A value that is not an account id is `422`. Without the header the
 route answers as it always did: the cookie's session is ended whoever it
 belongs to, and a cookie that names no session is `204` all the same.
 
 `503` means the session could not be ended. It is still live, and the cookies
-are kept, so that the browser can ask again. A client treats every answer but
-`200`, `204` and `401` as a sign-out that did not happen: it keeps what it
-holds of the session and says so, rather than show a sign-in page behind
-which the cookie is still good.
+are kept, so that the browser can ask again.
+
+What the web client does with a refusal, and what another browser client
+should: a refusal the server did answer (`401`, `403`, `409`) is settled by
+one `POST /refresh`, which says whom the cookie signs in now. Nobody (`401`):
+the session was over already, ended from another tab or on the server, and
+that is the sign-out. The same account, renewed since: the sign-out is sent
+once more with the new cookies. Another account: nothing is ended, and the
+page reads itself again, since it shows the wrong account. Anything else, a
+`503` or no answer at all, is a sign-out that did not happen: the client
+keeps what it holds of the session, the tracks kept offline included, and
+says so where the person asked, rather than show a sign-in page behind which
+the cookie is still good.
 
 Set `WAVEFLOW_PUBLIC_URL=https://music.example.com` behind a reverse proxy so
 origin validation and `Secure` cookies use the public HTTPS origin. Once it is

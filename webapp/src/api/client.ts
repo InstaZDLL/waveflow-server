@@ -480,92 +480,94 @@ async function errorCode(response: Response): Promise<unknown> {
 }
 
 /**
- * Creates the first administrator. `setupToken` is the one-time token the
- * server wrote to `setup-token` in its data directory, or the value of
- * `WAVEFLOW_SETUP_TOKEN` when the operator chose one.
- */
-export async function bootstrapAdmin(
-  username: string,
-  password: string,
-  setupToken: string,
-): Promise<void> {
-  const response = await fetch(serverUrl("/api/v2/setup"), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      username,
-      password,
-      setup_token: setupToken.trim(),
-    }),
-  });
-  if (!response.ok) {
-    // The token's refusal and the address's have their own codes, so the
-    // screen can point at what to correct rather than at the password rules.
-    const code = await errorCode(response);
-    throw new ApiError(
-      response.status,
-      code === SETUP_TOKEN_REJECTED || code === ORIGIN_REJECTED
-        ? code
-        : "setup failed",
-    );
-  }
-}
-
-/**
  * Whether a sign-out is under way: {@link endSession} then leaves the
  * redirect to it. Stays set once the server has named the provider's sign-out,
  * since the caller is about to leave for it.
  */
 let signingOut = false;
 
+/** The code a sign-out is refused with when the cookie is another account's. */
+export const SESSION_CHANGED = "session_changed";
+
+/** One asking of the server, as the account this document holds. */
+async function askToSignOut(): Promise<string | null> {
+  const csrf = cookieValue("waveflow-csrf");
+  const headers: Record<string, string> = {};
+  if (csrf) headers["x-waveflow-csrf"] = csrf;
+  // Whose session is meant: the cookie is every tab's, and the server ends
+  // the session of the account named here or nothing.
+  if (session) headers["x-waveflow-account"] = session.user.id;
+  const answer = await call<{ end_session_url?: unknown } | undefined>(
+    "/api/v2/web/auth/logout",
+    { method: "POST", headers },
+    false,
+  );
+  const named = answer?.end_session_url;
+  // An address the browser may open, and nothing else: the server builds it
+  // from the provider's discovery document, whose addresses are https.
+  return typeof named === "string" &&
+    (named.startsWith("https://") || named.startsWith("http://"))
+    ? named
+    : null;
+}
+
+/**
+ * Whom the browser's cookie signs in now: a session, `null` when it opens
+ * nothing, `undefined` when the server could not be asked.
+ */
+async function cookieHolder(): Promise<WebSession | null | undefined> {
+  const csrf = cookieValue("waveflow-csrf");
+  // The two cookies go together: without this one there is nothing to renew.
+  if (!csrf) return null;
+  try {
+    const response = await fetch(serverUrl("/api/v2/web/auth/refresh"), {
+      method: "POST",
+      headers: { "x-waveflow-csrf": csrf },
+    });
+    if (response.status === 401) return null;
+    return response.ok ? await parse<WebSession>(response) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Signs this browser out. Resolves to the identity provider's sign-out
- * address when the server answers one (RFC-031 decision 13): the session here
- * is over, and the caller sends the browser there so the provider ends its
- * own. `null` otherwise, the sign-out complete.
+ * address when the server answers one (RFC-031 decision 13), `null`
+ * otherwise, the sign-out complete.
  *
- * Rejects when the server did not end the session, and then nothing here has
- * changed: the session this document holds is kept, and so is everything
- * kept for its account, the tracks held offline among it. A sign-out that
- * was not heard is not one, and dropping the local half of it would only
- * hide that the browser's cookie is still good, while taking the account's
- * downloads with it for nothing.
+ * Rejects when the session was not ended, and then nothing here has changed:
+ * the session this document holds is kept, and the tracks held offline for
+ * its account with it. A sign-out that was not heard is not one.
  *
- * The request names the account it means (`X-WaveFlow-Account`). The
- * browser's cookie is shared by every tab, and the one this request leaves
- * with may be another account's, signed in from another tab since this
- * document was drawn: the server then ends nothing and answers
- * `session_changed`, which rejects like any other refusal.
+ * A refusal the server did answer (`401`, `403`, `409`) is settled by asking
+ * whom the cookie signs in now. Nobody: the session was over already, in
+ * another tab or on the server, and this is the sign-out. The same account,
+ * renewed since the request left: asked once more. Another account: rejected
+ * as {@link SESSION_CHANGED}, for the caller to read its page again.
  */
 export async function logout(): Promise<string | null> {
   signingOut = true;
   let away: string | null = null;
   try {
-    const csrf = cookieValue("waveflow-csrf");
-    const headers: Record<string, string> = {};
-    if (csrf) headers["x-waveflow-csrf"] = csrf;
-    if (session) headers["x-waveflow-account"] = session.user.id;
-    const answer = await call<{ end_session_url?: unknown } | undefined>(
-      "/api/v2/web/auth/logout",
-      { method: "POST", headers },
-    );
-    const named = answer?.end_session_url;
-    // An address the browser may open, and nothing else: the server builds it
-    // from the provider's discovery document, whose addresses are https.
-    if (
-      typeof named === "string" &&
-      (named.startsWith("https://") || named.startsWith("http://"))
-    ) {
-      away = named;
+    try {
+      away = await askToSignOut();
+    } catch (failure) {
+      const answered =
+        failure instanceof ApiError && [401, 403, 409].includes(failure.status);
+      const holder = answered ? await cookieHolder() : undefined;
+      if (holder === undefined) throw failure;
+      if (holder !== null) {
+        if (holder.user.id !== session?.user.id) {
+          throw new ApiError(409, "sign-out", SESSION_CHANGED);
+        }
+        session = holder;
+        away = await askToSignOut();
+      }
     }
   } catch (failure) {
-    // A `401` is the one refusal that is a sign-out: there is no session
-    // left to end, the renewal `call` tried on the way has said so too, and
-    // what is left here is to forget it.
-    if (!(failure instanceof ApiError) || failure.status !== 401) {
-      signingOut = false;
-      throw failure;
-    }
+    signingOut = false;
+    throw failure;
   }
   session = null;
   clearSessionState();

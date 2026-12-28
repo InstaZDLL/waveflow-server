@@ -31,10 +31,27 @@ const AFTER_LOGIN = "waveflow.after-login";
  * page opened signed the same account back in, with no credentials asked,
  * for whoever had been handed the browser.
  */
-export async function signOut(
+export function signOut(
   toSignIn: () => Promise<void> | void,
   returnTo?: string,
-  onRefused?: () => void,
+  onRefused?: (failure: unknown) => void,
+): Promise<void> {
+  // One at a time. A second asking while the first is out would be refused,
+  // its cookies gone with the first one's answer, and would take back the
+  // marks of a sign-out that went through: the sign-in page would then sign
+  // the account straight back in by itself.
+  inFlight ??= ask(toSignIn, returnTo, onRefused).finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+let inFlight: Promise<void> | null = null;
+
+async function ask(
+  toSignIn: () => Promise<void> | void,
+  returnTo?: string,
+  onRefused?: (failure: unknown) => void,
 ): Promise<void> {
   // Set before signing out: clearing the session can make the route guard
   // redirect to /login, and the flag has to survive that. It is in memory, so
@@ -57,7 +74,7 @@ export async function signOut(
   let away: string | null = null;
   try {
     away = await logout();
-  } catch {
+  } catch (failure) {
     // Not signed out, then, and nothing left saying otherwise: neither the
     // marks that keep the sign-in page from signing in by itself, nor the
     // address to come back to.
@@ -69,7 +86,7 @@ export async function signOut(
         // Nothing was kept.
       }
     }
-    onRefused?.();
+    onRefused?.(failure);
     return;
   }
   // A session the provider opened, with signing out of it on (RFC-031

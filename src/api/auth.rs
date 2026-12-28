@@ -190,6 +190,9 @@ pub struct WebSignedOut {
     post,
     path = "/api/v2/web/auth/logout",
     tag = "authentication",
+    params(
+        ("X-WaveFlow-Account" = Option<String>, Header, description = "The id of the account whose session the page means to end. With it the server ends that account's session or nothing; without it, the session of whichever account the cookie belongs to")
+    ),
     responses(
         (status = 204, description = "Signed out"),
         (status = 200, body = WebSignedOut, description = "Signed out here; with `WAVEFLOW_OIDC_END_SESSION` on, a session the provider opened goes on to the provider's sign-out address"),
