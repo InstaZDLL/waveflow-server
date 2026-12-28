@@ -563,6 +563,7 @@ export async function logout(meant = session?.user.id): Promise<string | null> {
   signingOut = true;
   const generation = sessionGeneration;
   let away: string | null = null;
+  let renewed: WebSession | null = null;
   try {
     try {
       away = await askToSignOut(meant);
@@ -577,19 +578,19 @@ export async function logout(meant = session?.user.id): Promise<string | null> {
         if (holder.user.id !== meant) {
           throw new ApiError(409, "sign-out", SESSION_CHANGED);
         }
+        renewed = holder;
         away = await askToSignOut(meant);
       }
+    }
+    // Somebody signed in meanwhile: a session held under a later generation,
+    // unless the renewal above put it there (none held is this one ending,
+    // found out first by a background read). Theirs is kept, the caller told.
+    if (generation !== sessionGeneration && session && session !== renewed) {
+      throw new ApiError(409, "sign-out", SESSION_CHANGED);
     }
   } catch (failure) {
     signingOut = false;
     throw failure;
-  }
-  if (generation !== sessionGeneration && session) {
-    // Somebody signed in meanwhile: that session is theirs, and is kept. A
-    // generation that moved with no session held is this one ending, which a
-    // read in the background can find out first.
-    signingOut = false;
-    return null;
   }
   session = null;
   clearSessionState();

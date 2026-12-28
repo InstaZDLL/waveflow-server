@@ -783,6 +783,98 @@ describe("logout", () => {
     expect(currentUser()?.id).toBe("other-id");
   });
 
+  it("tells its caller when somebody signed in while the server was answering", async () => {
+    // The sign-out went through, of the account that was leaving: the one
+    // signed in since is kept, and nobody is sent to a sign-in page for it.
+    const other = {
+      ...held,
+      user: { id: "other-id", username: "other", role: "user" },
+    };
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    let answer = () => {};
+    const heldAnswer = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let signIns = 0;
+    let asked = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/web/auth/login")) {
+          signIns += 1;
+          return new Response(JSON.stringify(signIns === 1 ? held : other), {
+            status: 200,
+          });
+        }
+        if (url.endsWith("/web/auth/logout")) {
+          asked += 1;
+          await heldAnswer;
+          return new Response(null, { status: 204 });
+        }
+        return new Response("[]", { status: 200 });
+      }),
+    );
+    await login("listener", "password");
+    const leaving = logout();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    await login("other", "password");
+
+    answer();
+    await expect(leaving).rejects.toMatchObject({ code: "session_changed" });
+    expect(currentUser()?.id).toBe("other-id");
+  });
+
+  it("finishes the sign-out of a session it had to put back to ask again", async () => {
+    // A read in the background finds the session over first and ends it
+    // here, which moves the generation; asked whom the cookie signs in, the
+    // sign-out puts the same account's session back and is then heard. That
+    // session is not somebody else's sign-in: it is the one just ended.
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    let refuse = () => {};
+    const heldRefusal = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    let signOuts = 0;
+    let renewals = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/web/auth/login")) {
+          return new Response(JSON.stringify(held), { status: 200 });
+        }
+        if (url.endsWith("/web/auth/logout")) {
+          signOuts += 1;
+          if (signOuts === 1) await heldRefusal;
+          return new Response(null, { status: signOuts === 1 ? 409 : 204 });
+        }
+        if (url.endsWith("/web/auth/refresh")) {
+          renewals += 1;
+          // The read's renewal meets a token just rotated; the sign-out's
+          // asking, the cookie the rotation left.
+          return renewals === 1
+            ? new Response(null, { status: 401 })
+            : new Response(JSON.stringify(held), { status: 200 });
+        }
+        return new Response(null, { status: 401 });
+      }),
+    );
+    await login("listener", "password");
+    const leaving = logout();
+    await vi.waitFor(() => expect(signOuts).toBe(1));
+    await expect(listLibraries()).rejects.toMatchObject({ status: 401 });
+    expect(hasSession()).toBe(false);
+
+    refuse();
+    await expect(leaving).resolves.toBeNull();
+    expect(signOuts).toBe(2);
+    expect(hasSession()).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("ends nothing when the cookie is another account's", async () => {
     const sent = signedIn([answer(409)], {
       ...held,
