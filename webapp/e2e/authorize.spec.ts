@@ -170,22 +170,67 @@ test("does not consent as an account the page has not named", async ({
 test("does not call a sign-out done when the server did not answer it", async ({
   page,
 }) => {
-  await page.route("**/api/v2/web/auth/logout", (route) =>
-    route.fulfill({ status: 503, json: { error: "unavailable" } }),
-  );
-  await page.goto(consentPage(CALLBACK));
+  let refused = 0;
+  await page.route("**/api/v2/web/auth/logout", (route) => {
+    refused += 1;
+    return route.fulfill({ status: 503, json: { error: "unavailable" } });
+  });
+  const request = consentPage(CALLBACK);
+  await page.goto(request);
   await page.getByRole("button", { name: "Use another account" }).click();
+  // The page is read again from the server, and says what happened under
+  // the account the server names.
   await expect(page.locator("p.error")).toContainText(
-    "The server did not answer the sign-out.",
+    "The sign-out could not be confirmed",
   );
-  await expect(page).toHaveURL(/\/authorize\?/);
+  await expect(page).toHaveURL((url) => url.pathname + url.search === request);
+  await expect(page.locator(".consent-account")).toContainText(
+    "Signed in as listener.",
+  );
   // Nothing is left of the attempt: no address to come back to.
   expect(
     await page.evaluate(() => sessionStorage.getItem("waveflow.after-login")),
   ).toBeNull();
+
+  // And the page is not left with its buttons closed: asked again, it asks
+  // the server again.
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect.poll(() => refused).toBe(2);
+  await expect(page.locator("p.error")).toContainText(
+    "The sign-out could not be confirmed",
+  );
   await expect(
-    page.getByRole("button", { name: "Use another account" }),
+    page.getByRole("button", { name: "Authorise", exact: true }),
   ).toBeEnabled();
+});
+
+/**
+ * A renewal that fails leaves the page unsure of who is signed in. It is
+ * read again: with nobody signed in, the session gate sends the browser to
+ * the sign-in page and keeps the request to come back to.
+ */
+test("keeps the request when the session is found over at the consent", async ({
+  page,
+}) => {
+  const request = consentPage(CALLBACK);
+  let alive = true;
+  await page.route("**/api/v2/web/auth/refresh", (route) =>
+    alive
+      ? route.fulfill({ json: session })
+      : route.fulfill({ status: 401, json: { error: "unauthorized" } }),
+  );
+  await page.route("**/api/v2/oauth/authorize", (route) =>
+    route.fulfill({ status: 401, json: { error: "unauthorized" } }),
+  );
+  await page.goto(request);
+  await expect(page.locator(".consent-actions")).toBeVisible();
+  alive = false;
+
+  await page.getByRole("button", { name: "Authorise", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("waveflow.after-login")),
+  ).toBe(request);
 });
 
 /**

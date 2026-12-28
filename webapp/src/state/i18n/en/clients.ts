@@ -52,5 +52,5 @@ export const clients = {
   "authorize.changed":
     "The account signed in on this browser has changed. Check it, then authorise again.",
   "authorize.signOutFailed":
-    "The server did not answer the sign-out. You are still signed in; try again.",
+    "The sign-out could not be confirmed: the server did not answer. Check the account named here, then try again.",
 } as const;

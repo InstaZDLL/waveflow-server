@@ -19,7 +19,7 @@ export type AuthorizeRequest = {
  * account the page never named. The page renews by itself and looks at who
  * came back before it asks again.
  */
-export const authorize = (request: AuthorizeRequest, renewed = false) =>
+export const authorize = (request: AuthorizeRequest) =>
   call<{ redirect_to: string }>(
     "/api/v2/oauth/authorize",
     {
@@ -27,10 +27,6 @@ export const authorize = (request: AuthorizeRequest, renewed = false) =>
       body: JSON.stringify(request),
     },
     false,
-    // The second asking, after the page renewed by itself: refused again,
-    // the session is over, and the client ends it as it does for any call
-    // whose renewal did not help.
-    renewed,
   );
 
 /**

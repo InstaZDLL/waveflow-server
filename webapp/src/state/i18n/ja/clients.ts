@@ -56,5 +56,5 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.changed":
     "このブラウザでサインインしているアカウントが変わりました。確認してから、もう一度承認してください。",
   "authorize.signOutFailed":
-    "サーバーがサインアウトに応答しませんでした。サインインしたままです。もう一度お試しください。",
+    "サインアウトを確認できませんでした。サーバーが応答しませんでした。ここに表示されているアカウントを確認してから、もう一度お試しください。",
 };

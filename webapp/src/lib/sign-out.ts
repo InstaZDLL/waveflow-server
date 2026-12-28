@@ -22,13 +22,17 @@ const AFTER_LOGIN = "waveflow.after-login";
  * reads the one the session gate leaves, and checks it the same way.
  *
  * `onRefused` is for a caller that must not call a sign-out done when the
- * server did not hear it. The browser's cookie is then still good, and the
- * next page opened would sign the same account back in with no credentials
- * asked: where the point of signing out is to hand the browser to somebody
- * else, that is the one outcome to say aloud. With it, a sign-out the server
- * did not answer leaves no trace of having been tried, and the caller is
- * told. Without it the browser goes to the sign-in page whatever the server
- * said, so that a server that is down does not hold anyone on a page.
+ * server did not answer it. The browser's cookie may then still be good, and
+ * the next page opened would sign the same account back in with no
+ * credentials asked: where the point of signing out is to hand the browser
+ * to somebody else, that is the one outcome not to pass over. With it, the
+ * marks of a sign-out and the address to come back to are taken away again
+ * and the caller is told. What this document held of the session is gone
+ * all the same, `logout` drops it whatever the server said, and whether the
+ * server ended the session is not known: the caller reads its page again
+ * from the server rather than go on from here. Without `onRefused` the
+ * browser goes to the sign-in page whatever the server said, so that a
+ * server that is down does not hold anyone on a page.
  */
 export async function signOut(
   toSignIn: () => Promise<void> | void,

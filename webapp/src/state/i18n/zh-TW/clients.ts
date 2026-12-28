@@ -51,5 +51,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.account": "已登入為 {username}。",
   "authorize.switch": "使用其他帳號",
   "authorize.changed": "此瀏覽器中登入的帳號已變更。請確認後重新授權。",
-  "authorize.signOutFailed": "伺服器未回應登出。您仍處於登入狀態；請再試一次。",
+  "authorize.signOutFailed":
+    "無法確認是否已登出：伺服器沒有回應。請確認此處顯示的帳號，然後再試一次。",
 };

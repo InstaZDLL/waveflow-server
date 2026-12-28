@@ -11,6 +11,41 @@ import {
 import { signOut } from "../../lib/sign-out";
 import { useI18n } from "../../state/i18n";
 
+/** Left by a sign-out the server did not answer, for the page read next. */
+const UNCONFIRMED_SIGN_OUT = "waveflow.sign-out-unconfirmed";
+
+/**
+ * Reads this page again from the server.
+ *
+ * For every way out of this page that is not an answer: a renewal that
+ * failed, a session ended between two askings, a sign-out the server did not
+ * answer. Each leaves this document unsure of who is signed in, or holding
+ * nothing of the session at all, and none of them is a state to offer
+ * buttons in. A fresh document asks the session gate, which either draws the
+ * page for whoever the cookie names or sends the browser to the sign-in page
+ * with this address to come back to, the native client's request kept.
+ */
+function readAgain(): void {
+  window.location.reload();
+}
+
+/**
+ * Whether the page was read again because a sign-out went unanswered, asked
+ * once. Only a moment old counts: the mark is left in the tab's storage, and
+ * a browser the gate sent to sign in instead must not find it at a later
+ * consent.
+ */
+function takeUnconfirmedSignOut(): boolean {
+  try {
+    const left = sessionStorage.getItem(UNCONFIRMED_SIGN_OUT);
+    if (left === null) return false;
+    sessionStorage.removeItem(UNCONFIRMED_SIGN_OUT);
+    return Date.now() - Number(left) < 30_000;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Consent screen for the native Authorization Code + PKCE flow.
  *
@@ -27,7 +62,9 @@ export function AuthorizePage() {
   const params = new URLSearchParams(window.location.search);
   const clientId = params.get("client_id") ?? "";
   const redirectUri = params.get("redirect_uri") ?? "";
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    takeUnconfirmedSignOut() ? t("authorize.signOutFailed") : null,
+  );
   const [busy, setBusy] = useState(false);
 
   // Refuse the whole screen when the target is one we would not navigate to:
@@ -76,8 +113,7 @@ export function AuthorizePage() {
         // never named. So the page renews, looks at who came back, and asks
         // again only when it is the account it showed.
         if (!(await renewSession())) {
-          // Nobody is signed in: the renewal has sent the browser to the
-          // sign-in page, and the session gate remembers this address.
+          readAgain();
           return;
         }
         const now = currentUser();
@@ -87,7 +123,17 @@ export function AuthorizePage() {
           setBusy(false);
           return;
         }
-        response = await authorize(request, true);
+        try {
+          response = await authorize(request);
+        } catch (again) {
+          if (!(again instanceof ApiError) || again.status !== 401) {
+            throw again;
+          }
+          // Refused once more, with a session just renewed: it was ended in
+          // between, and nothing here may go on as though it were good.
+          readAgain();
+          return;
+        }
       }
       window.location.assign(response.redirect_to);
     } catch {
@@ -118,30 +164,17 @@ export function AuthorizePage() {
   async function switchAccount() {
     setBusy(true);
     setError(null);
-    // Back to this very address once somebody else has signed in: the
-    // request's parameters are the native client's, and it is waiting on
-    // them.
-    const here = window.location.pathname + window.location.search;
-    try {
-      // Kept before the renewal below: should nobody be signed in any more,
-      // it sends the browser to the sign-in page by itself.
-      sessionStorage.setItem("waveflow.after-login", here);
-    } catch {
-      // Without storage the next sign-in lands on the home page.
-    }
     // The server signs out the session of the browser's cookie, which is not
     // always the one this page names: another tab may have signed another
     // account in since. Signing that one out would end somebody else's work
     // and leave the account shown signed in. So the page asks whose cookie it
     // is first, and signs out only the account it shows.
-    if (!(await renewSession())) return;
+    if (!(await renewSession())) {
+      readAgain();
+      return;
+    }
     const now = currentUser();
     if (now?.id !== user?.id) {
-      try {
-        sessionStorage.removeItem("waveflow.after-login");
-      } catch {
-        // Nothing was kept.
-      }
       setUser(now);
       setError(t("authorize.changed"));
       setBusy(false);
@@ -149,10 +182,19 @@ export function AuthorizePage() {
     }
     await signOut(
       () => navigate({ to: "/login" }),
-      here,
+      // Back to this very address once somebody else has signed in: the
+      // request's parameters are the native client's, and it is waiting on
+      // them.
+      window.location.pathname + window.location.search,
       () => {
-        setError(t("authorize.signOutFailed"));
-        setBusy(false);
+        // Said by the page that comes back, which is the one that knows
+        // who is signed in.
+        try {
+          sessionStorage.setItem(UNCONFIRMED_SIGN_OUT, String(Date.now()));
+        } catch {
+          // Without storage the page comes back without the sentence.
+        }
+        readAgain();
       },
     );
   }

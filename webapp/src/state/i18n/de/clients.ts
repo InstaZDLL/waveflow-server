@@ -55,5 +55,5 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.changed":
     "Das in diesem Browser angemeldete Konto hat sich geändert. Prüfen Sie es und autorisieren Sie dann erneut.",
   "authorize.signOutFailed":
-    "Der Server hat auf die Abmeldung nicht geantwortet. Sie sind weiterhin angemeldet; versuchen Sie es erneut.",
+    "Die Abmeldung konnte nicht bestätigt werden: Der Server hat nicht geantwortet. Prüfen Sie das hier genannte Konto und versuchen Sie es erneut.",
 };
