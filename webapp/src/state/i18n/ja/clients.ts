@@ -51,4 +51,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "アプリから、受け付けられない認可リクエストが送られました。",
   "authorize.busy": "許可しています…",
   "authorize.approve": "許可",
+  "authorize.account": "{username} としてサインインしています。",
+  "authorize.switch": "別のアカウントを使用",
 };

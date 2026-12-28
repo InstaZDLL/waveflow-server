@@ -50,4 +50,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "Die Anwendung hat eine Autorisierungsanfrage gesendet, die wir nicht erfüllen können.",
   "authorize.busy": "Wird autorisiert…",
   "authorize.approve": "Autorisieren",
+  "authorize.account": "Angemeldet als {username}.",
+  "authorize.switch": "Anderes Konto verwenden",
 };

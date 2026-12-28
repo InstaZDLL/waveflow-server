@@ -50,4 +50,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "L’applicazione ha inviato una richiesta di autorizzazione che non possiamo accettare.",
   "authorize.busy": "Autorizzazione in corso…",
   "authorize.approve": "Autorizza",
+  "authorize.account": "Accesso effettuato come {username}.",
+  "authorize.switch": "Usa un altro account",
 };

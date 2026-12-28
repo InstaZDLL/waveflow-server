@@ -65,6 +65,23 @@
   color: var(--accent);
 }
 
+/* The account and the way out of it, under the entries and outside their
+   scroll: the last thing in the sheet, and always in reach. */
+.more-sheet footer {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.more-sheet footer button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3rem;
+  padding: 0 var(--space-3);
+}
+
 /* The right click on a track (RFC-012 decision 4). Fixed to the viewport at
    the pointer, and moved back inside it by the component when it would hang
    off an edge. */

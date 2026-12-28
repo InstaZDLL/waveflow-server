@@ -47,4 +47,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.error": "该应用发送的授权请求无法处理。",
   "authorize.busy": "正在授权…",
   "authorize.approve": "授权",
+  "authorize.account": "已登录为 {username}。",
+  "authorize.switch": "使用其他账户",
 };

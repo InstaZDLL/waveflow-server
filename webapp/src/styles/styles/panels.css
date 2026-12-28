@@ -165,6 +165,10 @@
   word-break: break-all;
 }
 
+.consent-account {
+  margin-top: var(--space-3);
+}
+
 .consent-actions {
   display: flex;
   gap: var(--space-3);

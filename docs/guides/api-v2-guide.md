@@ -270,6 +270,17 @@ it is not the scheme's default one, with no path and no trailing slash.
 `"authorization_response_iss_parameter_supported": true`. A server that
 predates `iss` does not answer the field; read a missing field as `false`.
 
+The same answer carries `public_url` when the server has
+`WAVEFLOW_PUBLIC_URL` set: the one origin the browser sign-in is accepted at,
+written as `iss` is. Read it before opening the browser. A client that reached
+the server at another address, such as `http://192.168.1.10:4533`, would open
+an `/authorize` page on which nobody can sign in, the refusal staying on the
+page while the client waits; with the field it can tell its user which address
+to enter instead. The key is absent when no public URL is set, where the page
+works at whatever address reaches it, and under Home Assistant's ingress. The
+route takes no credential, so the address is readable by anyone who reaches
+the server.
+
 What a client does with it, before it reads `code` or `error` and before it
 sends anything to a token endpoint:
 

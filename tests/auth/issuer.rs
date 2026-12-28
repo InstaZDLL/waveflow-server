@@ -259,3 +259,46 @@ async fn a_redirect_that_already_names_a_response_parameter_is_refused() {
         assert_eq!(response.status(), expected, "{query}");
     }
 }
+
+/// A native client reads, before it opens the browser, the one address the
+/// sign-in page works at: the public URL's origin when one is set, and
+/// nothing where the page works at whatever address reaches it.
+#[tokio::test]
+async fn the_sign_in_methods_name_the_address_the_browser_must_be_on() {
+    async fn methods(router: &axum::Router, headers: &[(&str, &str)]) -> serde_json::Value {
+        let mut request = Request::get("/api/v2/web/auth/methods");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        json_body(
+            router
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap(),
+        )
+        .await
+    }
+
+    // Asked through another address than the public one, which is the case
+    // the field is for: a path and a trailing slash are no part of an origin.
+    let set = server(Some("https://music.example.com/"), &[]).await;
+    let answer = methods(&set.main, &[("host", "192.168.1.10:4533")]).await;
+    assert_eq!(answer["public_url"], "https://music.example.com");
+
+    // Without one the answer is what it was: the key is not there at all.
+    let unset = server(None, &[]).await;
+    let answer = methods(&unset.main, &[("host", "192.168.1.10:4533")]).await;
+    assert!(omits(&answer, "public_url"), "{answer}");
+
+    // Under ingress the check reads Home Assistant's address, not this one.
+    let answer = methods(
+        &set.ingress,
+        &[
+            ("x-ingress-path", PREFIX),
+            ("host", "homeassistant.local:8123"),
+        ],
+    )
+    .await;
+    assert!(omits(&answer, "public_url"), "{answer}");
+}

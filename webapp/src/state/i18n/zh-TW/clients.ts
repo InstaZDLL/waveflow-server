@@ -48,4 +48,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.error": "這個應用程式送出的授權要求無法處理。",
   "authorize.busy": "正在授權…",
   "authorize.approve": "授權",
+  "authorize.account": "已登入為 {username}。",
+  "authorize.switch": "使用其他帳號",
 };

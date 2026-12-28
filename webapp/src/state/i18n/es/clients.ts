@@ -51,4 +51,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "La aplicación envió una solicitud de autorización que no podemos atender.",
   "authorize.busy": "Autorizando…",
   "authorize.approve": "Autorizar",
+  "authorize.account": "Sesión iniciada como {username}.",
+  "authorize.switch": "Usar otra cuenta",
 };

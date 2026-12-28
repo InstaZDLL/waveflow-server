@@ -47,4 +47,6 @@ export const clients = {
     "The application sent an authorisation request we cannot honour.",
   "authorize.busy": "Authorising…",
   "authorize.approve": "Authorise",
+  "authorize.account": "Signed in as {username}.",
+  "authorize.switch": "Use another account",
 } as const;

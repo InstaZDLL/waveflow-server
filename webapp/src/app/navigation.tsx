@@ -7,7 +7,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type MouseEvent, useRef, useState } from "react";
 
-import { currentUser, logout, serverUrl } from "../api";
+import { currentUser, serverUrl } from "../api";
 import {
   albumsQuery,
   artistsQuery,
@@ -26,7 +26,7 @@ import {
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
 import { localDayKey } from "../lib/local-day";
-import { markSignedOut, markSignOutCrossing } from "../lib/signed-out";
+import { signOut } from "../lib/sign-out";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
@@ -316,31 +316,7 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
           <button
             type="button"
             className="nav-action"
-            onClick={async () => {
-              // Set before signing out: clearing the session can make the
-              // route guard redirect to /login, and the flag has to survive
-              // that. It is in memory, so it covers this landing and no later
-              // visit: coming back from the dashboard is a fresh sign-in.
-              markSignedOut();
-              // And for the next document, should the sign-in page come in
-              // one: the provider's return, or a reload in between.
-              markSignOutCrossing();
-              let away: string | null = null;
-              try {
-                away = await logout();
-              } catch {
-                // logout always clears local session state in its finally
-                // block; an unavailable server must not trap the user here.
-              }
-              // A session the provider opened, with signing out of it on
-              // (RFC-031 decision 13): the provider ends its own session and
-              // sends the browser back to the sign-in page.
-              if (away) {
-                window.location.assign(away);
-                return;
-              }
-              await navigate({ to: "/login" });
-            }}
+            onClick={() => void signOut(() => navigate({ to: "/login" }))}
           >
             <Icon name="logout" />
             {t("nav.signOut")}
@@ -358,6 +334,8 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
           entries={overflow}
           pendingTab={pendingTab}
           onNavigate={openTab}
+          user={user}
+          onSignOut={() => void signOut(() => navigate({ to: "/login" }))}
         />
       ) : null}
     </>

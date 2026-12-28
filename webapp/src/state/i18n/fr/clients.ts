@@ -50,4 +50,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.error": "La demande d’autorisation de l’application est invalide.",
   "authorize.busy": "Autorisation…",
   "authorize.approve": "Autoriser",
+  "authorize.account": "Connecté en tant que {username}.",
+  "authorize.switch": "Utiliser un autre compte",
 };

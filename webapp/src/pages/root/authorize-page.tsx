@@ -1,6 +1,12 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-
-import { authorize, deniedRedirect, isAllowedRedirect } from "../../api";
+import {
+  authorize,
+  currentUser,
+  deniedRedirect,
+  isAllowedRedirect,
+} from "../../api";
+import { signOut } from "../../lib/sign-out";
 import { useI18n } from "../../state/i18n";
 
 /**
@@ -12,6 +18,10 @@ import { useI18n } from "../../state/i18n";
  */
 export function AuthorizePage() {
   const { t } = useI18n();
+  const navigate = useNavigate();
+  // The account the device would be linked to: the browser's session, which
+  // on a shared browser is not always the person holding the device.
+  const user = currentUser();
   const params = new URLSearchParams(window.location.search);
   const clientId = params.get("client_id") ?? "";
   const redirectUri = params.get("redirect_uri") ?? "";
@@ -53,6 +63,17 @@ export function AuthorizePage() {
     );
   }
 
+  async function switchAccount() {
+    setBusy(true);
+    // Back to this very address once somebody else has signed in: the
+    // request's parameters are the native client's, and it is waiting on
+    // them.
+    await signOut(
+      () => navigate({ to: "/login" }),
+      window.location.pathname + window.location.search,
+    );
+  }
+
   if (missing) {
     return (
       <section>
@@ -67,6 +88,19 @@ export function AuthorizePage() {
       <h2>{t("authorize.client", { client: clientId })}</h2>
       <p className="muted">{t("authorize.detail")}</p>
       <p className="muted">{t("authorize.redirect", { url: redirectUri })}</p>
+      {user ? (
+        <p className="consent-account">
+          {t("authorize.account", { username: user.username })}{" "}
+          <button
+            type="button"
+            className="link"
+            onClick={() => void switchAccount()}
+            disabled={busy}
+          >
+            {t("authorize.switch")}
+          </button>
+        </p>
+      ) : null}
       {error && <p className="error">{error}</p>}
       <div className="consent-actions">
         <button type="button" onClick={() => void approve()} disabled={busy}>
