@@ -59,7 +59,9 @@ export type ReceivedFileRemoved = {
   file_removed: boolean;
   /**
    * Whether the server will try the file again. Both false: it will not,
-   * and the file stays where it is.
+   * and where the file is is not known. Either it is no longer one the
+   * server may remove (a link, other bytes, a library moved meanwhile) and
+   * it stays, or it was removed and the disk did not say so in time.
    */
   removal_pending: boolean;
 };

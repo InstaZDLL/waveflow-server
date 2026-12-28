@@ -7,10 +7,10 @@ import {
   type TrackVersion,
   unpinTrackVersion,
 } from "../../api";
-import { trackVersionsQuery } from "../../api/queries";
+import { trackVersionsQuery, versionsMoved } from "../../api/queries";
 import { useI18n } from "../../state/i18n";
 import { mayCorrectTracks, useLibraryScope } from "../../state/library-scope";
-import { VersionList } from "./version-list";
+import { useVersionFocus, VersionList } from "./version-list";
 
 /**
  * The other files of the same recording (RFC-036 decision 6), for a track
@@ -30,30 +30,32 @@ export function VersionsSection({ song }: { song: Song }) {
   });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const focus = useVersionFocus();
   if (!several) return null;
   const may = mayCorrectTracks(
     libraries.find((library) => library.id === song.library_id),
   );
 
   async function pin(version: TrackVersion) {
+    focus.keep(version.id);
     setBusy(true);
     setFailed(false);
     try {
       await (version.pinned ? unpinTrackVersion : pinTrackVersion)(version.id);
       // Which version stands changed: every listing that showed one of them
       // is stale, wherever it was drawn.
-      await client.invalidateQueries();
+      await client.invalidateQueries(versionsMoved);
     } catch {
       setFailed(true);
       // A refusal says the list is out of date: the version went meanwhile.
-      await client.invalidateQueries();
+      await client.invalidateQueries(versionsMoved);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section>
+    <section ref={focus.within}>
       <h3>{t("versions.title")}</h3>
       <p className="muted">{t("versions.note")}</p>
       {failed ? (

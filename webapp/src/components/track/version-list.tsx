@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import type { TrackVersion } from "../../api";
 import { type Locale, useI18n } from "../../state/i18n";
@@ -53,7 +53,7 @@ export function VersionList({
   return (
     <ul className="list resource-list version-list">
       {versions.map((version) => (
-        <li key={version.id}>
+        <li key={version.id} data-version={version.id}>
           <div className="version-text">
             <strong>{versionFacts(version, locale, t)}</strong>
             <small className="muted version-path">
@@ -83,4 +83,43 @@ export function VersionList({
       ))}
     </ul>
   );
+}
+
+/**
+ * Hands the focus back to a version's first button once a pin has redrawn
+ * the list.
+ *
+ * A pin disables the buttons while it is asked and moves the rows when it is
+ * answered, the pinned version coming first, and either takes the focus off
+ * the button that was pressed: a keyboard user would start again from the
+ * top of the page to undo what they just did. `keep` names the version when
+ * the button is pressed; the focus returns to its row as soon as the button
+ * there can take it, and only if nothing else took it meanwhile.
+ */
+export function useVersionFocus() {
+  const within = useRef<HTMLElement>(null);
+  const pending = useRef<string | null>(null);
+  // After every render: the one that enables the buttons again is not one
+  // this hook can name.
+  useEffect(() => {
+    const id = pending.current;
+    if (id === null) return;
+    const button = within.current?.querySelector<HTMLButtonElement>(
+      `[data-version="${CSS.escape(id)}"] button`,
+    );
+    if (!button || button.disabled) return;
+    pending.current = null;
+    const active = document.activeElement;
+    // Wherever the focus fell when its button went: the page, or the dialog
+    // that holds the list.
+    if (active === document.body || active instanceof HTMLDialogElement) {
+      button.focus();
+    }
+  });
+  return {
+    within,
+    keep: (id: string) => {
+      pending.current = id;
+    },
+  };
 }

@@ -114,4 +114,5 @@ export {
   trackEditQuery,
   trackPropertiesQuery,
   trackVersionsQuery,
+  versionsMoved,
 } from "./tracks";

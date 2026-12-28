@@ -92,3 +92,20 @@ export const trackVersionsQuery = (trackId: string) =>
     queryKey: ["versions", trackId],
     queryFn: ({ signal }) => getTrackVersions(trackId, signal),
   });
+
+/**
+ * What a pin or the deletion of a version makes stale: everything, since
+ * which file stands for a recording changes in every listing that shows it,
+ * but for two answers.
+ *
+ * The random draw is one: asked again it is another draw, and the list under
+ * the reader would be replaced for having pinned a version from it, which is
+ * why the song table and the library feed leave it alone too. The reading a
+ * deletion's dialog made is the other: it is still mounted when the answer
+ * comes, and would ask what deleting a track that is gone would take.
+ */
+export const versionsMoved = {
+  predicate: (query: { queryKey: readonly unknown[] }) =>
+    query.queryKey[0] !== "random-songs" &&
+    query.queryKey[0] !== "received-file-removal",
+};

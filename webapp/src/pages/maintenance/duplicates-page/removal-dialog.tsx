@@ -110,9 +110,12 @@ export function RemovalDialog({
         <button
           type="button"
           className="danger"
-          // Not before the counts were read, and not for what the server
-          // would refuse.
-          disabled={busy || data === undefined || blocked !== null}
+          // Not before the counts were read, not for what the server would
+          // refuse, and not once a later reading has failed: the counts it
+          // read earlier are still held, and no longer shown.
+          disabled={
+            busy || data === undefined || error !== null || blocked !== null
+          }
           onClick={onConfirm}
         >
           {t("duplicates.confirm")}

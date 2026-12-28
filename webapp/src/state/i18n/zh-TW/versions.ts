@@ -53,7 +53,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "曲目已刪除。磁碟尚未釋放該檔案；伺服器會自行重試。",
   "duplicates.deletedLeft":
-    "曲目已刪除。該檔案已不屬於伺服器可以移除的檔案，將保留在磁碟上。",
+    "曲目已刪除。伺服器不會再次嘗試移除該檔案：它可能仍在磁碟上。",
   "duplicates.refused":
     "未刪除：音樂庫正在掃描、這是最後一個版本，或檔案正在使用中。請稍後再試。",
   "duplicates.unavailable": "磁碟沒有回應。未刪除任何內容；請再試一次。",

@@ -57,7 +57,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "트랙이 삭제되었습니다. 디스크가 아직 파일을 놓아주지 않았습니다. 서버가 자동으로 다시 시도합니다.",
   "duplicates.deletedLeft":
-    "트랙이 삭제되었습니다. 이 파일은 더 이상 서버가 제거할 수 있는 파일이 아니므로 디스크에 남습니다.",
+    "트랙이 삭제되었습니다. 서버는 이 파일을 다시 시도하지 않습니다. 파일이 디스크에 남아 있을 수 있습니다.",
   "duplicates.refused":
     "삭제되지 않았습니다: 라이브러리를 스캔 중이거나, 마지막 버전이거나, 파일이 사용 중입니다. 잠시 후 다시 시도하세요.",
   "duplicates.unavailable":

@@ -57,7 +57,7 @@ export const versions = {
   "duplicates.deletedPending":
     "The track is deleted. The disk has not let go of the file yet; the server will try again on its own.",
   "duplicates.deletedLeft":
-    "The track is deleted. The file is no longer one the server may remove, and stays on disk.",
+    "The track is deleted. The server will not try the file again: it may still be on disk.",
   "duplicates.refused":
     "Not deleted: the library is being scanned, this is the last version, or the file is in use. Try again in a moment.",
   "duplicates.unavailable":

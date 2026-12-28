@@ -63,7 +63,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "トラックは削除されました。ディスクがまだファイルを解放していません。サーバーが自動的に再試行します。",
   "duplicates.deletedLeft":
-    "トラックは削除されました。このファイルはサーバーが削除できるものではなくなったため、ディスクに残ります。",
+    "トラックは削除されました。サーバーはこのファイルの削除を再試行しません。ファイルがディスクに残っている可能性があります。",
   "duplicates.refused":
     "削除されませんでした: ライブラリのスキャン中、最後のバージョン、またはファイルが使用中です。しばらくしてからもう一度お試しください。",
   "duplicates.unavailable":

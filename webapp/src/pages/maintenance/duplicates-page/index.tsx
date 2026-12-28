@@ -8,9 +8,12 @@ import {
   type TrackVersion,
   unpinTrackVersion,
 } from "../../../api";
-import { duplicatesQuery } from "../../../api/queries";
+import { duplicatesQuery, versionsMoved } from "../../../api/queries";
 import { Loading, PageHeader } from "../../../components/layout/page-shell";
-import { VersionList } from "../../../components/track/version-list";
+import {
+  useVersionFocus,
+  VersionList,
+} from "../../../components/track/version-list";
 import { useI18n } from "../../../state/i18n";
 import {
   mayCorrectTracks,
@@ -48,6 +51,7 @@ export function DuplicatesPage() {
   const total = duplicates.data?.pages[0]?.total;
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<TrackVersion | null>(null);
+  const focus = useVersionFocus();
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(
     null,
   );
@@ -78,16 +82,17 @@ export function DuplicatesPage() {
   }
 
   async function pin(version: TrackVersion) {
+    focus.keep(version.id);
     setBusy(true);
     setNotice(null);
     try {
       await (version.pinned ? unpinTrackVersion : pinTrackVersion)(version.id);
       // Which version stands changed, everywhere one of them was listed.
-      await client.invalidateQueries();
+      await client.invalidateQueries(versionsMoved);
     } catch {
       setNotice({ error: true, text: t("versions.pinFailed") });
       // A refusal says the list is out of date: the version went meanwhile.
-      await client.invalidateQueries();
+      await client.invalidateQueries(versionsMoved);
     } finally {
       setBusy(false);
     }
@@ -136,15 +141,12 @@ export function DuplicatesPage() {
     setRemoving(null);
     setNotice(said);
     setBusy(false);
-    // After a refusal too: it says the list is out of date. Not the
-    // dialog's own reading, which is still mounted at this point.
-    await client.invalidateQueries({
-      predicate: (query) => query.queryKey[0] !== "received-file-removal",
-    });
+    // After a refusal too: it says the list is out of date.
+    await client.invalidateQueries(versionsMoved);
   }
 
   return (
-    <section className="duplicates-page">
+    <section className="duplicates-page" ref={focus.within}>
       {header}
       <p className="muted">{t("duplicates.note")}</p>
       {notice ? (
@@ -165,7 +167,13 @@ export function DuplicatesPage() {
             return (
               <section
                 className="duplicate-group"
-                key={standing.id}
+                // By the files it holds, not by the one that stands: a pin changes
+                // which stands, and a group mounted afresh would drop the
+                // focus of the button that was just pressed.
+                key={group.versions
+                  .map((version) => version.id)
+                  .sort()
+                  .join(" ")}
                 aria-label={standing.title}
               >
                 <header>

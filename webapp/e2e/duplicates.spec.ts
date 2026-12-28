@@ -40,6 +40,12 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
     .click();
   // The pinned one now stands for the group, and comes first.
   await expect(rows.first()).toContainText("Shown · Pinned · Received");
+  await expect(rows.nth(1)).not.toContainText("Shown");
+  // The group was not drawn afresh: the button pressed kept the focus, now
+  // under the name of what it does next.
+  await expect(
+    group.getByRole("button", { name: /^Unpin: \.waveflow-managed/ }),
+  ).toBeFocused();
   expect(state.writes).toEqual(["PUT song-42"]);
 
   await group
@@ -47,7 +53,10 @@ test("lists a track's versions and pins the one to show", async ({ page }) => {
       name: "Unpin: .waveflow-managed/0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a0f3a.flac",
     })
     .click();
-  await expect(rows.first()).not.toContainText("Pinned");
+  // The rules choose again: the file on disk stands, and it alone.
+  await expect(rows.first()).toContainText("Shown · On disk");
+  await expect(rows.nth(1)).not.toContainText("Shown");
+  await expect(group).not.toContainText("Pinned");
   expect(state.writes).toEqual(["PUT song-42", "DELETE song-42"]);
 });
 

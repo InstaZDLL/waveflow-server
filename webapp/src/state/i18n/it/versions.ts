@@ -60,7 +60,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "Il brano è eliminato. Il disco non ha ancora rilasciato il file; il server riproverà da solo.",
   "duplicates.deletedLeft":
-    "Il brano è eliminato. Il file non è più tra quelli che il server può rimuovere, e resta sul disco.",
+    "Il brano è eliminato. Il server non riproverà con il file: potrebbe essere ancora sul disco.",
   "duplicates.refused":
     "Non eliminato: la libreria è in scansione, è l’ultima versione, oppure il file è in uso. Riprova tra un momento.",
   "duplicates.unavailable":

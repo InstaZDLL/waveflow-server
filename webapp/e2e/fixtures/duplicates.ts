@@ -104,13 +104,15 @@ export async function serveDuplicates(page: Page) {
     const request = route.request();
     const id = new URL(request.url()).pathname.split("/")[4];
     state.writes.push(`${request.method()} ${id}`);
-    // As the server does: the pinned version stands, the others point at it.
+    // As the server does: the pinned version stands and the others point at
+    // it; without a pin the rules choose again, here the file on disk.
     const pinned = request.method() === "PUT";
+    const standing = pinned ? id : "song-41";
     state.versions = state.versions
       .map((entry) => ({
         ...entry,
         pinned: pinned && entry.id === id,
-        version_of: pinned ? (entry.id === id ? null : (id ?? null)) : null,
+        version_of: entry.id === standing ? null : (standing ?? null),
       }))
       .sort(
         (left, right) =>

@@ -60,7 +60,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "La pista está eliminada. El disco aún no ha soltado el archivo; el servidor lo intentará de nuevo por sí mismo.",
   "duplicates.deletedLeft":
-    "La pista está eliminada. El archivo ya no es de los que el servidor puede retirar, y permanece en el disco.",
+    "La pista está eliminada. El servidor no volverá a intentarlo con el archivo: puede que siga en el disco.",
   "duplicates.refused":
     "No eliminado: la biblioteca se está escaneando, es la última versión o el archivo está en uso. Inténtelo de nuevo en un momento.",
   "duplicates.unavailable":

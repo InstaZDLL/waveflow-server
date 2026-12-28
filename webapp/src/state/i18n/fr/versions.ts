@@ -57,7 +57,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "La piste est supprimée. Le disque n’a pas encore lâché le fichier ; le serveur réessaiera de lui-même.",
   "duplicates.deletedLeft":
-    "La piste est supprimée. Le fichier n’est plus de ceux que le serveur peut retirer, et reste sur le disque.",
+    "La piste est supprimée. Le serveur ne réessaiera pas le fichier : il est peut-être encore sur le disque.",
   "duplicates.refused":
     "Non supprimé : la bibliothèque est en cours de scan, c’est la dernière version, ou le fichier est utilisé. Réessayez dans un instant.",
   "duplicates.unavailable":

@@ -60,7 +60,7 @@ export const versions: Record<keyof typeof en, TranslationValue> = {
   "duplicates.deletedPending":
     "Der Titel ist gelöscht. Der Datenträger hat die Datei noch nicht freigegeben; der Server versucht es von selbst erneut.",
   "duplicates.deletedLeft":
-    "Der Titel ist gelöscht. Die Datei gehört nicht mehr zu denen, die der Server entfernen darf, und bleibt auf dem Datenträger.",
+    "Der Titel ist gelöscht. Der Server versucht es mit der Datei nicht noch einmal: Sie ist möglicherweise noch auf dem Datenträger.",
   "duplicates.refused":
     "Nicht gelöscht: Die Bibliothek wird gerade gescannt, dies ist die letzte Version oder die Datei wird verwendet. Versuchen Sie es gleich noch einmal.",
   "duplicates.unavailable":
