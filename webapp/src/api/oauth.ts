@@ -9,11 +9,25 @@ export type AuthorizeRequest = {
   device_name: string;
 };
 
+/**
+ * Consents to a native sign-in, as the session this document holds and no
+ * other.
+ *
+ * Without the renewal every other call gets on a `401`: renewing reads the
+ * browser's cookie, which another tab may have handed to another account
+ * since this page was drawn, and the retry would then link the device to an
+ * account the page never named. The page renews by itself and looks at who
+ * came back before it asks again.
+ */
 export const authorize = (request: AuthorizeRequest) =>
-  call<{ redirect_to: string }>("/api/v2/oauth/authorize", {
-    method: "POST",
-    body: JSON.stringify(request),
-  });
+  call<{ redirect_to: string }>(
+    "/api/v2/oauth/authorize",
+    {
+      method: "POST",
+      body: JSON.stringify(request),
+    },
+    false,
+  );
 
 /**
  * The parameters an authorization response is made of. A redirect target that

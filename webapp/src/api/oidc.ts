@@ -8,6 +8,12 @@ export type SignInMethods = {
   autostart: boolean;
   /** The identity provider, when the server has one. */
   oidc: { name: string; available_here: boolean } | null;
+  /**
+   * The one origin the browser sign-in is accepted at, when the server has a
+   * public URL. For native clients; this page is told of a wrong address by
+   * the refusal itself.
+   */
+  public_url?: string;
 };
 
 export const signInMethods = () =>

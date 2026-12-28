@@ -51,4 +51,10 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "アプリから、受け付けられない認可リクエストが送られました。",
   "authorize.busy": "許可しています…",
   "authorize.approve": "許可",
+  "authorize.account": "{username} としてサインインしています。",
+  "authorize.switch": "別のアカウントを使用",
+  "authorize.changed":
+    "このブラウザでサインインしているアカウントが変わりました。確認してから、もう一度承認してください。",
+  "authorize.signOutFailed":
+    "サインアウトを確認できませんでした。サーバーが応答しませんでした。ここに表示されているアカウントを確認してから、もう一度お試しください。",
 };

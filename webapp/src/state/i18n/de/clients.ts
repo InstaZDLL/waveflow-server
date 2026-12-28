@@ -50,4 +50,10 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "Die Anwendung hat eine Autorisierungsanfrage gesendet, die wir nicht erfüllen können.",
   "authorize.busy": "Wird autorisiert…",
   "authorize.approve": "Autorisieren",
+  "authorize.account": "Angemeldet als {username}.",
+  "authorize.switch": "Anderes Konto verwenden",
+  "authorize.changed":
+    "Das in diesem Browser angemeldete Konto hat sich geändert. Prüfen Sie es und autorisieren Sie dann erneut.",
+  "authorize.signOutFailed":
+    "Die Abmeldung konnte nicht bestätigt werden: Der Server hat nicht geantwortet. Prüfen Sie das hier genannte Konto und versuchen Sie es erneut.",
 };

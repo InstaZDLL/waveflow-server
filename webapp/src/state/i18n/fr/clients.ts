@@ -50,4 +50,10 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.error": "La demande d’autorisation de l’application est invalide.",
   "authorize.busy": "Autorisation…",
   "authorize.approve": "Autoriser",
+  "authorize.account": "Connecté en tant que {username}.",
+  "authorize.switch": "Utiliser un autre compte",
+  "authorize.changed":
+    "Le compte connecté dans ce navigateur a changé. Vérifiez-le, puis autorisez de nouveau.",
+  "authorize.signOutFailed":
+    "La déconnexion n’a pas pu être confirmée : le serveur n’a pas répondu. Vérifiez le compte indiqué ici, puis réessayez.",
 };

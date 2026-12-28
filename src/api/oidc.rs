@@ -25,6 +25,16 @@ pub struct SignInMethods {
     /// the name RFC 9207 gives it. Always `true`; a server that predates the
     /// parameter does not answer this field.
     pub authorization_response_iss_parameter_supported: bool,
+    /// The one origin the browser sign-in is accepted at, when
+    /// `WAVEFLOW_PUBLIC_URL` names one: `scheme://host`, then `:port` when it
+    /// is not the scheme's default, as `iss` is written. A native client that
+    /// reached the server at another address reads here that the `/authorize`
+    /// page it would open there signs nobody in, and which address does.
+    /// Absent without a public URL, where the page works at whatever address
+    /// reaches it, and on Home Assistant's ingress, where the check is against
+    /// Home Assistant's address instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -130,6 +140,14 @@ pub async fn sign_in_methods(
             available_here: ingress.0.is_none(),
         }),
         authorization_response_iss_parameter_supported: true,
+        // The same reading as the origin check's, so that the two cannot
+        // disagree on when the public URL applies.
+        public_url: state
+            .public_url
+            .as_deref()
+            .filter(|_| ingress.0.is_none())
+            .and_then(|public_url| url::Url::parse(public_url).ok())
+            .map(|public_url| public_url.origin().ascii_serialization()),
     })
 }
 

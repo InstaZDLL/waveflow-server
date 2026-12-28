@@ -345,7 +345,7 @@ async fn the_page_learns_how_to_sign_in_and_the_origin_rule_holds() {
         .unwrap();
     assert_eq!(
         json_body(methods).await,
-        json!({"password": true, "autostart": false, "oidc": {"name": "Mock IdP", "available_here": true}, "authorization_response_iss_parameter_supported": true})
+        json!({"password": true, "autostart": false, "oidc": {"name": "Mock IdP", "available_here": true}, "authorization_response_iss_parameter_supported": true, "public_url": PUBLIC})
     );
 
     // `start` from another origin, or with none, is refused.
@@ -384,7 +384,7 @@ async fn the_page_learns_how_to_sign_in_and_the_origin_rule_holds() {
         .unwrap();
     assert_eq!(
         json_body(methods).await,
-        json!({"password": true, "autostart": false, "oidc": null, "authorization_response_iss_parameter_supported": true})
+        json!({"password": true, "autostart": false, "oidc": null, "authorization_response_iss_parameter_supported": true, "public_url": PUBLIC})
     );
     let response = bare
         .router

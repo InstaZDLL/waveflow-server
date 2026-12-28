@@ -47,4 +47,10 @@ export const clients = {
     "The application sent an authorisation request we cannot honour.",
   "authorize.busy": "Authorising…",
   "authorize.approve": "Authorise",
+  "authorize.account": "Signed in as {username}.",
+  "authorize.switch": "Use another account",
+  "authorize.changed":
+    "The account signed in on this browser has changed. Check it, then authorise again.",
+  "authorize.signOutFailed":
+    "The sign-out could not be confirmed: the server did not answer. Check the account named here, then try again.",
 } as const;

@@ -49,4 +49,10 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.error": "앱이 처리할 수 없는 권한 요청을 보냈어요.",
   "authorize.busy": "권한 부여 중…",
   "authorize.approve": "권한 부여",
+  "authorize.account": "{username} 계정으로 로그인되어 있습니다.",
+  "authorize.switch": "다른 계정 사용",
+  "authorize.changed":
+    "이 브라우저에 로그인된 계정이 바뀌었습니다. 확인한 뒤 다시 승인하세요.",
+  "authorize.signOutFailed":
+    "로그아웃을 확인하지 못했습니다. 서버가 응답하지 않았습니다. 여기에 표시된 계정을 확인한 뒤 다시 시도하세요.",
 };

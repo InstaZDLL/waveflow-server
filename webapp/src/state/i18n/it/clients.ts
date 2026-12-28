@@ -50,4 +50,10 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
     "L’applicazione ha inviato una richiesta di autorizzazione che non possiamo accettare.",
   "authorize.busy": "Autorizzazione in corso…",
   "authorize.approve": "Autorizza",
+  "authorize.account": "Accesso effettuato come {username}.",
+  "authorize.switch": "Usa un altro account",
+  "authorize.changed":
+    "L’account connesso in questo browser è cambiato. Controllalo, poi autorizza di nuovo.",
+  "authorize.signOutFailed":
+    "Non è stato possibile confermare la disconnessione: il server non ha risposto. Controlla l’account indicato qui, poi riprova.",
 };

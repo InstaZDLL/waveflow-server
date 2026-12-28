@@ -2,6 +2,8 @@
 import { Link } from "@tanstack/react-router";
 import type { MouseEvent, RefObject } from "react";
 
+import type { SessionUser } from "../api";
+
 import { Icon } from "../components/layout/icons";
 import { useI18n } from "../state/i18n";
 import type { NavigationTarget, navigation } from "./navigation-entries";
@@ -23,6 +25,8 @@ export function MoreSheet({
   entries,
   pendingTab,
   onNavigate,
+  user,
+  onSignOut,
 }: {
   sheet: RefObject<HTMLDialogElement | null>;
   entries: typeof navigation;
@@ -31,6 +35,9 @@ export function MoreSheet({
     event: MouseEvent<HTMLAnchorElement>,
     to: NavigationTarget,
   ) => void;
+  /** The account signed in, which the sheet names beside its way out. */
+  user: SessionUser | null;
+  onSignOut: () => void;
 }) {
   const { t } = useI18n();
 
@@ -94,6 +101,32 @@ export function MoreSheet({
             </Link>
           ))}
         </nav>
+        {/* The account and the way out of it. On a phone the sidebar's footer
+            is not drawn, and this sheet is the only place left for them: with
+            neither, a browser signed in with the wrong account could not be
+            signed out short of clearing the site's cookies. */}
+        <footer>
+          <div className="account-chip">
+            <span aria-hidden="true">
+              {user?.username.slice(0, 1).toUpperCase()}
+            </span>
+            <div>
+              <strong>{user?.username}</strong>
+              <small>{user?.role}</small>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="nav-action"
+            onClick={() => {
+              sheet.current?.close();
+              onSignOut();
+            }}
+          >
+            <Icon name="logout" />
+            {t("nav.signOut")}
+          </button>
+        </footer>
       </dialog>
     </>
   );

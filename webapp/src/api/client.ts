@@ -316,6 +316,16 @@ export async function ensureSession(): Promise<boolean> {
   return hasSession() || refresh();
 }
 
+/**
+ * Renews the session from the browser's cookie, whatever this document still
+ * holds. For the one caller that must know whose session the cookie is now
+ * before it acts on it: the consent of a native sign-in, which would
+ * otherwise link a device to an account its page never named.
+ */
+export function renewSession(): Promise<boolean> {
+  return refresh();
+}
+
 export async function call<T>(
   path: string,
   init: RequestInit = {},
