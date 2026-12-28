@@ -69,7 +69,7 @@ jobs:
       # A prebuilt binary, checked against the checksum the action carries:
       # compiling cargo-audit takes longer than every audit of the month. No
       # Rust toolchain is installed, the script calls the binary by its name.
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-audit@0.23.0
 
@@ -128,7 +128,7 @@ jobs:
           # stable one and reads its Cargo.lock out of git.
           fetch-depth: 0
 
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-audit@0.23.0
 
