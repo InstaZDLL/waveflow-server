@@ -10,6 +10,7 @@ import {
   listLibraries,
   login,
   logout,
+  onSessionOwner,
   safeInternalPath,
   search,
 } from "./index";
@@ -501,6 +502,17 @@ describe("canvasUrl", () => {
 });
 
 describe("logout", () => {
+  // What the offline copies hear: the account a session opens for, and
+  // `null` once a sign-out is confirmed. A listener cannot be taken back, so
+  // one is set for the whole file and its record emptied before each test.
+  const owners: Array<string | null> = [];
+  onSessionOwner((userId) => {
+    owners.push(userId);
+  });
+  beforeEach(() => {
+    owners.length = 0;
+  });
+
   function answering(response: Response) {
     // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
     document.cookie = "waveflow-csrf=test-csrf; Path=/";
@@ -626,6 +638,8 @@ describe("logout", () => {
     await logout();
     expect(sent).toHaveLength(1);
     expect(sent[0]?.get("x-waveflow-account")).toBe("user-id");
+    // The account's offline copies leave with it, once the server said so.
+    expect(owners).toEqual(["user-id", null]);
   });
 
   it("keeps the session when the server could not end it", async () => {
@@ -635,6 +649,8 @@ describe("logout", () => {
     await login("listener", "password");
     await expect(logout()).rejects.toMatchObject({ status: 503 });
     expect(hasSession()).toBe(true);
+    // Nor are its offline copies given up for a sign-out that did not happen.
+    expect(owners).toEqual(["user-id"]);
   });
 
   it("keeps the session when the request never left", async () => {
