@@ -4,7 +4,8 @@
  */
 
 import type { Album, Song } from "./catalog";
-import { call, scoped } from "./client";
+import { call } from "./client";
+import { scoped } from "./paging";
 
 /** The periods `GET /api/v2/stats` accepts, spelled as the server does. */
 export type StatsPeriod = "7d" | "30d" | "365d" | "all";

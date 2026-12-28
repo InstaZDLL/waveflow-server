@@ -1,7 +1,8 @@
 import type { ReleaseGroup } from "../lib/discography";
-import { call, collect, request, scoped } from "./client";
+import { call, request } from "./client";
 import type { ClipSummary } from "./clip";
 import type { MusicBrainzArtist } from "./enrichment-artists";
+import { collect, scoped } from "./paging";
 
 export type Album = {
   id: string;

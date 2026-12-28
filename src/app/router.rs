@@ -203,6 +203,7 @@ pub fn app(config: &Config, state: AppState) -> Router {
                     axum::http::header::CONTENT_TYPE,
                     axum::http::header::RANGE,
                     axum::http::HeaderName::from_static(api::WEB_CSRF_HEADER),
+                    axum::http::HeaderName::from_static(api::WEB_ACCOUNT_HEADER),
                     axum::http::HeaderName::from_static(api::OPERATION_ID_HEADER),
                     axum::http::HeaderName::from_static(api::DEVICE_ID_HEADER),
                 ])

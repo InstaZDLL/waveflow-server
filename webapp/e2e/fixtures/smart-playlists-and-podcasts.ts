@@ -229,6 +229,12 @@ async function mockApi(page: Page) {
       await route.fulfill({ json: session });
       return;
     }
+    // A sign-out the server confirms: unanswered, the client keeps the
+    // session and stays on the page, as it should.
+    if (path === "/api/v2/web/auth/logout") {
+      await route.fulfill({ status: 204 });
+      return;
+    }
     if (path === "/api/v2/playlists") {
       await route.fulfill({ json: [] });
       return;

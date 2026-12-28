@@ -40,6 +40,12 @@ pub enum ApiError {
     /// is wrong rather than the password: the usual cause is a public URL set
     /// while the server is opened at another address.
     OriginRejected,
+    /// A web sign-out that named an account, sent with a cookie that is not
+    /// that account's live session: another account signed in from another
+    /// tab, or the session is over or was renewed since. Nothing was ended and
+    /// the cookies are left alone; the page reads itself again to learn who
+    /// is signed in.
+    SessionChanged,
     /// A share asked for inside Home Assistant (RFC-030 decision 8) on a
     /// server with no `WAVEFLOW_PUBLIC_URL`: its link would have no address
     /// anyone outside the panel could open, so none is made.
@@ -250,6 +256,11 @@ impl IntoResponse for ApiError {
                 StatusCode::FORBIDDEN,
                 "origin_rejected",
                 "The request did not come from the server's address",
+            ),
+            Self::SessionChanged => (
+                StatusCode::CONFLICT,
+                "session_changed",
+                "The browser's session is not the one this sign-out names",
             ),
             Self::Validation => (
                 StatusCode::UNPROCESSABLE_ENTITY,

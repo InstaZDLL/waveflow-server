@@ -31,7 +31,7 @@ pub(crate) use api_tokens::revoke_lineage_of_account;
 pub use api_tokens::{ApiTokenRecord, NewApiToken};
 pub use keys::{KeyMaterial, Rekey};
 pub use libraries::{LibraryRole, LibraryVisibility};
-pub use session_id_tokens::EndedSession;
+pub use session_id_tokens::{EndedSession, SignOut};
 pub use session_origin::{CredentialKind, SessionOrigin};
 pub use sessions::{
     AccessRecord, AuthorizationRecord, LiveCredential, NewAuthorization, NewSession,

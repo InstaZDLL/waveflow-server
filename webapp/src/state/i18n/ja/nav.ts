@@ -16,6 +16,8 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.scrobbling": "Scrobble",
   "nav.admin": "管理",
   "nav.signOut": "サインアウト",
+  "nav.signOutFailed":
+    "サインアウトを確認できませんでした。もう一度お試しください。",
   "nav.skip": "コンテンツへスキップ",
   "nav.home": "WaveFlow サーバーのホーム",
   "nav.server": "サーバー",

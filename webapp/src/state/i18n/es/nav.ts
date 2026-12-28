@@ -16,6 +16,8 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.scrobbling": "Scrobbling",
   "nav.admin": "Administración",
   "nav.signOut": "Cerrar sesión",
+  "nav.signOutFailed":
+    "No se pudo confirmar el cierre de sesión. Inténtelo de nuevo.",
   "nav.skip": "Ir al contenido",
   "nav.home": "Servidor WaveFlow, inicio",
   "nav.server": "servidor",

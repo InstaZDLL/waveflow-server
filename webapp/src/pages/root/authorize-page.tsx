@@ -196,6 +196,7 @@ export function AuthorizePage() {
         }
         readAgain();
       },
+      user?.id,
     );
   }
 

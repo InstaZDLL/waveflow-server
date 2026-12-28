@@ -190,12 +190,17 @@ pub struct WebSignedOut {
     post,
     path = "/api/v2/web/auth/logout",
     tag = "authentication",
+    params(
+        ("X-WaveFlow-Account" = Option<String>, Header, description = "The id of the account whose session the page means to end. With it the server ends that account's session or nothing; without it, the session of whichever account the cookie belongs to")
+    ),
     responses(
         (status = 204, description = "Signed out"),
         (status = 200, body = WebSignedOut, description = "Signed out here; with `WAVEFLOW_OIDC_END_SESSION` on, a session the provider opened goes on to the provider's sign-out address"),
         (status = 401, body = ErrorResponse),
         (status = 403, body = ErrorResponse),
-        (status = 503, body = ErrorResponse)
+        (status = 409, body = ErrorResponse, description = "`session_changed`: the request named an account in `X-WaveFlow-Account`, and the cookie it came with is not that account's live session. Nothing was ended and the cookies are kept"),
+        (status = 422, body = ErrorResponse, description = "`X-WaveFlow-Account` is not an account id"),
+        (status = 503, body = ErrorResponse, description = "The session could not be ended; it is still live and the cookies are kept")
     )
 )]
 pub async fn web_logout(
@@ -204,21 +209,44 @@ pub async fn web_logout(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     validate_web_request(&state, &ingress, &headers)?;
+    // Whose session the page means to end, when it says. A value that is not
+    // an account id is refused rather than read as "anyone's".
+    let expected = match headers.get(WEB_ACCOUNT_HEADER) {
+        Some(value) => Some(
+            value
+                .to_str()
+                .ok()
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .ok_or(ApiError::Validation)?,
+        ),
+        None => None,
+    };
     let result = match cookie_value(&headers, WEB_REFRESH_COOKIE) {
         Some(refresh_token) => crate::auth::oidc::end_session::sign_out(
             &state.db,
             &state.secret_box,
             state.oidc.as_deref(),
             refresh_token,
+            expected,
             crate::auth::authentication::now_ms(),
         )
         .await
         .map_err(|_| ApiError::Unavailable),
         None => Err(ApiError::from(AuthError::InvalidRefreshToken)),
     };
+    use crate::auth::oidc::end_session::SignedOut;
     let mut response = match result {
-        Ok(None) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Some(end_session_url)) => Json(WebSignedOut { end_session_url }).into_response(),
+        Ok(SignedOut::Done(None)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(SignedOut::Done(Some(end_session_url))) => {
+            Json(WebSignedOut { end_session_url }).into_response()
+        }
+        // Nothing was ended, and the cookies may be the ones of a session
+        // that is live: another account's, or this one's after a renewal that
+        // crossed the request. They are left as they are.
+        Ok(SignedOut::NotThatSession) => return Err(ApiError::SessionChanged),
+        // Nor on a failure to write: the session is still live, and a browser
+        // without its cookies could neither renew it nor ask again to end it.
+        Err(ApiError::Unavailable) => return Err(ApiError::Unavailable),
         Err(error) => error.into_response(),
     };
     let scope = CookieScope::of(&state, &ingress, &headers);

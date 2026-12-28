@@ -198,6 +198,35 @@ the setting off, a session signed in with a password, no such endpoint, or a
 provider that cannot be reached — logout answers `204`. The session here has
 ended either way.
 
+A page says whose session it means to end with `X-WaveFlow-Account`, the id
+of the account it shows. The refresh cookie is shared by every tab of the
+browser, so the one a request leaves with is not always that account's:
+another tab may have signed another account in since, or a renewal may have
+rotated the token while the request was on its way. With the header, the
+server ends the session only when the cookie is that account's live one.
+Otherwise it answers `409` with `session_changed`, ends nothing and leaves
+the cookies as they are. A value that is not an account id is `422`. Without the header the
+route answers as it always did: the cookie's session is ended whoever it
+belongs to, and a cookie that names no session is `204` all the same.
+
+`503` means the session could not be ended. It is still live, and the cookies
+are kept, so that the browser can ask again.
+
+What the web client does with a refusal, and what another browser client
+should: a refusal the server did answer (`401`, `403`, `409`) is settled by
+one `POST /refresh`, which says whom the cookie signs in now. Nobody (`401`):
+the session was over already, ended from another tab or on the server, and
+that is the sign-out. The same account, renewed since: the sign-out is sent
+once more with the new cookies. Another account: nothing is ended, and the
+page reads itself again, since it shows the wrong account. Anything else is
+a sign-out that was not confirmed. After a `503` the session is still live.
+After no answer at all it is not known: the server may have ended it before
+the answer was lost. Either way the client keeps what it holds of the
+session, the tracks kept offline included, and says where the person asked
+that the sign-out could not be confirmed, rather than show a sign-in page
+behind which the cookie may still be good. Asked again, a session that was in
+fact ended answers as one that is over.
+
 Set `WAVEFLOW_PUBLIC_URL=https://music.example.com` behind a reverse proxy so
 origin validation and `Secure` cookies use the public HTTPS origin. Once it is
 set, an `Origin` other than that one is `403` with the code `origin_rejected`,
