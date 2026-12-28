@@ -192,6 +192,9 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
         }
         setSignOutRefused(true);
       },
+      // The account drawn here, which a renewal in the background may have
+      // made another than the one this document holds by now.
+      user?.id,
     );
   };
   const { active } = useLibraryScope();

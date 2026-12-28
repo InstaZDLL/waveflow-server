@@ -13,8 +13,7 @@ export const nav = {
   "nav.scrobbling": "Scrobbling",
   "nav.admin": "Admin",
   "nav.signOut": "Sign out",
-  "nav.signOutFailed":
-    "The sign-out could not be confirmed. You are still signed in; try again.",
+  "nav.signOutFailed": "The sign-out could not be confirmed. Try again.",
   "nav.skip": "Skip to content",
   "nav.home": "WaveFlow server, home",
   "nav.server": "server",

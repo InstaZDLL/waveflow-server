@@ -17,7 +17,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.admin": "Amministrazione",
   "nav.signOut": "Esci",
   "nav.signOutFailed":
-    "Non è stato possibile confermare la disconnessione. Sei ancora connesso; riprova.",
+    "Non è stato possibile confermare la disconnessione. Riprova.",
   "nav.skip": "Vai al contenuto",
   "nav.home": "Server WaveFlow, home",
   "nav.server": "server",

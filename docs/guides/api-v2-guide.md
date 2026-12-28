@@ -218,11 +218,14 @@ one `POST /refresh`, which says whom the cookie signs in now. Nobody (`401`):
 the session was over already, ended from another tab or on the server, and
 that is the sign-out. The same account, renewed since: the sign-out is sent
 once more with the new cookies. Another account: nothing is ended, and the
-page reads itself again, since it shows the wrong account. Anything else, a
-`503` or no answer at all, is a sign-out that did not happen: the client
-keeps what it holds of the session, the tracks kept offline included, and
-says so where the person asked, rather than show a sign-in page behind which
-the cookie is still good.
+page reads itself again, since it shows the wrong account. Anything else is
+a sign-out that was not confirmed. After a `503` the session is still live.
+After no answer at all it is not known: the server may have ended it before
+the answer was lost. Either way the client keeps what it holds of the
+session, the tracks kept offline included, and says where the person asked
+that the sign-out could not be confirmed, rather than show a sign-in page
+behind which the cookie may still be good. Asked again, a session that was in
+fact ended answers as one that is over.
 
 Set `WAVEFLOW_PUBLIC_URL=https://music.example.com` behind a reverse proxy so
 origin validation and `Secure` cookies use the public HTTPS origin. Once it is

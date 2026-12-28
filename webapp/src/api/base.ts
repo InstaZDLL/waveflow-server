@@ -60,3 +60,13 @@ export function underPrefix(): boolean {
 export function publicCredentials(): RequestCredentials {
   return underPrefix() ? "same-origin" : "omit";
 }
+
+/** A cookie this page may read, by its name. */
+export function cookieValue(name: string): string | null {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const value = part.trim();
+    if (value.startsWith(prefix)) return value.slice(prefix.length);
+  }
+  return null;
+}

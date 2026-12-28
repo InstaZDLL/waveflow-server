@@ -8,6 +8,9 @@ import {
 /** Where the sign-in page sends the browser once somebody has signed in. */
 const AFTER_LOGIN = "waveflow.after-login";
 
+/** The sign-out that is out, if one is. */
+let asking: Promise<string | null> | null = null;
+
 /**
  * Signs out, from wherever the client offers it: the sidebar, the phone's
  * More sheet, the consent page of a native sign-in.
@@ -31,27 +34,12 @@ const AFTER_LOGIN = "waveflow.after-login";
  * page opened signed the same account back in, with no credentials asked,
  * for whoever had been handed the browser.
  */
-export function signOut(
+export async function signOut(
   toSignIn: () => Promise<void> | void,
   returnTo?: string,
   onRefused?: (failure: unknown) => void,
-): Promise<void> {
-  // One at a time. A second asking while the first is out would be refused,
-  // its cookies gone with the first one's answer, and would take back the
-  // marks of a sign-out that went through: the sign-in page would then sign
-  // the account straight back in by itself.
-  inFlight ??= ask(toSignIn, returnTo, onRefused).finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
-}
-
-let inFlight: Promise<void> | null = null;
-
-async function ask(
-  toSignIn: () => Promise<void> | void,
-  returnTo?: string,
-  onRefused?: (failure: unknown) => void,
+  /** The account the caller shows, when it is not simply the one held. */
+  account?: string,
 ): Promise<void> {
   // Set before signing out: clearing the session can make the route guard
   // redirect to /login, and the flag has to survive that. It is in memory, so
@@ -73,7 +61,15 @@ async function ask(
   }
   let away: string | null = null;
   try {
-    away = await logout();
+    // One asking of the server, shared by whoever asks while it is out: a
+    // second one would be refused, its cookies gone with the first one's
+    // answer, and each caller would then tell a different story. What each
+    // does with the answer, its own return address and its own refusal, is
+    // its own.
+    asking ??= logout(account).finally(() => {
+      asking = null;
+    });
+    away = await asking;
   } catch (failure) {
     // Not signed out, then, and nothing left saying otherwise: neither the
     // marks that keep the sign-in page from signing in by itself, nor the

@@ -17,7 +17,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.admin": "Admin",
   "nav.signOut": "Abmelden",
   "nav.signOutFailed":
-    "Die Abmeldung konnte nicht bestätigt werden. Sie sind weiterhin angemeldet; versuchen Sie es erneut.",
+    "Die Abmeldung konnte nicht bestätigt werden. Versuchen Sie es erneut.",
   "nav.skip": "Zum Inhalt springen",
   "nav.home": "WaveFlow-Server, Startseite",
   "nav.server": "Server",

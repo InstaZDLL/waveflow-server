@@ -16,8 +16,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.scrobbling": "스크로블",
   "nav.admin": "관리",
   "nav.signOut": "로그아웃",
-  "nav.signOutFailed":
-    "로그아웃을 확인하지 못했습니다. 아직 로그인되어 있습니다. 다시 시도하세요.",
+  "nav.signOutFailed": "로그아웃을 확인하지 못했습니다. 다시 시도하세요.",
   "nav.skip": "본문으로 건너뛰기",
   "nav.home": "WaveFlow 서버 홈",
   "nav.server": "서버",
