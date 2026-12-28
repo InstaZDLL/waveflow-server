@@ -46,7 +46,7 @@
   /* One column, and its own scroll: eight entries plus a header can outgrow a
      short phone held in landscape, and a sheet whose last row cannot be
      reached is the problem it was opened to solve. */
-  max-height: min(60dvh, 28rem);
+  max-height: min(calc(100dvh - 16rem), 28rem);
   overflow-y: auto;
   padding: var(--space-2);
 }
@@ -66,7 +66,9 @@
 }
 
 /* The account and the way out of it, under the entries and outside their
-   scroll: the last thing in the sheet, and always in reach. */
+   scroll. The entries' height above leaves room for the header and for this,
+   so that on a short phone held in landscape the way out is still on screen
+   rather than under the fold of a sheet that scrolls twice. */
 .more-sheet footer {
   display: grid;
   gap: var(--space-2);

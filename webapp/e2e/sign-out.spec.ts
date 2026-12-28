@@ -16,6 +16,13 @@ test("signs out from the More sheet on a phone, which names the account", async 
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "about the phone's sheet");
+  // What signing out is: the server is asked to end the session. Landing on
+  // the sign-in page proves nothing by itself, since anyone may open it.
+  const asked: string[] = [];
+  await page.route("**/api/v2/web/auth/logout", (route) => {
+    asked.push(route.request().method());
+    return route.fulfill({ status: 204 });
+  });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page
@@ -29,4 +36,5 @@ test("signs out from the More sheet on a phone, which names the account", async 
   await sheet.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel("Username")).toBeVisible();
+  expect(asked).toEqual(["POST"]);
 });

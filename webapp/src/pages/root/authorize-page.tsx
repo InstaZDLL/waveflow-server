@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   authorize,
   currentUser,
@@ -62,6 +62,18 @@ export function AuthorizePage() {
       deniedRedirect(redirectUri, params.get("state"), window.location.origin),
     );
   }
+
+  // Brought back by the browser's Back button from the provider's sign-out:
+  // the page is the one that was left, its buttons closed and its account
+  // the one just signed out. Read again from the server, the session gate
+  // decides what this page is now.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
 
   async function switchAccount() {
     setBusy(true);

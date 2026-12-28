@@ -64,6 +64,11 @@ test("names the account and keeps the request through a change of account", asyn
   await page.route("**/api/v2/web/auth/login", (route) =>
     route.fulfill({ json: session }),
   );
+  const asked: string[] = [];
+  await page.route("**/api/v2/web/auth/logout", (route) => {
+    asked.push(route.request().method());
+    return route.fulfill({ status: 204 });
+  });
   await page.goto(request);
   await expect(page.locator(".consent-account")).toContainText(
     "Signed in as listener.",
@@ -71,6 +76,8 @@ test("names the account and keeps the request through a change of account", asyn
 
   await page.getByRole("button", { name: "Use another account" }).click();
   await expect(page).toHaveURL(/\/login$/);
+  // The session was ended on the server, not only left behind.
+  expect(asked).toEqual(["POST"]);
   // What the sign-in page follows once somebody has signed in: the whole
   // address, every parameter of it.
   expect(
