@@ -532,10 +532,12 @@ async function cookieHolder(
       method: "POST",
       headers: { "x-waveflow-csrf": csrf },
     });
-    // Somebody signed in while this was out: it says nothing of them.
-    if (mine.generation !== sessionGeneration) return undefined;
-    if (response.status === 401) return null;
-    holder = response.ok ? await parse<WebSession>(response) : undefined;
+    const answer = response.ok ? await parse<WebSession>(response) : undefined;
+    // Somebody signed in while this was out, which a session held under a
+    // later generation says: the answer says nothing of them. Read after the
+    // body, the last thing waited for.
+    if (mine.generation !== sessionGeneration && session) return undefined;
+    holder = response.status === 401 ? null : answer;
     if (holder && holder.user.id === meant) session = holder;
     return holder;
   } catch {
@@ -582,8 +584,10 @@ export async function logout(meant = session?.user.id): Promise<string | null> {
     signingOut = false;
     throw failure;
   }
-  if (generation !== sessionGeneration) {
-    // Somebody signed in meanwhile: that session is theirs, and is kept.
+  if (generation !== sessionGeneration && session) {
+    // Somebody signed in meanwhile: that session is theirs, and is kept. A
+    // generation that moved with no session held is this one ending, which a
+    // read in the background can find out first.
     signingOut = false;
     return null;
   }

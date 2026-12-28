@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   canvasUrl,
+  currentUser,
   deniedRedirect,
   hasSession,
   isAllowedRedirect,
@@ -730,6 +731,56 @@ describe("logout", () => {
     expect(signOuts).toHaveLength(2);
     expect(hasSession()).toBe(false);
     await reading.catch(() => undefined);
+  });
+
+  it("leaves alone a session signed in while it asked whom the cookie signs in", async () => {
+    // The answer comes back for the account that was leaving, after another
+    // has signed in here: put in place, it would undo that sign-in.
+    const other = {
+      ...held,
+      user: { id: "other-id", username: "other", role: "user" },
+    };
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API.
+    document.cookie = "waveflow-csrf=test-csrf; Path=/";
+    let answer = () => {};
+    const heldAnswer = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let signIns = 0;
+    let asked = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/web/auth/login")) {
+          signIns += 1;
+          return new Response(JSON.stringify(signIns === 1 ? held : other), {
+            status: 200,
+          });
+        }
+        if (url.endsWith("/web/auth/refresh")) {
+          asked += 1;
+          await heldAnswer;
+          return new Response(JSON.stringify(held), { status: 200 });
+        }
+        if (url.endsWith("/web/auth/logout")) {
+          return new Response(null, { status: 409 });
+        }
+        return new Response("[]", { status: 200 });
+      }),
+    );
+    await login("listener", "password");
+    const leaving = logout();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    await login("other", "password");
+
+    answer();
+    await expect(leaving).rejects.toMatchObject({ status: 409 });
+    // Not known whose cookie it is, so not the refusal of another account.
+    await expect(leaving).rejects.not.toMatchObject({
+      code: "session_changed",
+    });
+    expect(currentUser()?.id).toBe("other-id");
   });
 
   it("ends nothing when the cookie is another account's", async () => {
