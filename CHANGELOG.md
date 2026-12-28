@@ -14,9 +14,12 @@ The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
 `expires_at` on `now_playing`, `enrich` on `library`, `revision` on
 `play_queue`, and `publication_blocked` and `publication_blocked_at` on
-`worker_job`, `directory_id` and `added_by` on `podcast_channel`, and
-`requested_by`, `requested_as` and `download_id` on `podcast_episode`; and
-fifteen tables, `library_folder_disk_source`, `worker`,
+`worker_job`, `directory_id` and `added_by` on `podcast_channel`,
+`requested_by`, `requested_as` and `download_id` on `podcast_episode`,
+`file_from_disk` on `library`, and `version_of`, `version_count` and
+`version_pinned_at` on `track`; and
+seventeen tables, `library_folder_disk_source`, `library_folder_tag_source`,
+`managed_file_removal`, `worker`,
 `library_worker_grant`,
 `library_job_policy`, `worker_job`, `worker_request`, `worker_job_event`,
 `worker_upload_session`, `worker_publication_file`, and
@@ -24,6 +27,51 @@ the six RFC-032's enrichment will keep: `musicbrainz_album_decision`,
 `musicbrainz_track_match`, `musicbrainz_album_fill`, `musicbrainz_track_fill`,
 `musicbrainz_track_credit` and `musicbrainz_artist_decision`.
 Going back to 2.5.0 requires restoring a backup.
+
+**A track a library holds twice is listed once** (RFC-036). When a library
+has the same track of the same album in two files, one of them stands for
+both wherever music is browsed: an album's tracks with its count and its
+duration, an artist's top songs, a genre, search, the mixes, smart playlists
+and the folders, in `/api/v2` and in the Subsonic API alike. **An album's
+`song_count` and `duration_ms` drop at the first boot by the duplicates they
+counted.** Every file still answers by its own id: a stream, a favourite, a
+rating, a playlist somebody filled and the history are untouched, and so are
+the `highest`, `frequent`, `recent` and `starred` orders of
+`GET /api/v2/songs`. A track carries two new fields, `version_of` (`null` on
+the track that stands for its group and on a track alone) and
+`version_count`; `GET /api/v2/libraries/{library_id}/tracks`, the listing a
+mirror rebuilds from, still answers every file, with those two fields. A
+client that draws its own lists from that listing shows one row by keeping
+the tracks whose `version_of` is `null`. Six routes come with it:
+`GET /api/v2/tracks/{track_id}/versions`,
+`GET /api/v2/libraries/{library_id}/duplicates`, `PUT` and
+`DELETE /api/v2/tracks/{track_id}/preferred`, and
+`GET /api/v2/tracks/{track_id}/file/removal` with
+`DELETE /api/v2/tracks/{track_id}/file`. No element or attribute is added to
+the Subsonic façade.
+
+**A library says whether its scans file what they find.** A library carries
+`file_from_disk`, on by default and on existing libraries too, which its owner
+or an administrator changes through `PATCH /api/v2/libraries/{library_id}`.
+The same route answers a new code, `422 library_not_writable`, when it is
+asked to open to uploads a library whose folder the server cannot write in.
+
+**A playlist has a cover.** Every playlist payload carries `cover_version`,
+`null` when there is nothing to compose one from, and
+`GET /api/v2/playlists/{id}/cover` answers the image, with that value as its
+`ETag`.
+
+**The web sign-out can be refused.** `POST /api/v2/web/auth/logout` reads an
+optional header, `X-WaveFlow-Account`, the id of the account the page shows.
+With it the session is ended only when the browser's cookie is that account's
+live one; otherwise the route answers `409 session_changed`, ends nothing and
+keeps the cookies. A value that is not an account id is `422`. Without the
+header the route answers as it did, except that a sign-out that could not be
+written (`503`) no longer expires the cookies.
+
+**`GET /api/v2/web/auth/methods` answers `public_url`** when the server has
+`WAVEFLOW_PUBLIC_URL` set: the one origin the browser sign-in is accepted at,
+for a native client to open the browser on.
 
 **One response grows one field.** `GET /api/v2/tracks/{track_id}` answers
 `musicbrainz_credits`, a list that is empty for a track MusicBrainz credits
@@ -275,6 +323,53 @@ guide the routes.
 
 ### Added
 
+- **A scan files what it finds, and a received track is filed by its tags**
+  (RFC-036, #588). A library's music sat in *To sort* until someone pressed
+  "File by disk folders", and a file received from a client had no place at
+  all. Every scan that completes now files the unfiled tracks into folders
+  that mirror the disk, and moves nothing somebody filed. A track received
+  under `.waveflow-managed` goes where its album's filed tracks are when they
+  share one folder, and otherwise under `<album artist>/<album>`; one with no
+  album or no album artist stays in *To sort*. An upload and a worker's
+  delivery are filed as they are committed. **An existing library is filed at
+  its next scan**; the switch is under Settings › Administration, and the
+  operations guide has "What a scan files".
+- **One version stands for a track held twice, and a manager may choose
+  which** (RFC-036, #589, #590). Two files are versions of one track when
+  they are the same track of the same album and their lengths are within
+  three seconds. The one shown is the lossless one over the lossy one (a
+  lossless file measured as carrying a lossy signal counts as lossy), then
+  the higher sample rate and bit depth or bitrate, then a file on disk over
+  one the server received, then the older. An owner or a manager pins another
+  one, and the pin wins over every rule. The groups are drawn again at the
+  end of a scan, at boot, and when an upload, a delivery, a measurement or a
+  correction touches one.
+- **A duplicate the server received can be deleted** (RFC-036, #595, #599,
+  #600). Only a file under `.waveflow-managed`, that has another available
+  version, and for the library's owners, managers and administrators: never a
+  file the operator put on disk, and never the last version. The route first
+  says what would go with it, the favourites, ratings and playlist entries
+  over every account. The track is deleted first and its file after, outside
+  the server's one writer, so a disk that does not answer holds no other
+  write; a file the disk did not let go of is tried again by the upload
+  sweeper and at boot.
+- **The web client shows a track's versions and a library's duplicates**
+  (RFC-036, #601). A track's properties list its versions, each with its path
+  and its measured quality; Maintenance gains a Duplicates page for the
+  library's owners and managers, with the pin and the deletion, which names
+  what it takes before it is confirmed.
+- **A playlist's cover is composed from its first albums** (#580, #581), as
+  the desktop application composes one: one cover fills the image, two and
+  three stand side by side, four make a grid. The web client's playlists page
+  becomes a grid of tiles with those covers, and a playlist's owner can drag
+  a row to another place.
+- **The web client's genres are labels in a grid** (#582), as many across as
+  fit, where the page was a list on two columns.
+- **A phone can sign out of the web client, and the consent of a native
+  sign-in names its account** (#592, #593, #594, #602). The More sheet shows
+  the account and a way to sign out; the `/authorize` page says which account
+  is about to be linked to the application, and offers to use another.
+
 - **A podcast is found in a directory, and any account may subscribe to it**
   (RFC-034, #498; the server's half, the web client's Discover tab follows).
   With `WAVEFLOW_PODCASTS` on, `GET /api/v2/podcasts/directory/search` and
@@ -449,6 +544,25 @@ guide the routes.
 
 ### Fixed
 
+- **A sign-out the server did not confirm is no longer presented as one**
+  (#607, #608). The web client dropped its session, and deleted the tracks
+  kept for offline listening, whatever the server answered: after a sign-out
+  that never arrived, the browser's cookie still signed the same account in.
+  It now keeps both until the server has ended the session, and says when it
+  could not. A sign-out also ended whichever session the browser's cookie
+  named, which another tab may have replaced since the page was drawn: it now
+  names its account, and ends that one or nothing. Two cases remain, both
+  needing two tabs at work within one request, and are followed in #607.
+- **A library is opened to uploads only on a folder the server can write in**
+  (RFC-036, #587). A library opened on a folder the server's account cannot
+  write to accepted the setting and failed the first transfer with a `503`.
+  The folder is now tried when the library is opened, and when an open
+  library is moved; one that refuses keeps it closed. At boot, an open
+  library that cannot be written is a warning in the log.
+- **A cached encode pruned under a request is no longer a `404`** (#585). A
+  request for a transcode already in the cache checked the file was there,
+  then opened it by name; a pruning pass in between left it unanswered. The
+  request now reads from the handle that found the file.
 - **A name with no letter or digit in it no longer ends the scan** (#583). An
   album called `░█░█░░█░█░█░`, an artist called `!?!` or a genre of symbols
   folded to an empty matching key, which the catalogue refuses, and that
