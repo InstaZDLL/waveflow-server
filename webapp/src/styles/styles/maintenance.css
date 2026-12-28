@@ -223,3 +223,51 @@
   margin: 0;
   font-size: var(--text-sm);
 }
+
+/* The versions of a track (RFC-036): a row is what the file is, where it
+   sits and what it is to its group, then what may be done with it. Shared by
+   Properties and by the duplicates page. */
+.version-list li {
+  grid-template-columns: minmax(12rem, 1fr) auto;
+}
+
+.version-text {
+  display: grid;
+  min-width: 0;
+}
+
+.version-path {
+  overflow-wrap: anywhere;
+}
+
+.version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.version-mark {
+  color: var(--muted);
+}
+
+.duplicate-group {
+  margin-top: var(--space-5);
+}
+
+.duplicate-group > header {
+  display: grid;
+  margin-bottom: var(--space-2);
+}
+
+.removal-dialog .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Properties' header keeps its first column for the cover; this one has no
+   cover, and its text takes the width. */
+.track-properties.removal-dialog header {
+  grid-template-columns: minmax(0, 1fr);
+}

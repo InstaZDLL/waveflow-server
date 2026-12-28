@@ -35,6 +35,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.group.library": "音樂庫",
   "nav.group.listen": "收聽",
   "nav.missing": "遺失的檔案",
+  "nav.duplicates": "重複項目",
   "nav.maintenance": "維護",
   "nav.requests": "請求",
   "nav.musicbrainz": "MusicBrainz",

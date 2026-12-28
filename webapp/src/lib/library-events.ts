@@ -43,6 +43,7 @@ const LIBRARY_PANELS = new Set([
   "attention",
   "quality",
   "missing",
+  "duplicates",
   "filed-tree",
   "folder-tracks",
 ]);
@@ -54,6 +55,11 @@ const LIBRARY_PANELS = new Set([
  * tracks it holds, the statistics their top tracks and albums, an uncertain
  * listen the title of its track. A track or album event may concern any of
  * them, so all are marked.
+ *
+ * A track's versions (RFC-036) are here rather than among its panels: the
+ * list is keyed by the track it was asked for, and it changes when any other
+ * file of the same recording arrives, goes or is pinned, which the event
+ * names by that other track.
  */
 const CONTENT_PAGES = new Set([
   "album",
@@ -66,6 +72,7 @@ const CONTENT_PAGES = new Set([
   "playlists",
   "stats",
   "uncertain-scrobbles",
+  "versions",
 ]);
 
 /** One track's panels, keyed by its id second. */

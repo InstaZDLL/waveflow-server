@@ -36,6 +36,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.group.library": "보관함",
   "nav.group.listen": "감상",
   "nav.missing": "누락된 파일",
+  "nav.duplicates": "중복",
   "nav.maintenance": "유지 관리",
   "nav.requests": "요청",
   "nav.musicbrainz": "MusicBrainz",

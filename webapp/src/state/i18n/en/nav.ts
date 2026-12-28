@@ -33,6 +33,7 @@ export const nav = {
   "nav.group.library": "Library",
   "nav.group.listen": "Listening",
   "nav.missing": "Missing files",
+  "nav.duplicates": "Duplicates",
   "nav.maintenance": "Maintenance",
   "nav.requests": "Requests",
   "nav.musicbrainz": "MusicBrainz",

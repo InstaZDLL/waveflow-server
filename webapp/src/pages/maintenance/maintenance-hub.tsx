@@ -26,6 +26,7 @@ type Section = {
     | "/maintenance/attention"
     | "/maintenance/missing"
     | "/maintenance/quality"
+    | "/maintenance/duplicates"
     | "/maintenance/requests"
     | "/maintenance/musicbrainz";
   labelKey: TranslationKey;
@@ -49,6 +50,13 @@ const SECTIONS: Section[] = [
   },
   // Every member reads the quality of the files (RFC-016).
   { to: "/maintenance/quality", labelKey: "nav.quality", visible: () => true },
+  // The tracks with more than one file, and which one is shown, are the
+  // library's owners' and managers' (RFC-036 decision 8).
+  {
+    to: "/maintenance/duplicates",
+    labelKey: "nav.duplicates",
+    visible: (library) => mayCorrectTracks(library),
+  },
   // What members ask the library for is its owners' and managers' to decide
   // (RFC-033). Last, so that the section Maintenance opens on stays the one
   // it opened on before.

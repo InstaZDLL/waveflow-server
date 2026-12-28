@@ -36,6 +36,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.group.library": "Bibliothèque",
   "nav.group.listen": "Écoute",
   "nav.missing": "Fichiers manquants",
+  "nav.duplicates": "Doublons",
   "nav.maintenance": "Maintenance",
   "nav.requests": "Demandes",
   "nav.musicbrainz": "MusicBrainz",

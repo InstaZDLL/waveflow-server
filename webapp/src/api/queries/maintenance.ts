@@ -3,6 +3,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   ATTENTION_TRACKS_PAGE,
+  DUPLICATES_PAGE,
   ENRICHMENT_PAGE,
   type EnrichmentArtistState,
   type EnrichmentState,
@@ -14,6 +15,7 @@ import {
   listAttentionTracks,
   listCreditCandidates,
   listCreditDecisions,
+  listDuplicates,
   listEnrichmentAlbums,
   listEnrichmentArtists,
   listFolders,
@@ -222,4 +224,23 @@ export const purgedTracksQuery = (libraryId: string) =>
       last.tracks.length < UNAVAILABLE_PAGE
         ? undefined
         : lastParam + UNAVAILABLE_PAGE,
+  });
+
+/**
+ * A library's duplicates (RFC-036 decision 8), a page of groups at a time.
+ * Keyed under `duplicates` and the library, so one invalidation after a pin
+ * or a deletion refreshes the page.
+ */
+export const duplicatesQuery = (libraryId: string) =>
+  infiniteQueryOptions({
+    queryKey: ["duplicates", libraryId],
+    queryFn: ({ pageParam, signal }) =>
+      listDuplicates(libraryId, pageParam, DUPLICATES_PAGE, signal),
+    initialPageParam: 0,
+    // By the total, which the server counts over the whole library: a page
+    // that happens to be full is not a promise of another.
+    getNextPageParam: (last, _pages, lastParam) =>
+      last.groups.length === 0 || lastParam + last.groups.length >= last.total
+        ? undefined
+        : lastParam + DUPLICATES_PAGE,
   });

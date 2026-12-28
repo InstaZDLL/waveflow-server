@@ -21,6 +21,7 @@ import { scrobbling } from "./scrobbling";
 import { smart } from "./smart";
 import { stats } from "./stats";
 import { track } from "./track";
+import { versions } from "./versions";
 import { workers } from "./workers";
 
 export const fr: Record<TranslationKey, TranslationValue> = {
@@ -46,4 +47,5 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   ...jobs,
   ...requests,
   ...musicbrainz,
+  ...versions,
 };

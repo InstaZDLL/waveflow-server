@@ -9,6 +9,7 @@ import { Icon } from "../layout/icons";
 import { CreditsSection } from "./credits-section";
 import { LyricsSection } from "./lyrics-section";
 import { QualitySection } from "./quality-section";
+import { VersionsSection } from "./versions-section";
 
 /** One row of a list, left out entirely when it has nothing to say. */
 type Row = { label: string; value: ReactNode; corrected?: string | null };
@@ -266,6 +267,12 @@ export function TrackProperties({
       />
       <Section title={t("properties.sound")} rows={sound} />
       <QualitySection song={song} />
+      {
+        // The track as it was just read, when it has been: the row this
+        // panel was opened from keeps the count it had then, and a version
+        // that arrived since would leave the section closed.
+      }
+      <VersionsSection song={track ?? song} />
       <LyricsSection song={song} list={lyrics} known={lyricsKnown} />
     </dialog>
   );

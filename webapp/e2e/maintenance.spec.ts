@@ -29,6 +29,12 @@ const MAINTENANCE_SECTIONS = [
     heading: "Missing files",
   },
   { link: "Quality", path: "/maintenance/quality", heading: "Quality" },
+  // An owner's and a manager's (RFC-036); `duplicates.spec.ts` is about it.
+  {
+    link: "Duplicates",
+    path: "/maintenance/duplicates",
+    heading: "Duplicates",
+  },
   // An owner's and a manager's (RFC-033); `requests.spec.ts` is about it.
   { link: "Requests", path: "/maintenance/requests", heading: "Requests" },
   // Theirs too (RFC-032); `musicbrainz.spec.ts` is about it.

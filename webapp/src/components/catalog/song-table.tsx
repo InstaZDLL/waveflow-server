@@ -347,6 +347,18 @@ export function SongTable({
                       <small>
                         {variant === "album" ? song.artist : song.album}
                       </small>
+                      {
+                        // One row for the recording, whatever number of
+                        // files hold it (RFC-036 decision 6): the mark says
+                        // there are others, and Properties lists them.
+                        (song.version_count ?? 1) > 1 ? (
+                          <small className="version-mark">
+                            {t("versions.mark", {
+                              count: song.version_count ?? 1,
+                            })}
+                          </small>
+                        ) : null
+                      }
                     </span>
                   </button>
                 </td>

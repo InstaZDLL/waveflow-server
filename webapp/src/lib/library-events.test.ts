@@ -12,6 +12,7 @@ import {
   canvasQuery,
   creditCandidatesQuery,
   creditDecisionsQuery,
+  duplicatesQuery,
   favoriteTracksQuery,
   filedTreeQuery,
   folderTracksQuery,
@@ -35,6 +36,7 @@ import {
   trackEditQuery,
   trackPropertiesQuery,
   trackQualityQuery,
+  trackVersionsQuery,
   unavailableTracksQuery,
   uncertainScrobblesQuery,
 } from "../api/queries";
@@ -224,5 +226,34 @@ describe("every root a library change can make stale", () => {
     expectAll(stale, trackPanels("any-track"), true);
     expectAll(stale, listings("lib-b"), false);
     expectAll(stale, panels("lib-b"), false);
+  });
+});
+
+describe("the versions of a track and a library's duplicates (RFC-036)", () => {
+  it("marks a library's duplicates stale, and not another library's", () => {
+    const stale = staleAfter("library-1", [track("song-2")]);
+    expect(stale(key(duplicatesQuery("library-1")))).toBe(true);
+    expect(stale(key(duplicatesQuery("library-2")))).toBe(false);
+  });
+
+  it("marks a track's versions stale on another track's event", () => {
+    // The file that arrived, went or was pinned is another track of the
+    // group: the event never names the one the list was asked for.
+    const stale = staleAfter("library-1", [track("song-2")]);
+    expect(stale(key(trackVersionsQuery("song-1")))).toBe(true);
+  });
+
+  it("leaves both alone on an artist's portrait", () => {
+    const stale = staleAfter("library-1", [artist("artist-1")]);
+    expect(stale(key(trackVersionsQuery("song-1")))).toBe(false);
+    // The library's panels move on any event of the library.
+    expect(stale(key(duplicatesQuery("library-1")))).toBe(true);
+  });
+
+  it("re-reads both when the client no longer knows what changed", () => {
+    const stale = everythingIn("library-1");
+    expect(stale(key(duplicatesQuery("library-1")))).toBe(true);
+    expect(stale(key(duplicatesQuery("library-2")))).toBe(false);
+    expect(stale(key(trackVersionsQuery("song-1")))).toBe(true);
   });
 });
