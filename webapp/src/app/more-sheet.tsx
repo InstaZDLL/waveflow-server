@@ -27,6 +27,7 @@ export function MoreSheet({
   onNavigate,
   user,
   onSignOut,
+  signOutRefused,
 }: {
   sheet: RefObject<HTMLDialogElement | null>;
   entries: typeof navigation;
@@ -38,6 +39,8 @@ export function MoreSheet({
   /** The account signed in, which the sheet names beside its way out. */
   user: SessionUser | null;
   onSignOut: () => void;
+  /** The last sign-out was not confirmed by the server: the sheet says so. */
+  signOutRefused: boolean;
 }) {
   const { t } = useI18n();
 
@@ -118,14 +121,18 @@ export function MoreSheet({
           <button
             type="button"
             className="nav-action"
-            onClick={() => {
-              sheet.current?.close();
-              onSignOut();
-            }}
+            // The sheet stays open: a sign-out that goes through takes the
+            // whole shell away with it, and one that does not is said here.
+            onClick={onSignOut}
           >
             <Icon name="logout" />
             {t("nav.signOut")}
           </button>
+          {signOutRefused ? (
+            <small className="error" role="alert">
+              {t("nav.signOutFailed")}
+            </small>
+          ) : null}
         </footer>
       </dialog>
     </>

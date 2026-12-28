@@ -21,18 +21,15 @@ const AFTER_LOGIN = "waveflow.after-login";
  * losing the request it was opened with. The sign-in page reads it as it
  * reads the one the session gate leaves, and checks it the same way.
  *
- * `onRefused` is for a caller that must not call a sign-out done when the
- * server did not answer it. The browser's cookie may then still be good, and
- * the next page opened would sign the same account back in with no
- * credentials asked: where the point of signing out is to hand the browser
- * to somebody else, that is the one outcome not to pass over. With it, the
- * marks of a sign-out and the address to come back to are taken away again
- * and the caller is told. What this document held of the session is gone
- * all the same, `logout` drops it whatever the server said, and whether the
- * server ended the session is not known: the caller reads its page again
- * from the server rather than go on from here. Without `onRefused` the
- * browser goes to the sign-in page whatever the server said, so that a
- * server that is down does not hold anyone on a page.
+ * A sign-out the server did not confirm is not one, and is never passed off
+ * as one: `logout` then keeps the session this document holds, the marks of
+ * a sign-out and the address to come back to are taken away again, and
+ * `onRefused` is called in place of the way to the sign-in page. The caller
+ * says so where the person asked. Going to the sign-in page all the same, as
+ * this once did so that a server that is down held nobody on a page, left
+ * the browser's cookie good behind a screen that said otherwise: the next
+ * page opened signed the same account back in, with no credentials asked,
+ * for whoever had been handed the browser.
  */
 export async function signOut(
   toSignIn: () => Promise<void> | void,
@@ -61,21 +58,19 @@ export async function signOut(
   try {
     away = await logout();
   } catch {
-    // logout always clears local session state in its finally block; an
-    // unavailable server must not trap the user here.
-    if (onRefused) {
-      // Not signed out, then, and nothing left saying otherwise: neither the
-      // marks that keep the sign-in page from signing in by itself, nor the
-      // address to come back to.
-      clearSignedOut();
+    // Not signed out, then, and nothing left saying otherwise: neither the
+    // marks that keep the sign-in page from signing in by itself, nor the
+    // address to come back to.
+    clearSignedOut();
+    if (returnTo !== undefined) {
       try {
         sessionStorage.removeItem(AFTER_LOGIN);
       } catch {
         // Nothing was kept.
       }
-      onRefused();
-      return;
     }
+    onRefused?.();
+    return;
   }
   // A session the provider opened, with signing out of it on (RFC-031
   // decision 13): the provider ends its own session and sends the browser

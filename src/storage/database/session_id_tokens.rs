@@ -16,6 +16,19 @@ pub struct EndedSession {
     pub id_token: Option<(Vec<u8>, Vec<u8>)>,
 }
 
+/// What a sign-out found behind the refresh token it was sent with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignOut {
+    /// The session was live and is now ended.
+    Ended(EndedSession),
+    /// No live session answers to the token: it was ended already, or a
+    /// renewal has rotated the token since the request left.
+    NoSession,
+    /// A live session answers to it, of another account than the one the
+    /// sign-out named. Nothing was ended.
+    AnotherAccount,
+}
+
 impl Database {
     /// Keeps a sealed ID token beside the live session `refresh_hash` names.
     /// Returns whether one was written: a session revoked or gone meanwhile
@@ -48,16 +61,22 @@ impl Database {
     /// Ends the live session `refresh_hash` names, as a sign-out does, and
     /// returns how it began with the ID token kept for it. Read and revoked in
     /// one transaction: the revocation's trigger deletes the token, so it is
-    /// handed over exactly once. `None` when no live session matches.
+    /// handed over exactly once.
+    ///
+    /// `expected` is the account the sign-out means, when it says: a session
+    /// of another account is left as it is. The browser's cookie is shared by
+    /// every tab, and the one a page is sent with is not always the one of
+    /// the account that page shows.
     pub async fn end_session_by_refresh_hash(
         &self,
         refresh_hash: &[u8],
+        expected: Option<uuid::Uuid>,
         now_ms: i64,
-    ) -> Result<Option<EndedSession>, sqlx::Error> {
+    ) -> Result<SignOut, sqlx::Error> {
         let writer = self.writer_guard().await;
         let mut tx = self.begin_write(&writer).await?;
         let Some(row) = sqlx::query(
-            "SELECT s.id, s.origin, t.nonce, t.ciphertext FROM session s \
+            "SELECT s.id, s.user_id, s.origin, t.nonce, t.ciphertext FROM session s \
              LEFT JOIN session_id_token t ON t.session_id = s.id \
              WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL",
         )
@@ -65,8 +84,12 @@ impl Database {
         .fetch_optional(&mut *tx)
         .await?
         else {
-            return Ok(None);
+            return Ok(SignOut::NoSession);
         };
+        let user_id: String = row.try_get("user_id")?;
+        if expected.is_some_and(|expected| expected.to_string() != user_id) {
+            return Ok(SignOut::AnotherAccount);
+        }
         let session_id: String = row.try_get("id")?;
         let origin = SessionOrigin::parse(&row.try_get::<String, _>("origin")?)?;
         let nonce: Option<Vec<u8>> = row.try_get("nonce")?;
@@ -77,7 +100,7 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(Some(EndedSession {
+        Ok(SignOut::Ended(EndedSession {
             origin,
             id_token: nonce.zip(ciphertext),
         }))

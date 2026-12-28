@@ -3,7 +3,7 @@
 //! hands it back as the `id_token_hint` of the provider's sign-out address.
 
 use crate::auth::security::{self, SecretBox};
-use crate::storage::database::{Database, SessionOrigin};
+use crate::storage::database::{Database, SessionOrigin, SignOut};
 
 use super::{OidcService, RawIdToken};
 
@@ -33,27 +33,51 @@ pub async fn keep_id_token(
     }
 }
 
+/// What the web sign-out did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignedOut {
+    /// The session is ended here, or there was none and nobody said whose it
+    /// should have been. With an address when the provider's own sign-out is
+    /// to follow.
+    Done(Option<String>),
+    /// The sign-out named an account, and the session behind the cookie is
+    /// not that account's live one: another account's, or none any more.
+    /// Nothing was ended, and the caller keeps the browser's cookies.
+    NotThatSession,
+}
+
 /// Ends the web session `refresh_token` belongs to and, when the provider
 /// opened it and `oidc` signs out of the provider, returns where to send the
 /// browser for that. The local sign-out never waits on the provider: a token
 /// that does not open, or a provider that cannot be reached, still ends the
 /// session here and answers no address.
+///
+/// `expected` is the account the page means to sign out. With it the answer
+/// is exact: the session ended was that account's, or nothing was ended.
+/// A page that names nobody is answered as it always was, done whether a
+/// session was found or not.
 pub async fn sign_out(
     db: &Database,
     secret_box: &SecretBox,
     oidc: Option<&OidcService>,
     refresh_token: &str,
+    expected: Option<uuid::Uuid>,
     now_ms: i64,
-) -> Result<Option<String>, sqlx::Error> {
+) -> Result<SignedOut, sqlx::Error> {
     let hash = security::token_hash(refresh_token);
-    let Some(ended) = db.end_session_by_refresh_hash(&hash, now_ms).await? else {
-        return Ok(None);
+    let ended = match db
+        .end_session_by_refresh_hash(&hash, expected, now_ms)
+        .await?
+    {
+        SignOut::Ended(ended) => ended,
+        SignOut::NoSession if expected.is_none() => return Ok(SignedOut::Done(None)),
+        SignOut::NoSession | SignOut::AnotherAccount => return Ok(SignedOut::NotThatSession),
     };
     let Some(oidc) = oidc.filter(|oidc| oidc.settings().end_session) else {
-        return Ok(None);
+        return Ok(SignedOut::Done(None));
     };
     if ended.origin != SessionOrigin::Oidc {
-        return Ok(None);
+        return Ok(SignedOut::Done(None));
     }
     let hint = ended.id_token.and_then(|(nonce, ciphertext)| {
         secret_box
@@ -67,7 +91,9 @@ pub async fn sign_out(
                 None
             })
     });
-    Ok(oidc.end_session_address(hint.as_deref()).await)
+    Ok(SignedOut::Done(
+        oidc.end_session_address(hint.as_deref()).await,
+    ))
 }
 
 /// How often the kept ID tokens of expired sessions are swept away.

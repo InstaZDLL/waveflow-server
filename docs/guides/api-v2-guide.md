@@ -198,6 +198,24 @@ the setting off, a session signed in with a password, no such endpoint, or a
 provider that cannot be reached — logout answers `204`. The session here has
 ended either way.
 
+A page says whose session it means to end with `X-WaveFlow-Account`, the id
+of the account it shows. The refresh cookie is shared by every tab of the
+browser, so the one a request leaves with is not always that account's:
+another tab may have signed another account in since, or a renewal may have
+rotated the token while the request was on its way. With the header, the
+server ends the session only when the cookie is that account's live one.
+Otherwise it answers `409` with `session_changed`, ends nothing and leaves
+the cookies as they are, and the page reads itself again to learn who is
+signed in. A value that is not an account id is `422`. Without the header the
+route answers as it always did: the cookie's session is ended whoever it
+belongs to, and a cookie that names no session is `204` all the same.
+
+`503` means the session could not be ended. It is still live, and the cookies
+are kept, so that the browser can ask again. A client treats every answer but
+`200`, `204` and `401` as a sign-out that did not happen: it keeps what it
+holds of the session and says so, rather than show a sign-in page behind
+which the cookie is still good.
+
 Set `WAVEFLOW_PUBLIC_URL=https://music.example.com` behind a reverse proxy so
 origin validation and `Secure` cookies use the public HTTPS origin. Once it is
 set, an `Origin` other than that one is `403` with the code `origin_rejected`,

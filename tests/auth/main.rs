@@ -30,6 +30,7 @@ mod oauth;
 mod origins;
 mod sessions;
 mod setup;
+mod sign_out;
 mod subsonic_credential;
 mod throttling;
 mod tokens;

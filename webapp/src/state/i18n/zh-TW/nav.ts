@@ -16,6 +16,8 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "nav.scrobbling": "播放紀錄同步",
   "nav.admin": "管理",
   "nav.signOut": "登出",
+  "nav.signOutFailed":
+    "無法確認是否已登出：伺服器沒有回應。您仍處於登入狀態；請再試一次。",
   "nav.skip": "跳到主要內容",
   "nav.home": "WaveFlow 伺服器，首頁",
   "nav.server": "伺服器",

@@ -523,18 +523,31 @@ let signingOut = false;
  * address when the server answers one (RFC-031 decision 13): the session here
  * is over, and the caller sends the browser there so the provider ends its
  * own. `null` otherwise, the sign-out complete.
+ *
+ * Rejects when the server did not end the session, and then nothing here has
+ * changed: the session this document holds is kept, and so is everything
+ * kept for its account, the tracks held offline among it. A sign-out that
+ * was not heard is not one, and dropping the local half of it would only
+ * hide that the browser's cookie is still good, while taking the account's
+ * downloads with it for nothing.
+ *
+ * The request names the account it means (`X-WaveFlow-Account`). The
+ * browser's cookie is shared by every tab, and the one this request leaves
+ * with may be another account's, signed in from another tab since this
+ * document was drawn: the server then ends nothing and answers
+ * `session_changed`, which rejects like any other refusal.
  */
 export async function logout(): Promise<string | null> {
   signingOut = true;
   let away: string | null = null;
   try {
     const csrf = cookieValue("waveflow-csrf");
+    const headers: Record<string, string> = {};
+    if (csrf) headers["x-waveflow-csrf"] = csrf;
+    if (session) headers["x-waveflow-account"] = session.user.id;
     const answer = await call<{ end_session_url?: unknown } | undefined>(
       "/api/v2/web/auth/logout",
-      {
-        method: "POST",
-        headers: csrf ? { "x-waveflow-csrf": csrf } : undefined,
-      },
+      { method: "POST", headers },
     );
     const named = answer?.end_session_url;
     // An address the browser may open, and nothing else: the server builds it
@@ -545,13 +558,20 @@ export async function logout(): Promise<string | null> {
     ) {
       away = named;
     }
-    return away;
-  } finally {
-    session = null;
-    clearSessionState();
-    await announceOwner(null);
-    if (away === null) signingOut = false;
+  } catch (failure) {
+    // A `401` is the one refusal that is a sign-out: there is no session
+    // left to end, the renewal `call` tried on the way has said so too, and
+    // what is left here is to forget it.
+    if (!(failure instanceof ApiError) || failure.status !== 401) {
+      signingOut = false;
+      throw failure;
+    }
   }
+  session = null;
+  clearSessionState();
+  await announceOwner(null);
+  if (away === null) signingOut = false;
+  return away;
 }
 
 function cookieValue(name: string): string | null {
@@ -561,39 +581,4 @@ function cookieValue(name: string): string | null {
     if (value.startsWith(prefix)) return value.slice(prefix.length);
   }
   return null;
-}
-
-/** Walks the paged endpoint to completion; the server caps a page at 500. */
-export async function collect<T>(
-  path: string,
-  params: Record<string, string> = {},
-): Promise<T[]> {
-  const pageSize = 500;
-  const all: T[] = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const query = new URLSearchParams({
-      ...params,
-      limit: String(pageSize),
-      offset: String(offset),
-    });
-    const page = await call<T[]>(`${path}?${query}`);
-    all.push(...page);
-    if (page.length < pageSize) return all;
-  }
-}
-
-/**
- * Catalogue calls take the active library, search included since 2026-09-14.
- *
- * It used to be the one that could not, and the screen said so. The reason
- * given was that scoping meant rewriting three FTS queries in a service the
- * frozen Subsonic façade shares — true of the queries, wrong about the
- * sharing: `search2`/`search3` reach a separate method with its own three,
- * and what the two surfaces share is the index and the projections.
- */
-export function scoped(
-  libraryId: string | undefined,
-  extra: Record<string, string> = {},
-): Record<string, string> {
-  return libraryId ? { ...extra, library_id: libraryId } : extra;
 }

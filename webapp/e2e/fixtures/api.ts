@@ -111,6 +111,12 @@ async function mockAuthenticatedApi(page: Page) {
       await route.fulfill({ json: session });
       return;
     }
+    // A sign-out the server confirms; a spec about one that is not routes
+    // this itself. Unanswered, the client keeps the session, as it should.
+    if (url.pathname === "/api/v2/web/auth/logout") {
+      await route.fulfill({ status: 204 });
+      return;
+    }
     // A server without a provider, as before RFC-031; a spec about one
     // routes this itself.
     if (url.pathname === "/api/v2/web/auth/methods") {

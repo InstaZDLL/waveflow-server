@@ -110,6 +110,11 @@ const WEB_CSRF_COOKIE: &str = "waveflow-csrf";
 
 pub const WEB_CSRF_HEADER: &str = "x-waveflow-csrf";
 
+/// The account a web sign-out means to end the session of, by its id. The
+/// browser's cookie is shared by every tab, so the page says whose session it
+/// is asking about rather than leave it to whichever cookie is there.
+pub const WEB_ACCOUNT_HEADER: &str = "x-waveflow-account";
+
 pub const OPERATION_ID_HEADER: &str = "x-waveflow-operation-id";
 
 pub const DEVICE_ID_HEADER: &str = "x-waveflow-device-id";

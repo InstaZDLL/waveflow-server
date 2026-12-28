@@ -175,6 +175,17 @@ function permitted(
 
 export function Navigation({ mobile = false }: { mobile?: boolean }) {
   const user = currentUser();
+  // A sign-out the server did not confirm: said beside the button that asked,
+  // in the sidebar and in the phone's sheet, and taken back by the next try.
+  const [signOutRefused, setSignOutRefused] = useState(false);
+  const leave = () => {
+    setSignOutRefused(false);
+    void signOut(
+      () => navigate({ to: "/login" }),
+      undefined,
+      () => setSignOutRefused(true),
+    );
+  };
   const { active } = useLibraryScope();
   const { t } = useI18n();
   const client = useQueryClient();
@@ -313,14 +324,15 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
           {visible
             .filter((item) => item.group === "footer")
             .map((item) => entry(item, "nav-action"))}
-          <button
-            type="button"
-            className="nav-action"
-            onClick={() => void signOut(() => navigate({ to: "/login" }))}
-          >
+          <button type="button" className="nav-action" onClick={leave}>
             <Icon name="logout" />
             {t("nav.signOut")}
           </button>
+          {signOutRefused ? (
+            <small className="error" role="alert">
+              {t("nav.signOutFailed")}
+            </small>
+          ) : null}
         </div>
       )}
       {/* Beside the bar and not inside it. The sheet's own links would
@@ -335,7 +347,8 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
           pendingTab={pendingTab}
           onNavigate={openTab}
           user={user}
-          onSignOut={() => void signOut(() => navigate({ to: "/login" }))}
+          onSignOut={leave}
+          signOutRefused={signOutRefused}
         />
       ) : null}
     </>
