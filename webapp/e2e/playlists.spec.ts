@@ -371,9 +371,18 @@ test("moves a playlist entry by dragging its row", async ({
   // The page rises into place as it opens, and a row picked up while it is
   // still moving is dropped a few pixels from where the pointer was sent.
   await expect(titles).toHaveCount(3);
+  // An animation cancelled on the way rejects `finished`, and one that never
+  // ends would hold this for ever: the first is as good as over, the second
+  // is left running, as the accessibility pass does.
   await page.evaluate(() =>
     Promise.all(
-      document.getAnimations().map((animation) => animation.finished),
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
 
