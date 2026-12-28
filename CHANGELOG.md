@@ -80,8 +80,10 @@ nobody on. No listing carries it.
 **The native sign-in identifies its issuer** (RFC 9207). The redirect that ends
 `/authorize` carries `iss`, the origin the browser is on, when the person
 approves and when they refuse, and `GET /api/v2/web/auth/methods` answers
-`authorization_response_iss_parameter_supported`, always `true`. A client may
-ignore both; the API guide says how to check the first. **One kind of
+`authorization_response_iss_parameter_supported`, always `true`. Existing
+clients remain compatible. A client that validates the issuer follows the API
+guide, and rejects an unexpected issuer, or a missing one when the server
+announces the parameter. **One kind of
 `redirect_uri` is no longer accepted**, whether or not the client reads
 `iss`: one whose query already names `code`, `state`, `error`,
 `error_description` or `iss`. `POST /api/v2/oauth/authorize` answers it with
