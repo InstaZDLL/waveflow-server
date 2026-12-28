@@ -53,4 +53,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.switch": "다른 계정 사용",
   "authorize.changed":
     "이 브라우저에 로그인된 계정이 바뀌었습니다. 확인한 뒤 다시 승인하세요.",
+  "authorize.signOutFailed":
+    "서버가 로그아웃에 응답하지 않았습니다. 아직 로그인되어 있습니다. 다시 시도하세요.",
 };

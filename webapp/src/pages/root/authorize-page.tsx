@@ -50,6 +50,18 @@ export function AuthorizePage() {
       state: params.get("state"),
       device_name: params.get("device_name") ?? clientId,
     };
+    // Whose session this document holds now, which is not always the one the
+    // page was drawn with: a call in the background may have renewed it from
+    // the browser's cookie since, and the cookie may be another account's.
+    // Read and sent in the same breath, so that the consent leaves as the
+    // account named or not at all.
+    const holder = currentUser();
+    if (holder !== null && holder.id !== user?.id) {
+      setUser(holder);
+      setError(t("authorize.changed"));
+      setBusy(false);
+      return;
+    }
     try {
       let response: { redirect_to: string };
       try {
@@ -75,7 +87,7 @@ export function AuthorizePage() {
           setBusy(false);
           return;
         }
-        response = await authorize(request);
+        response = await authorize(request, true);
       }
       window.location.assign(response.redirect_to);
     } catch {
@@ -105,12 +117,43 @@ export function AuthorizePage() {
 
   async function switchAccount() {
     setBusy(true);
+    setError(null);
     // Back to this very address once somebody else has signed in: the
     // request's parameters are the native client's, and it is waiting on
     // them.
+    const here = window.location.pathname + window.location.search;
+    try {
+      // Kept before the renewal below: should nobody be signed in any more,
+      // it sends the browser to the sign-in page by itself.
+      sessionStorage.setItem("waveflow.after-login", here);
+    } catch {
+      // Without storage the next sign-in lands on the home page.
+    }
+    // The server signs out the session of the browser's cookie, which is not
+    // always the one this page names: another tab may have signed another
+    // account in since. Signing that one out would end somebody else's work
+    // and leave the account shown signed in. So the page asks whose cookie it
+    // is first, and signs out only the account it shows.
+    if (!(await renewSession())) return;
+    const now = currentUser();
+    if (now?.id !== user?.id) {
+      try {
+        sessionStorage.removeItem("waveflow.after-login");
+      } catch {
+        // Nothing was kept.
+      }
+      setUser(now);
+      setError(t("authorize.changed"));
+      setBusy(false);
+      return;
+    }
     await signOut(
       () => navigate({ to: "/login" }),
-      window.location.pathname + window.location.search,
+      here,
+      () => {
+        setError(t("authorize.signOutFailed"));
+        setBusy(false);
+      },
     );
   }
 

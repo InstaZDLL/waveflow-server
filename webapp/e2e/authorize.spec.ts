@@ -160,3 +160,64 @@ test("does not consent as an account the page has not named", async ({
     `Bearer ${nocturne.access_token}`,
   ]);
 });
+
+/**
+ * A sign-out the server did not hear is not one. The browser's cookie is
+ * still good then, and the next page opened would sign the same account back
+ * in: on the way to handing the browser to somebody else, the page says so
+ * and stays.
+ */
+test("does not call a sign-out done when the server did not answer it", async ({
+  page,
+}) => {
+  await page.route("**/api/v2/web/auth/logout", (route) =>
+    route.fulfill({ status: 503, json: { error: "unavailable" } }),
+  );
+  await page.goto(consentPage(CALLBACK));
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(page.locator("p.error")).toContainText(
+    "The server did not answer the sign-out.",
+  );
+  await expect(page).toHaveURL(/\/authorize\?/);
+  // Nothing is left of the attempt: no address to come back to.
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("waveflow.after-login")),
+  ).toBeNull();
+  await expect(
+    page.getByRole("button", { name: "Use another account" }),
+  ).toBeEnabled();
+});
+
+/**
+ * The server signs out the session of the browser's cookie. When another tab
+ * has signed another account in since the page was drawn, that is not the
+ * account the page shows: it is named, and nobody is signed out.
+ */
+test("signs nobody out when the browser is already on another account", async ({
+  page,
+}) => {
+  let signedIn: typeof session = session;
+  await page.route("**/api/v2/web/auth/refresh", (route) =>
+    route.fulfill({ json: signedIn }),
+  );
+  const asked: string[] = [];
+  await page.route("**/api/v2/web/auth/logout", (route) => {
+    asked.push(route.request().method());
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(consentPage(CALLBACK));
+  await expect(page.locator(".consent-account")).toContainText(
+    "Signed in as listener.",
+  );
+  signedIn = nocturne;
+
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(page.locator(".consent-account")).toContainText(
+    "Signed in as nocturne.",
+  );
+  await expect(page.locator("p.error")).toContainText(
+    "The account signed in on this browser has changed.",
+  );
+  expect(asked).toEqual([]);
+  await expect(page).toHaveURL(/\/authorize\?/);
+});

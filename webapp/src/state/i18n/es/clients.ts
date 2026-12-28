@@ -55,4 +55,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.switch": "Usar otra cuenta",
   "authorize.changed":
     "La cuenta con sesión iniciada en este navegador ha cambiado. Compruébela y autorice de nuevo.",
+  "authorize.signOutFailed":
+    "El servidor no respondió al cierre de sesión. Su sesión sigue iniciada; inténtelo de nuevo.",
 };

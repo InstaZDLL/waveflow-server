@@ -54,4 +54,6 @@ export const clients: Record<keyof typeof en, TranslationValue> = {
   "authorize.switch": "Utiliser un autre compte",
   "authorize.changed":
     "Le compte connecté dans ce navigateur a changé. Vérifiez-le, puis autorisez de nouveau.",
+  "authorize.signOutFailed":
+    "Le serveur n’a pas répondu à la déconnexion. Vous êtes toujours connecté ; réessayez.",
 };
