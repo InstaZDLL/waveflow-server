@@ -256,9 +256,9 @@
 
 /* A shorter window draws a denser rail, so that every destination is in
    view without the rail scrolling; the playlists under them are what is
-   scrolled to. Two steps rather than one: the first takes in the space
-   between things, the second tightens the rows as well, to fit a laptop's
-   768. A tall window keeps the rail as designed.
+   scrolled to. Three steps rather than one: the first takes in the space
+   between things, the second tightens the rows as well, and the third
+   tightens them once more to fit a laptop's 768. A tall window keeps the rail as designed.
 
    Every row stays at least 28 px tall, above the 24 px WCAG 2.5.8 asks of a
    target, and the type keeps its size: what is taken in is space between
@@ -311,7 +311,7 @@
   }
 
   :where(:root) :is(.primary-navigation a, .sidebar-footer a) {
-    min-height: 1.75rem;
+    min-height: 2rem;
   }
 
   :where(:root) .rail-playlists {
@@ -320,5 +320,12 @@
 
   :where(:root) .sidebar-footer {
     padding-top: var(--space-2);
+  }
+}
+
+/* A laptop's 768: the rows give up their last quarter-rem. */
+@media (width > 820px) and (max-height: 53rem) {
+  :where(:root) :is(.primary-navigation a, .sidebar-footer a) {
+    min-height: 1.75rem;
   }
 }
