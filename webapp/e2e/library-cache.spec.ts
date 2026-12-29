@@ -26,7 +26,11 @@ test("keeps the current tab visible while the next tab loads", async ({
   await page.route("**/api/v2/artists*", async (route) => {
     asked.push(new URL(route.request().url()).pathname);
     await artistsReady;
-    await route.fulfill({ json: [] });
+    await route.fulfill({
+      json: [
+        { id: "artist-1", name: "Björk", album_count: 2, artwork_hash: null },
+      ],
+    });
   });
   await page.route("**/api/v2/albums*", async (route) => {
     asked.push(new URL(route.request().url()).pathname);
@@ -170,7 +174,11 @@ test("leaves a tab switch behind when the visitor moves on while it loads", asyn
   let artistsAnswered = false;
   await page.route("**/api/v2/artists*", async (route) => {
     await artistsReady;
-    await route.fulfill({ json: [] });
+    await route.fulfill({
+      json: [
+        { id: "artist-1", name: "Björk", album_count: 2, artwork_hash: null },
+      ],
+    });
     artistsAnswered = true;
   });
   await page.route("**/api/v2/albums*", (route) =>
