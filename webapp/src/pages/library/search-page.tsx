@@ -13,7 +13,11 @@ import { SongTable } from "../../components/catalog/song-table";
 import { Loading, PageHeader } from "../../components/layout/page-shell";
 import { useI18n } from "../../state/i18n";
 import { useLibraryScope } from "../../state/library-scope";
-import { SEARCH_FIELD, useSearchNeedle } from "../../state/search-needle";
+import {
+  needleOf,
+  SEARCH_FIELD,
+  useSearchNeedle,
+} from "../../state/search-needle";
 
 export function SearchPage() {
   const { t } = useI18n();
@@ -25,7 +29,7 @@ export function SearchPage() {
   const needle = useSearchNeedle();
   const submitted = useSearch({
     strict: false,
-    select: (search) => (typeof search.q === "string" ? search.q.trim() : ""),
+    select: (search) => needleOf(search.q),
   });
   const { data: value, error } = useQuery(searchQuery(submitted, scope));
   // Whether the active library takes requests for a record, and a worker

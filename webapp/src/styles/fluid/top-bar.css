@@ -9,9 +9,15 @@
   }
 
   /* Two rows, the bar's and the page's: left to stretch, a short page would
-     hand the bar half of the window. */
+     hand the bar half of the window. The bar's row is sized here and the bar
+     spans both, because a sticky grid item travels no further than its own
+     area: in a row of its own height it would leave with the page. */
   :where(:root) .shell {
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: var(--fe-top-bar) minmax(0, 1fr);
+  }
+
+  :where(:root) main {
+    grid-row: 2;
   }
 
   /* The page starts close under the bar, and the heads that bleed to the
@@ -28,7 +34,10 @@
   :where(:root) .selection-bar {
     top: calc(var(--fe-top-bar) + var(--space-2));
   }
+}
 
+/* The episodes are pinned from 64rem only: below it they are not capped. */
+@media (width >= 64rem) {
   :where(:root) .podcast-workspace .podcast-episodes {
     top: calc(var(--fe-top-bar) + var(--space-2));
     max-height: calc(100dvh - 12.5rem);
@@ -41,12 +50,13 @@
   top: 0;
   display: flex;
   width: min(100%, 105rem);
-  min-height: var(--fe-top-bar);
-  grid-column: 2;
+  height: var(--fe-top-bar);
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: start;
   align-items: center;
   gap: var(--space-4);
   margin: 0 auto;
-  padding: var(--space-3) clamp(var(--space-6), 4vw, var(--space-16));
+  padding: 0 clamp(var(--space-6), 4vw, var(--space-16));
   background: color-mix(in srgb, var(--fe-bg) 88%, transparent);
   backdrop-filter: blur(1.25rem) saturate(120%);
 }
@@ -58,7 +68,7 @@
 
 @media (width >= 64rem) {
   :where(:root) .top-bar {
-    padding-inline: var(--fe-gutter);
+    padding: 0 var(--fe-gutter);
   }
 }
 
@@ -124,6 +134,13 @@
   box-shadow:
     inset 0 0 0 1px var(--accent),
     0 0 0 3px var(--accent-soft);
+}
+
+/* The keyboard's ring, drawn on the frame: an outline, which a forced
+   palette keeps where it drops a shadow. */
+:where(:root) .top-bar-search:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 :where(:root) .top-bar-search svg {

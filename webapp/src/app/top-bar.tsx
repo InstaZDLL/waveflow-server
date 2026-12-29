@@ -179,9 +179,6 @@ function AccountMenu() {
         ref={button}
         type="button"
         className="account-button"
-        // The name on screen is part of the name read out (WCAG 2.5.3).
-        aria-label={`${t("nav.account")}: ${user?.username ?? ""}`}
-        aria-haspopup="menu"
         aria-expanded={at !== null}
         aria-controls={at ? menuId : undefined}
         onClick={toggle}
@@ -189,9 +186,11 @@ function AccountMenu() {
         <span className="account-initial" aria-hidden="true">
           {user?.username.slice(0, 1).toUpperCase()}
         </span>
+        {/* Named by what it shows, with what it is said first: the words on
+            screen are then part of the name read out (WCAG 2.5.3). */}
+        <span className="visually-hidden">{t("nav.account")}: </span>
         <span className="account-names">
-          <strong>{user?.username}</strong>
-          <small>{user?.role}</small>
+          <strong>{user?.username}</strong> <small>{user?.role}</small>
         </span>
         <Icon name="chevronDown" size={16} />
       </button>

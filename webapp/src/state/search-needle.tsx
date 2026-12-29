@@ -1,5 +1,10 @@
 // What is being searched for: one needle, typed in the bar or on the page.
-import { useMatches, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  useLocation,
+  useMatches,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
@@ -22,6 +27,15 @@ export const SEARCH_DEBOUNCE_MS = 250;
 
 /** Marks the fields the shortcut may focus; only the one drawn is taken. */
 export const SEARCH_FIELD = "data-search-field";
+
+/**
+ * The needle an address carries. The router reads `?q=1984` as a number,
+ * and a search for a year is still a search.
+ */
+export function needleOf(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  return typeof value === "number" ? String(value) : "";
+}
 
 type SearchNeedle = {
   /** What is in the field, as typed. */
@@ -55,8 +69,9 @@ export function SearchNeedleProvider({ children }: { children: ReactNode }) {
   });
   const asked = useSearch({
     strict: false,
-    select: (search) => (typeof search.q === "string" ? search.q : ""),
+    select: (search) => needleOf(search.q),
   });
+  const pathname = useLocation({ select: (location) => location.pathname });
   // What the address says is being searched for; nothing, off the page.
   const current = onSearch ? asked : "";
   const [text, setText] = useState(current);
@@ -66,28 +81,44 @@ export function SearchNeedleProvider({ children }: { children: ReactNode }) {
   // The pause being waited out, so that submitting can call it off: left to
   // fire, it would open the search page a second time.
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The search page has been asked for and is on its way: a second pause
+  // ending before it arrives replaces that entry rather than adding one.
+  const opening = useRef(false);
 
   const go = useCallback(
     (needle: string) => {
       if (pause.current !== null) clearTimeout(pause.current);
       pause.current = null;
       sent.current = needle;
+      const replace = onSearch || opening.current;
+      opening.current = !onSearch;
       void navigate({
         to: "/search",
         search: needle ? { q: needle } : {},
-        replace: onSearch,
+        replace,
       });
     },
     [navigate, onSearch],
   );
 
   useEffect(() => {
-    if (sent.current === current) {
-      sent.current = null;
+    const mine = sent.current === current;
+    // Wherever the address landed, what was sent has been answered.
+    sent.current = null;
+    if (!mine) setText(current);
+  }, [current]);
+
+  // Another page, by a road that was not the search: what was being typed
+  // was for the page left, and must not open the search from this one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page changing is the event; `onSearch` is read as it is then
+  useEffect(() => {
+    if (onSearch) {
+      opening.current = false;
       return;
     }
-    setText(current);
-  }, [current]);
+    if (opening.current) return;
+    setText("");
+  }, [pathname]);
 
   useEffect(() => {
     const needle = text.trim();

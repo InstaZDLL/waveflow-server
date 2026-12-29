@@ -231,7 +231,7 @@ test("carries a live station in the bar across pages, off the ReplayGain graph",
   const station = page
     .locator(".station-grid li")
     .filter({ hasText: "Radio Nova" });
-  await station.getByRole("button", { name: "Listen" }).click();
+  await station.getByRole("button", { name: /^Listen/ }).click();
 
   await expect(bar.locator(".player-track strong")).toHaveText("Radio Nova");
   await expect(bar.locator(".live-badge")).toHaveText("Live");
@@ -292,7 +292,7 @@ test("pauses the queue under a station, keeps it, and gives it back to a track",
   await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
 
   await navigateWithin(page, "Radio");
-  await page.getByRole("button", { name: "Listen" }).click();
+  await page.getByRole("button", { name: /^Listen/ }).click();
   await expect(bar.locator(".live-badge")).toHaveText("Live");
   await expect
     .poll(async () => (await elements(page)).station?.paused)
@@ -321,7 +321,7 @@ test("pauses the queue under a station, keeps it, and gives it back to a track",
     });
   // And the radio page no longer calls the station playing.
   await navigateWithin(page, "Radio");
-  await expect(page.getByRole("button", { name: "Listen" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Listen/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
 
@@ -423,7 +423,7 @@ for (const theme of ["dark", "light"] as const) {
       .locator(".station-grid li")
       .filter({ hasText: "Radio Nova" });
     await expect(nova.locator("img.station-cover")).toBeVisible();
-    await nova.getByRole("button", { name: "Listen" }).click();
+    await nova.getByRole("button", { name: /^Listen/ }).click();
 
     const bar = page.locator(".player");
     await expect(bar.locator(".player-track strong")).toHaveText("Radio Nova");
@@ -443,7 +443,7 @@ for (const theme of ["dark", "light"] as const) {
     const plain = page
       .locator(".station-grid li")
       .filter({ hasText: "Radio Plain" });
-    await plain.getByRole("button", { name: "Listen" }).click();
+    await plain.getByRole("button", { name: /^Listen/ }).click();
     await expect(bar.locator(".player-track strong")).toHaveText("Radio Plain");
     await expect(bar.locator(".player-cover.cover-fallback svg")).toBeVisible();
     await expect(bar.locator("img.player-cover")).toHaveCount(0);
@@ -468,7 +468,7 @@ test("keeps a live station readable in the light, and closes back to the queue",
   await serveStationAndQueue(page);
   await page.goto("/radio");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
-  await page.getByRole("button", { name: "Listen" }).click();
+  await page.getByRole("button", { name: /^Listen/ }).click();
   const bar = page.locator(".player");
   await expect(bar.locator(".live-badge")).toHaveText("Live");
   await expect
@@ -508,7 +508,7 @@ for (const from of ["page", "bar"] as const) {
           });
     });
     await page.goto("/radio");
-    await page.getByRole("button", { name: "Listen" }).click();
+    await page.getByRole("button", { name: /^Listen/ }).click();
     await expect(
       page.getByText("That station could not be played.", { exact: false }),
     ).toBeVisible();
@@ -519,7 +519,7 @@ for (const from of ["page", "bar"] as const) {
     expect(asked).toBe(1);
 
     if (from === "page") {
-      await page.getByRole("button", { name: "Listen" }).click();
+      await page.getByRole("button", { name: /^Listen/ }).click();
     } else {
       await bar.getByRole("button", { name: "Play" }).click();
     }
@@ -548,7 +548,7 @@ test("stops a live station when the listener signs out", async ({
   );
   await serveStationAndQueue(page);
   await page.goto("/radio");
-  await page.getByRole("button", { name: "Listen" }).click();
+  await page.getByRole("button", { name: /^Listen/ }).click();
   await expect
     .poll(async () => (await elements(page)).station?.paused)
     .toBe(false);
