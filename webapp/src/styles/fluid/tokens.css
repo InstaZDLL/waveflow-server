@@ -7,6 +7,17 @@
 
 /* ── Tokens ──────────────────────────────────────────────────── */
 
+/* The display face: titles and the brand. One variable file, Latin only, kept
+   in the tree with its licence beside it (`fonts/manrope-LICENSE.txt`). A
+   script it does not hold falls through to the text face and the system's. */
+@font-face {
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../fonts/manrope.woff2") format("woff2");
+}
+
 /* The cover's light, registered as colours so a new record's light can fade
    in. A gradient does not interpolate, so a transition on the backgrounds
    that read these did nothing and the light jumped; a typed property does,
@@ -42,6 +53,7 @@
   --fe-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fe-font:
     "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fe-font-display: Manrope, var(--fe-font);
   --fe-font-editorial: "Playfair Display", Georgia, serif;
 
   --fe-display: clamp(2.25rem, 3vw, 3.5rem);
@@ -52,9 +64,9 @@
   --fe-section-gap: 3.5rem;
   --fe-rail-gap: 1.75rem;
   --fe-radius-card: 0.875rem;
-  --fe-radius-hero: 1.25rem;
+  --fe-radius-hero: 1.375rem;
   --fe-radius-tile: 0.625rem;
-  --fe-radius-input: 0.625rem;
+  --fe-radius-input: 0.8125rem;
   /* The progress thumb, which the wave and the line both measure from. */
   --fe-thumb: 0.625rem;
 
@@ -74,31 +86,29 @@
   --line-strong: var(--fe-hairline-strong);
   --text: var(--fe-ink);
   --muted: var(--fe-ink-3);
-  --font-display: var(--fe-font);
+  --font-display: var(--fe-font-display);
   --font-body: var(--fe-font);
   --sidebar-width: 16rem;
 }
 
-/* The guide's material: tone over a near-black, no blur, hairlines. The
-   near-black is the default; a dark preset brings its own three surfaces,
-   and everything below that is a translucent white — the hairlines, the
-   tones, the rules — tints with them. */
+/* The dark material: tone over a deep green-black, no blur, hairlines. That
+   ground is the default; a dark preset brings its own three surfaces, and
+   everything below that is a translucent white — the hairlines, the tones,
+   the rules — tints with them. The inks are a cool near-white in three
+   strengths, light enough to hold AA on every preset's ground. */
 :root.dark {
-  --fe-bg: var(--theme-ground, #0b0b0e);
-  --fe-surface: var(--theme-surface, #121216);
-  --fe-surface-2: var(--theme-raised, #17171d);
-  --fe-ink: #f3f1ec;
-  --fe-ink-2: #b5b2aa;
-  /* #8e8b83 until the presets brought their own grounds: on Lavender's and
-     Ocean's deepest tone it read 4.49 and 4.46:1. One step lighter holds
-     4.70 on the worst (`themes-contrast.test.ts`). */
-  --fe-ink-3: #928f87;
-  --fe-hairline: rgb(255 255 255 / 7%);
-  --fe-hairline-strong: rgb(255 255 255 / 12%);
+  --fe-bg: var(--theme-ground, #0c191c);
+  --fe-surface: var(--theme-surface, #102225);
+  --fe-surface-2: var(--theme-raised, #16292c);
+  --fe-ink: #f0f9f4;
+  --fe-ink-2: #c6d6d4;
+  --fe-ink-3: #a3b8b7;
+  --fe-hairline: rgb(255 255 255 / 9%);
+  --fe-hairline-strong: rgb(255 255 255 / 15%);
   --fe-tone-1: rgb(255 255 255 / 4%);
   --fe-tone-2: rgb(255 255 255 / 6%);
-  --fe-tone-3: rgb(255 255 255 / 8%);
-  --fe-accent-ink: #0b0b0e;
+  --fe-tone-3: rgb(255 255 255 / 9%);
+  --fe-accent-ink: #072828;
   /* Rows parted inside a list or a table. */
   --fe-rule: rgb(255 255 255 / 5%);
 
@@ -135,27 +145,24 @@
   --shadow: 0 1.5rem 3rem rgb(0 0 0 / 45%);
 }
 
-/* The light material. A ground of warm paper tinted by the theme, surfaces a
-   step towards white, dark ink in three strengths that each hold AA on the
-   ground and on its deepest tone, and the accent's 700 stop, dark enough to
-   carry white ink and to be read as text. */
+/* The light material. A ground a breath off white, tinted by the theme,
+   surfaces a step towards white, a deep green ink in three strengths that
+   each hold AA on the ground and on its deepest tone, and the accent's 700
+   stop, dark enough to carry white ink and to be read as text. */
 :root:not(.dark) {
-  --fe-bg: color-mix(in srgb, var(--ambient-bg) 40%, #ebe8e1);
+  --fe-bg: color-mix(in srgb, var(--ambient-bg) 40%, #f6faf9);
   --fe-surface: color-mix(in srgb, var(--fe-bg) 25%, white);
   --fe-surface-2: #fff;
-  --fe-ink: #1b1a17;
-  --fe-ink-2: #46433d;
-  /* #625e56 until the tinted grounds were measured: on Midnight, Lavender
-     and Crimson's deepest tone it fell to 4.41–4.47:1. One step darker holds
-     4.62 on the worst of them (`themes-contrast.test.ts`). */
-  --fe-ink-3: #5f5b53;
-  --fe-hairline: rgb(27 26 23 / 9%);
-  --fe-hairline-strong: rgb(27 26 23 / 16%);
-  --fe-tone-1: rgb(27 26 23 / 4%);
-  --fe-tone-2: rgb(27 26 23 / 6.5%);
-  --fe-tone-3: rgb(27 26 23 / 9%);
+  --fe-ink: #122d30;
+  --fe-ink-2: #33494c;
+  --fe-ink-3: #4b6164;
+  --fe-hairline: rgb(18 45 48 / 10%);
+  --fe-hairline-strong: rgb(18 45 48 / 17%);
+  --fe-tone-1: rgb(18 45 48 / 4%);
+  --fe-tone-2: rgb(18 45 48 / 6.5%);
+  --fe-tone-3: rgb(18 45 48 / 9%);
   --fe-accent-ink: #fff;
-  --fe-rule: rgb(27 26 23 / 7%);
+  --fe-rule: rgb(18 45 48 / 8%);
 
   /* The sampled colour is deepened for a dark page; at full strength it
      would muddy this one, so it arrives washed into the ground. Washed hard:
@@ -173,14 +180,14 @@
   --fe-on-wash-tone: color-mix(in srgb, var(--fe-surface) 72%, transparent);
   --fe-on-wash-line: var(--fe-hairline-strong);
 
-  --fe-shadow: rgb(43 38 28 / 22%);
-  --fe-shadow-soft: rgb(43 38 28 / 16%);
-  --fe-shadow-deep: rgb(43 38 28 / 20%);
+  --fe-shadow: rgb(18 45 48 / 20%);
+  --fe-shadow-soft: rgb(18 45 48 / 14%);
+  --fe-shadow-deep: rgb(18 45 48 / 18%);
   --fe-highlight: rgb(255 255 255 / 80%);
 
   --accent: var(--accent-700);
   --accent-soft: color-mix(in srgb, var(--accent-700) 10%, transparent);
-  --shadow: 0 1.5rem 3rem rgb(43 38 28 / 14%);
+  --shadow: 0 1.5rem 3rem rgb(18 45 48 / 12%);
 }
 
 /* Sunset's amber 700 is the lightest of the light accents and its ground the

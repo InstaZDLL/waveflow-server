@@ -8,7 +8,7 @@
   font-family: var(--fe-font);
   font-size: var(--fe-body);
   font-optical-sizing: auto;
-  font-weight: 480;
+  font-weight: 500;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -48,14 +48,15 @@
 /* ── Type ────────────────────────────────────────────────────── */
 
 :where(:root) :is(h1, h2, h3) {
-  font-family: var(--fe-font);
-  font-weight: 560;
-  letter-spacing: -0.022em;
+  font-family: var(--fe-font-display);
+  font-weight: 800;
+  letter-spacing: -0.032em;
 }
 
 :where(:root) h3 {
   font-size: var(--fe-title);
-  font-weight: 540;
+  font-weight: 750;
+  letter-spacing: -0.024em;
 }
 
 :where(:root) .muted {
@@ -69,9 +70,14 @@
   display: block;
   color: var(--fe-ink-3);
   font-size: var(--fe-label);
-  font-weight: 540;
-  letter-spacing: 0.12em;
+  font-weight: 750;
+  letter-spacing: 0.115em;
   text-transform: uppercase;
+}
+
+/* Where a page says which part of the client it is, in the accent. */
+:where(:root) .page-kicker {
+  color: var(--accent);
 }
 
 /* The mark under a section title: the one ornament the language allows,
@@ -96,17 +102,19 @@
 /* ── Controls ────────────────────────────────────────────────── */
 
 :where(:root) :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* A secondary action is a ghost pill: a tone of white, no line. */
+/* A secondary action is a ghost pill: a tone of the ink, no line. A ring
+   would be the look, but every bare button in the client — a row, a tile, an
+   icon — clears its background and nothing else, and would keep the ring. */
 :where(:root) button {
   border-color: transparent;
   border-radius: 999px;
   background: var(--fe-tone-2);
   color: var(--fe-ink);
-  font-weight: 540;
+  font-weight: 650;
   transition:
     background-color 180ms var(--fe-ease),
     color 180ms var(--fe-ease),
@@ -128,6 +136,7 @@
   border-color: transparent;
   background: var(--accent);
   color: var(--fe-accent-ink);
+  font-weight: 750;
 }
 
 :where(:root) :is(button[type="submit"], button.action-primary):hover {
@@ -162,7 +171,7 @@
   ) {
   border: 0;
   border-radius: var(--fe-radius-input);
-  background: var(--fe-tone-1);
+  background: var(--fe-surface);
   box-shadow: inset 0 0 0 1px var(--fe-hairline-strong);
   color: var(--fe-ink);
   transition:
@@ -176,7 +185,7 @@
     select,
     textarea
   ):hover {
-  background: var(--fe-tone-2);
+  background: var(--fe-surface-2);
 }
 
 :where(:root)
@@ -188,7 +197,7 @@
   outline: none;
   box-shadow:
     inset 0 0 0 1px var(--accent),
-    0 0 0 4px color-mix(in srgb, var(--fe-glow) 55%, transparent);
+    0 0 0 3px var(--accent-soft);
 }
 
 :where(:root) input::placeholder {
@@ -233,7 +242,7 @@
   ) {
   color: var(--fe-ink-3);
   font-size: var(--fe-label);
-  font-weight: 540;
+  font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }

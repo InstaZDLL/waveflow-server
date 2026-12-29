@@ -51,14 +51,16 @@
   color: var(--accent);
 }
 
+/* The one filled control of the bar: a disc of the accent. */
 :where(:root) .player-controls button.primary {
-  background: var(--fe-ink);
-  color: var(--fe-bg);
+  background: var(--accent);
+  color: var(--fe-accent-ink);
 }
 
 :where(:root) .player-controls button.primary:hover {
-  background: var(--fe-ink);
-  color: var(--fe-bg);
+  background: var(--accent);
+  color: var(--fe-accent-ink);
+  filter: brightness(1.07);
 }
 
 :where(:root) .player-progress {
