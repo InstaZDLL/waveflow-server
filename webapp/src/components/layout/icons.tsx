@@ -1,3 +1,8 @@
+// The glyphs are Lucide's (https://lucide.dev), redrawn here as paths so the
+// client ships no icon package. Their licence is `public/licenses/lucide.txt`:
+// kept under `public/` so that the build copies it, and it travels with the
+// binary that embeds the client. A name says what the glyph is *for* in this
+// client, and maps to the Lucide glyph named in the comment above it.
 import type { ReactNode } from "react";
 
 export type IconName =
@@ -42,270 +47,220 @@ export type IconName =
   | "maintenance";
 
 const paths: Record<IconName, ReactNode> = {
-  // A spanner: the pages that put the library right rather than play it.
-  maintenance: (
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-  ),
-  // Three bars on a baseline: a count of listens, which is what the
-  // statistics are (RFC-024).
-  stats: (
-    <>
-      <path d="M4 20h16" />
-      <path d="M7 16v-5" />
-      <path d="M12 16V6" />
-      <path d="M17 16v-8" />
-    </>
-  ),
-  // Bars that fall away to the right and stop: a spectrum, and where its highs
-  // end.
-  quality: (
-    <>
-      <path d="M4 19v-7" />
-      <path d="M8 19V7" />
-      <path d="M12 19V5" />
-      <path d="M16 19v-6" />
-      <path d="M20 19v-1" />
-    </>
-  ),
-  // A tray: what has arrived and is waiting to be put away.
-  inbox: (
-    <>
-      <path d="M4 13h4l1.5 2.5h5L16 13h4" />
-      <path d="M6 5h12l3 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z" />
-    </>
-  ),
-  // An arrow pointing left: back to where the visitor came from.
-  back: (
-    <>
-      <path d="M19 12H5" />
-      <path d="m11 18-6-6 6-6" />
-    </>
-  ),
-  // A folder with its tab: a place the files are, on disk or filed.
-  folder: (
-    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-  ),
-  // An arrow out of the library onto a tray: the file, saved.
-  download: (
-    <>
-      <path d="M12 4v11" />
-      <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
-      <path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
-    </>
-  ),
-  // A circled i: what a track is, read and not changed.
-  info: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v6" />
-      <path d="M12 7.5v.5" />
-    </>
-  ),
-  // An arrow into a tray: a file going into the library.
-  upload: (
-    <>
-      <path d="M12 15V4" />
-      <path d="m7.5 8.5 4.5-4.5 4.5 4.5" />
-      <path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
-    </>
-  ),
-  // A pencil: correcting what a tag says, not rewriting the file.
-  edit: (
-    <>
-      <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
-      <path d="m13.5 6.5 4 4" />
-    </>
-  ),
+  // Lucide `disc-3`. A record.
   albums: (
     <>
-      <rect x="3" y="3" width="18" height="18" rx="3" />
-      <circle cx="12" cy="12" r="4" />
-      <circle cx="12" cy="12" r="1" />
+      <circle cx="12" cy="12" r="10" />
+      <path d="M6 12c0-1.7.7-3.2 1.8-4.2" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M18 12c0 1.7-.7 3.2-1.8 4.2" />
     </>
   ),
+  // Lucide `mic-vocal`. A microphone held up: who performs.
   artists: (
     <>
-      <circle cx="9" cy="8" r="3" />
-      <circle cx="17" cy="9" r="2.5" />
-      <path d="M3.5 19c.6-4 2.4-6 5.5-6s5 2 5.5 6M14 14c3.5-.4 5.7 1.2 6.5 4" />
+      <path d="m11 7.601l-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12" />
+      <path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2s-2.775-3.369-1.5-4.5" />
+      <circle cx="16" cy="7" r="5" />
     </>
   ),
-  search: (
-    <>
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4.5 4.5" />
-    </>
-  ),
-  // A disc with a tag through it: a genre is a label on a record, not a folder.
-  genres: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="2.5" />
-      <path d="M15.5 5.6 13.2 9.9" />
-    </>
-  ),
-  // The crossing arrows every player uses for shuffle.
-  random: (
-    <>
-      <path d="M3 6h3.5l3 5m0 2 3 5H16" />
-      <path d="M3 18h3.5l3-5" />
-      <path d="m13 6 3 5" />
-      <path d="M14 4.5 16.5 6 14 7.5" />
-      <path d="M14 14.5 16.5 16 14 17.5" />
-      <path d="M16 11h5" />
-      <path d="M19 16h2" />
-    </>
-  ),
-  // A clock turning back, which is what a listening history is.
-  history: (
-    <>
-      <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
-      <path d="M3.2 4.5v3.7h3.7" />
-      <path d="M12 7.6V12l3 1.8" />
-    </>
-  ),
-  // A quoted line over a staff: words carried by the music.
-  lyrics: (
-    <>
-      <path d="M4 6h10" />
-      <path d="M4 10h7" />
-      <path d="M4 14h9" />
-      <path d="M4 18h5" />
-      <path d="M17 17.2V9l3.5-1.1v8.1" />
-      <circle cx="15.6" cy="17.4" r="1.6" />
-    </>
-  ),
-  heart: (
-    <path d="M20.5 5.8c-2.1-2.2-5.6-1.8-7.5.7L12 7.8l-1-1.3C9.1 4 5.6 3.6 3.5 5.8 1.1 8.3 1.4 12.2 4 14.7L12 22l8-7.3c2.6-2.5 2.9-6.4.5-8.9Z" />
-  ),
-  playlists: (
-    <>
-      <path d="M4 6h10M4 11h10M4 16h7" />
-      <path d="M18 5v10.5a2.5 2.5 0 1 1-2-2.4V7l5-1.5" />
-    </>
-  ),
+  // Lucide `music`. A note.
   songs: (
     <>
-      <path d="M4 7h11M4 12h11M4 17h6" />
-      <circle cx="17.5" cy="16.5" r="2.5" />
-      <path d="M20 16.5V8l-3 1" />
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
     </>
   ),
+  // Lucide `search`.
+  search: (
+    <>
+      <path d="m21 21l-4.34-4.34" />
+      <circle cx="11" cy="11" r="8" />
+    </>
+  ),
+  // Lucide `tags`. Labels, which is what a genre is on a file.
+  genres: (
+    <>
+      <path d="M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1zM2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193" />
+      <circle cx="10.5" cy="6.5" r=".5" fill="currentColor" />
+    </>
+  ),
+  // Lucide `shuffle`.
+  random: (
+    <>
+      <path d="m18 14l4 4l-4 4m0-20l4 4l-4 4" />
+      <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22M2 6h1.972a4 4 0 0 1 3.6 2.2M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" />
+    </>
+  ),
+  // Lucide `history`.
+  history: (
+    <>
+      <path d="M3 12a9 9 0 1 0 9-9a9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5m4-1v5l4 2" />
+    </>
+  ),
+  // Lucide `headphones`. The screen of what is playing, lyrics included.
+  lyrics: (
+    <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+  ),
+  // Lucide `heart`.
+  heart: (
+    <path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676a.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />
+  ),
+  // Lucide `library`. Spines on a shelf: sets kept together.
+  playlists: <path d="m16 6l4 14M12 6v14M8 8v12M4 4v16" />,
+  // Lucide `list-music`. A list with a note: what plays next.
   queue: (
     <>
-      <path d="M4 6h12M4 11h12M4 16h8" />
-      <path d="m17 15 4 3-4 3Z" />
+      <path d="M16 5H3m8 7H3m8 7H3m18-3V5" />
+      <circle cx="18" cy="16" r="3" />
     </>
   ),
+  // Lucide `share-2`.
   shares: (
     <>
-      <circle cx="18" cy="5" r="2.5" />
-      <circle cx="6" cy="12" r="2.5" />
-      <circle cx="18" cy="19" r="2.5" />
-      <path d="m8.3 10.8 7.4-4.5M8.3 13.2l7.4 4.5" />
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="m8.59 13.51l6.83 3.98m-.01-10.98l-6.82 3.98" />
     </>
   ),
+  // Lucide `settings`. A cog: the account's settings, administration among them.
   admin: (
     <>
-      <circle cx="12" cy="8" r="3" />
-      <path d="M6 20v-2c0-3.3 2.7-6 6-6s6 2.7 6 6v2M19 4v4M17 6h4" />
+      <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0a2.34 2.34 0 0 0 3.319 1.915a2.34 2.34 0 0 1 2.33 4.033a2.34 2.34 0 0 0 0 3.831a2.34 2.34 0 0 1-2.33 4.033a2.34 2.34 0 0 0-3.319 1.915a2.34 2.34 0 0 1-4.659 0a2.34 2.34 0 0 0-3.32-1.915a2.34 2.34 0 0 1-2.33-4.033a2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+      <circle cx="12" cy="12" r="3" />
     </>
   ),
-  // A microphone on its stand: speech, which is what a podcast mostly is.
-  podcasts: (
-    <>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6" />
-    </>
-  ),
-  // A mast between two arcs: sound arriving from somewhere that is not the
-  // library. Distinct from `scrobbling`, whose waves leave rather than arrive.
-  radio: (
-    <>
-      <circle cx="12" cy="9" r="2" />
-      <path d="M12 11v9" />
-      <path d="M8.1 5.1a7 7 0 0 0 0 7.8M15.9 5.1a7 7 0 0 1 0 7.8" />
-    </>
-  ),
-  // A screen with a play mark in it: a picture that moves, a music video
-  // (RFC-029), told apart from `play`, which starts the sound.
-  clip: (
-    <>
-      <rect x="3" y="5" width="18" height="14" rx="2" />
-      <path d="m10 9 5 3-5 3z" />
-    </>
-  ),
-  // Waves leaving a point: a listen going out to somewhere else.
-  scrobbling: (
-    <>
-      <circle cx="6" cy="18" r="2" />
-      <path d="M4 12a8 8 0 0 1 8 8M4 6a14 14 0 0 1 14 14" />
-    </>
-  ),
-  // The ellipsis every phone uses for "there is more than fits".
-  more: (
-    <>
-      <circle cx="5" cy="12" r="1.4" />
-      <circle cx="12" cy="12" r="1.4" />
-      <circle cx="19" cy="12" r="1.4" />
-    </>
-  ),
-  close: <path d="m6 6 12 12M18 6 6 18" />,
+  // Lucide `log-out`.
   logout: (
-    <>
-      <path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10" />
-    </>
+    <path d="m16 17l5-5l-5-5m5 5H9m0 9H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
   ),
-  // A loop. `repeatOne` is the same loop with a 1 in it, so the two modes read
-  // as the same idea at two strengths rather than two unrelated glyphs.
+  // Lucide `repeat`.
   repeat: (
     <>
-      <path d="M4 9V8a3 3 0 0 1 3-3h10.5" />
-      <path d="m15.5 2.6 2.7 2.4-2.7 2.4" />
-      <path d="M20 15v1a3 3 0 0 1-3 3H6.5" />
-      <path d="m8.5 21.4-2.7-2.4 2.7-2.4" />
+      <path d="m17 2l4 4l-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4l4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
     </>
   ),
+  // Lucide `repeat-1`.
   repeatOne: (
     <>
-      <path d="M4 9V8a3 3 0 0 1 3-3h10.5" />
-      <path d="m15.5 2.6 2.7 2.4-2.7 2.4" />
-      <path d="M20 15v1a3 3 0 0 1-3 3H6.5" />
-      <path d="m8.5 21.4-2.7-2.4 2.7-2.4" />
-      <path d="M11.4 10.4 12.8 9.6V14.4" />
+      <path d="m17 2l4 4l-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4l4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3m8-8h1v4" />
     </>
   ),
+  // Lucide `volume-2`.
   volume: (
-    <>
-      <path d="M11 4.6 6.5 8.4H3.4v7.2h3.1L11 19.4Z" />
-      <path d="M15 9.2a4 4 0 0 1 0 5.6" />
-      <path d="M17.8 6.4a8 8 0 0 1 0 11.2" />
-    </>
+    <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298zM16 9a5 5 0 0 1 0 6m3.364 3.364a9 9 0 0 0 0-12.728" />
   ),
+  // Lucide `volume-x`.
   muted: (
-    <>
-      <path d="M11 4.6 6.5 8.4H3.4v7.2h3.1L11 19.4Z" />
-      <path d="m15.4 9.6 5 4.8" />
-      <path d="m20.4 9.6-5 4.8" />
-    </>
+    <path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298zm5.5 9.798l5-5m-5 0l5 5" />
   ),
+  // Lucide `skip-back`.
   previous: (
-    <>
-      <path d="M6 5v14M18 6l-9 6 9 6Z" />
-    </>
+    <path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432zM3 20V4" />
   ),
-  play: <path d="m8 5 11 7-11 7Z" />,
-  // A square: what a live station does instead of pausing.
-  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" />,
+  // Lucide `play`.
+  play: (
+    <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+  ),
+  // Lucide `pause`.
   pause: (
     <>
-      <path d="M8 5v14M16 5v14" />
+      <rect width="5" height="18" x="14" y="3" rx="1" />
+      <rect width="5" height="18" x="5" y="3" rx="1" />
     </>
   ),
+  // Lucide `square`. A square: what a live station does instead of pausing.
+  stop: <rect width="18" height="18" x="3" y="3" rx="2" />,
+  // Lucide `skip-forward`.
   next: (
+    <path d="M21 4v16M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" />
+  ),
+  // Lucide `pencil`.
+  edit: (
+    <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4" />
+  ),
+  // Lucide `activity`. A pulse: listens leaving for another service.
+  scrobbling: (
+    <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+  ),
+  // Lucide `ellipsis`.
+  more: (
     <>
-      <path d="M18 5v14M6 6l9 6-9 6Z" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+      <circle cx="5" cy="12" r="1" />
     </>
+  ),
+  // Lucide `x`.
+  close: <path d="M18 6L6 18M6 6l12 12" />,
+  // Lucide `upload`.
+  upload: (
+    <path d="M12 3v12m5-7l-5-5l-5 5m14 7v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  ),
+  // Lucide `radio`.
+  radio: (
+    <>
+      <path d="M16.247 7.761a6 6 0 0 1 0 8.478m2.828-11.306a10 10 0 0 1 0 14.134m-14.15 0a10 10 0 0 1 0-14.134m2.828 11.306a6 6 0 0 1 0-8.478" />
+      <circle cx="12" cy="12" r="2" />
+    </>
+  ),
+  // Lucide `clapperboard`. A music video.
+  clip: (
+    <path d="m12.296 3.464l3.02 3.956M20.2 6L3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3zM3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm3.18-5.724l3.1 3.899" />
+  ),
+  // Lucide `info`.
+  info: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4m0-4h.01" />
+    </>
+  ),
+  // Lucide `download`.
+  download: (
+    <>
+      <path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10l5 5l5-5" />
+    </>
+  ),
+  // Lucide `folder`.
+  folder: (
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+  ),
+  // Lucide `arrow-left`.
+  back: <path d="m12 19l-7-7l7-7m7 7H5" />,
+  // Lucide `inbox`. Where received files wait to be sorted.
+  inbox: (
+    <>
+      <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+      <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" />
+    </>
+  ),
+  // Lucide `audio-lines`. A spectrum: what the audio itself says.
+  quality: <path d="M2 10v3m4-7v11m4-14v18m4-13v7m4-10v13m4-8v3" />,
+  // Lucide `chart-column`. Bars: a count of listens.
+  stats: <path d="M3 3v16a2 2 0 0 0 2 2h16m-3-4V9m-5 8V5M8 17v-3" />,
+  // Lucide `podcast`.
+  podcasts: (
+    <>
+      <path
+        fill="currentColor"
+        d="M13 17a1 1 0 1 0-2 0l.5 4.5a.5.5 0 0 0 1 0z"
+      />
+      <path d="M16.85 18.58a9 9 0 1 0-9.7 0" />
+      <path d="M8 14a5 5 0 1 1 8 0" />
+      <circle cx="12" cy="11" r="1" fill="currentColor" />
+    </>
+  ),
+  // Lucide `wrench`. A spanner: the pages that put the library right.
+  maintenance: (
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />
   ),
 };
 
@@ -327,7 +282,7 @@ export function Icon({
       viewBox="0 0 24 24"
       fill={filled ? "currentColor" : "none"}
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
     >

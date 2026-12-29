@@ -72,11 +72,11 @@ export function applyTheme(theme: ThemePreset): void {
 
 /**
  * The dark material's own surfaces (`fluid.css`), which a dark preset that
- * names none of its own keeps: Emerald dark is the guide's near-black.
+ * names none of its own keeps: Emerald dark is the deep green-black.
  */
-const MATERIAL_DARK_GROUND = "#0b0b0e";
-const MATERIAL_DARK_SURFACE = "#121216";
-const MATERIAL_DARK_RAISED = "#17171d";
+const MATERIAL_DARK_GROUND = "#0c191c";
+const MATERIAL_DARK_SURFACE = "#102225";
+const MATERIAL_DARK_RAISED = "#16292c";
 
 /** The variables the dark material reads its three surfaces from. */
 const DARK_SURFACE_PROPERTIES = {
@@ -95,8 +95,8 @@ const DARK_SURFACE_PROPERTIES = {
  * which the dark material reads (`fluid.css`), so a card and the page it
  * previews cannot disagree. The ground is the preset's `ambient`, the raised
  * surface its `surfaceDarkElevated`. The panel is its `surfaceDark` lifted by
- * the step the material puts between its own ground and panels (`#0b0b0e` to
- * `#121216`, three parts in a hundred of white): every preset sets
+ * the step the fluid material put between its ground and panels (three parts
+ * in a hundred of white): every preset sets
  * `surfaceDark` to its ambient, as the desktop's sidebar sits flush with its
  * page, and taken as it is the web's panels and cards would vanish into the
  * page. A preset that names none of them keeps the material's own.

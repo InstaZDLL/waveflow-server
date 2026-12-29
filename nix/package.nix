@@ -94,7 +94,7 @@ let
     impureEnvVars = lib.fetchers.proxyImpureEnvVars;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-8gPM5wJcyBTJtP46JzS1Aatho+tY99LCS4mhAPwkxbI=";
+    outputHash = "sha256-6NVIIcT1cleHFuwEdvuLt/t0kCSyNwFbqVjOkBeUPag=";
   };
 
   # webapp/dist, built offline from the dependencies above.

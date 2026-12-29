@@ -116,11 +116,11 @@ describe("themeSurfaces", () => {
     expect(themeSurfaces(findTheme("oled")).ground).toBe("#000000");
   });
 
-  it("keeps the material's own near-black for a preset that names none", () => {
+  it("keeps the material's own green-black for a preset that names none", () => {
     expect(themeSurfaces(findTheme("default-dark"))).toEqual({
-      ground: "#0b0b0e",
-      surface: "#121216",
-      raised: "#17171d",
+      ground: "#0c191c",
+      surface: "#102225",
+      raised: "#16292c",
     });
   });
 
