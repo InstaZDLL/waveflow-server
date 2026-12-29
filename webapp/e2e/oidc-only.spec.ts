@@ -264,7 +264,7 @@ test("signing out stays on the page; coming back signs in again", async ({
   });
 
   // The fixture answers the session probe, so this lands in the app.
-  await page.goto("/");
+  await page.goto("/albums");
   await signOutFromAccountMenu(page);
 
   // The landing that follows the sign-out: no automatic sign-in, even though
@@ -309,7 +309,7 @@ test("signing out goes on to the provider when the server says so", async ({
     route.fulfill({ contentType: "text/html", body: "<p>Signed out</p>" }),
   );
 
-  await page.goto("/");
+  await page.goto("/albums");
   await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/provider\/end-session\?client_id=waveflow$/);
 

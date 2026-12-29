@@ -34,7 +34,7 @@ test("keeps the current tab visible while the next tab loads", async ({
     await route.fulfill({ json: albums });
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const mobile = await onPhoneNavigation(page);
   const genresLink = mobile
@@ -79,7 +79,7 @@ test("shows the next tab with its wait when the answer is slow", async ({
     route.fulfill({ json: albums }),
   );
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const mobile = await onPhoneNavigation(page);
   if (mobile) {
@@ -131,7 +131,7 @@ test("draws the random tab once when switching to it", async ({ page }) => {
     route.fulfill({ json: albums }),
   );
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   if (await onPhoneNavigation(page)) {
     await page
@@ -179,7 +179,7 @@ test("leaves a tab switch behind when the visitor moves on while it loads", asyn
     route.fulfill({ json: albums }),
   );
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const mobile = await onPhoneNavigation(page);
   if (mobile) {
@@ -235,7 +235,7 @@ test("forgets the catalogue when the session changes", async ({
     await route.fulfill({ json: session });
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByText("Post", { exact: true })).toBeVisible();
   expect(asked).toBe(1);
 
@@ -291,7 +291,7 @@ test("shows a held cover at once, without a grey frame in between", async ({
     await route.fulfill({ contentType: "image/png", body: PIXEL });
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   // Both covers in place, so their bytes are held before the round trip below.
   await expect(page.locator("img.cover")).toHaveCount(2);
 
@@ -396,7 +396,7 @@ test("asks again for a cover that failed, and not for one that is absent", async
     await route.fulfill({ status: 404, body: "" });
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   // Waited on rather than sampled: the covers are asked for once the observer
   // says they are on screen, which is a frame or two after the grid renders.
   await expect.poll(() => flaky).toBe(1);
@@ -450,7 +450,7 @@ test("re-asks a held listing after a correction is saved", async ({
     });
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByText("Post", { exact: true })).toBeVisible();
   expect(asked).toBe(1);
 

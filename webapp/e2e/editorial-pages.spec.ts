@@ -350,7 +350,7 @@ test("sets the day's mixes apart from the albums", async ({ page }) => {
       artwork_hashes: ["5".repeat(64)],
     },
   ];
-  await page.goto("/");
+  await page.goto("/albums");
   const shelf = page.getByRole("region", { name: "Mixes for you" });
   await expect(shelf).toBeVisible();
   await expect(
@@ -391,7 +391,7 @@ test("sets the day's mixes apart from the albums", async ({ page }) => {
 test("names no album section when there is no shelf above it", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.locator(".grid li")).toHaveCount(2);
   await expect(

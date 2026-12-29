@@ -27,7 +27,7 @@ test("ends the played wave under the progress thumb", async ({
     testInfo.project.name !== "desktop",
     "the wave is drawn beside the rail",
   );
-  await page.goto("/");
+  await page.goto("/albums");
   const progress = page.locator(".player-progress");
   await expect(progress).toBeVisible();
   const measured = await progress.evaluate((node: HTMLElement) => {
@@ -86,7 +86,7 @@ test("ends the played wave under the progress thumb", async ({
 test("carries shuffle and the three repeat states in the player bar", async ({
   page,
 }, testInfo) => {
-  await page.goto("/");
+  await page.goto("/albums");
   const shuffle = page.getByRole("button", { name: "Shuffle" });
 
   if (testInfo.project.name === "mobile") {

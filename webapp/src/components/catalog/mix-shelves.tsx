@@ -22,7 +22,13 @@ import { Icon } from "../layout/icons";
  * The marker is text inside the link, so it is part of what the link is
  * called as well as what it shows.
  */
-function MixCover({ hashes, title }: { hashes: string[]; title: string }) {
+export function MixCover({
+  hashes,
+  title,
+}: {
+  hashes: string[];
+  title: string;
+}) {
   const { t } = useI18n();
   const four = hashes.length >= 4 ? hashes.slice(0, 4) : null;
   return (

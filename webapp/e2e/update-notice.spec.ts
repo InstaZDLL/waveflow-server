@@ -49,7 +49,7 @@ test("asks an administrator once, and records the answer", async ({ page }) => {
     update_available: false,
     checked_at: null,
   });
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(question(page)).toBeVisible();
 
   await question(page)
@@ -66,7 +66,7 @@ test("asks an administrator once, and records the answer", async ({ page }) => {
 
 test("announces a newer version and keeps it dismissed", async ({ page }) => {
   mock.updateStatus = status();
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(announcement(page)).toBeVisible();
   await expect(
     announcement(page).getByRole("link", {
@@ -95,7 +95,7 @@ test("announces a newer version and keeps it dismissed", async ({ page }) => {
 
 test("says nothing when the route is refused", async ({ page }) => {
   // The mock's default: the 404 every other spec runs under.
-  await page.goto("/");
+  await page.goto("/albums");
   await shellReady(page);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

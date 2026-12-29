@@ -4,11 +4,13 @@ import { AlbumPage } from "../../pages/library/album-page";
 import { AlbumsPage } from "../../pages/library/albums-page";
 import { ArtistPage } from "../../pages/library/artist-page";
 import { ArtistsPage } from "../../pages/library/artists-page";
+import { ExplorePage } from "../../pages/library/explore-page";
 import { FavoritesPage } from "../../pages/library/favorites-page";
 import { FoldersPage } from "../../pages/library/folders-page";
 import { GenrePage } from "../../pages/library/genre-page";
 import { GenresPage } from "../../pages/library/genres-page";
 import { HistoryPage } from "../../pages/library/history-page";
+import { HomePage } from "../../pages/library/home-page";
 import { MixPage } from "../../pages/library/mix-page";
 import { MyRequestsPage } from "../../pages/library/my-requests-page";
 import { PlaylistPage } from "../../pages/library/playlist-page";
@@ -20,10 +22,26 @@ import { TrackEditorPage } from "../../pages/library/track-editor";
 import { needleOf } from "../../state/search-needle";
 import { authedRoute } from "./root";
 
-export const albumsRoute = createRoute({
+export const homeRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/",
+  component: HomePage,
+});
+
+// The albums were the page at `/` until the home page took it.
+export const albumsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/albums",
   component: AlbumsPage,
+});
+
+// The hub reads nothing of a library, and is the way to the pages that read
+// none either, radio and podcasts: it stays open to an account with no library.
+export const exploreRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/explore",
+  staticData: { libraryFree: true },
+  component: ExplorePage,
 });
 
 export const albumRoute = createRoute({

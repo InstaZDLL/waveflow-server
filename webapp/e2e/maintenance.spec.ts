@@ -54,7 +54,7 @@ const MAINTENANCE_SECTIONS = [
 test("opens every section of Maintenance from its menu", async ({
   page,
 }, testInfo) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   for (const name of ["Needs attention", "Missing files", "Quality"]) {
     await expect(
@@ -150,7 +150,7 @@ test("lands every old address on its section of Maintenance", async ({
     ).toBeVisible();
   }
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page.goto("/quality");
   await expect(page).toHaveURL(

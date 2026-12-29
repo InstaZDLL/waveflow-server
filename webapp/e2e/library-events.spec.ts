@@ -82,7 +82,7 @@ test("an album a scan adds appears in an open tab without a reload", async ({
   let written: ReturnType<typeof upsert>[] = [];
   const feed = await serveFeed(page, (after) => pageAfter(written, after));
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.getByText("Vespertine")).toBeVisible();
 
@@ -155,7 +155,7 @@ test("a cursor older than retention re-reads the screen and resumes from the hea
       : { events: [], next_cursor: after, has_more: false, purged_through: 50 },
   );
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByText("Vespertine")).toBeVisible();
 
   // Retention cut the feed past this tab's cursor while it was open; the list

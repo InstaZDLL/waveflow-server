@@ -12,7 +12,7 @@ test.beforeEach(resetAndMockApi);
 test("renders the studio shell and persists appearance preferences", async ({
   page,
 }, testInfo) => {
-  await page.goto("/");
+  await page.goto("/albums");
 
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.getByText("Post", { exact: true })).toBeVisible();
@@ -63,7 +63,7 @@ test("renders the studio shell and persists appearance preferences", async ({
 test("keeps navigation and player controls within their own space", async ({
   page,
 }, testInfo) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.locator(".player")).toBeVisible();
 
@@ -220,7 +220,7 @@ test("fits the rail without scrolling at common desktop heights", async ({
     [1440, 900],
   ]) {
     await page.setViewportSize({ width, height });
-    await page.goto("/");
+    await page.goto("/albums");
     await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
     const rail = page.locator(".primary-navigation");
     await expect(rail.locator('a[href="/maintenance"]')).toHaveCount(1);
@@ -274,7 +274,7 @@ test("fits the rail without scrolling at common desktop heights", async ({
 test("offers a keyboard skip link and a localized not-found route", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to content" });
@@ -292,7 +292,7 @@ test("offers a keyboard skip link and a localized not-found route", async ({
 });
 
 test("has no automated WCAG A or AA violations", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expectNoWcagViolations(page);
 });
@@ -301,7 +301,7 @@ test("keeps the light appearance readable", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("waveflow.theme", "default");
   });
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
   await expectNoWcagViolations(page);
@@ -331,7 +331,7 @@ test("opens the rest of the client from the mobile bar", async ({
   mock.libraries = [
     { ...library("library-1", "Ma musique"), accepts_uploads: true },
   ];
-  await page.goto("/");
+  await page.goto("/albums");
 
   const bar = page.locator(".mobile-navigation");
   // Six links and the seventh slot, on one row. The grid counted five for as
@@ -417,7 +417,7 @@ test("offers nothing in the sheet that the account may not reach", async ({
     { ...library("library-1", "Ma musique"), role: "listener" },
   ];
 
-  await page.goto("/");
+  await page.goto("/albums");
   await page
     .locator(".mobile-navigation")
     .getByRole("button", { name: "More" })
@@ -464,7 +464,7 @@ test("declares the logo kit's icons, and serves the ones it declares", async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "one viewport is enough");
 
-  await page.goto("/");
+  await page.goto("/albums");
   const icons = page.locator('link[rel="icon"]');
   await expect(icons).toHaveCount(2);
   await expect(icons.nth(0)).toHaveAttribute("href", "/favicon.ico");
@@ -535,7 +535,7 @@ test("draws the brand from the logo kit, in the version for the theme", async ({
     ).toBe(true);
   };
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   await expectLogo(
     "waveflow-logo-horizontal-dark.svg",
@@ -596,7 +596,7 @@ test("ships the first-load screen in the document, drawn from the logo kit", asy
   expect(svg).not.toContain("Gradient");
   expect(svg).not.toContain("<rect");
 
-  await page.goto("/");
+  await page.goto("/albums");
   // Gone from the document once the application is up — removed rather than
   // left transparent, because an element over the whole viewport still takes
   // a click at zero opacity.
@@ -635,7 +635,7 @@ test("takes the first-load screen away even when the bundle never loads", async 
   await page.route("**/*.js", (route) => route.abort());
   await page.route("**/src/main.tsx", (route) => route.abort());
 
-  await page.goto("/");
+  await page.goto("/albums");
   // Up, and covering the page: this is the state the ceiling exists for.
   await expect(page.locator("#splash")).toBeVisible();
 
@@ -666,7 +666,7 @@ test("declares an install manifest whose icons are all served", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "one viewport is enough");
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
     "href",
     "/manifest.webmanifest",

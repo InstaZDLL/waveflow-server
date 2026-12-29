@@ -21,7 +21,7 @@ test("offers the day's mixes above the albums, and plays one", async ({
       scopes.push(url.searchParams.get("library_id"));
     }
   });
-  await page.goto("/");
+  await page.goto("/albums");
   const shelf = page.locator(".mix-shelf");
   await expect(
     shelf.getByRole("heading", { name: "Mixes for you" }),
@@ -52,7 +52,7 @@ test("offers the day's mixes above the albums, and plays one", async ({
   await expectNoWcagViolations(page);
 
   // Filtering the albums leaves the suggestion out of the way.
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(shelf).toBeVisible();
   await page.getByLabel("Filter by title or artist").fill("Post");
   await expect(shelf).toHaveCount(0);
@@ -63,7 +63,7 @@ test("says so when a mix cannot be opened, and lets the press be tried again", a
 }) => {
   mock.mixes = dailyMixes();
   mock.mixFails = true;
-  await page.goto("/");
+  await page.goto("/albums");
   const shelf = page.locator(".mix-shelf");
   await shelf.getByRole("button", { name: "Play: Most played" }).click();
   await expect(shelf.getByRole("alert")).toHaveText(
@@ -87,7 +87,7 @@ test("says so when a mix cannot be opened, and lets the press be tried again", a
 test("shows no shelf when the server has nothing to suggest", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.locator(".grid li")).toHaveCount(2);
   await expect(page.locator(".mix-shelf")).toHaveCount(0);
@@ -165,7 +165,7 @@ test("keeps the statistics and the shelf readable in the light", async ({
     localStorage.setItem("waveflow.theme", "default");
   });
   mock.mixes = dailyMixes();
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.locator(".mix-shelf")).toBeVisible();
   await expectNoWcagViolations(page);
   await page.goto("/stats");

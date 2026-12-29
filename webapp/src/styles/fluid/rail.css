@@ -1,5 +1,5 @@
 /* The rail: the navigation beside the page, as a spaced list, with the
-   account's playlists under it. Denser in a shorter window. */
+   account's playlists under it. */
 
 /* ── The rail ────────────────────────────────────────────────── */
 
@@ -258,16 +258,15 @@
   color: var(--fe-accent-ink);
 }
 
-/* A shorter window draws a denser rail, so that every destination is in
-   view without the rail scrolling; the playlists under them are what is
-   scrolled to. Three steps rather than one: the first takes in the space
-   between things, the second tightens the rows as well, and the third
-   tightens them once more to fit a laptop's 768. A tall window keeps the rail as designed.
+/* A shorter window draws a slightly denser rail, so that every destination
+   is in view without the rail scrolling; the playlists under them are what
+   is scrolled to. One step, at a laptop's height: the rail lists ten places
+   at most since the Explore page took the rest, and needs no more than the
+   space between things taken in and a few pixels off each row.
 
-   Every row stays at least 28 px tall, above the 24 px WCAG 2.5.8 asks of a
-   target, and the type keeps its size: what is taken in is space between
-   things, never the things. */
-@media (width > 820px) and (max-height: 72rem) {
+   Every row stays 36 px tall, well above the 24 px WCAG 2.5.8 asks of a
+   target, and the type keeps its size. */
+@media (width > 820px) and (max-height: 56rem) {
   :where(:root) .sidebar {
     padding-top: var(--space-4);
   }
@@ -287,49 +286,8 @@
   :where(:root) :is(.primary-navigation a, .sidebar-footer a) {
     min-height: 2.25rem;
   }
-}
-
-@media (width > 820px) and (max-height: 67rem) {
-  :where(:root) .sidebar {
-    padding-top: var(--space-3);
-  }
-
-  :where(:root) .brand {
-    min-height: 2rem;
-  }
-
-  :where(:root) .rail-scroll {
-    margin-top: var(--space-2);
-  }
-
-  :where(:root) .primary-navigation {
-    gap: var(--space-2);
-  }
-
-  :where(:root) .nav-group {
-    gap: 0;
-  }
-
-  :where(:root) .nav-label {
-    padding-bottom: 0.125rem;
-  }
-
-  :where(:root) :is(.primary-navigation a, .sidebar-footer a) {
-    min-height: 2rem;
-  }
 
   :where(:root) .rail-playlists {
-    margin-top: var(--space-2);
-  }
-
-  :where(:root) .sidebar-footer {
-    padding-top: var(--space-2);
-  }
-}
-
-/* A laptop's 768: the rows give up their last quarter-rem. */
-@media (width > 820px) and (max-height: 53rem) {
-  :where(:root) :is(.primary-navigation a, .sidebar-footer a) {
-    min-height: 1.75rem;
+    margin-top: var(--space-3);
   }
 }

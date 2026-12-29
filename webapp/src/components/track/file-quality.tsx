@@ -11,7 +11,12 @@ import { type Locale, type TranslationKey, useI18n } from "../../state/i18n";
 
 /** The bands the meter lights, weakest first. */
 export type QualityBand =
-  "unknown" | "low" | "standard" | "high" | "lossless" | "hiRes";
+  | "unknown"
+  | "low"
+  | "standard"
+  | "high"
+  | "lossless"
+  | "hiRes";
 
 const BANDS: QualityBand[] = ["low", "standard", "high", "lossless", "hiRes"];
 

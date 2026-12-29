@@ -49,7 +49,9 @@ export type IconName =
   | "chevronRight"
   | "chevronDown"
   | "sun"
-  | "moon";
+  | "moon"
+  | "home"
+  | "explore";
 
 const paths: Record<IconName, ReactNode> = {
   // Lucide `disc-3`. A record.
@@ -250,6 +252,20 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="4" />
       <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </>
+  ),
+  // Lucide `house`.
+  home: (
+    <>
+      <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+      <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </>
+  ),
+  // Lucide `grid-2x2`. Tiles: the hub that leads to the rest.
+  explore: (
+    <>
+      <path d="M12 3v18M3 12h18" />
+      <rect x="3" y="3" width="18" height="18" rx="2" />
     </>
   ),
   // Lucide `moon`. The dark theme.

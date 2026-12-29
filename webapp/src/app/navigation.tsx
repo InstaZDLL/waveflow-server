@@ -12,20 +12,14 @@ import {
   albumsQuery,
   artistsQuery,
   favoriteTracksQuery,
-  genresQuery,
   hasRequestsQuery,
-  historyTracksQuery,
   ownApiTokensQuery,
   ownSubsonicCredentialQuery,
   playlistsQuery,
-  podcastsQuery,
-  radioStationsQuery,
   requestCapabilitiesQuery,
   songsQuery,
-  statsQuery,
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
-import { localDayKey } from "../lib/local-day";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
@@ -57,7 +51,7 @@ async function prepareTab(
   client: QueryClient,
 ): Promise<void> {
   switch (to) {
-    case "/":
+    case "/albums":
       await client.ensureQueryData(albumsQuery("alphabeticalByName", scope));
       break;
     case "/artists":
@@ -68,26 +62,11 @@ async function prepareTab(
         songsQuery("alphabeticalByName", scope),
       );
       break;
-    case "/genres":
-      await client.ensureQueryData(genresQuery(scope));
-      break;
-    case "/history":
-      await client.ensureQueryData(historyTracksQuery(50));
-      break;
-    case "/stats":
-      await client.ensureQueryData(statsQuery("30d", localDayKey()));
-      break;
     case "/favourites":
       await client.ensureQueryData(favoriteTracksQuery());
       break;
     case "/playlists":
       await client.ensureQueryData(playlistsQuery());
-      break;
-    case "/radio":
-      await client.ensureQueryData(radioStationsQuery());
-      break;
-    case "/podcasts":
-      await client.ensureQueryData(podcastsQuery());
       break;
     // The section the entry opens on, which is Account.
     case "/settings":
@@ -101,18 +80,13 @@ async function prepareTab(
     case "/search":
     case "/playing":
     case "/queue":
-    // Read from this browser, not from the server.
-    case "/offline":
-    // The folder is in the address, and the rail links to the root: the
-    // page draws its own frame and waits for its folder there.
-    case "/folders":
     // Its lists are asked for once the page knows the active library.
     case "/maintenance":
-      break;
-    // A fresh draw on every ask, held for no time at all: a draw made here
-    // is thrown away before the page mounts, and the page then draws again.
-    // Waiting for it would double the wait for nothing.
-    case "/random":
+    // Several shelves, each drawn as its answer comes: there is no one
+    // answer to wait for, and the slowest would hold the page for all.
+    case "/":
+    // Tiles, and nothing asked of the server.
+    case "/explore":
       break;
   }
 }
@@ -290,7 +264,7 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
               if (entries.length === 0) return null;
               return (
                 <div className="nav-group" data-group={group} key={group}>
-                  {group === "pinned" ? null : (
+                  {group === "main" ? null : (
                     <span className="nav-label">{t(GROUP_LABELS[group])}</span>
                   )}
                   {entries.map((item) => entry(item))}
