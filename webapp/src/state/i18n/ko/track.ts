@@ -4,7 +4,6 @@ import type { track as en } from "../en/track";
 
 export const track: Record<keyof typeof en, TranslationValue> = {
   "correction.edit": "태그 수정",
-  "correction.editTrack": "태그 수정: {title}",
   "correction.detail":
     "파일 자체는 변경하지 않아요. 수정 내용은 파일과 별도로 저장되어 다시 스캔해도 유지되며, 보관함의 모든 멤버에게 보여요.",
   "correction.fieldTitle": "제목",

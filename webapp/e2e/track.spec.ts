@@ -382,28 +382,46 @@ test("offers a tag correction only to an owner or a manager", async ({
 }) => {
   await page.goto("/albums/album-2");
   await expect(page.getByRole("heading", { name: "Vespertine" })).toBeVisible();
-  const links = page.getByRole("link", { name: /^Correct tags: / });
-  await expect(links).toHaveCount(3);
-  await expect(links.first()).toHaveAttribute("href", "/tracks/song-1/edit");
+  // The correction is an entry of the row's menu, which every row has: what
+  // tells the roles apart is whether the menu offers it.
+  const rowMenus = page.getByRole("button", { name: /^Actions for / });
+  const edit = page.getByRole("menuitem", { name: "Edit tags" });
+  const openFirstMenu = async () => {
+    await expect(rowMenus).toHaveCount(3);
+    await rowMenus.first().click();
+    await expect(
+      page.getByRole("menuitem", { name: "Properties" }),
+    ).toBeVisible();
+  };
+  // Every row, not the first alone: the rule is read per track.
+  for (const index of [0, 1, 2]) {
+    await rowMenus.nth(index).click();
+    await expect(edit).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  }
+  await openFirstMenu();
+  await edit.click();
+  await expect(page).toHaveURL(/\/tracks\/song-1\/edit$/);
 
   // A manager may correct as well: the other half of the pair the server
   // names, and the half a regression to owner-only would drop.
   mock.libraries = [{ ...library("library-1", "Ma musique"), role: "manager" }];
-  await page.reload();
+  await page.goto("/albums/album-2");
   await expect(page.getByRole("heading", { name: "Vespertine" })).toBeVisible();
-  await expect(links).toHaveCount(3);
+  await openFirstMenu();
+  await expect(edit).toHaveCount(1);
+  await page.keyboard.press("Escape");
 
   mock.libraries = [
     { ...library("library-1", "Ma musique"), role: "listener" },
   ];
   await page.reload();
   await expect(page.getByRole("heading", { name: "Vespertine" })).toBeVisible();
-  // The row's own marks cell, where the link would be. Once its rating is in
-  // the page, the absence of the link is an answer and not a race.
-  await expect(
-    page.getByRole("group", { name: "Rating: Hidden Place" }),
-  ).toBeAttached();
-  await expect(links).toHaveCount(0);
+  // With the menu open and its other entries drawn, the absence of this one
+  // is an answer and not a race.
+  await openFirstMenu();
+  await expect(edit).toHaveCount(0);
 });
 
 /**
@@ -420,7 +438,8 @@ test("goes back from the tag editor to where it was opened", async ({
     route.fulfill({ json: { ...albumDetail, songs: [mock.correctable.song] } }),
   );
   await page.goto("/albums/album-2");
-  await page.getByRole("link", { name: "Correct tags: Army Of Me" }).click();
+  await page.getByRole("button", { name: "Actions for Army Of Me" }).click();
+  await page.getByRole("menuitem", { name: "Edit tags" }).click();
   await expect(page).toHaveURL(/\/tracks\/song-9\/edit$/);
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL(/\/albums\/album-2$/);

@@ -1,7 +1,6 @@
 // The track menu, track properties, tag corrections, lyrics and canvases.
 export const track = {
   "correction.edit": "Correct tags",
-  "correction.editTrack": "Correct tags: {title}",
   "correction.detail":
     "The file is never rewritten. A correction is stored beside it, survives a rescan, and every member of the library sees it.",
   "correction.fieldTitle": "Title",

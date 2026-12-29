@@ -197,7 +197,7 @@ test("gives the focus back to a row scrolled away when its menu closes", async (
   await expect(title).toBeFocused();
 });
 
-/** The artists' list is two columns of rows, drawn the same way. */
+/** The artists' list is a grid of portraits, drawn the same way. */
 test("draws the artists of a long list that are on screen", async ({
   page,
 }) => {

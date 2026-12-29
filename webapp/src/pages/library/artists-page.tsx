@@ -33,8 +33,10 @@ export function ArtistsPage() {
   const rows = useWindowed<HTMLUListElement>({
     name: "artist-list",
     count: shown.length,
-    estimate: 76,
-    overscan: 8,
+    // A row of portrait cards, not a row of text: fewer of them are a
+    // screen, so fewer are drawn either side of it.
+    estimate: 210,
+    overscan: 3,
   });
   if (!value) return <Loading error={error} />;
   if (value.length === 0)
@@ -59,7 +61,11 @@ export function ArtistsPage() {
       {needle && shown.length === 0 ? (
         <EmptyState message={t("browse.noMatch")} />
       ) : null}
-      <ul className="list artist-list" ref={rows.list} {...rows.focus}>
+      <ul
+        className="list artist-list artist-grid"
+        ref={rows.list}
+        {...rows.focus}
+      >
         {rows.entries.map((entry) => {
           if (entry.kind === "room") {
             return <ListRoom key={entry.key} height={entry.height} />;

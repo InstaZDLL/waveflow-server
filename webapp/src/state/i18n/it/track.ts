@@ -4,7 +4,6 @@ import type { track as en } from "../en/track";
 
 export const track: Record<keyof typeof en, TranslationValue> = {
   "correction.edit": "Correggi i tag",
-  "correction.editTrack": "Correggi i tag: {title}",
   "correction.detail":
     "Il file non viene mai riscritto. La correzione viene salvata accanto al file, sopravvive a una nuova scansione e ogni membro della libreria la vede.",
   "correction.fieldTitle": "Titolo",

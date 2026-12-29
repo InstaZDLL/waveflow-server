@@ -476,7 +476,8 @@ test("re-asks a held listing after a correction is saved", async ({
 
   const sidebar = page.getByRole("navigation");
   await page.getByRole("link", { name: /Post/ }).first().click();
-  await page.getByRole("link", { name: "Correct tags: Army Of Me" }).click();
+  await page.getByRole("button", { name: "Actions for Army Of Me" }).click();
+  await page.getByRole("menuitem", { name: "Edit tags" }).click();
 
   const title = page.getByLabel("Title", { exact: true });
   await expect(title).toHaveValue("Army Of Me");

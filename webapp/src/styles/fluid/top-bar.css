@@ -20,14 +20,9 @@
     grid-row: 2;
   }
 
-  /* The page starts close under the bar, and the heads that bleed to the
-     page's top edge pull back by the same step. */
+  /* The page starts close under the bar. */
   :where(:root) main {
     padding-top: var(--space-4);
-  }
-
-  :where(:root) :is(.album-hero, .detail-header, .artist-hero) {
-    margin-top: calc(var(--space-4) * -1);
   }
 
   /* What pins itself to the top of the window pins itself under the bar. */
