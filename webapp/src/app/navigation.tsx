@@ -29,6 +29,7 @@ import { localDayKey } from "../lib/local-day";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
+import { useSearchNeedle } from "../state/search-needle";
 import { isCurrentTab } from "./current-tab";
 import { MoreSheet } from "./more-sheet";
 import {
@@ -181,6 +182,7 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
   const { leave, refused: signOutRefused } = useSignOut();
   const { active } = useLibraryScope();
   const { t } = useI18n();
+  const { drop: dropSearch } = useSearchNeedle();
   const client = useQueryClient();
   const navigate = useNavigate();
   const [pendingTab, setPendingTab] = useState<NavigationTarget | null>(null);
@@ -230,6 +232,10 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
       return;
     }
     event.preventDefault();
+    // What was being typed in the search was for the page being left: its
+    // pause ending while this destination loads would move the address, and
+    // the move would be read below as the visitor having gone elsewhere.
+    dropSearch();
     const attempt = ++navigationAttempt.current;
     const origin = window.location.pathname + window.location.search;
     setPendingTab(to);

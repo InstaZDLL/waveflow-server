@@ -143,7 +143,11 @@ test("lists a handful of the account's playlists in the rail", async ({
   const many = Array.from({ length: 11 }, (_, index) => ({
     ...summaryOf(evening),
     id: `playlist-${index + 1}`,
-    name: `List ${index + 1}`,
+    // One name longer than the rail is wide: it is cut, not scrolled to.
+    name:
+      index === 10
+        ? "List 11, the one whose name goes on well past the rail's edge"
+        : `List ${index + 1}`,
     updated_at: 1_700_000_000_000 + index,
   }));
   const foreign = {
@@ -164,7 +168,7 @@ test("lists a handful of the account's playlists in the rail", async ({
   const toggle = section.getByRole("button", { name: "My playlists" });
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(section.getByRole("link")).toHaveText([
-    "List 11",
+    "List 11, the one whose name goes on well past the rail's edge",
     "List 10",
     "List 9",
     "List 8",
@@ -175,6 +179,10 @@ test("lists a handful of the account's playlists in the rail", async ({
     "All playlists",
   ]);
   await expectNoWcagViolations(page);
+  const sideways = await page
+    .locator(".rail-scroll")
+    .evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(sideways).toBeLessThanOrEqual(0);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

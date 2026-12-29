@@ -137,6 +137,7 @@
 :where(:root) .rail-playlists {
   display: grid;
   flex: none;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: var(--space-4);
   padding-top: var(--space-3);
   box-shadow: inset 0 1px 0 var(--fe-hairline);
@@ -174,8 +175,11 @@
   rotate: -90deg;
 }
 
+/* One column no wider than the rail: left to size itself, it took the width
+   of the longest name and the name was never cut. */
 :where(:root) .rail-playlists ul {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.125rem;
   margin: var(--space-1) 0 0;
   padding: 0;

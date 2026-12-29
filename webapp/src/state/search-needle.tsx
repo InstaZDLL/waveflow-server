@@ -43,6 +43,11 @@ type SearchNeedle = {
   setText: (text: string) => void;
   /** Ask now, without waiting for the typing to settle. */
   submit: () => void;
+  /**
+   * Call off the pause being waited out: the visitor has chosen another
+   * page, and a search landing in the address meanwhile would undo that.
+   */
+  drop: () => void;
 };
 
 const SearchNeedleContext = createContext<SearchNeedle | null>(null);
@@ -133,7 +138,15 @@ export function SearchNeedleProvider({ children }: { children: ReactNode }) {
     if (needle !== current) go(needle);
   }, [text, current, go]);
 
-  const value = useMemo(() => ({ text, setText, submit }), [text, submit]);
+  const drop = useCallback(() => {
+    if (pause.current !== null) clearTimeout(pause.current);
+    pause.current = null;
+  }, []);
+
+  const value = useMemo(
+    () => ({ text, setText, submit, drop }),
+    [text, submit, drop],
+  );
   return (
     <SearchNeedleContext.Provider value={value}>
       {children}
