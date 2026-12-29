@@ -109,7 +109,7 @@
   border-radius: 999px;
   background: var(--fe-tone-2);
   color: var(--fe-ink);
-  font-weight: 650;
+  font-weight: 600;
   transition:
     background-color 180ms var(--fe-ease),
     color 180ms var(--fe-ease),
