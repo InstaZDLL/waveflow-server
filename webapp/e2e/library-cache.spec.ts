@@ -234,9 +234,13 @@ test("forgets the catalogue when the session changes", async ({
   // same gesture lives behind the overflow sheet. What is being measured is
   // the cache, not where the button sits, so it is measured once.
   test.skip(testInfo.project.name !== "desktop", "about the sidebar");
+  // The listing's own question only. The home page asks for the newest six
+  // under another key, and counting that one would let the count rise
+  // whether or not the listing was forgotten.
   let asked = 0;
   await page.route("**/api/v2/albums*", async (route) => {
-    asked += 1;
+    const sort = new URL(route.request().url()).searchParams.get("sort");
+    if (sort === "alphabeticalByName") asked += 1;
     await route.fulfill({ json: albums });
   });
   await page.route("**/api/v2/web/auth/login", async (route) => {
@@ -266,6 +270,14 @@ test("forgets the catalogue when the session changes", async ({
   await page.getByLabel("Password").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign in" }).click();
 
+  // The form opens the home page; the listing is one row of the rail away,
+  // as it was before the sign-out, and this time it has to ask.
+  await expect(page).toHaveURL(/\/$/);
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "Albums" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.getByText("Post", { exact: true })).toBeVisible();
   expect(asked).toBe(2);
 });

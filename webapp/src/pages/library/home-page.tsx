@@ -220,6 +220,10 @@ export function HomePage() {
   const failure = nothing
     ? questions.find((query) => query.isError)?.error
     : undefined;
+  // Nothing drawn yet and something still on its way: said as a wait, so a
+  // slow server does not look like a page with nothing on it.
+  const waiting =
+    nothing && !failure && questions.some((query) => query.isPending);
 
   return (
     <section className="home" aria-label={t("nav.homePage")}>
@@ -230,6 +234,7 @@ export function HomePage() {
       )}
       {empty ? <EmptyState message={t("home.empty")} /> : null}
       {failure ? <Loading error={failure} /> : null}
+      {waiting ? <Loading error={null} /> : null}
       {tracks.length > 0 ? (
         <Shelf
           title={t("nav.history")}
