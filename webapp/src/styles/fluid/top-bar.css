@@ -1,0 +1,264 @@
+/* The bar above the page: history, the search, the theme and the account.
+   Beside the rail only; a phone keeps its own header. */
+
+/* ── The frame ───────────────────────────────────────────────── */
+
+@media (width > 820px) {
+  :root {
+    --fe-top-bar: 4.5rem;
+  }
+
+  /* Two rows, the bar's and the page's: left to stretch, a short page would
+     hand the bar half of the window. The bar's row is sized here and the bar
+     spans both, because a sticky grid item travels no further than its own
+     area: in a row of its own height it would leave with the page. */
+  :where(:root) .shell {
+    grid-template-rows: var(--fe-top-bar) minmax(0, 1fr);
+  }
+
+  :where(:root) main {
+    grid-row: 2;
+  }
+
+  /* The page starts close under the bar, and the heads that bleed to the
+     page's top edge pull back by the same step. */
+  :where(:root) main {
+    padding-top: var(--space-4);
+  }
+
+  :where(:root) :is(.album-hero, .detail-header, .artist-hero) {
+    margin-top: calc(var(--space-4) * -1);
+  }
+
+  /* What pins itself to the top of the window pins itself under the bar. */
+  :where(:root) .selection-bar {
+    top: calc(var(--fe-top-bar) + var(--space-2));
+  }
+}
+
+/* The episodes are pinned from 64rem only: below it they are not capped. */
+@media (width >= 64rem) {
+  :where(:root) .podcast-workspace .podcast-episodes {
+    top: calc(var(--fe-top-bar) + var(--space-2));
+    max-height: calc(100dvh - 12.5rem);
+  }
+}
+
+:where(:root) .top-bar {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  display: flex;
+  width: min(100%, 105rem);
+  height: var(--fe-top-bar);
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: start;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 auto;
+  padding: 0 clamp(var(--space-6), 4vw, var(--space-16));
+  background: color-mix(in srgb, var(--fe-bg) 88%, transparent);
+  backdrop-filter: blur(1.25rem) saturate(120%);
+}
+
+/* As wide as the page under it, where the page takes more of the window. */
+:where(:root) .top-bar.workspace {
+  width: min(100%, 150rem);
+}
+
+@media (width >= 64rem) {
+  :where(:root) .top-bar {
+    padding: 0 var(--fe-gutter);
+  }
+}
+
+@media (width <= 820px) {
+  :where(:root) .top-bar {
+    display: none;
+  }
+}
+
+/* ── Its controls ────────────────────────────────────────────── */
+
+:where(:root) .top-bar .icon-button {
+  display: inline-grid;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fe-ink-2);
+}
+
+:where(:root) .top-bar .icon-button:hover:not(:disabled) {
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+:where(:root) .top-bar .icon-button:disabled {
+  opacity: 0.4;
+}
+
+:where(:root) .top-bar-history {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  margin-left: calc(var(--space-2) * -1);
+}
+
+:where(:root) .top-bar search {
+  min-width: 0;
+  max-width: 28.75rem;
+  flex: 1 1 auto;
+}
+
+/* One field: the symbol, the text and the shortcut share its frame, and the
+   frame takes the focus ring the text would have drawn inside it. */
+:where(:root) .top-bar-search {
+  display: flex;
+  min-height: 2.625rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border-radius: var(--fe-radius-input);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+  color: var(--fe-ink-3);
+  transition: box-shadow 180ms var(--fe-ease);
+}
+
+:where(:root) .top-bar-search:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 3px var(--accent-soft);
+}
+
+/* The keyboard's ring, drawn on the frame: an outline, which a forced
+   palette keeps where it drops a shadow. */
+:where(:root) .top-bar-search:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:where(:root) .top-bar-search svg {
+  flex: none;
+}
+
+:where(:root) .top-bar-search input {
+  min-width: 0;
+  min-height: 2.25rem;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fe-ink);
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+:where(:root) .top-bar-search input::placeholder {
+  color: var(--fe-ink-3);
+}
+
+:where(:root) .top-bar-search kbd {
+  flex: none;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.3125rem;
+  background: var(--fe-tone-2);
+  color: var(--fe-ink-2);
+  font: 500 0.75rem var(--fe-font);
+  white-space: nowrap;
+}
+
+:where(:root) .top-bar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+:where(:root) .top-bar-account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: var(--space-4);
+  box-shadow: inset 1px 0 0 var(--fe-hairline);
+}
+
+:where(:root) .top-bar-account .error {
+  max-width: 16rem;
+}
+
+:where(:root) .account-button {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fe-ink);
+  text-align: start;
+}
+
+:where(:root) .account-button:hover,
+:where(:root) .account-button[aria-expanded="true"] {
+  background: var(--fe-tone-2);
+}
+
+:where(:root) .account-initial {
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--fe-accent-ink);
+  font-weight: 750;
+}
+
+:where(:root) .account-names {
+  display: grid;
+  min-width: 0;
+  max-width: 10rem;
+  line-height: 1.2;
+}
+
+:where(:root) .account-names :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(:root) .account-names strong {
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+:where(:root) .account-names small {
+  color: var(--fe-ink-3);
+  font-size: var(--text-xs);
+  text-transform: capitalize;
+}
+
+/* Narrower than a laptop: the names give way, the initial stays. */
+@media (width <= 64rem) {
+  :where(:root) .account-names {
+    display: none;
+  }
+}
+
+/* The search page's own form is the top bar's field where the bar is drawn,
+   so it is drawn only where the bar is not. */
+@media (width > 820px) {
+  :where(:root) .page-search {
+    display: none;
+  }
+}

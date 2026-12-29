@@ -1,4 +1,4 @@
-// The root frame, and the signed-in shell: rail, bars and the player.
+// The root frame, and the signed-in shell: rail, top bar, page and player.
 import { Outlet, useLocation, useMatches } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -12,9 +12,11 @@ import {
   LibraryScopeProvider,
   useLibraryScope,
 } from "../state/library-scope";
+import { SearchNeedleProvider } from "../state/search-needle";
 import { LibraryFeed } from "./library-feed";
 import { Brand, Navigation } from "./navigation";
 import { NoLibrary } from "./no-library";
+import { TopBar } from "./top-bar";
 import { UpdateNotice } from "./update-notice";
 
 /**
@@ -88,37 +90,39 @@ export function Shell() {
   return (
     <LibraryScopeProvider>
       <PlayerProvider>
-        <CoverLight />
-        <LibraryFeed />
-        <a className="skip-link" href="#main-content">
-          {t("nav.skip")}
-        </a>
-        <div className="shell">
-          <aside className="sidebar">
-            <Brand />
-            <LibraryPicker />
-            {/* The rail and, under it, the account: who is signed in, the
-                Settings entry and Sign out. The theme and the language used to
-                sit here too; they are settings and not destinations, so they
-                live on the Settings page — and only there, because a copy left
-                behind would give two ways to ask one question. */}
-            <Navigation />
-          </aside>
-          <header className="mobile-header">
-            <Brand />
-            <LibraryPicker />
-          </header>
-          <main
-            id="main-content"
-            tabIndex={-1}
-            className={workspace ? "workspace" : undefined}
-          >
-            <ScopedOutlet />
-          </main>
-          <Navigation mobile />
-          <PlayerBar />
-        </div>
-        <UpdateNotice />
+        <SearchNeedleProvider>
+          <CoverLight />
+          <LibraryFeed />
+          <a className="skip-link" href="#main-content">
+            {t("nav.skip")}
+          </a>
+          <div className="shell">
+            <aside className="sidebar">
+              <Brand />
+              <LibraryPicker />
+              {/* The rail and, in its foot, the Settings entry. Who is signed
+                in and the way out are the top bar's; which theme and which
+                language are the Settings page's, and the top bar keeps only
+                the press that flips light and dark. */}
+              <Navigation />
+            </aside>
+            <TopBar wide={workspace} />
+            <header className="mobile-header">
+              <Brand />
+              <LibraryPicker />
+            </header>
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className={workspace ? "workspace" : undefined}
+            >
+              <ScopedOutlet />
+            </main>
+            <Navigation mobile />
+            <PlayerBar />
+          </div>
+          <UpdateNotice />
+        </SearchNeedleProvider>
       </PlayerProvider>
     </LibraryScopeProvider>
   );

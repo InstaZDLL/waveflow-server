@@ -44,7 +44,12 @@ export type IconName =
   | "quality"
   | "stats"
   | "podcasts"
-  | "maintenance";
+  | "maintenance"
+  | "chevronLeft"
+  | "chevronRight"
+  | "chevronDown"
+  | "sun"
+  | "moon";
 
 const paths: Record<IconName, ReactNode> = {
   // Lucide `disc-3`. A record.
@@ -235,6 +240,20 @@ const paths: Record<IconName, ReactNode> = {
   ),
   // Lucide `arrow-left`.
   back: <path d="m12 19l-7-7l7-7m7 7H5" />,
+  // Lucide `chevron-left` and `chevron-right`: the history, back and forward.
+  chevronLeft: <path d="m15 18l-6-6l6-6" />,
+  chevronRight: <path d="m9 18l6-6l-6-6" />,
+  // Lucide `chevron-down`. Something opens below.
+  chevronDown: <path d="m6 9l6 6l6-6" />,
+  // Lucide `sun`. The light theme.
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </>
+  ),
+  // Lucide `moon`. The dark theme.
+  moon: <path d="M12 3a6 6 0 0 0 9 9a9 9 0 1 1-9-9" />,
   // Lucide `inbox`. Where received files wait to be sorted.
   inbox: (
     <>

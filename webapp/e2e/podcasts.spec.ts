@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { PIXEL } from "./fixtures/media";
+import { signOutFromAccountMenu } from "./fixtures/navigation";
 import { navigateWithin } from "./fixtures/radio";
 import {
   type Episode,
@@ -374,7 +375,10 @@ test("forgets an episode heard to the end even when a write before it was slow",
 test("plays no episode whose ticket lands after the listener signed out", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await recordPlayedElements(page);
   state.channels = [
     channelOf("channel-1", "Night Shift", [
@@ -395,9 +399,7 @@ test("plays no episode whose ticket lands after the listener signed out", async 
   await page.getByRole("button", { name: "Play First night" }).click();
   await asked;
 
-  // Dispatched rather than clicked: the sidebar's footer sits under the
-  // fixed player bar at this viewport.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
 
   const answered = page.waitForResponse((response) =>

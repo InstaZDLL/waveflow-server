@@ -17,6 +17,7 @@ import { SearchPage } from "../../pages/library/search-page";
 import { SongsPage } from "../../pages/library/songs-page";
 import { StatsPage } from "../../pages/library/stats-page";
 import { TrackEditorPage } from "../../pages/library/track-editor";
+import { needleOf } from "../../state/search-needle";
 import { authedRoute } from "./root";
 
 export const albumsRoute = createRoute({
@@ -101,6 +102,11 @@ export const mixRoute = createRoute({
 export const searchRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/search",
+  // What is searched for is in the address, so a search can be linked, kept
+  // in the history and come back to.
+  validateSearch: (search: Record<string, unknown>): { q?: string } =>
+    needleOf(search.q) ? { q: needleOf(search.q) } : {},
+  staticData: { search: true },
   component: SearchPage,
 });
 

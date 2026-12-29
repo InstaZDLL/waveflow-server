@@ -128,9 +128,16 @@ test("keeps navigation and player controls within their own space", async ({
     });
     expect(bounds.footerBottom).toBeLessThanOrEqual(bounds.sidebarBottom);
     expect(bounds.navigationBottom).toBeLessThanOrEqual(bounds.footerBottom);
+    // The account and the way out are the top bar's, beside the rail: one
+    // button, in view, and not a second copy left in the rail's foot.
     await expect(
-      page.locator(".sidebar-footer").getByRole("button", { name: "Sign out" }),
+      page
+        .locator(".top-bar")
+        .getByRole("button", { name: "Account: listener" }),
     ).toBeVisible();
+    await expect(
+      page.locator(".sidebar").getByRole("button", { name: "Sign out" }),
+    ).toHaveCount(0);
     await page.setViewportSize({ width: 821, height: 650 });
     const compact = await page.evaluate(() => ({
       sidebarBottom:
@@ -187,9 +194,11 @@ test("shows one current navigation item and separates administration panels", as
 });
 
 /**
- * The rail holds every destination without scrolling at a laptop's 1366×768
+ * The rail shows every destination without scrolling at a laptop's 1366×768
  * and a desktop's 1440×900, and the Settings entry in its foot is in view and
- * clear of the player bar.
+ * clear of the player bar. The account's playlists come under the
+ * destinations, in the same scroller, and are what a short window scrolls
+ * to: the destinations are measured against the part of it in view.
  *
  * Asked of the longest rail any account sees — an administrator owning a
  * library that takes files — and measured after the fonts have loaded, since
@@ -216,18 +225,23 @@ test("fits the rail without scrolling at common desktop heights", async ({
     const rail = page.locator(".primary-navigation");
     await expect(rail.locator('a[href="/maintenance"]')).toHaveCount(1);
     await page.evaluate(() => document.fonts.ready);
-    const measured = await rail.evaluate((node) => ({
-      scrollHeight: node.scrollHeight,
-      clientHeight: node.clientHeight,
-    }));
+    const measured = await rail.evaluate((node) => {
+      const scroller = node.closest(".rail-scroll");
+      return {
+        scrolled: scroller?.scrollTop ?? -1,
+        destinationsBottom: node.getBoundingClientRect().bottom,
+        viewBottom: scroller?.getBoundingClientRect().bottom ?? 0,
+      };
+    });
     testInfo.annotations.push({
       type: "rail",
-      description: `${width}x${height}: scrollHeight ${measured.scrollHeight}, clientHeight ${measured.clientHeight}`,
+      description: `${width}x${height}: destinations end at ${measured.destinationsBottom}, the view at ${measured.viewBottom}`,
     });
+    expect(measured.scrolled, `at ${width}x${height}`).toBe(0);
     expect(
-      measured.scrollHeight,
-      `the rail scrolls at ${width}x${height}`,
-    ).toBeLessThanOrEqual(measured.clientHeight);
+      measured.destinationsBottom,
+      `the rail scrolls to its last destination at ${width}x${height}`,
+    ).toBeLessThanOrEqual(measured.viewBottom);
     // Dense, not cramped: every row of the sidebar stays a target of at
     // least 24 px (WCAG 2.5.8).
     const smallest = await page

@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
+import { signOutFromAccountMenu } from "./fixtures/navigation";
 
 test.beforeEach(resetAndMockApi);
 
@@ -68,11 +69,13 @@ test("stays signed in, and says so, when the server does not confirm the sign-ou
       .getByRole("button", { name: "More" })
       .click();
   }
-  const around = page.locator(phone ? ".more-sheet" : ".sidebar-footer");
-  const button = around.getByRole("button", { name: "Sign out" });
-  // Dispatched on a desktop: the sidebar's footer sits under the fixed
-  // player bar at this viewport, and a real click waits on hit-testing.
-  const press = () => (phone ? button.click() : button.dispatchEvent("click"));
+  // Beside the rail the way out is the account's menu in the top bar; on a
+  // phone it is the sheet's button.
+  const around = page.locator(phone ? ".more-sheet" : ".top-bar-account");
+  const press = () =>
+    phone
+      ? around.getByRole("button", { name: "Sign out" }).click()
+      : signOutFromAccountMenu(page);
 
   await press();
   await expect(around.getByRole("alert")).toContainText(
@@ -80,7 +83,9 @@ test("stays signed in, and says so, when the server does not confirm the sign-ou
   );
   await expect(page).not.toHaveURL(/\/login$/);
   // Still the account it was, on the page it was on.
-  await expect(around.locator(".account-chip")).toContainText("listener");
+  await expect(
+    around.locator(phone ? ".account-chip" : ".account-button"),
+  ).toContainText("listener");
 
   heard = true;
   await press();

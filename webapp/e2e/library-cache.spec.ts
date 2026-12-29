@@ -5,7 +5,10 @@ import { expect, test } from "@playwright/test";
 import { resetAndMockApi } from "./fixtures/api";
 import { albums, session, track } from "./fixtures/catalogue";
 import { PIXEL } from "./fixtures/media";
-import { onPhoneNavigation } from "./fixtures/navigation";
+import {
+  onPhoneNavigation,
+  signOutFromAccountMenu,
+} from "./fixtures/navigation";
 import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
@@ -245,11 +248,7 @@ test("forgets the catalogue when the session changes", async ({
   await expect(page.getByText("Post", { exact: true })).toBeVisible();
   expect(asked).toBe(1);
 
-  // Dispatched rather than clicked: the sidebar's footer sits under the fixed
-  // player bar at this viewport, so a real click waits on hit-testing forever.
-  // What this test is about is what the sign-out does to the cache, and the
-  // gesture itself is covered by the accessibility pass.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
 
   // Signed in again through the form, not by reloading the page. A reload

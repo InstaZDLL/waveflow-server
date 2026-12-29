@@ -346,13 +346,14 @@ test("paints the page in each dark preset's own surfaces", async ({
     const body = await backgroundOf(page, "body");
     expect(body, `${id}: the page`).toBe(await painted(page, ground));
     grounds.add(body);
-    // The play bar and the rail are its panel, as translucent as they are.
+    // The play bar is its panel, as translucent as it is, and the rail the
+    // panel itself.
     expect(await backgroundOf(page, ".player"), `${id}: the play bar`).toBe(
       await painted(page, `color-mix(in srgb, ${surface} 92%, transparent)`),
     );
     if (desktop) {
       expect(await backgroundOf(page, ".sidebar"), `${id}: the rail`).toBe(
-        await painted(page, `color-mix(in srgb, ${surface} 82%, transparent)`),
+        await painted(page, surface),
       );
     }
     // And the card that chose it shows what the page now paints.

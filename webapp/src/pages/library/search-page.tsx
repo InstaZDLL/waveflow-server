@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { Link, useSearch } from "@tanstack/react-router";
 
 import { RELEASE_KIND } from "../../api";
 import {
@@ -14,23 +13,24 @@ import { SongTable } from "../../components/catalog/song-table";
 import { Loading, PageHeader } from "../../components/layout/page-shell";
 import { useI18n } from "../../state/i18n";
 import { useLibraryScope } from "../../state/library-scope";
-
-/**
- * How long the typing has to settle before the search is asked.
- *
- * A quarter of a second: long enough that a word typed at speed asks once,
- * short enough that the answer feels like a consequence of the typing rather
- * than of stopping. The submit button stays for keyboard submission, and it
- * does not wait.
- */
-const SEARCH_DEBOUNCE_MS = 250;
+import {
+  needleOf,
+  SEARCH_FIELD,
+  useSearchNeedle,
+} from "../../state/search-needle";
 
 export function SearchPage() {
   const { t } = useI18n();
   const { libraries, active } = useLibraryScope();
   const scope = active?.id;
-  const [query, setQuery] = useState("");
-  const [submitted, setSubmitted] = useState("");
+  // The question is the address's, `?q=`: the shell's search field writes it
+  // there once the typing pauses (`SearchNeedleProvider`), from the top bar
+  // or from this page's own form, which is the same text.
+  const needle = useSearchNeedle();
+  const submitted = useSearch({
+    strict: false,
+    select: (search) => needleOf(search.q),
+  });
   const { data: value, error } = useQuery(searchQuery(submitted, scope));
   // Whether the active library takes requests for a record, and a worker
   // could fetch one (RFC-033): where it does, a search ends with the records
@@ -43,25 +43,6 @@ export function SearchPage() {
   const offer = capabilities.data?.libraries
     .find((library) => library.library_id === scope)
     ?.job_kinds.find((kind) => kind.kind === RELEASE_KIND);
-
-  /**
-   * The question follows the typing, once the typing pauses.
-   *
-   * The screen used to wait for a click, so a search was a decision rather
-   * than a reflex. Asking on every keystroke is the other mistake: one round
-   * trip per letter, and the server answering six questions to satisfy one.
-   *
-   * `submitted` is in the dependencies so a needle that has already been
-   * asked — the submit button beat the timer to it — schedules nothing.
-   * Clearing the box settles on the empty needle, which `searchQuery` holds
-   * disabled rather than asking the server for everything.
-   */
-  useEffect(() => {
-    const needle = query.trim();
-    if (needle === submitted) return;
-    const timer = setTimeout(() => setSubmitted(needle), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query, submitted]);
 
   return (
     <section>
@@ -78,16 +59,19 @@ export function SearchPage() {
           {t("search.thisLibrary", { library: active.name })}
         </p>
       ) : null}
+      {/* Drawn where the top bar is not, on a phone: beside the rail the
+          bar's field is this one, and two would be two ways to ask. */}
       <form
-        className="search"
+        className="search page-search"
         onSubmit={(event) => {
           event.preventDefault();
-          setSubmitted(query.trim());
+          needle.submit();
         }}
       >
         <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          {...{ [SEARCH_FIELD]: "" }}
+          value={needle.text}
+          onChange={(event) => needle.setText(event.target.value)}
           placeholder={t("search.placeholder")}
           aria-label={t("search.query")}
         />
