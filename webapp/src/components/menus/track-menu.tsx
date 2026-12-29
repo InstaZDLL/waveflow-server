@@ -42,6 +42,11 @@ type Opened = {
    * menu's own button does.
    */
   button?: HTMLElement;
+  /**
+   * The top of that button: where the menu hangs upward from when there is
+   * no room under it, so that it never covers the button that closes it.
+   */
+  above?: number;
 };
 
 /** How long a finger rests on a row before it means "menu". */
@@ -122,6 +127,7 @@ export function useTrackMenu() {
       position,
       x: rect.left,
       y: rect.bottom + 4,
+      above: rect.top - 4,
       returnTo: button,
       button,
     });
@@ -481,6 +487,7 @@ function TrackMenu({
       label={t("trackMenu.label", { title: song.title })}
       x={opened.x}
       y={opened.y}
+      above={opened.above}
       items={items}
       onClose={onClose}
       anchor={opened.button ? { current: opened.button } : undefined}
