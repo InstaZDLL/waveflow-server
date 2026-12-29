@@ -393,8 +393,14 @@ test("offers a tag correction only to an owner or a manager", async ({
       page.getByRole("menuitem", { name: "Properties" }),
     ).toBeVisible();
   };
+  // Every row, not the first alone: the rule is read per track.
+  for (const index of [0, 1, 2]) {
+    await rowMenus.nth(index).click();
+    await expect(edit).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  }
   await openFirstMenu();
-  await expect(edit).toHaveCount(1);
   await edit.click();
   await expect(page).toHaveURL(/\/tracks\/song-1\/edit$/);
 

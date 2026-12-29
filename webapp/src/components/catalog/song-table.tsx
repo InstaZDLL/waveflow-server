@@ -165,7 +165,7 @@ export function SongTable({
     });
   const [stars, setStars] = useState<Record<string, boolean>>({});
   const [ratings, setRatings] = useState<Record<string, number>>({});
-  const { rowProps, menu, openFrom } = useTrackMenu();
+  const { rowProps, menu, openFrom, openedFrom } = useTrackMenu();
   // A row is some forty elements — five rating radios, links, a cover, the
   // row's own controls — so a long list draws the rows on screen and leaves
   // room for the rest: nine hundred tracks drawn whole were 36,000 elements,
@@ -389,6 +389,7 @@ export function SongTable({
                       className="row-action row-menu"
                       aria-label={t("trackMenu.label", { title: song.title })}
                       aria-haspopup="menu"
+                      aria-expanded={openedFrom(songs, position)}
                       onClick={(event) =>
                         openFrom(songs, position, event.currentTarget)
                       }

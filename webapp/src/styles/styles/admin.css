@@ -142,9 +142,8 @@
   min-width: 8rem;
 }
 
-/* A correction is reached from the row it corrects. A link rather than a
-   button, because it goes somewhere, and in the marks cell beside the rating
-   and the heart because the table has no room for another column. */
+/* A control of a row's own, in the marks cell beside the rating and the
+   heart because the table has no room for another column. */
 .row-action {
   display: inline-flex;
   align-items: center;

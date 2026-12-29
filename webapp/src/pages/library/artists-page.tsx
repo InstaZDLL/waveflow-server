@@ -33,8 +33,10 @@ export function ArtistsPage() {
   const rows = useWindowed<HTMLUListElement>({
     name: "artist-list",
     count: shown.length,
-    estimate: 76,
-    overscan: 8,
+    // A row of portrait cards, not a row of text: fewer of them are a
+    // screen, so fewer are drawn either side of it.
+    estimate: 210,
+    overscan: 3,
   });
   if (!value) return <Loading error={error} />;
   if (value.length === 0)

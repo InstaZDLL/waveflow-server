@@ -36,6 +36,12 @@ type Opened = {
   y: number;
   /** What had focus, so closing gives it back (RFC-012 decision 4). */
   returnTo: HTMLElement | null;
+  /**
+   * The row's "…" button, when that is what opened the menu. A press on it
+   * is then not a press outside: it closes the menu, as a second press on a
+   * menu's own button does.
+   */
+  button?: HTMLElement;
 };
 
 /** How long a finger rests on a row before it means "menu". */
@@ -103,12 +109,29 @@ export function useTrackMenu() {
    * is how the menu is found by somebody who never right-clicks.
    */
   function openFrom(songs: Song[], position: number, button: HTMLElement) {
+    if (opened?.button === button) {
+      close();
+      return;
+    }
     // Focused by hand: Safari does not focus a button it is clicked on, and
     // the menu hands focus back to what had it.
     button.focus();
     const rect = button.getBoundingClientRect();
-    open(songs, position, rect.left, rect.bottom + 4);
+    setOpened({
+      songs,
+      position,
+      x: rect.left,
+      y: rect.bottom + 4,
+      returnTo: button,
+      button,
+    });
   }
+
+  /** Whether the menu a row's button opened is the one showing. */
+  const openedFrom = (songs: Song[], position: number) =>
+    opened?.button !== undefined &&
+    opened.songs === songs &&
+    opened.position === position;
 
   function cancelPress() {
     if (press.current) window.clearTimeout(press.current.timer);
@@ -291,7 +314,7 @@ export function useTrackMenu() {
     </>
   );
 
-  return { rowProps, menu, openFrom };
+  return { rowProps, menu, openFrom, openedFrom };
 }
 
 /** Fixed above the player, where it is seen whatever the table's length. */
@@ -460,6 +483,7 @@ function TrackMenu({
       y={opened.y}
       items={items}
       onClose={onClose}
+      anchor={opened.button ? { current: opened.button } : undefined}
     />
   );
 }

@@ -4,7 +4,6 @@ import type { track as en } from "../en/track";
 
 export const track: Record<keyof typeof en, TranslationValue> = {
   "correction.edit": "修正标签",
-  "correction.editTrack": "修正标签：{title}",
   "correction.detail":
     "文件本身不会被改写。修正内容会单独保存，重新扫描后依然保留，音乐库的所有成员都能看到。",
   "correction.fieldTitle": "标题",

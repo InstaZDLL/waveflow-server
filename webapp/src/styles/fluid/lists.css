@@ -6,9 +6,9 @@
 /* A heart and one menu. The rating stays where it was, and stays quiet: it
    shows on the row the pointer or the keyboard is on, and on a row that has
    one — a column of empty stars down a list of nine hundred tracks was most
-   of what made it look busy. Where nothing hovers, a touch screen, every
-   row shows it, since there is no other way to reach it. */
-@media (hover: hover) {
+   of what made it look busy. Where a finger may be what presses, every row
+   shows it: a rating that cannot be seen must not be one that can be set. */
+@media (hover: hover) and (not (any-pointer: coarse)) {
   :where(:root)
     .songs
     tr:not(:hover, :focus-within)
@@ -99,9 +99,14 @@
    of a band from one edge of the window to the other. A phone keeps the
    band: it has no gutter worth keeping. */
 @media (width > 820px) {
+  /* The edge is an outline, drawn over what the head holds: its sleeve and
+     its wash are layers of their own and would cover a ring painted with
+     the box. */
   :where(:root) .album-hero {
     margin: 0;
     border-radius: var(--fe-radius-hero);
+    outline: 1px solid var(--fe-hairline);
+    outline-offset: -1px;
   }
 
   :where(:root) .album-hero-inner {
@@ -113,6 +118,7 @@
     padding-inline: clamp(var(--space-6), 3vw, var(--space-12));
     overflow: hidden;
     border-radius: var(--fe-radius-hero);
-    box-shadow: inset 0 0 0 1px var(--fe-hairline);
+    outline: 1px solid var(--fe-hairline);
+    outline-offset: -1px;
   }
 }
