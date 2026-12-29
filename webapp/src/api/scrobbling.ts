@@ -23,8 +23,7 @@ export type ScrobbleProvider = "listenbrainz" | "maloja" | "lastfm";
  * translation table must cover.
  */
 export type KnownScrobbleUnavailable =
-  | "no_application_configured"
-  | "browser_journey_needs_https";
+  "no_application_configured" | "browser_journey_needs_https";
 
 /**
  * Why a declared instance cannot be linked — a case, not a sentence.

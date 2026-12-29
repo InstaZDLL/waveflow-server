@@ -6,11 +6,7 @@ import { call } from "./client";
 import type { EnrichmentArtistCounts } from "./enrichment-artists";
 
 export type EnrichmentState =
-  | "applied"
-  | "confident"
-  | "pending"
-  | "rejected"
-  | "no_match";
+  "applied" | "confident" | "pending" | "rejected" | "no_match";
 
 /** In the order a manager reads them: what waits first, what is over last. */
 export const ENRICHMENT_STATES: EnrichmentState[] = [
