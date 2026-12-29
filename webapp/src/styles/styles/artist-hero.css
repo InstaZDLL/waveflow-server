@@ -12,12 +12,17 @@
    a pale sky under a 15 % scrim left the corner buttons and the kicker at
    half the contrast AA asks for.
 
+   The dark wash was 15, 50 and 82 % while the ground was a near-black. The
+   green-black that replaced it is a little lighter, and over a white portrait
+   the kicker fell to 4.39:1 where it sits; six points more at the middle
+   bring it back over AA (`e2e/artist.spec.ts`).
+
    A dialog opened from the header sits inside it in the tree and carries its
    own colours, so nothing here reaches into one. */
 .artist-hero {
-  --hero-wash-from: 15%;
-  --hero-wash-mid: 50%;
-  --hero-wash-to: 82%;
+  --hero-wash-from: 20%;
+  --hero-wash-mid: 57%;
+  --hero-wash-to: 84%;
   --hero-wash-at: 55%;
 
   position: relative;
