@@ -74,9 +74,11 @@ revision of its survey, and a status line saying what has happened since.
 |---|---|
 | [Metadata enrichment plan](plans/metadata-enrichment-plan.md) | The order in which RFC-011 was built, step by step |
 | [Interface and missing features plan](plans/ui-and-missing-features-plan.md) | The interface requests and the features still missing, as issues |
+| [Web client redesign plan](plans/web-client-redesign-plan.md) | Redrawing the client after a design study: the decisions to take, the constraints, the steps and what the whole is held to |
 | [Standalone download plan](plans/standalone-download-plan.md) | The server as a double-clickable archive with FFmpeg beside it: licences, laptop mode, signing, release jobs |
 | [OpenSubsonic gap analysis](analyses/opensubsonic-gap-analysis.md) | The façade against the OpenSubsonic specification |
 | [Web client gap analysis](analyses/web-client-gap-analysis.md) | The embedded web client against Navidrome's |
+| [Web client inventory](analyses/web-client-inventory.md) | Every screen of the client, who sees it and what it asks, taken before the redesign |
 | [Desktop integration gap](analyses/desktop-v2-integration-gap.md) | The desktop app against server v2; closed, kept as a record |
 | [Leaving chrono for jiff](analyses/chrono-to-jiff.md) | What the move of the server's dates measured, and what still carries `chrono` |
 
