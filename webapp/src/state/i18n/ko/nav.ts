@@ -56,7 +56,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "home.newAlbums": "최근 추가한 앨범",
   "home.seeAll": "모두 보기",
   "home.mixOfTheDay": "오늘의 믹스",
-  "home.latestPlaylist": "최근 플레이리스트",
+  "home.fromPlaylists": "내 플레이리스트에서",
   "home.empty":
     "아직 표시할 내용이 없습니다. 음악을 추가하고 들으면 홈이 채워집니다.",
   "notFound.title": "이곳은 조용하네요",

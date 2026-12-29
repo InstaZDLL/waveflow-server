@@ -12,9 +12,23 @@ import { mock } from "./state";
  * what survives a navigation.
  */
 export async function navigateWithin(page: Page, name: string) {
-  const sidebar = page.locator(".sidebar");
+  // A place the rail and the sheet do not list is a tile of the Explore
+  // page, one step further.
+  const throughExplore = async () => {
+    await page
+      .locator(".explore-grid")
+      .getByRole("link", { name, exact: true })
+      .click();
+  };
   if (!(await onPhoneNavigation(page))) {
-    await sidebar.getByRole("link", { name, exact: true }).click();
+    const sidebar = page.locator(".sidebar");
+    const row = sidebar.getByRole("link", { name, exact: true });
+    if (await row.count()) {
+      await row.click();
+      return;
+    }
+    await sidebar.getByRole("link", { name: "Explore", exact: true }).click();
+    await throughExplore();
     return;
   }
   const bar = page.locator(".mobile-navigation");
@@ -24,10 +38,14 @@ export async function navigateWithin(page: Page, name: string) {
     return;
   }
   await bar.getByRole("button", { name: "More" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("link", { name, exact: true })
-    .click();
+  const sheet = page.getByRole("dialog");
+  const listed = sheet.getByRole("link", { name, exact: true });
+  if (await listed.count()) {
+    await listed.click();
+    return;
+  }
+  await sheet.getByRole("link", { name: "Explore", exact: true }).click();
+  await throughExplore();
 }
 
 export const NOVA = "https://nova.example.org/live";

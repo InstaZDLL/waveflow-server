@@ -19,11 +19,12 @@ Paths are relative to `webapp/src/`. Labels are the English strings.
 
 ## 1. The addresses
 
-None of them moves in the redesign.
+None of them moves in the redesign, with one exception since step 3: the
+albums are at `/albums`, `/` is the home page, and `/explore` is new.
 
 | Area | Addresses |
 |------|-----------|
-| Library | `/` (albums), `/albums/$albumId`, `/artists`, `/artists/$artistId`, `/songs`, `/genres`, `/genres/$genre`, `/favourites`, `/history`, `/stats`, `/mixes/$mixId`, `/my-requests`, `/search`, `/playlists`, `/playlists/$playlistId`, `/folders?folder=`, `/tracks/$trackId/edit` |
+| Library | `/` (home), `/explore`, `/albums`, `/albums/$albumId`, `/artists`, `/artists/$artistId`, `/songs`, `/genres`, `/genres/$genre`, `/favourites`, `/history`, `/stats`, `/mixes/$mixId`, `/my-requests`, `/search`, `/playlists`, `/playlists/$playlistId`, `/folders?folder=`, `/tracks/$trackId/edit` |
 | Listening | `/random`, `/playing?view=lyrics\|immersive`, `/queue`, `/radio`, `/podcasts?channel=&view=discover` |
 | Settings | `/settings` (account), `/settings/playback`, `/settings/scrobbling`, `/settings/shares`, `/settings/upload?folder=`, `/settings/admin` |
 | Maintenance | `/maintenance` (goes to the first section the account may use), `/maintenance/attention?category=`, `/missing`, `/quality?verdict=`, `/duplicates`, `/requests`, `/musicbrainz?of=artists&state=` |

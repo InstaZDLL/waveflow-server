@@ -36,7 +36,11 @@ export type PodcastChannel = {
 };
 
 export type PodcastEpisodeStatus =
-  "new" | "downloading" | "completed" | "error" | "deleted";
+  | "new"
+  | "downloading"
+  | "completed"
+  | "error"
+  | "deleted";
 
 export type PodcastEpisode = {
   id: string;

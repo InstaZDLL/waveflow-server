@@ -57,7 +57,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "home.newAlbums": "最近追加したアルバム",
   "home.seeAll": "すべて表示",
   "home.mixOfTheDay": "今日のミックス",
-  "home.latestPlaylist": "最新のプレイリスト",
+  "home.fromPlaylists": "あなたのプレイリストから",
   "home.empty":
     "まだ表示するものがありません。音楽を追加して聴くと、ホームに並びます。",
   "notFound.title": "ここは静まりかえっています",

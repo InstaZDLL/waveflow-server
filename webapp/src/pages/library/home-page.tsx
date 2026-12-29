@@ -11,9 +11,9 @@ import {
   type Song,
 } from "../../api";
 import {
-  albumsQuery,
   historyTracksQuery,
   mixesQuery,
+  newestAlbumsQuery,
   playlistsQuery,
 } from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
@@ -21,7 +21,11 @@ import { AlbumGrid } from "../../components/catalog/album-grid";
 import { MixCover } from "../../components/catalog/mix-shelves";
 import { SongTable } from "../../components/catalog/song-table";
 import { Icon } from "../../components/layout/icons";
-import { EmptyState, PageHeader } from "../../components/layout/page-shell";
+import {
+  EmptyState,
+  Loading,
+  PageHeader,
+} from "../../components/layout/page-shell";
 import { mixTitle } from "../../lib/mixes";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
@@ -96,6 +100,9 @@ function Banner({ featured }: { featured: Featured }) {
     try {
       const songs = await featured.songs();
       if (songs.length) player.play(songs, 0);
+      // Nothing this account can play in it: said, since a button that does
+      // nothing when pressed reads as a button that is broken.
+      else setFailed(true);
     } catch {
       setFailed(true);
     } finally {
@@ -149,14 +156,18 @@ export function HomePage() {
   const day = useLocalDay();
   const mixes = useQuery(mixesQuery(scope, day));
   const played = useQuery(historyTracksQuery(HOME_TRACKS));
-  const albums = useQuery(albumsQuery("newest", scope));
+  const albums = useQuery(newestAlbumsQuery(scope, HOME_ALBUMS));
   const playlists = useQuery(playlistsQuery());
 
   const own = (playlists.data ?? [])
     .filter((playlist) => playlist.owner_id === user?.id)
     .sort((a, b) => b.updated_at - a.updated_at);
   const mix = mixes.data?.[0];
-  const latest = own.find((playlist) => playlist.song_count > 0);
+  // Only once the mixes have answered: put forward while they were still on
+  // their way, the playlist would be swapped for a mix under the pointer.
+  const latest = mixes.isPending
+    ? undefined
+    : own.find((playlist) => playlist.song_count > 0);
   const featured: Featured | null = mix
     ? {
         key: `mix ${mix.id}`,
@@ -176,7 +187,7 @@ export function HomePage() {
     : latest
       ? {
           key: `playlist ${latest.id}`,
-          kicker: t("home.latestPlaylist"),
+          kicker: t("home.fromPlaylists"),
           title: latest.name,
           tracks: latest.song_count,
           cover: (
@@ -200,24 +211,26 @@ export function HomePage() {
 
   const tracks = played.data ?? [];
   const newest = (albums.data ?? []).slice(0, HOME_ALBUMS);
-  const settled = [mixes, played, albums, playlists].every(
-    (query) => !query.isPending,
-  );
-  const empty =
-    settled &&
-    !featured &&
-    tracks.length === 0 &&
-    newest.length === 0 &&
-    own.length === 0;
+  const questions = [mixes, played, albums, playlists];
+  const nothing =
+    !featured && tracks.length === 0 && newest.length === 0 && own.length === 0;
+  // Empty is every question answered with nothing. One that failed is not an
+  // answer: with nothing else to draw, the page says it could not be read
+  // rather than that there is no music.
+  const empty = nothing && questions.every((query) => query.isSuccess);
+  const failure = nothing
+    ? questions.find((query) => query.isError)?.error
+    : undefined;
 
   return (
-    <section className="home">
+    <section className="home" aria-label={t("nav.homePage")}>
       {featured ? (
         <Banner key={featured.key} featured={featured} />
       ) : (
         <PageHeader title={t("nav.homePage")} />
       )}
       {empty ? <EmptyState message={t("home.empty")} /> : null}
+      {failure ? <Loading error={failure} /> : null}
       {tracks.length > 0 ? (
         <Shelf
           title={t("nav.history")}

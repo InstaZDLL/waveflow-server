@@ -9,6 +9,7 @@ import {
   onPhoneNavigation,
   signOutFromAccountMenu,
 } from "./fixtures/navigation";
+import { navigateWithin } from "./fixtures/radio";
 import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
@@ -18,16 +19,14 @@ test("keeps the current tab visible while the next tab loads", async ({
   page,
 }) => {
   const asked: string[] = [];
-  let answerGenres: (() => void) | undefined;
-  const genresReady = new Promise<void>((resolve) => {
-    answerGenres = resolve;
+  let answerArtists: (() => void) | undefined;
+  const artistsReady = new Promise<void>((resolve) => {
+    answerArtists = resolve;
   });
-  await page.route("**/api/v2/genres*", async (route) => {
+  await page.route("**/api/v2/artists*", async (route) => {
     asked.push(new URL(route.request().url()).pathname);
-    await genresReady;
-    await route.fulfill({
-      json: [{ name: "Trip hop", song_count: 4, album_count: 1 }],
-    });
+    await artistsReady;
+    await route.fulfill({ json: [] });
   });
   await page.route("**/api/v2/albums*", async (route) => {
     asked.push(new URL(route.request().url()).pathname);
@@ -37,30 +36,32 @@ test("keeps the current tab visible while the next tab loads", async ({
   await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const mobile = await onPhoneNavigation(page);
-  const genresLink = mobile
-    ? page.locator('.more-sheet a[href="/genres"]')
-    : page.locator(".primary-navigation").getByRole("link", { name: "Genres" });
-  async function visitGenres() {
+  const artistsLink = mobile
+    ? page.locator('.more-sheet a[href="/artists"]')
+    : page
+        .locator(".primary-navigation")
+        .getByRole("link", { name: "Artists" });
+  async function visitArtists() {
     if (mobile) {
       await page
         .locator(".mobile-navigation")
         .getByRole("button", { name: "More" })
         .click();
     }
-    await genresLink.click();
+    await artistsLink.click();
   }
-  await visitGenres();
+  await visitArtists();
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.locator(".skeleton-grid")).toHaveCount(0);
-  await expect(genresLink).toHaveAttribute("aria-busy", "true");
-  answerGenres?.();
-  await expect(page.getByRole("heading", { name: "Genres" })).toBeVisible();
-  await page.getByRole("link", { name: "Albums" }).click();
+  await expect(artistsLink).toHaveAttribute("aria-busy", "true");
+  answerArtists?.();
+  await expect(page.getByRole("heading", { name: "Artists" })).toBeVisible();
+  await navigateWithin(page, "Albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
-  await visitGenres();
-  await expect(page.getByRole("heading", { name: "Genres" })).toBeVisible();
+  await visitArtists();
+  await expect(page.getByRole("heading", { name: "Artists" })).toBeVisible();
   await expect(page.locator(".skeleton-grid")).toHaveCount(0);
-  expect(asked).toEqual(["/api/v2/albums", "/api/v2/genres"]);
+  expect(asked).toEqual(["/api/v2/albums", "/api/v2/artists"]);
 });
 
 /**
@@ -74,7 +75,7 @@ test("shows the next tab with its wait when the answer is slow", async ({
   page,
 }) => {
   // Never answered: the deadline is the only way out.
-  await page.route("**/api/v2/genres*", () => new Promise<void>(() => {}));
+  await page.route("**/api/v2/artists*", () => new Promise<void>(() => {}));
   await page.route("**/api/v2/albums*", (route) =>
     route.fulfill({ json: albums }),
   );
@@ -88,11 +89,13 @@ test("shows the next tab with its wait when the answer is slow", async ({
       .getByRole("button", { name: "More" })
       .click();
   }
-  const genresLink = mobile
-    ? page.locator('.more-sheet a[href="/genres"]')
-    : page.locator(".primary-navigation").getByRole("link", { name: "Genres" });
-  await genresLink.click();
-  await expect(page).toHaveURL(/\/genres$/);
+  const artistsLink = mobile
+    ? page.locator('.more-sheet a[href="/artists"]')
+    : page
+        .locator(".primary-navigation")
+        .getByRole("link", { name: "Artists" });
+  await artistsLink.click();
+  await expect(page).toHaveURL(/\/artists$/);
   // The destination's own wait, which is what the visitor now looks at.
   await expect(page.locator("main .skeleton-grid")).toBeVisible();
 });
@@ -104,7 +107,11 @@ test("shows the next tab with its wait when the answer is slow", async ({
  * still loading. With nothing loading, swallowing it left `/playing?view=lyrics`
  * where it was, though the link says `/playing`.
  */
-test("takes the current tab back to its plain address", async ({ page }) => {
+test("takes the current tab back to its plain address", async ({
+  page,
+}, testInfo) => {
+  // Beside the rail, what is playing is a tile of Explore and no tab at all.
+  test.skip(testInfo.project.name !== "mobile", "a tab of the phone's bar");
   await page.goto("/playing?view=lyrics");
   await expect(page).toHaveURL(/\/playing\?view=lyrics$/);
   const navigation = (await onPhoneNavigation(page))
@@ -121,7 +128,9 @@ test("takes the current tab back to its plain address", async ({ page }) => {
  * was thrown away before the page mounted, and the page drew again: two
  * requests, and a wait for both.
  */
-test("draws the random tab once when switching to it", async ({ page }) => {
+test("draws the random page once when it is opened from Explore", async ({
+  page,
+}) => {
   let draws = 0;
   await page.route("**/api/v2/songs/random*", async (route) => {
     draws += 1;
@@ -131,20 +140,11 @@ test("draws the random tab once when switching to it", async ({ page }) => {
     route.fulfill({ json: albums }),
   );
 
-  await page.goto("/albums");
-  await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
-  if (await onPhoneNavigation(page)) {
-    await page
-      .locator(".mobile-navigation")
-      .getByRole("button", { name: "More" })
-      .click();
-    await page.locator('.more-sheet a[href="/random"]').click();
-  } else {
-    await page
-      .locator(".primary-navigation")
-      .getByRole("link", { name: "Random" })
-      .click();
-  }
+  await page.goto("/explore");
+  await page
+    .locator(".explore-grid")
+    .getByRole("link", { name: "Random" })
+    .click();
   await expect(page.getByRole("heading", { name: "Random" })).toBeVisible();
   await expect(page.locator(".songs")).toContainText("Army of Me");
   // Long enough for a second draw from the mount to have been asked.
@@ -163,17 +163,15 @@ test("draws the random tab once when switching to it", async ({ page }) => {
 test("leaves a tab switch behind when the visitor moves on while it loads", async ({
   page,
 }) => {
-  let answerGenres: (() => void) | undefined;
-  const genresReady = new Promise<void>((resolve) => {
-    answerGenres = resolve;
+  let answerArtists: (() => void) | undefined;
+  const artistsReady = new Promise<void>((resolve) => {
+    answerArtists = resolve;
   });
-  let genresAnswered = false;
-  await page.route("**/api/v2/genres*", async (route) => {
-    await genresReady;
-    await route.fulfill({
-      json: [{ name: "Trip hop", song_count: 4, album_count: 1 }],
-    });
-    genresAnswered = true;
+  let artistsAnswered = false;
+  await page.route("**/api/v2/artists*", async (route) => {
+    await artistsReady;
+    await route.fulfill({ json: [] });
+    artistsAnswered = true;
   });
   await page.route("**/api/v2/albums*", (route) =>
     route.fulfill({ json: albums }),
@@ -188,22 +186,24 @@ test("leaves a tab switch behind when the visitor moves on while it loads", asyn
       .getByRole("button", { name: "More" })
       .click();
   }
-  const genresLink = mobile
-    ? page.locator('.more-sheet a[href="/genres"]')
-    : page.locator(".primary-navigation").getByRole("link", { name: "Genres" });
-  await genresLink.click();
-  await expect(genresLink).toHaveAttribute("aria-busy", "true");
+  const artistsLink = mobile
+    ? page.locator('.more-sheet a[href="/artists"]')
+    : page
+        .locator(".primary-navigation")
+        .getByRole("link", { name: "Artists" });
+  await artistsLink.click();
+  await expect(artistsLink).toHaveAttribute("aria-busy", "true");
 
   await page.locator('.grid a[href="/albums/album-1"]').click();
   await expect(page).toHaveURL(/\/albums\/album-1$/);
 
-  answerGenres?.();
-  await expect.poll(() => genresAnswered).toBe(true);
-  await expect(genresLink).not.toHaveAttribute("aria-busy", "true");
+  answerArtists?.();
+  await expect.poll(() => artistsAnswered).toBe(true);
+  await expect(artistsLink).not.toHaveAttribute("aria-busy", "true");
   // Long enough for the navigation the answer used to trigger to land.
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/\/albums\/album-1$/);
-  await expect(page.getByRole("heading", { name: "Genres" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Artists" })).toHaveCount(0);
 });
 
 /**

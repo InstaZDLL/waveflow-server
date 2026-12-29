@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
 import { library } from "./fixtures/catalogue";
+import { navigateWithin } from "./fixtures/radio";
 import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
@@ -114,9 +115,9 @@ test("asks once whether a track carries a canvas, not once per visit", async ({
     .toEqual(["/api/v2/tracks/song-1/canvas-ticket"]);
 
   for (const _visit of [1, 2]) {
-    await page.getByRole("link", { name: "Albums" }).click();
+    await navigateWithin(page, "Albums");
     await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
-    await page.getByRole("link", { name: "Now playing" }).click();
+    await navigateWithin(page, "Now playing");
     await expect(page.locator(".canvas-stage .cover")).toBeVisible();
   }
 

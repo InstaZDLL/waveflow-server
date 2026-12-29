@@ -157,7 +157,7 @@ test("lands every old address on its section of Maintenance", async ({
     (url) => url.pathname === "/maintenance/quality",
   );
   await page.goBack();
-  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(page).toHaveURL((url) => url.pathname === "/albums");
 });
 
 /**

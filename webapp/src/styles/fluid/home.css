@@ -65,8 +65,12 @@
   flex: none;
 }
 
-:where(:root) .home-banner-cover .cover {
+/* The shadow is the cover's as a whole: a mix's is four sleeves in one
+   square, and each would otherwise cast its own. */
+:where(:root) .home-banner-cover > * {
+  display: block;
   width: 100%;
+  overflow: hidden;
   border-radius: var(--fe-radius-card);
   box-shadow: 0 1.25rem 2.5rem var(--fe-shadow);
 }

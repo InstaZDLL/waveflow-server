@@ -56,7 +56,7 @@ export const nav: Record<keyof typeof en, TranslationValue> = {
   "home.newAlbums": "Albums récemment ajoutés",
   "home.seeAll": "Tout voir",
   "home.mixOfTheDay": "Mix du jour",
-  "home.latestPlaylist": "Votre dernière playlist",
+  "home.fromPlaylists": "Dans vos playlists",
   "home.empty":
     "Rien à montrer pour l’instant. L’accueil se remplit à mesure que la musique arrive et s’écoute.",
   "notFound.title": "Cette salle est silencieuse",

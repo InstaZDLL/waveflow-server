@@ -25,7 +25,9 @@ test("opens on the home page, and leads from each shelf to its listing", async (
   await expect(
     home.getByRole("heading", { name: "My playlists" }),
   ).toBeVisible();
-  await expect(home.getByRole("link", { name: /Evening/ })).toBeVisible();
+  await expect(
+    home.locator(".home-cards").getByRole("link", { name: /Evening/ }),
+  ).toBeVisible();
   await expectNoWcagViolations(page);
 
   const albums = home

@@ -53,7 +53,7 @@ export const nav = {
   "home.newAlbums": "Recently added albums",
   "home.seeAll": "See all",
   "home.mixOfTheDay": "Mix of the day",
-  "home.latestPlaylist": "Your latest playlist",
+  "home.fromPlaylists": "From your playlists",
   "home.empty":
     "Nothing to show yet. The home page fills as music is added and listened to.",
   "notFound.title": "This room is silent",

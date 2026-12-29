@@ -109,7 +109,7 @@ test("returns to the place left in a long album grid", async ({ page }) => {
   expect(left).toBeGreaterThan(15_000);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/albums$/);
   // The page scrolls smoothly, so the place is reached, not jumped to.
   await expect
     .poll(() => page.evaluate(() => Math.round(window.scrollY)))

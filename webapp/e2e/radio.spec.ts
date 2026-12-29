@@ -712,10 +712,7 @@ test("an add answered after the account changed stays with its account", async (
   await page.getByLabel("Username").fill("nocturne");
   await page.getByLabel("Password").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page
-    .getByRole("navigation")
-    .getByRole("link", { name: "Radio" })
-    .click();
+  await navigateWithin(page, "Radio");
   // The page waits on the held list, so the address is what says it is open.
   await expect(page).toHaveURL(/\/radio$/);
 

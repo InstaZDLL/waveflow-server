@@ -197,7 +197,7 @@ test("lands every old address on its section of Settings", async ({ page }) => {
   await page.goto("/shares");
   await expect(page).toHaveURL((url) => url.pathname === "/settings/shares");
   await page.goBack();
-  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(page).toHaveURL((url) => url.pathname === "/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
 });
 
@@ -236,7 +236,7 @@ test("hides Admin and Upload from the Settings menu of an account without them",
   for (const address of ["/admin", "/settings/admin"]) {
     await page.goto(address);
     await expect(page).toHaveURL((url) => url.pathname === "/");
-    await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
+    await expect(page.locator(".home")).toBeVisible();
   }
 });
 

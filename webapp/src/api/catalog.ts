@@ -251,6 +251,18 @@ export const listSongs = (
 export const listAlbums = (sort?: AlbumSort, libraryId?: string) =>
   collect<Album>("/api/v2/albums", scoped(libraryId, sort ? { sort } : {}));
 
+/**
+ * The albums added last, `limit` of them: one page, for a glance. The
+ * listing above reads the whole catalogue, which a shelf of six has no use
+ * for.
+ */
+export const listNewestAlbums = (limit: number, libraryId?: string) =>
+  call<Album[]>(
+    `/api/v2/albums?${new URLSearchParams(
+      scoped(libraryId, { sort: "newest", limit: String(limit), offset: "0" }),
+    )}`,
+  );
+
 export const getAlbum = (id: string) =>
   call<AlbumDetail>(`/api/v2/albums/${id}`);
 

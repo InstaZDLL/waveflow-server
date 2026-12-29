@@ -37,7 +37,7 @@ test("renders the studio shell and persists appearance preferences", async ({
   const language = preferences.getByLabel("Language");
   await language.selectOption("fr");
   await expect(
-    page.getByRole("link", { name: "Recherche" }).first(),
+    page.getByRole("link", { name: "Favoris" }).first(),
   ).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   // And nowhere else: a picker still reachable from the corridor would mean
@@ -168,7 +168,7 @@ test("shows one current navigation item and separates administration panels", as
   await expect(current).toHaveText("Settings");
 
   const genres = page.locator(".primary-navigation").getByRole("link", {
-    name: "Genres",
+    name: "Artists",
   });
   await genres.hover();
   const activeBackground = await current.evaluate(
@@ -365,25 +365,23 @@ test("opens the rest of the client from the mobile bar", async ({
   // became sections of Maintenance — which is how eighteen became twelve.
   // This count is what said so: a new entry in the sidebar reaches the sheet,
   // and the sheet is pinned.
+  // Six since the Explore page took the nine places reached for now and
+  // then (genres, folders, random, history, statistics, now playing, radio,
+  // podcasts, offline): the hub itself, the catalogue's three listings,
+  // Maintenance and Settings. `e2e/home.spec.ts` holds the hub's own tiles.
   for (const name of [
+    "Explore",
+    "Albums",
     "Artists",
     "Songs",
-    "Genres",
-    "Folders",
     "Maintenance",
     "Settings",
-    "Random",
-    "Recently played",
-    "Statistics",
-    "Offline",
-    "Radio",
-    "Podcasts",
   ]) {
     await expect(sheet.getByRole("link", { name })).toBeVisible();
   }
   // Counted as well as named: a sheet that also offered something nobody asked
   // for would satisfy every line above.
-  await expect(sheet.getByRole("link")).toHaveCount(12);
+  await expect(sheet.getByRole("link")).toHaveCount(6);
 
   await expectNoWcagViolations(page);
 
