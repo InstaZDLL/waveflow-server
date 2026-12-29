@@ -43,7 +43,7 @@ test("draws the cards of a long album grid that are on screen", async ({
   page,
 }) => {
   await manyAlbums(page);
-  await page.goto("/");
+  await page.goto("/albums");
   // A card, as against the room left for those not drawn.
   const cards = page.locator(".grid > li[aria-posinset]");
   await expect(cards.first()).toContainText("Record 1");
@@ -74,7 +74,7 @@ test("draws the cards of a long album grid that are on screen", async ({
  */
 test("returns to the place left in a long album grid", async ({ page }) => {
   await manyAlbums(page);
-  await page.goto("/");
+  await page.goto("/albums");
   const cards = page.locator(".grid > li[aria-posinset]");
   await expect(cards.first()).toContainText("Record 1");
   await page.evaluate(() =>
@@ -109,7 +109,7 @@ test("returns to the place left in a long album grid", async ({ page }) => {
   expect(left).toBeGreaterThan(15_000);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/albums$/);
   // The page scrolls smoothly, so the place is reached, not jumped to.
   await expect
     .poll(() => page.evaluate(() => Math.round(window.scrollY)))

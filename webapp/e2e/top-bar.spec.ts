@@ -69,7 +69,7 @@ test("brings the keyboard to the search with Ctrl K", async ({
     testInfo.project.name !== "desktop",
     "the top bar is beside the rail",
   );
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page.keyboard.press("Control+k");
   await expect(
@@ -94,7 +94,7 @@ test("flips the theme between light and dark from the top bar", async ({
       sessionStorage.setItem("seeded", "1");
     }
   });
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
 
   await page.getByRole("button", { name: "Switch to the light theme" }).click();
@@ -118,7 +118,7 @@ test("opens the account's settings from its menu", async ({
     testInfo.project.name !== "desktop",
     "the top bar is beside the rail",
   );
-  await page.goto("/");
+  await page.goto("/albums");
   const account = page.getByRole("button", { name: "Account: listener" });
   await account.click();
   const menu = page.getByRole("menu", { name: "Account" });
@@ -162,7 +162,7 @@ test("lists a handful of the account's playlists in the rail", async ({
   await page.route("**/api/v2/playlists?*", (route) =>
     route.fulfill({ json: [...many, foreign] }),
   );
-  await page.goto("/");
+  await page.goto("/albums");
 
   const section = page.locator(".rail-playlists");
   const toggle = section.getByRole("button", { name: "My playlists" });

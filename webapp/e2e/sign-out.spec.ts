@@ -26,7 +26,7 @@ test("signs out from the More sheet on a phone, which names the account", async 
     named.push(await route.request().headerValue("x-waveflow-account"));
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page
     .locator(".mobile-navigation")
@@ -60,7 +60,7 @@ test("stays signed in, and says so, when the server does not confirm the sign-ou
       ? route.fulfill({ status: 204 })
       : route.fulfill({ status: 503, json: { code: "unavailable" } }),
   );
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const phone = testInfo.project.name === "mobile";
   if (phone) {

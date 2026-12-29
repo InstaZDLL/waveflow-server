@@ -67,6 +67,7 @@ export {
   listArtists,
   listGenreSongs,
   listGenres,
+  listNewestAlbums,
   listRandomSongs,
   listSongs,
   pickDeezerPortrait,

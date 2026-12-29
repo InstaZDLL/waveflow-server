@@ -963,7 +963,7 @@ test("keeps the way to its requests for somebody who asked before", async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "the rail is the desktop's");
   jobs.mine = [memberRequest("old", "Old Record", "succeeded")];
-  await page.goto("/");
+  await page.goto("/albums");
   await page
     .getByRole("navigation")
     .getByRole("link", { name: "My requests" })

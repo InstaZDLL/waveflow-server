@@ -45,7 +45,7 @@ test("gathers the account's places behind one Settings entry", async ({
   mock.libraries = [
     { ...library("library-1", "Ma musique"), accepts_uploads: true },
   ];
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const sidebar = page.locator(".sidebar");
   // Drawn in full before anything is counted: the Maintenance entry is gated
@@ -56,10 +56,7 @@ test("gathers the account's places behind one Settings entry", async ({
   await expect(sidebar.locator('.nav-group[data-group="account"]')).toHaveCount(
     0,
   );
-  await expect(sidebar.locator(".nav-label")).toHaveText([
-    "Library",
-    "Listening",
-  ]);
+  await expect(sidebar.locator(".nav-label")).toHaveText(["Library"]);
   const settings = sidebar.getByRole("link", { name: "Settings" });
   await expect(settings).toHaveCount(1);
   await expect(page.locator(".sidebar-footer").getByRole("link")).toHaveText([
@@ -99,7 +96,7 @@ test("opens every section of Settings from its menu", async ({
   mock.libraries = [
     { ...library("library-1", "Ma musique"), accepts_uploads: true },
   ];
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   if (testInfo.project.name === "mobile") {
     await page
@@ -195,12 +192,12 @@ test("lands every old address on its section of Settings", async ({ page }) => {
       url.searchParams.get("folder") === "folder-1",
   );
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page.goto("/shares");
   await expect(page).toHaveURL((url) => url.pathname === "/settings/shares");
   await page.goBack();
-  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(page).toHaveURL((url) => url.pathname === "/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
 });
 
@@ -239,7 +236,7 @@ test("hides Admin and Upload from the Settings menu of an account without them",
   for (const address of ["/admin", "/settings/admin"]) {
     await page.goto(address);
     await expect(page).toHaveURL((url) => url.pathname === "/");
-    await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
+    await expect(page.locator(".home")).toBeVisible();
   }
 });
 
@@ -475,7 +472,7 @@ test("keeps settings and the sign-in screen readable in the light", async ({
   await page.route("**/api/v2/**", (route) =>
     route.fulfill({ status: 401, json: { error: "unauthorized" } }),
   );
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expectNoWcagViolations(page);
 });
@@ -497,7 +494,7 @@ test("links to the source of the running version, signed in or not", async ({
   await page.route("**/api/v2/**", (route) =>
     route.fulfill({ status: 401, json: { error: "unauthorized" } }),
   );
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Source code" })).toHaveAttribute(
     "href",

@@ -7,6 +7,7 @@ import {
   tracksToName,
 } from "../../lib/scrobbling";
 import {
+  ApiError,
   getListeningStats,
   getMix,
   getTrack,
@@ -118,6 +119,17 @@ export const historyTracksQuery = (limit: number) =>
       const resolved = await Promise.allSettled(
         ordered.slice(0, limit).map((play) => getTrack(play.track_id)),
       );
+      // A track that is gone answers 404, as one this account may no longer
+      // reach does: it is left out. Any other failure is not an answer about
+      // the track, and a list quietly made shorter by it would read as a
+      // history with less in it than there is.
+      for (const result of resolved) {
+        if (
+          result.status === "rejected" &&
+          !(result.reason instanceof ApiError && result.reason.status === 404)
+        )
+          throw result.reason;
+      }
       return resolved.flatMap((result) =>
         result.status === "fulfilled" ? [result.value] : [],
       );

@@ -35,6 +35,7 @@ export {
   enrichmentRetryDelay,
   genreSongsQuery,
   genresQuery,
+  newestAlbumsQuery,
   randomSongsQuery,
   searchQuery,
   songsQuery,

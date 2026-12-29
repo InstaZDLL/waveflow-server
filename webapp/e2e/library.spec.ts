@@ -213,7 +213,7 @@ test("sorts through the server and filters in the browser", async ({
     }
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
 
   const titles = page.locator(".grid strong");
@@ -278,7 +278,7 @@ test("asks for a cover when it comes into view, and not before", async ({
     await route.fulfill({ status: 404, body: "" });
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   const last = page.getByText("Shelf 59");
   await expect(last).toBeVisible();
 
@@ -308,7 +308,7 @@ test("keeps each card's actions guarded while its own fetch is out", async ({
     releaseSlow = resolve;
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
 
   const slowPlay = page.getByRole("button", { name: "Play: Post" });
@@ -609,7 +609,7 @@ test("scopes the catalogue to the active library, and hides the picker when ther
     library("library-2", "Les enfants"),
   ];
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
 
   // The picker exists in the sidebar and in the mobile header; only one of the
@@ -637,7 +637,7 @@ test("scopes the catalogue to the active library, and hides the picker when ther
 test("shows no library picker when the account has only one", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   // A select with a single option is a control that does nothing.
   await expect(page.getByLabel("Library")).toHaveCount(0);
@@ -657,7 +657,7 @@ test("keeps the catalogue unasked until the active library is known", async ({
     }
   });
 
-  await page.goto("/");
+  await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await expect(page.getByText("Post", { exact: true })).toBeVisible();
   expect(scopes).toEqual(["library-1"]);

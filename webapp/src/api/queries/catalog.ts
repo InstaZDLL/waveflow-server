@@ -12,6 +12,7 @@ import {
   listArtists,
   listGenreSongs,
   listGenres,
+  listNewestAlbums,
   listRandomSongs,
   listSongs,
   SONG_PAGE,
@@ -23,6 +24,16 @@ export const albumsQuery = (sort: AlbumSort, scope: string | undefined) =>
   queryOptions({
     queryKey: ["albums", sort, scope ?? null],
     queryFn: () => listAlbums(sort, scope),
+  });
+
+/**
+ * The albums added last, a handful, for the home page. Under the albums' own
+ * key, so that whatever marks the listing stale marks this stale with it.
+ */
+export const newestAlbumsQuery = (scope: string | undefined, limit: number) =>
+  queryOptions({
+    queryKey: ["albums", "newest", scope ?? null, { limit }],
+    queryFn: () => listNewestAlbums(limit, scope),
   });
 
 /**
