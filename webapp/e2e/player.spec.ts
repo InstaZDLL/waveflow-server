@@ -6,6 +6,7 @@ import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
 import { albums, track } from "./fixtures/catalogue";
 import { PIXEL, silentWav } from "./fixtures/media";
+import { signOutFromAccountMenu } from "./fixtures/navigation";
 import { mock } from "./fixtures/state";
 
 test.beforeEach(resetAndMockApi);
@@ -558,7 +559,7 @@ for (const kind of ["running", "pending"] as const) {
   }, testInfo) => {
     test.skip(
       testInfo.project.name !== "desktop",
-      "signs out from the sidebar",
+      "signs out from the account menu",
     );
     await page.addInitScript((pending) => {
       localStorage.setItem(
@@ -606,9 +607,7 @@ for (const kind of ["running", "pending"] as const) {
       .poll(states)
       .toEqual([kind === "running" ? "running" : "suspended"]);
 
-    // Dispatched rather than clicked, as in the cache test: the sidebar's
-    // footer sits under the fixed player bar at this viewport.
-    await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+    await signOutFromAccountMenu(page);
     await expect(page).toHaveURL(/\/login$/);
     await expect.poll(states).toEqual(["closed"]);
   });
@@ -626,7 +625,10 @@ for (const kind of ["running", "pending"] as const) {
 test("stops the music when the listener signs out with ReplayGain off", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await page.addInitScript(() => {
     const played = new Set<HTMLMediaElement>();
     (window as unknown as { __played: Set<HTMLMediaElement> }).__played =
@@ -687,9 +689,7 @@ test("stops the music when the listener signs out with ReplayGain off", async ({
     ),
   ).toBe(0);
 
-  // Dispatched rather than clicked, as in the cache test: the sidebar's
-  // footer sits under the fixed player bar at this viewport.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
   await expect.poll(playing).toBe(0);
 });
@@ -706,7 +706,10 @@ test("stops the music when the listener signs out with ReplayGain off", async ({
 test("releases the next track's preload when the listener signs out", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await page.addInitScript(() => {
     const loaded = new Set<HTMLMediaElement>();
     (window as unknown as { __loaded: Set<HTMLMediaElement> }).__loaded =
@@ -745,9 +748,7 @@ test("releases the next track's preload when the listener signs out", async ({
   // own source alone would let the sign-out run before the preload exists.
   await expect.poll(sources).toContain("/api/v2/stream/ticket-song-2");
 
-  // Dispatched rather than clicked, as in the cache test: the sidebar's
-  // footer sits under the fixed player bar at this viewport.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
   await expect.poll(sources).toEqual([]);
 });

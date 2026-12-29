@@ -1,16 +1,7 @@
-/* The shell, the sidebar and the page header. */
+/* The shell and the page header. */
 
 .shell {
   padding-bottom: 7.5rem;
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--space-6) var(--space-4) var(--space-4);
-  background: var(--panel-soft);
-  backdrop-filter: none;
 }
 
 .brand {
@@ -32,33 +23,12 @@
   margin: var(--space-2) 0 var(--space-3);
 }
 
-.primary-navigation {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-  margin: 0 calc(var(--space-2) * -1) 0 0;
-  padding-right: var(--space-2);
-  align-content: start;
-  gap: 0;
-}
-
-.primary-navigation a,
 .nav-action {
   min-height: 2.6rem;
   border-radius: 0.45rem;
   font-weight: 550;
 }
 
-.primary-navigation a[data-status="active"],
-.sidebar-footer a[data-status="active"] {
-  background: var(--accent-soft);
-  color: var(--text);
-  font-weight: 700;
-}
-
-.primary-navigation a:hover:not([data-status="active"]),
 .more-sheet nav a:hover:not([data-status="active"]) {
   background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text);
@@ -72,22 +42,6 @@
   text-decoration: underline;
   text-decoration-color: var(--accent);
   text-underline-offset: 0.35rem;
-}
-
-.primary-navigation a[data-status="active"]::after,
-.sidebar-footer a[data-status="active"]::after {
-  width: 0.2rem;
-  height: 1rem;
-  border-radius: 0.2rem;
-  background: var(--accent);
-}
-
-.sidebar-footer {
-  flex: 0 0 auto;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line);
-  margin-top: 0;
 }
 
 .account-chip {

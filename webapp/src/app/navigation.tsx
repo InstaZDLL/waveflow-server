@@ -7,7 +7,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type MouseEvent, useRef, useState } from "react";
 
-import { ApiError, currentUser, SESSION_CHANGED, serverUrl } from "../api";
+import { currentUser, serverUrl } from "../api";
 import {
   albumsQuery,
   artistsQuery,
@@ -26,7 +26,6 @@ import {
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
 import { localDayKey } from "../lib/local-day";
-import { signOut } from "../lib/sign-out";
 import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
@@ -38,6 +37,8 @@ import {
   type NavigationTarget,
   navigation,
 } from "./navigation-entries";
+import { RailPlaylists } from "./rail-playlists";
+import { useSignOut } from "./use-sign-out";
 
 /**
  * How long a tab switch holds the current screen while the next one loads.
@@ -175,28 +176,9 @@ function permitted(
 
 export function Navigation({ mobile = false }: { mobile?: boolean }) {
   const user = currentUser();
-  // A sign-out the server did not confirm: said beside the button that asked,
-  // in the sidebar and in the phone's sheet, and taken back by the next try.
-  const [signOutRefused, setSignOutRefused] = useState(false);
-  const leave = () => {
-    setSignOutRefused(false);
-    void signOut(
-      () => navigate({ to: "/login" }),
-      undefined,
-      (failure) => {
-        // The browser is another account's by now, signed in from another
-        // tab: this page shows the wrong one, and is read again.
-        if (failure instanceof ApiError && failure.code === SESSION_CHANGED) {
-          window.location.reload();
-          return;
-        }
-        setSignOutRefused(true);
-      },
-      // The account drawn here, which a renewal in the background may have
-      // made another than the one this document holds by now.
-      user?.id,
-    );
-  };
+  // The phone's sheet is the way out where the top bar is not drawn; a
+  // sign-out the server did not confirm is said there, beside its button.
+  const { leave, refused: signOutRefused } = useSignOut();
   const { active } = useLibraryScope();
   const { t } = useI18n();
   const client = useQueryClient();
@@ -289,12 +271,15 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
     </Link>
   );
 
-  return (
-    <>
-      <nav className={mobile ? "mobile-navigation" : "primary-navigation"}>
-        {mobile
-          ? visible.filter((item) => item.primary).map((item) => entry(item))
-          : NAVIGATION_GROUPS.map((group) => {
+  if (!mobile) {
+    return (
+      <>
+        {/* One scroller for the destinations and the playlists under them:
+            the destinations fit a laptop's window without it, and the
+            playlists are what a shorter window scrolls to. */}
+        <div className="rail-scroll">
+          <nav className="primary-navigation">
+            {NAVIGATION_GROUPS.map((group) => {
               const entries = visible.filter((item) => item.group === group);
               if (entries.length === 0) return null;
               return (
@@ -306,6 +291,26 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
                 </div>
               );
             })}
+          </nav>
+          <RailPlaylists />
+        </div>
+        {/* In the same component as the rail rather than in the shell, so a
+            click on Settings and a click on a rail entry share one pending
+            tab: the later one cancels the earlier, as two rail entries do.
+            The account and the way out of it are the top bar's. */}
+        <div className="sidebar-footer">
+          {visible
+            .filter((item) => item.group === "footer")
+            .map((item) => entry(item, "nav-action"))}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <nav className="mobile-navigation">
+        {visible.filter((item) => item.primary).map((item) => entry(item))}
         {overflow.length > 0 ? (
           <button
             type="button"
@@ -318,34 +323,6 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
           </button>
         ) : null}
       </nav>
-      {mobile ? null : (
-        // In the same component as the rail rather than in the shell, so a
-        // click on Settings and a click on a rail entry share one pending tab:
-        // the later one cancels the earlier, as two rail entries do.
-        <div className="sidebar-footer">
-          <div className="account-chip">
-            <span aria-hidden="true">
-              {user?.username.slice(0, 1).toUpperCase()}
-            </span>
-            <div>
-              <strong>{user?.username}</strong>
-              <small>{user?.role}</small>
-            </div>
-          </div>
-          {visible
-            .filter((item) => item.group === "footer")
-            .map((item) => entry(item, "nav-action"))}
-          <button type="button" className="nav-action" onClick={leave}>
-            <Icon name="logout" />
-            {t("nav.signOut")}
-          </button>
-          {signOutRefused ? (
-            <small className="error" role="alert">
-              {t("nav.signOutFailed")}
-            </small>
-          ) : null}
-        </div>
-      )}
       {/* Beside the bar and not inside it. The sheet's own links would
           otherwise count as the bar's, and a closed `<dialog>` is
           `display: none` — so a test measuring how many rows the bar occupies

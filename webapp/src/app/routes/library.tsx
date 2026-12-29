@@ -101,6 +101,11 @@ export const mixRoute = createRoute({
 export const searchRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/search",
+  // What is searched for is in the address, so a search can be linked, kept
+  // in the history and come back to.
+  validateSearch: (search: Record<string, unknown>): { q?: string } =>
+    typeof search.q === "string" && search.q.trim() ? { q: search.q } : {},
+  staticData: { search: true },
   component: SearchPage,
 });
 

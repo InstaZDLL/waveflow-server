@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { resetAndMockApi } from "./fixtures/api";
 import { session } from "./fixtures/catalogue";
+import { signOutFromAccountMenu } from "./fixtures/navigation";
 import { keepFirstSongOffline, keptPaths } from "./fixtures/offline";
 import { mock } from "./fixtures/state";
 
@@ -91,11 +92,12 @@ test("keeps a track for offline, by its id, and plays it from the offline page",
 test("a sign-out deletes the tracks kept for offline", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await keepFirstSongOffline(page);
-  // Dispatched rather than clicked: the sidebar's footer sits under the
-  // fixed player bar at some viewports.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
   await expect.poll(() => keptPaths(page)).toEqual([]);
 

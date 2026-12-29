@@ -9,6 +9,7 @@ import {
 import { resetAndMockApi } from "./fixtures/api";
 import { session } from "./fixtures/catalogue";
 import { PIXEL, silentWav } from "./fixtures/media";
+import { signOutFromAccountMenu } from "./fixtures/navigation";
 import {
   elements,
   FIP,
@@ -541,16 +542,17 @@ for (const from of ["page", "bar"] as const) {
 test("stops a live station when the listener signs out", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await serveStationAndQueue(page);
   await page.goto("/radio");
   await page.getByRole("button", { name: "Listen" }).click();
   await expect
     .poll(async () => (await elements(page)).station?.paused)
     .toBe(false);
-  // Dispatched rather than clicked, as in the cache test: the sidebar's
-  // footer sits under the fixed player bar at this viewport.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
   await expect
     .poll(async () => (await elements(page)).station?.paused)
@@ -655,7 +657,10 @@ test("finds a station in the directory and keeps it", async ({ page }) => {
 test("an add answered after the account changed stays with its account", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await serveRadioDirectory(page);
   // The first account's add is held until the next account has signed in.
   let answerAdd = () => {};
@@ -692,9 +697,7 @@ test("an add answered after the account changed stays with its account", async (
     .filter({ hasText: "FIP" });
   await fip.getByRole("button", { name: "Add" }).click();
 
-  // Dispatched rather than clicked: the sidebar's footer sits under the
-  // fixed player bar at this viewport.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/login$/);
   // The next account's list is held too, so nothing but the late answer could
   // put a station in it.

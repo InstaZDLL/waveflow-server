@@ -62,10 +62,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .sidebar {
-    display: none;
-  }
-
   .shell {
     padding: var(--space-20) 0 14rem;
   }

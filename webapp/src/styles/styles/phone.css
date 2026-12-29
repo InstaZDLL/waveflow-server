@@ -6,10 +6,6 @@
     padding: var(--space-20) 0 11.5rem;
   }
 
-  .sidebar {
-    display: none;
-  }
-
   .mobile-header {
     position: fixed;
     z-index: 8;

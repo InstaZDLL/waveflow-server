@@ -45,6 +45,11 @@ declare module "@tanstack/react-router" {
      * and so stays open to an account that reaches none.
      */
     libraryFree?: true;
+    /**
+     * The search page: where the shell's search field keeps its question in
+     * the address, as `?q=`.
+     */
+    search?: true;
   }
 }
 

@@ -5,6 +5,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { resetAndMockApi } from "./fixtures/api";
+import { signOutFromAccountMenu } from "./fixtures/navigation";
 
 test.beforeEach(resetAndMockApi);
 
@@ -242,7 +243,10 @@ test("autostart on: redirects to the provider at once", async ({ page }) => {
 test("signing out stays on the page; coming back signs in again", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   await providerOnly(page, false, true);
   const starts: string[] = [];
   await page.route("**/api/v2/web/auth/oidc/start", (route) => {
@@ -261,9 +265,7 @@ test("signing out stays on the page; coming back signs in again", async ({
 
   // The fixture answers the session probe, so this lands in the app.
   await page.goto("/");
-  // Dispatched rather than clicked: the sidebar's footer sits under the fixed
-  // player bar at some viewports.
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
 
   // The landing that follows the sign-out: no automatic sign-in, even though
   // the provider still holds a session.
@@ -285,7 +287,10 @@ test("signing out stays on the page; coming back signs in again", async ({
 test("signing out goes on to the provider when the server says so", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "signs out from the sidebar");
+  test.skip(
+    testInfo.project.name !== "desktop",
+    "signs out from the account menu",
+  );
   // Autostart on: the page the provider sends the browser back to must not
   // start another sign-in on its own.
   await providerOnly(page, false, true);
@@ -305,7 +310,7 @@ test("signing out goes on to the provider when the server says so", async ({
   );
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Sign out" }).dispatchEvent("click");
+  await signOutFromAccountMenu(page);
   await expect(page).toHaveURL(/\/provider\/end-session\?client_id=waveflow$/);
 
   // The provider's redirect back: a new document, which still stays put.
