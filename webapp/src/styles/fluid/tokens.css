@@ -7,17 +7,6 @@
 
 /* ── Tokens ──────────────────────────────────────────────────── */
 
-/* The display face: titles and the brand. One variable file, Latin only, kept
-   in the tree with its licence beside it (`fonts/manrope-LICENSE.txt`). A
-   script it does not hold falls through to the text face and the system's. */
-@font-face {
-  font-family: Manrope;
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("../fonts/manrope.woff2") format("woff2");
-}
-
 /* The cover's light, registered as colours so a new record's light can fade
    in. A gradient does not interpolate, so a transition on the backgrounds
    that read these did nothing and the light jumped; a typed property does,
@@ -53,7 +42,10 @@
   --fe-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fe-font:
     "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --fe-font-display: Manrope, var(--fe-font);
+  /* The display face, for titles. `main.tsx` imports it with every subset
+     it has, so a name in Czech or Turkish is set whole and not letter by
+     letter; a script it lacks falls through to the text face. */
+  --fe-font-display: "Manrope Variable", var(--fe-font);
   --fe-font-editorial: "Playfair Display", Georgia, serif;
 
   --fe-display: clamp(2.25rem, 3vw, 3.5rem);
@@ -114,7 +106,7 @@
 
   /* The cover's light as the structure spends it: at full strength here.
      Until a cover is sampled the accent stands in, deepened into this
-     theme's own ground rather than the default near-black, so Midnight's
+     theme's own ground rather than the default ground, so Midnight's
      stand-in light is a blue night and not a grey one. 40 % of the accent,
      not the 58 % both materials shared: under the login story's 60 % pool
      Sunset's stand-in read 3.84:1 against the muted ink, and 40 % holds

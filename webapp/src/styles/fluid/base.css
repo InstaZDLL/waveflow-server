@@ -75,11 +75,6 @@
   text-transform: uppercase;
 }
 
-/* Where a page says which part of the client it is, in the accent. */
-:where(:root) .page-kicker {
-  color: var(--accent);
-}
-
 /* The mark under a section title: the one ornament the language allows,
    and it marks rather than fills. */
 :where(:root)
@@ -161,8 +156,9 @@
   color: var(--danger);
 }
 
-/* A field is a tone with a hairline ring drawn inside it, so the ring never
-   changes the box; focus brings the accent ring and the cover's halo. */
+/* A field is the panel's surface with a hairline ring drawn inside it, so the
+   ring never changes the box; focus brings the accent ring and a soft halo of
+   the accent. */
 :where(:root)
   :is(
     input:not([type="range"], [type="checkbox"], [type="radio"]),

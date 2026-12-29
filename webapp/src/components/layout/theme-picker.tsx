@@ -32,7 +32,7 @@ const ORDER: ReadonlyArray<ThemePreset> = MODES.flatMap(({ mode }) =>
 function previewStyle(preset: ThemePreset): CSSProperties {
   const surfaces = themeSurfaces(preset);
   const dark = preset.mode === "dark";
-  const ink = dark ? "#f3f1ec" : "#1b1a17";
+  const ink = dark ? "#f0f9f4" : "#122d30";
   return {
     "--preview-ground": surfaces.ground,
     // A dark preset's panel is the page's own `--fe-surface`, already a step

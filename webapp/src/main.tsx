@@ -18,6 +18,7 @@ import "./styles/refresh.css";
 // The Fluid Editorial faces, which every theme's rules now name: the
 // structure in fluid.css is shared, and only its material is per theme.
 import "@fontsource-variable/dm-sans/opsz.css";
+import "@fontsource-variable/manrope/wght.css";
 import "@fontsource/playfair-display/400-italic.css";
 import "./styles/fluid.css";
 

@@ -37,7 +37,7 @@
 }
 
 :where(:root) .login-story h1 {
-  font-weight: 580;
+  font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 0.96;
 }
@@ -176,6 +176,7 @@
 
 :where(:root) .track-properties h3 {
   color: var(--fe-ink-3);
+  font-family: var(--fe-font);
   font-size: var(--fe-label);
   font-weight: 540;
   letter-spacing: 0.12em;
