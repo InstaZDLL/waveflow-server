@@ -1,7 +1,8 @@
 // The glyphs are Lucide's (https://lucide.dev), redrawn here as paths so the
-// client ships no icon package; their licence is in `icons-LICENSE.txt` beside
-// this file. A name says what the glyph is *for* in this client, and maps to
-// the Lucide glyph named in the comment above it.
+// client ships no icon package. Their licence is `public/licenses/lucide.txt`:
+// kept under `public/` so that the build copies it, and it travels with the
+// binary that embeds the client. A name says what the glyph is *for* in this
+// client, and maps to the Lucide glyph named in the comment above it.
 import type { ReactNode } from "react";
 
 export type IconName =
