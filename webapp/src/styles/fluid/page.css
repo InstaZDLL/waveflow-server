@@ -7,28 +7,14 @@
 }
 
 /* The guide's gutters, from 1024 px. Below that the refresh's fluid gutter
-   and the phone's stay. One variable, because the heads that bleed to the
-   edge pull back by exactly the gutter, and a second spelling of it is how
-   the page grew a horizontal scroll. */
+   and the phone's stay. One variable, so that nothing spells the gutter a
+   second way: that is how the page once grew a horizontal scroll. */
 @media (width >= 64rem) {
   :root {
     --fe-gutter: 2rem;
   }
 
   :where(:root) main {
-    padding-inline: var(--fe-gutter);
-  }
-
-  :where(:root) .album-hero {
-    margin-inline: calc(var(--fe-gutter) * -1);
-  }
-
-  :where(:root) .album-hero-inner {
-    padding-inline: var(--fe-gutter);
-  }
-
-  :where(:root) :is(.detail-header, .artist-hero) {
-    margin-inline: calc(var(--fe-gutter) * -1);
     padding-inline: var(--fe-gutter);
   }
 }

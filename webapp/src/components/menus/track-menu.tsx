@@ -98,6 +98,18 @@ export function useTrackMenu() {
     });
   }
 
+  /**
+   * Opens the menu under the button that asks for it: the row's "…", which
+   * is how the menu is found by somebody who never right-clicks.
+   */
+  function openFrom(songs: Song[], position: number, button: HTMLElement) {
+    // Focused by hand: Safari does not focus a button it is clicked on, and
+    // the menu hands focus back to what had it.
+    button.focus();
+    const rect = button.getBoundingClientRect();
+    open(songs, position, rect.left, rect.bottom + 4);
+  }
+
   function cancelPress() {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
@@ -279,7 +291,7 @@ export function useTrackMenu() {
     </>
   );
 
-  return { rowProps, menu };
+  return { rowProps, menu, openFrom };
 }
 
 /** Fixed above the player, where it is seen whatever the table's length. */

@@ -59,7 +59,11 @@ export function ArtistsPage() {
       {needle && shown.length === 0 ? (
         <EmptyState message={t("browse.noMatch")} />
       ) : null}
-      <ul className="list artist-list" ref={rows.list} {...rows.focus}>
+      <ul
+        className="list artist-list artist-grid"
+        ref={rows.list}
+        {...rows.focus}
+      >
         {rows.entries.map((entry) => {
           if (entry.kind === "room") {
             return <ListRoom key={entry.key} height={entry.height} />;

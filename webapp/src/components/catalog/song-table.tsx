@@ -6,7 +6,6 @@ import { formatDuration, type Song, setFavorite, setRating } from "../../api";
 import { creditedArtists } from "../../lib/artist-credits";
 import { usePlayer } from "../../player/player";
 import { useI18n } from "../../state/i18n";
-import { mayCorrectTracks, useLibraryScope } from "../../state/library-scope";
 import { Artwork } from "../artwork/artwork";
 import { Icon } from "../layout/icons";
 import { useTrackMenu } from "../menus/track-menu";
@@ -166,8 +165,7 @@ export function SongTable({
     });
   const [stars, setStars] = useState<Record<string, boolean>>({});
   const [ratings, setRatings] = useState<Record<string, number>>({});
-  const { libraries } = useLibraryScope();
-  const { rowProps, menu } = useTrackMenu();
+  const { rowProps, menu, openFrom } = useTrackMenu();
   // A row is some forty elements — five rating radios, links, a cover, the
   // row's own controls — so a long list draws the rows on screen and leaves
   // room for the rest: nine hundred tracks drawn whole were 36,000 elements,
@@ -183,13 +181,6 @@ export function SongTable({
   // Number, title, duration and marks; the artists where the sleeve is not
   // on screen, and the checkbox where rows are picked.
   const columns = 4 + (variant === "default" ? 1 : 0) + (selection ? 1 : 0);
-  // Offered only where the server would accept the correction. It refuses
-  // anyway; this keeps the table from offering a refusal on every row.
-  const mayCorrect = (song: Song) =>
-    mayCorrectTracks(
-      libraries.find((library) => library.id === song.library_id),
-    );
-
   async function toggleStar(song: Song) {
     const on = !(stars[song.id] ?? song.starred_at !== null);
     setStars((previous) => ({ ...previous, [song.id]: on }));
@@ -389,18 +380,21 @@ export function SongTable({
                     >
                       <Icon name="heart" size={16} filled={starred} />
                     </button>
-                    {mayCorrect(song) ? (
-                      <Link
-                        to="/tracks/$trackId/edit"
-                        params={{ trackId: song.id }}
-                        className="row-action"
-                        aria-label={t("correction.editTrack", {
-                          title: song.title,
-                        })}
-                      >
-                        <Icon name="edit" size={16} />
-                      </Link>
-                    ) : null}
+                    {/* The row's one menu: everything else that can be done
+                        with the track, the tag editor included for those who
+                        may correct. It is the menu a right click opens, given
+                        a button so that it can be found. */}
+                    <button
+                      type="button"
+                      className="row-action row-menu"
+                      aria-label={t("trackMenu.label", { title: song.title })}
+                      aria-haspopup="menu"
+                      onClick={(event) =>
+                        openFrom(songs, position, event.currentTarget)
+                      }
+                    >
+                      <Icon name="more" size={16} />
+                    </button>
                     {rowActions?.(song, position, songs.length)}
                   </div>
                 </td>

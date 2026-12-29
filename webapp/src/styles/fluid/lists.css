@@ -1,0 +1,118 @@
+/* The lists and the heads over them: the song row's marks, the artists as a
+   grid of portraits, and the album, playlist and artist heads as banners. */
+
+/* ── The song row ────────────────────────────────────────────── */
+
+/* A heart and one menu. The rating stays where it was, and stays quiet: it
+   shows on the row the pointer or the keyboard is on, and on a row that has
+   one — a column of empty stars down a list of nine hundred tracks was most
+   of what made it look busy. Where nothing hovers, a touch screen, every
+   row shows it, since there is no other way to reach it. */
+@media (hover: hover) {
+  :where(:root)
+    .songs
+    tr:not(:hover, :focus-within)
+    .rating:not(:has(label.on)) {
+    opacity: 0;
+  }
+}
+
+:where(:root) .songs .rating {
+  transition: opacity 160ms var(--fe-ease);
+}
+
+:where(:root) .songs .row-menu {
+  display: inline-grid;
+  width: 2rem;
+  min-height: 2rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fe-ink-3);
+}
+
+:where(:root) .songs .row-menu:hover,
+:where(:root) .songs .row-menu[aria-expanded="true"] {
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+/* ── The artists ─────────────────────────────────────────────── */
+
+/* Portraits in a grid, as many across as fit: a face is how an artist is
+   found, and two columns of names with a small disc beside each left most
+   of a wide window empty. The list reads its columns from the page, so the
+   long one is still drawn a window at a time. */
+:where(:root) .artist-grid {
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--space-8) var(--space-4);
+}
+
+:where(:root) .artist-grid li {
+  display: grid;
+  min-width: 0;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border-bottom: 0;
+  text-align: center;
+}
+
+:where(:root) .artist-grid a {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  justify-items: center;
+  gap: var(--space-3);
+}
+
+:where(:root) .artist-grid .artist-avatar {
+  width: min(100%, 9rem);
+  box-shadow: 0 0.75rem 1.75rem var(--fe-shadow-soft);
+}
+
+:where(:root) .artist-grid strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(:root) .artist-grid li > span {
+  font-size: var(--text-sm);
+}
+
+@media (width <= 820px) {
+  :where(:root) .artist-grid {
+    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+    gap: var(--space-6) var(--space-3);
+  }
+}
+
+/* ── The heads, as banners ───────────────────────────────────── */
+
+/* Beside the rail an album's, a playlist's and an artist's head is a
+   rounded banner inside the page's gutters, as the home page's is, instead
+   of a band from one edge of the window to the other. A phone keeps the
+   band: it has no gutter worth keeping. */
+@media (width > 820px) {
+  :where(:root) .album-hero {
+    margin: 0;
+    border-radius: var(--fe-radius-hero);
+  }
+
+  :where(:root) .album-hero-inner {
+    padding-inline: clamp(var(--space-6), 3vw, var(--space-12));
+  }
+
+  :where(:root) :is(.detail-header, .artist-hero) {
+    margin: 0 0 var(--space-8);
+    padding-inline: clamp(var(--space-6), 3vw, var(--space-12));
+    overflow: hidden;
+    border-radius: var(--fe-radius-hero);
+    box-shadow: inset 0 0 0 1px var(--fe-hairline);
+  }
+}
