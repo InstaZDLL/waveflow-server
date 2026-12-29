@@ -56,7 +56,7 @@
 :where(:root) .page-header h2 {
   max-width: 22ch;
   font-size: var(--fe-display);
-  font-weight: 580;
+  font-weight: 800;
   letter-spacing: -0.038em;
   line-height: 0.96;
   text-wrap: balance;
@@ -321,7 +321,7 @@
 
 :where(:root) .album-hero h2 {
   font-size: var(--fe-banner);
-  font-weight: 600;
+  font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 0.95;
 }
@@ -395,7 +395,7 @@
    was set at banner size. */
 :where(:root) :is(.detail-header, .artist-hero) h2:not(:where(dialog *)) {
   font-size: var(--fe-banner);
-  font-weight: 600;
+  font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 0.95;
 }

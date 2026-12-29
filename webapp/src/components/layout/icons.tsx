@@ -99,8 +99,10 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M3 3v5h5m4-1v5l4 2" />
     </>
   ),
-  // Lucide `text`. Lines of words.
-  lyrics: <path d="M15 18H3M17 6H3m18 6H3" />,
+  // Lucide `headphones`. The screen of what is playing, lyrics included.
+  lyrics: (
+    <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+  ),
   // Lucide `heart`.
   heart: (
     <path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676a.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />
@@ -123,11 +125,11 @@ const paths: Record<IconName, ReactNode> = {
       <path d="m8.59 13.51l6.83 3.98m-.01-10.98l-6.82 3.98" />
     </>
   ),
-  // Lucide `shield-check`.
+  // Lucide `settings`. A cog: the account's settings, administration among them.
   admin: (
     <>
-      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-      <path d="m9 12l2 2l4-4" />
+      <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0a2.34 2.34 0 0 0 3.319 1.915a2.34 2.34 0 0 1 2.33 4.033a2.34 2.34 0 0 0 0 3.831a2.34 2.34 0 0 1-2.33 4.033a2.34 2.34 0 0 0-3.319 1.915a2.34 2.34 0 0 1-4.659 0a2.34 2.34 0 0 0-3.32-1.915a2.34 2.34 0 0 1-2.33-4.033a2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+      <circle cx="12" cy="12" r="3" />
     </>
   ),
   // Lucide `log-out`.
