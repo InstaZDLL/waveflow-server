@@ -194,7 +194,6 @@ export function HomePage() {
             <Artwork
               artworkId={playlistCoverArtworkId(latest)}
               title={latest.name}
-              placeholder={<Icon name="playlists" size={44} />}
             />
           ),
           link: (
@@ -262,7 +261,6 @@ export function HomePage() {
                   <Artwork
                     artworkId={playlistCoverArtworkId(playlist)}
                     title={playlist.name}
-                    placeholder={<Icon name="playlists" size={44} />}
                   />
                   <strong>{playlist.name}</strong>
                   <span className="muted">
