@@ -106,7 +106,7 @@ export function Shell() {
                 the press that flips light and dark. */}
               <Navigation />
             </aside>
-            <TopBar />
+            <TopBar wide={workspace} />
             <header className="mobile-header">
               <Brand />
               <LibraryPicker />

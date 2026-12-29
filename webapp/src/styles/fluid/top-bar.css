@@ -51,6 +51,11 @@
   backdrop-filter: blur(1.25rem) saturate(120%);
 }
 
+/* As wide as the page under it, where the page takes more of the window. */
+:where(:root) .top-bar.workspace {
+  width: min(100%, 150rem);
+}
+
 @media (width >= 64rem) {
   :where(:root) .top-bar {
     padding-inline: var(--fe-gutter);

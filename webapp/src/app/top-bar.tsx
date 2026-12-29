@@ -228,10 +228,15 @@ function AccountMenu() {
   );
 }
 
-/** The bar above the page, beside the rail. A phone keeps its own header. */
-export function TopBar() {
+/**
+ * The bar above the page, beside the rail. A phone keeps its own header.
+ *
+ * `wide` is the page's own width, for the pages that take more of a large
+ * window: the bar's ends then stay over the page's edges.
+ */
+export function TopBar({ wide = false }: { wide?: boolean }) {
   return (
-    <header className="top-bar">
+    <header className={wide ? "top-bar workspace" : "top-bar"}>
       <History />
       <SearchField />
       <div className="top-bar-end">
