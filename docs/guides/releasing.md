@@ -85,12 +85,11 @@ more advisories than it checked.
 
 A review older than 180 days fails the daily run, as an advisory would, until
 somebody reads the reason against the code again and moves the date; on a pull
-request it only warns. Three are accepted today: `rsa`
-(RUSTSEC-2023-0071, no RSA private key is used), `chrono` (RUSTSEC-2026-0543,
+request it only warns. Two are accepted today: `chrono` (RUSTSEC-2026-0543,
 unmaintained, followed by
 [#543](https://github.com/InstaZDLL/waveflow-server/issues/543)) and `paste`
 (RUSTSEC-2024-0436, unmaintained, a compile-time macro of `lofty`). The file
-is the list; this sentence is dated 2026-12-17.
+is the list; this sentence is dated 2026-12-30.
 
 ### A drill
 
