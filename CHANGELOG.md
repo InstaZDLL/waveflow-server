@@ -10,6 +10,8 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-30
+
 The schema gains columns: `credential_expires_at` on `session` and
 `oauth_authorization`, `authorizing_token_id` on those two and on `api_token`,
 `expires_at` on `now_playing`, `enrich` on `library`, `revision` on
@@ -26,7 +28,7 @@ seventeen tables, `library_folder_disk_source`, `library_folder_tag_source`,
 the six RFC-032's enrichment will keep: `musicbrainz_album_decision`,
 `musicbrainz_track_match`, `musicbrainz_album_fill`, `musicbrainz_track_fill`,
 `musicbrainz_track_credit` and `musicbrainz_artist_decision`.
-Going back to 2.5.0 requires restoring a backup.
+Going back to 2.5.1 requires restoring a backup.
 
 **A track a library holds twice is listed once** (RFC-036). When a library
 has the same track of the same album in two files, one of them stands for
@@ -508,6 +510,14 @@ guide the routes.
 
 ### Changed
 
+- **Building from source needs Rust 1.101 or later.** `rust-toolchain.toml`
+  pins the compiler of every check, build and release to 1.101.0. The Docker
+  image and the archives are built with it.
+- **The dependencies are brought up to date within their ranges**, in
+  `Cargo.lock` and `bun.lock`. `openidconnect` 4.1.1 accepts `rsa` 0.10, so
+  the server no longer carries `rsa` 0.9 and the advisory accepted for it
+  (RUSTSEC-2023-0071, which never applied: the server holds no RSA private
+  key) leaves `.cargo/audit.toml`.
 - **The server's dates are read and written by `jiff`, no longer by
   `chrono`**, which is unmaintained (RUSTSEC-2026-0543, #543). Nothing a
   client is sent changes: the dates of the Subsonic API keep their exact
@@ -1675,7 +1685,8 @@ FFmpeg for transcoding, an OpenSubsonic façade, and a React client compiled int
 the binary. The accepted design is
 [RFC-002](docs/rfcs/RFC-002-waveflow-server-v2.md).
 
-[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.5.0...main
+[Unreleased]: https://github.com/InstaZDLL/waveflow-server/compare/v2.6.0...main
+[2.6.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.6.0
 [2.5.1]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.5.1
 [2.5.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.5.0
 [2.4.0]: https://github.com/InstaZDLL/waveflow-server/releases/tag/v2.4.0
