@@ -273,14 +273,19 @@ async fn a_caller_cannot_name_its_own_request() {
         async move {
             let mut request = Request::get("/health");
             if let Some(value) = value.as_deref() {
+                // Built from its bytes, as a value read off the wire is. One
+                // of those below is not ASCII, and a header value may hold
+                // any byte from 0x20 up except 0x7f, so `café` is one a
+                // client can send; `http` 1.6 no longer makes such a value
+                // out of a `&str`, which is a narrower door than the wire's.
+                let value = axum::http::HeaderValue::from_bytes(value.as_bytes())
+                    .expect("every proposed id is a header value a client can send");
                 request = request.header("x-request-id", value);
             }
             // Named rather than `unwrap`ed because every value below has to
-            // reach the router for its case to mean anything, and one of them
-            // is not ASCII. `http` accepts it: a header value may hold any byte
-            // from 0x20 up except 0x7f, so `café` builds — it is `to_str`, on
-            // the way back, that would refuse it, which is why the answer is
-            // read as bytes further down.
+            // reach the router for its case to mean anything. It is `to_str`,
+            // on the way back, that would refuse the one that is not ASCII,
+            // which is why the answer is read as bytes further down.
             let request = request
                 .body(Body::empty())
                 .expect("every proposed id has to reach the router");
