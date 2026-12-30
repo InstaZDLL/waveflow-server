@@ -508,6 +508,14 @@ guide the routes.
 
 ### Changed
 
+- **Building from source needs Rust 1.101 or later.** `rust-toolchain.toml`
+  pins the compiler of every check, build and release to 1.101.0. The Docker
+  image and the archives are built with it.
+- **The dependencies are brought up to date within their ranges**, in
+  `Cargo.lock` and `bun.lock`. `openidconnect` 4.1.1 accepts `rsa` 0.10, so
+  the server no longer carries `rsa` 0.9 and the advisory accepted for it
+  (RUSTSEC-2023-0071, which never applied: the server holds no RSA private
+  key) leaves `.cargo/audit.toml`.
 - **The server's dates are read and written by `jiff`, no longer by
   `chrono`**, which is unmaintained (RUSTSEC-2026-0543, #543). Nothing a
   client is sent changes: the dates of the Subsonic API keep their exact

@@ -20,20 +20,6 @@
 # Remove an entry as soon as the crate it names is fixed or gone, and check
 # that the reason holds for the released lock file too, not only for `main`'s.
 ignore = [
-  # rsa 0.9, the Marvin attack: a timing side channel that can recover a
-  # private key from the operations made with it. rsa comes only through
-  # openidconnect 4.1, which the server uses as a relying party: it verifies
-  # RS256 ID token signatures with the provider's public key, and neither
-  # holds an RSA private key nor decrypts or signs with one. Fixed in
-  # rsa 0.10, which openidconnect 4.1 does not accept.
-  # Tracking: Dependabot alert 8, dismissed as "not used" on 2026-12-04.
-  # Reviewed: 2026-12-17
-  # Review again when: openidconnect is bumped (drop the entry if it brings
-  # rsa 0.10); the server starts to sign or decrypt with an RSA key, through
-  # private_key_jwt client authentication, signed request objects or
-  # encrypted ID tokens; anything else comes to depend on rsa.
-  "RUSTSEC-2023-0071",
-
   # chrono is unmaintained since 2026-09-14 and no fixed version exists. The
   # server's own code left it for jiff (issue #543,
   # docs/analyses/chrono-to-jiff.md); it stays a dependency of waveflow-core,

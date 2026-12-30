@@ -74,9 +74,9 @@ variables:
   MACOS_X86_64_RUNNER_TAG: macos-x86_64
   # The images standalone.yml and ffmpeg.yml pin, by digest.
   ALPINE_IMAGE: alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
-  RUST_ALPINE_IMAGE: rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
+  RUST_ALPINE_IMAGE: rust:1.101.0-alpine3.24@sha256:35e1d77c3d3b5ba76e45a220f399bb331f6fdec5542b902bbbf76f4cd5c925ac
   # The compiler of the standalone archives, as standalone.yml pins it.
-  RELEASE_RUST: "1.100.1"
+  RELEASE_RUST: "1.101.0"
   FFMPEG_DOWNLOADS: ffmpeg-downloads
 
 # ---------------------------------------------------------------- templates
@@ -105,7 +105,7 @@ variables:
 
 .rust-debian:
   extends: .linux
-  image: rust:1.100.1-trixie
+  image: rust:1.101.0-trixie
   variables:
     CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
     DEBIAN_FRONTEND: noninteractive
@@ -267,7 +267,7 @@ nix:
 advisories:
   extends: .linux
   stage: check
-  image: rust:1.100.1-trixie
+  image: rust:1.101.0-trixie
   interruptible: true
   timeout: 30m
   variables:
