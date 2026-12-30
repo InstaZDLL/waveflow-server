@@ -192,7 +192,7 @@ impl DomainServices {
             .into_iter()
             .find_map(|raw| {
                 directory_station(&raw)
-                    .filter(&wanted)
+                    .filter(wanted)
                     .map(|item| (raw, item))
             });
         let (raw, station) = match kept {
