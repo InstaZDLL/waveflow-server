@@ -1,4 +1,5 @@
 import type { TranscodeStatus } from "../api";
+import type { TranslationKey } from "../state/i18n";
 
 /**
  * The pure half of the administration's transcoding panel.
@@ -63,3 +64,16 @@ export function transcodeLoad(status: TranscodeStatus): TranscodeLoad {
   // count drops and another can start in between.
   return status.active >= status.global_limit ? "full" : "open";
 }
+
+/** The word for each load, and the colour the scrobbling rows give a health. */
+export const LOAD_BADGE: Record<
+  TranscodeLoad,
+  { label: TranslationKey; tone: string }
+> = {
+  open: { label: "admin.transcodingOpen", tone: "health-healthy" },
+  full: { label: "admin.transcodingFull", tone: "health-degraded" },
+  unavailable: {
+    label: "admin.transcodingUnavailable",
+    tone: "health-broken",
+  },
+};

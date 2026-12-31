@@ -93,7 +93,7 @@ export function LibrariesPage() {
           <ScanProgress
             scanId={watched.scanId}
             onDone={() => settle(watched.scanId)}
-            onUnreadable={() => settle(watched.scanId)}
+            onGone={() => settle(watched.scanId)}
           />
         </article>
       ) : null}

@@ -516,6 +516,23 @@ for (const [how, status, told] of [
   });
 }
 
+/** A server that cannot answer for a moment says nothing about the scan. */
+test("asks again for a scan the server could not tell of", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "one path, one rail");
+  mock.scanFails = true;
+  await page.goto("/settings/admin");
+  await page.getByRole("button", { name: "Scan now" }).first().click();
+  const panel = page.locator(".scan-panel");
+  await expect(panel).toContainText("The progress stream could");
+  await places(page).getByRole("link", { name: "Accounts" }).click();
+  await expect(page.getByRole("heading", { name: "Accounts" })).toBeVisible();
+  mock.scanFails = false;
+  await places(page).getByRole("link", { name: "Libraries" }).click();
+  await expect(panel).toContainText("Finished");
+});
+
 /** Artists wait for a decision as albums do, and none is applied without. */
 test("counts the artists to decide with the albums", async ({ page }) => {
   await serveUpkeep(page);

@@ -4,8 +4,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { nowPlayingQuery, transcodeStatusQuery } from "../../../api/queries";
 import { PageHeader } from "../../../components/layout/page-shell";
-import { type TranscodeLoad, transcodeLoad } from "../../../lib/transcoding";
-import { type TranslationKey, useI18n } from "../../../state/i18n";
+import { LOAD_BADGE, transcodeLoad } from "../../../lib/transcoding";
+import { useI18n } from "../../../state/i18n";
 
 export function ActivityPage() {
   const { t } = useI18n();
@@ -56,19 +56,6 @@ function NowPlayingPanel() {
     </article>
   );
 }
-
-/** The word for each load, and the colour the scrobbling rows give a health. */
-export const LOAD_BADGE: Record<
-  TranscodeLoad,
-  { label: TranslationKey; tone: string }
-> = {
-  open: { label: "admin.transcodingOpen", tone: "health-healthy" },
-  full: { label: "admin.transcodingFull", tone: "health-degraded" },
-  unavailable: {
-    label: "admin.transcodingUnavailable",
-    tone: "health-broken",
-  },
-};
 
 /**
  * Whether the server can transcode, and how much of its room for it is taken

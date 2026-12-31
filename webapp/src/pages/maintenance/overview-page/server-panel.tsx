@@ -11,9 +11,8 @@ import {
   workersQuery,
 } from "../../../api/queries";
 import type { ManageEntry } from "../../../app/manage-entries";
-import { transcodeLoad } from "../../../lib/transcoding";
+import { LOAD_BADGE, transcodeLoad } from "../../../lib/transcoding";
 import { useI18n } from "../../../state/i18n";
-import { LOAD_BADGE } from "../../manage/server-pages/activity";
 
 export function ServerPanel() {
   const { t, locale } = useI18n();

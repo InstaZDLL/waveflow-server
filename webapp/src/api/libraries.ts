@@ -241,11 +241,15 @@ export const getScan = (scanId: string) =>
  * Returns a function that stops the read. The server sends a `snapshot` event
  * first and then a `progress` event per step, and both carry a whole
  * `ScanJob`, so a caller only ever has to replace what it holds.
+ *
+ * `onFailure` is told whether the scan is gone, its library deleted or no
+ * longer reached, from a server that merely could not answer: the scan may
+ * still be running behind the second.
  */
 export function watchScan(
   scanId: string,
   onJob: (job: ScanJob) => void,
-  onFailure?: () => void,
+  onFailure?: (gone: boolean) => void,
 ): () => void {
   const controller = new AbortController();
   void (async () => {
@@ -272,7 +276,7 @@ export function watchScan(
         response = await open();
       }
       if (!response.ok || !response.body) {
-        onFailure?.();
+        onFailure?.(response.status === 404);
         return;
       }
       const reader = response.body.getReader();
@@ -298,7 +302,7 @@ export function watchScan(
       // there is nobody left to tell. Anything else is the stream failing, and
       // a network error is the likeliest way it does: without this the panel
       // waited on a first reading that no longer had a chance of arriving.
-      if (!controller.signal.aborted) onFailure?.();
+      if (!controller.signal.aborted) onFailure?.(false);
     }
   })();
   return () => controller.abort();

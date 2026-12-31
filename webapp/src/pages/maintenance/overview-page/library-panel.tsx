@@ -96,7 +96,7 @@ export function LibraryPanel({ library }: { library: Library }) {
         <ScanProgress
           scanId={scan}
           onDone={() => ended(scan)}
-          onUnreadable={() => settle(scan)}
+          onGone={() => settle(scan)}
         />
       ) : null}
     </article>

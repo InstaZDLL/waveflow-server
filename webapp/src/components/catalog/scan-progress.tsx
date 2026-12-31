@@ -25,24 +25,32 @@ const SCAN_STATUS: Record<string, TranslationKey> = {
 export function ScanProgress({
   scanId,
   onDone,
-  onUnreadable,
+  onGone,
 }: {
   scanId: string;
   /** Called once, when the scan has ended, whichever way. */
   onDone?: () => void;
-  /** Called when the scan could not be read at all. */
-  onUnreadable?: () => void;
+  /**
+   * Called when the scan is no longer there to be read. Not when the server
+   * could not answer: the scan may well be running, and is asked for again.
+   */
+  onGone?: () => void;
 }) {
   const { t } = useI18n();
   const [job, setJob] = useState<ScanJob | null>(null);
   const [lost, setLost] = useState(false);
+  const [gone, setGone] = useState(false);
 
   useEffect(() => {
     setJob(null);
     setLost(false);
+    setGone(false);
     // The snapshot arrives on the stream itself, so there is nothing to fetch
     // first; a stream that cannot open leaves the panel on its last reading.
-    return watchScan(scanId, setJob, () => setLost(true));
+    return watchScan(scanId, setJob, (missing) => {
+      setLost(true);
+      setGone(missing);
+    });
   }, [scanId]);
 
   const ended =
@@ -54,16 +62,15 @@ export function ScanProgress({
   useEffect(() => {
     if (ended) announce.current?.();
   }, [ended]);
-  const unreadable = job === null && lost;
-  const giveUp = useRef(onUnreadable);
-  giveUp.current = onUnreadable;
+  const giveUp = useRef(onGone);
+  giveUp.current = onGone;
   useEffect(() => {
-    if (unreadable) giveUp.current?.();
-  }, [unreadable]);
+    if (gone) giveUp.current?.();
+  }, [gone]);
 
   // A stream that cannot open has to say so: without this the panel waited on
   // a first reading that was never coming, for as long as the page stayed up.
-  if (unreadable) {
+  if (!job && lost) {
     return (
       <p className="error" role="alert">
         {t("scan.lost")}

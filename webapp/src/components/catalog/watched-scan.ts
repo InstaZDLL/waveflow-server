@@ -16,8 +16,9 @@ const KEY = ["watched-scan"] as const;
  *
  * How it ended is told once. A scan that ends on screen is dropped as the page
  * is left; one that ended while another page was open says so on the way back,
- * since nobody has read it yet, and is dropped then. One that can no longer be
- * read, its library deleted, is dropped the same way.
+ * since nobody has read it yet, and is dropped then. One that is no longer
+ * there, its library deleted, is dropped the same way; one the server could
+ * not tell of just then is kept, and asked for again.
  */
 export function useWatchedScan() {
   const client = useQueryClient();
