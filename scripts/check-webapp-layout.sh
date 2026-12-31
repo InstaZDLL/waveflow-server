@@ -4,8 +4,8 @@
 # - A code file under `webapp/src/` (`.ts` or `.tsx`, not a test) stays under
 #   600 lines. Past that it holds more than one responsibility; split it along
 #   its seams, a module directory with an `index` if others import it.
-# - A stylesheet under `webapp/src/` stays under 800 lines. The entry sheets
-#   are ordered lists of `@import`; a part that grows past the limit becomes
+# - A stylesheet under `webapp/src/` stays under 800 lines. The entry sheet
+#   is an ordered list of `@import`; a part that grows past the limit becomes
 #   two parts, in cascade order.
 # - A unit test under `webapp/src/` (`*.test.ts` or `*.test.tsx`, beside the
 #   file it tests) stays under 1,000 lines, as does any file under
