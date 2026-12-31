@@ -219,3 +219,78 @@ test("draws the artists of a long list that are on screen", async ({
   expect(await entries.count()).toBeLessThan(100);
   await expectNoWcagViolations(page);
 });
+
+/**
+ * The player lies over the foot of the page. The browser scrolls what takes
+ * the focus just into the window, which put row after row of a long list
+ * under it: focused, and not to be seen.
+ */
+test("keeps what the keyboard reaches clear of the player", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await manyAlbums(page);
+  await page.goto("/albums");
+  const cards = page.locator(".grid li");
+  await cards.first().getByRole("button", { name: /^Play/ }).click();
+  const player = page.locator(".shell > .player");
+  await expect(player).toBeVisible();
+  await cards.first().getByRole("link").first().focus();
+  const top = (await player.boundingBox())?.y ?? 0;
+  for (let step = 0; step < 45; step += 1) {
+    await page.keyboard.press("Tab");
+    const foot = await page.evaluate(
+      () => document.activeElement?.getBoundingClientRect().bottom ?? 0,
+    );
+    expect(foot, `after ${step + 1} tabs`).toBeLessThanOrEqual(top);
+  }
+});
+
+/**
+ * The other way, the top bar: what is reached going up stops under it, and
+ * the bar's own search, which is always on screen, moves the page by nothing.
+ */
+test("keeps the page still for the top bar, and the rows clear of it", async ({
+  isMobile,
+  page,
+}) => {
+  test.skip(isMobile, "the top bar belongs to the wide layout");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await manyAlbums(page);
+  await page.goto("/albums");
+  const cards = page.locator(".grid li");
+  await expect(cards.first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 2000 }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(2000);
+  await page.keyboard.press("Control+k");
+  const bar = page.locator(".top-bar");
+  await expect(
+    bar.getByRole("textbox", { name: "Search query" }),
+  ).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(2000);
+
+  const foot = await bar.evaluate(
+    (node) => node.getBoundingClientRect().bottom,
+  );
+  // The browser centres what is off the screen; what it leaves where it is, is
+  // a control on the screen and under the bar. So one is put there.
+  // By its title: the list redraws its rows, and an index moves with them.
+  const title = await cards
+    .getByRole("button", { name: /^Play/ })
+    .nth(8)
+    .getAttribute("aria-label");
+  const card = cards.filter({
+    has: page.getByRole("button", { name: title ?? "", exact: true }),
+  });
+  const play = card.getByRole("button", { name: /^Play/ });
+  await card
+    .getByRole("button", { name: /^Add to queue/ })
+    .evaluate((node) => node.focus({ preventScroll: true }));
+  await play.evaluate((node) =>
+    window.scrollBy({ top: node.getBoundingClientRect().top - 20 }),
+  );
+  await page.keyboard.press("Shift+Tab");
+  await expect(play).toBeFocused();
+  const top = await play.evaluate((node) => node.getBoundingClientRect().top);
+  expect(top).toBeGreaterThanOrEqual(foot);
+});

@@ -8,6 +8,7 @@ import {
   isAllowedRedirect,
   renewSession,
 } from "../../api";
+import { initial } from "../../lib/initial";
 import { signOut } from "../../lib/sign-out";
 import { useI18n } from "../../state/i18n";
 
@@ -217,7 +218,7 @@ export function AuthorizePage() {
       {user ? (
         <p className="consent-account">
           <span className="account-initial" aria-hidden="true">
-            {user.username.slice(0, 1).toUpperCase()}
+            {initial(user.username)}
           </span>
           {t("authorize.account", { username: user.username })}{" "}
           <button

@@ -117,6 +117,7 @@
   font-weight: 800;
   letter-spacing: -0.038em;
   line-height: 0.96;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 

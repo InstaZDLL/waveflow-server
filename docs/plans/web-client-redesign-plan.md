@@ -4,8 +4,9 @@
 > (2.6.0-beta.1) and against the prototype at commit `796dbef` of a separate,
 > private repository. No code was modified.
 >
-> **Status as of 2026-12-31:** steps 0 to 8 are built; step 9, the campaign
-> before the tag, has not started. §1 to §4 describe the client as it stood on
+> **Status as of 2026-12-31:** steps 0 to 8 are built, and step 9, the campaign
+> before the tag, has been run: what it measured and found is at the end of §6.
+> §1 to §4 describe the client as it stood on
 > 2026-12-29. Revised that day after an outside review, each
 > of whose findings was checked against the code: bookmarks exist and stay,
 > history cannot name a playlist, no preset is dropped, and an inventory step
@@ -211,6 +212,39 @@ tap away on a phone.
 | Playback | No interruption caused by navigating |
 | Performance | The timings of step 0, taken again on the same data |
 | Styles | One architecture; the three old generations gone |
+
+### What the campaign measured, on 2026-12-31
+
+On a real server, over a generated library of 22,083 tracks and 150 playlists,
+a second one of 22 tracks with awkward names, an account that only listens and
+an account with no library.
+
+| Subject | Result |
+|---------|--------|
+| Widths | 47 pages at six widths, 282 views, and again with the player loaded: the layout defects found are fixed |
+| Themes | 14 presets on 12 pages, axe on all 168: no WCAG A or AA violation |
+| Languages | Eight translations, 47 pages, two widths, 752 views: nothing the English did not have |
+| Keyboard | 14 pages by Tab alone: every stop named and ringed; rows of long lists stopped under the player, fixed |
+| Playback | Chromium, Firefox and WebKit: no pause over eleven pages, the history and four widths; the queue outlives a reload |
+| Playlists | 5,000 entries drawn and scrolled; a track held twice moved and removed on its own; more than about 400 tracks could not be written at once, fixed |
+
+The timings of step 0 were never taken, so 2.6.0 was measured beside the new
+client, on the same machine and the same library, medians in milliseconds:
+
+| Page | 2.6.0 | New |
+|------|-------|-----|
+| Albums | 167 | 179 |
+| Songs | 303 | 371 |
+| Folders | 154 | 180 |
+| A playlist of 5,000 | 873 | 890 |
+
+Pages open in about the same time, and long lists scroll a little more
+smoothly (the album grid's median frame is 20 ms against 27, on a machine that
+draws without a graphics card). The files the browser loads weigh 1,110 kB
+against 1,067.
+
+Not covered: a real phone, Safari on macOS (WebKit on Linux stood in for it),
+and a screen reader.
 
 ## 7. Defects fixed alongside, not inside
 

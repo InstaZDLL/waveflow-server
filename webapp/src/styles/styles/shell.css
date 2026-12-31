@@ -7,6 +7,36 @@
   padding-bottom: 7.5rem;
 }
 
+/* What the keyboard moves to is scrolled clear of the bars laid over the
+   page: without this, tabbing down a long list put every row it reached
+   under the player.
+
+   The foot is the page's, since what is laid there is fixed. The head is each
+   control's: the top bar is sticky, and a margin of the page's own would hold
+   the bar's search and buttons to be out of place, and scroll the page up at
+   every focus they take. A bar that sticks under it is left out likewise. */
+html:has(.shell > .player) {
+  scroll-padding-bottom: 7.5rem;
+}
+
+.shell main :is(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-top: calc(var(--fe-top-bar, 4.2rem) + var(--space-2));
+}
+
+.shell main .selection-bar * {
+  scroll-margin-top: 0;
+}
+
+@media (max-width: 820px) {
+  html:has(.shell) {
+    scroll-padding-bottom: 5.5rem;
+  }
+
+  html:has(.shell > .player) {
+    scroll-padding-bottom: 13rem;
+  }
+}
+
 /* The logo is the kit's file, never redrawn here: sizing and the choice of
    version only. 2rem tall puts it at 131px wide, above the guide's 120px
    minimum for the horizontal version, and its own viewBox carries the clear

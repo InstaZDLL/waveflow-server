@@ -1,5 +1,7 @@
 // The fixed catalogue the mock answers from, and its answer factories.
 
+import type { Request } from "@playwright/test";
+
 export const session = {
   access_token: "e2e-access-token",
   user: { id: "user-1", username: "listener", role: "admin" },
@@ -520,3 +522,14 @@ export const dailyMixes = () => [
     artwork_hashes: [],
   },
 ];
+
+/** Any track by its id: one at a time, or a list of them in one lookup. */
+export function tracksById(url: URL, request: Request) {
+  const named = (id: string) => ({ ...song(1, `Track ${id}`, 0, false), id });
+  if (url.pathname === "/api/v2/catalog/lookup") {
+    const { tracks = [] } = request.postDataJSON() as { tracks?: string[] };
+    return { tracks: tracks.map(named), albums: [], artists: [] };
+  }
+  if (!url.pathname.startsWith("/api/v2/tracks/")) return null;
+  return named(url.pathname.split("/")[4] as string);
+}

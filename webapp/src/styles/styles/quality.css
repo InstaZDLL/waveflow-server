@@ -81,6 +81,18 @@
   color: var(--muted);
 }
 
+/* The tracks' column took every pixel its longest title could use, and left
+   the format a word to a line. */
+@media (width > 820px) {
+  .quality-table td:nth-child(2) {
+    white-space: nowrap;
+  }
+
+  .quality-table .song-title > span {
+    overflow-wrap: anywhere;
+  }
+}
+
 .quality-highs {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

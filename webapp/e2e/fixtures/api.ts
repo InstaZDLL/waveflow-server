@@ -30,6 +30,7 @@ import {
   statsFor,
   summaryOf,
   track,
+  tracksById,
 } from "./catalogue";
 import { enrichmentRoutes, resetEnrichment } from "./enrichment";
 import { jobRoutes, resetJobs } from "./jobs";
@@ -722,11 +723,9 @@ async function mockAuthenticatedApi(page: Page) {
       await route.fulfill({ json: mock.correctable.song });
       return;
     }
-    if (url.pathname.startsWith("/api/v2/tracks/")) {
-      const id = url.pathname.split("/")[4];
-      await route.fulfill({
-        json: { ...song(1, `Track ${id}`, 0, false), id },
-      });
+    const named = tracksById(url, route.request());
+    if (named) {
+      await route.fulfill({ json: named });
       return;
     }
     // RFC-024: the statistics and the mixes, as the server shapes them.

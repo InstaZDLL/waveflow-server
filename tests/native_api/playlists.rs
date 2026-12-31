@@ -613,3 +613,42 @@ async fn a_cleared_comment_reaches_the_journal_as_cleared() {
         "the journal agrees with the store"
     );
 }
+
+/// A playlist takes ten thousand tracks, and creating or appending to one has
+/// to accept as many ids in a request: held to the 16 KiB of every other JSON
+/// body, both answered 413 past about four hundred, a long queue saved from
+/// the web client included. Past the playlist's own ceiling, the answer is the
+/// service's refusal.
+#[tokio::test]
+async fn a_playlist_is_written_with_as_many_tracks_as_it_may_hold() {
+    let (_temp, config, state) = test_app().await;
+    let (owner, token) = admin_with_api_token(&state, "long-owner").await;
+    let (_library, ids) =
+        seed_titles(&state, &config, owner, "long-music", 3_000, &["Again"]).await;
+    let router = waveflow_server::app(&config, state.clone());
+    let copies = |count: usize| vec![ids[0].to_string(); count];
+
+    let created = send_json(
+        &router,
+        "POST",
+        "/api/v2/playlists",
+        &token,
+        Some(serde_json::json!({ "name": "Long", "track_ids": copies(1_000) })),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created = json_body(created).await;
+    assert_eq!(created["songs"].as_array().unwrap().len(), 1_000);
+
+    let uri = format!("/api/v2/playlists/{}", created["id"].as_str().unwrap());
+    let body = |count| Some(serde_json::json!({ "add": copies(count) }));
+    let full = send_json(&router, "PATCH", &uri, &token, body(9_000)).await;
+    assert_eq!(full.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(full).await["songs"].as_array().unwrap().len(),
+        10_000
+    );
+
+    let over = send_json(&router, "PATCH", &uri, &token, body(10_001)).await;
+    assert_eq!(over.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

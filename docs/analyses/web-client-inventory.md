@@ -400,11 +400,13 @@ whole. Statistics are per account.
 
 - **Reference screenshots** of the client as it is. Playwright is not run on
   the workstation; they are to be taken in CI or on the test machine.
-- **Timings** on a fixed library, to compare after the redesign. Not taken.
+- **Timings** on a fixed library, to compare after the redesign. Not taken at
+  the time; 2.6.0 was measured beside the new client in step 9 instead, and
+  the figures are in §6 of the
+  [redesign plan](../plans/web-client-redesign-plan.md).
 - **The data to test against**: twenty thousand tracks and a hundred and
-  fifty playlists. No such fixture exists; the e2e mock server builds a small
-  catalogue. To decide whether it is generated in the mock or on a real
-  server.
+  fifty playlists. Generated on a real server for step 9, and not kept as a
+  fixture; the e2e mock server still builds a small catalogue.
 - **The exact path-by-path match** of §8.
 - Files the readers did not open: `lib/offline.ts`, `lib/replay-gain.ts`,
   `lib/cover-light.ts`, and the stylesheets, where the breakpoints live.

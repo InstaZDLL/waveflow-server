@@ -59,6 +59,9 @@ export async function lowestContrast(
   target: Locator,
   pill = false,
 ) {
+  // A face that arrives between the box and the capture moves the lines, and
+  // the box then holds its neighbour's ink: 1.38 measured where 8 was drawn.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const colour = await target.evaluate((element) => {
     const { color } = getComputedStyle(element);
     (element as HTMLElement).style.setProperty(

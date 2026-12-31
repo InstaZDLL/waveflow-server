@@ -32,6 +32,7 @@ import {
   requestIsLive,
   requestsByRecord,
 } from "../../lib/catalogue-records";
+import { initial } from "../../lib/initial";
 import { REQUEST_STATE_LABEL, requestTone } from "../../lib/job-labels";
 import { useI18n } from "../../state/i18n";
 import { Icon } from "../layout/icons";
@@ -335,7 +336,7 @@ export function RecordRequests({
             return (
               <li key={record.releaseGroup} className="record-item">
                 <div className="cover cover-fallback" aria-hidden="true">
-                  <span>{(record.title[0] ?? "?").toUpperCase()}</span>
+                  <span>{initial(record.title) || "?"}</span>
                 </div>
                 <strong>{record.title}</strong>
                 <span className="muted">{recordLine(record)}</span>

@@ -185,6 +185,7 @@
   display: -webkit-box;
   overflow: hidden;
   min-height: 2.4em;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;

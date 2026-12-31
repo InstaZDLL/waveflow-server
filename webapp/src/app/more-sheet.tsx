@@ -5,6 +5,7 @@ import type { MouseEvent, RefObject } from "react";
 import type { SessionUser } from "../api";
 
 import { Icon } from "../components/layout/icons";
+import { initial } from "../lib/initial";
 import { useI18n } from "../state/i18n";
 import type { NavigationTarget, navigation } from "./navigation-entries";
 
@@ -122,9 +123,7 @@ export function MoreSheet({
             signed out short of clearing the site's cookies. */}
         <footer>
           <div className="account-chip">
-            <span aria-hidden="true">
-              {user?.username.slice(0, 1).toUpperCase()}
-            </span>
+            <span aria-hidden="true">{initial(user?.username)}</span>
             <div>
               <strong>{user?.username}</strong>
               <small>{user?.role}</small>

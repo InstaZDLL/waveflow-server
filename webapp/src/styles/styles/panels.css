@@ -16,6 +16,12 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* A name of one endless word wraps rather than widening a phone's page. */
+.list li > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .stack {
   display: grid;
   gap: var(--space-4);
@@ -169,6 +175,10 @@
 
   .resource-list li.match-row > .actions {
     max-width: none;
+  }
+
+  main.manage .resource-list li.match-row > .actions {
+    justify-content: flex-start;
   }
 }
 

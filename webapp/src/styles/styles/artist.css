@@ -311,6 +311,24 @@
   box-shadow: 0 1.5rem 3.5rem var(--fe-shadow);
 }
 
+/* A face is a disc wherever it stands, so that an artist is told from an
+   album before the name is read. After `.cover`, whose corners it rounds. */
+:is(.artist-avatar, .artist-portrait, .stats-art-round) {
+  border-radius: 50%;
+}
+
+/* Without a picture, the initial stands in the middle: the corner a record's
+   stand-in keeps it in is outside a disc. */
+:is(.artist-avatar, .artist-portrait, .stats-art-round).cover-fallback > span {
+  position: relative;
+  inset: auto;
+  font-size: var(--text-xl);
+}
+
+:is(.artist-avatar, .artist-portrait, .stats-art-round).cover-fallback::after {
+  content: none;
+}
+
 /* Portraits in a grid, as many across as fit: a face is how an artist is
    found, and two columns of names with a small disc beside each left most
    of a wide window empty. The list reads its columns from the page, so the
@@ -320,8 +338,12 @@
   gap: var(--space-8) var(--space-4);
 }
 
+/* One column that is the tile's own width: an automatic one is as wide as
+   the name, and the portrait, a share of it, was then drawn at a size of its
+   own for each artist. */
 .artist-grid li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   justify-items: center;
   gap: var(--space-1);
@@ -332,6 +354,7 @@
 
 .artist-grid a {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   justify-items: center;
