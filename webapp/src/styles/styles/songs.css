@@ -159,8 +159,8 @@ button[aria-pressed="true"].star {
 
 @media (max-width: 820px) {
   /* The third column, the artists, is the fourth where a column of
-     checkboxes leads the row. */
-  .songs:not(.picking) td:nth-child(3),
+     checkboxes leads the row. The quality table's third is a figure. */
+  .songs:not(.picking, .quality-table) td:nth-child(3),
   .songs.picking td:nth-child(4) {
     display: none;
   }

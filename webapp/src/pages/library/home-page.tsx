@@ -35,10 +35,6 @@ import { useLocalDay } from "../../state/local-day";
 /**
  * How many of each thing the home page shows. A glance, not a listing: each
  * shelf ends in the way to the page that has the rest.
- *
- * The tracks are the dearest. `GET /history` answers plays, not songs, and
- * each distinct track costs a request — which is why the history page stops
- * at fifty and this page far sooner.
  */
 const HOME_TRACKS = 5;
 const HOME_ALBUMS = 6;

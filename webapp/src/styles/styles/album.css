@@ -93,8 +93,6 @@
 }
 
 .album-songs th {
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
   border-bottom-color: var(--fe-hairline);
 }
 

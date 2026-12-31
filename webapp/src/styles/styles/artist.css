@@ -317,6 +317,18 @@
   border-radius: 50%;
 }
 
+/* Without a picture, the initial stands in the middle: the corner a record's
+   stand-in keeps it in is outside a disc. */
+:is(.artist-avatar, .artist-portrait).cover-fallback > span {
+  position: relative;
+  inset: auto;
+  font-size: var(--text-xl);
+}
+
+:is(.artist-avatar, .artist-portrait).cover-fallback::after {
+  content: none;
+}
+
 /* Portraits in a grid, as many across as fit: a face is how an artist is
    found, and two columns of names with a small disc beside each left most
    of a wide window empty. The list reads its columns from the page, so the
