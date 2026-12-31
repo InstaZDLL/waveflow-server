@@ -13,9 +13,9 @@ import {
 } from "../../../api/queries";
 import type { ManageEntry } from "../../../app/manage-entries";
 import { Icon } from "../../../components/layout/icons";
+import { blocked } from "../../../lib/job-labels";
 import { analysisIsWorking } from "../../../lib/quality";
 import { useI18n } from "../../../state/i18n";
-import { blocked } from "../requests-page/job-text";
 
 /** How often the quality is counted again while the analysis works. */
 const ANALYSIS_REFRESH_MS = 10_000;

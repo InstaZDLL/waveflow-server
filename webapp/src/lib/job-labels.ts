@@ -1,7 +1,14 @@
-// The words for what a worker says of a job, shared by the screen where a
-// library decides its jobs and the one where a member follows a request.
+// What is said of a job on more than one screen: the one where a library
+// decides its jobs, the one where a member follows a request, and the overview
+// that counts what waits.
 
+import type { Job } from "../api";
 import type { TranslationKey } from "../state/i18n";
+
+/** Whether a publication has stopped and waits for a decision. */
+export function blocked(job: Job): boolean {
+  return job.state === "publishing" && job.publication_blocked !== null;
+}
 
 export const PHASE_LABEL: Record<string, TranslationKey> = {
   searching: "jobs.phase.searching",
