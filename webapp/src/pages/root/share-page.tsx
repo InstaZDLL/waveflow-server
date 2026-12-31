@@ -6,6 +6,7 @@ import {
   openPublicShare,
   type PublicShareTrack,
 } from "../../api";
+import { EntryPage, EntryScene } from "../../components/layout/entry-page";
 import { Loading, Waiting } from "../../components/layout/page-shell";
 import { type CanPlayType, sharePlayer } from "../../lib/share-playback";
 import { useI18n } from "../../state/i18n";
@@ -53,27 +54,28 @@ export function SharePage({ token }: { token: string }) {
 
   if (isPending) {
     return (
-      <main className="centered">
+      <EntryPage>
         <Waiting />
-      </main>
+      </EntryPage>
     );
   }
   if (error) {
     return (
-      <main className="centered">
+      <EntryPage>
         <Loading error={error} />
-      </main>
+      </EntryPage>
     );
   }
   if (!data) {
     return (
-      <main className="centered">
-        <section className="not-found">
-          <span className="eyebrow">WaveFlow</span>
-          <h1>{t("share.unavailableTitle")}</h1>
-          <p className="muted">{t("share.unavailableDetail")}</p>
-        </section>
-      </main>
+      <EntryPage>
+        <EntryScene still>
+          <section className="entry-card">
+            <h1>{t("share.unavailableTitle")}</h1>
+            <p className="muted">{t("share.unavailableDetail")}</p>
+          </section>
+        </EntryScene>
+      </EntryPage>
     );
   }
 
@@ -88,27 +90,47 @@ export function SharePage({ token }: { token: string }) {
     return `${track.id}#${copy}`;
   });
 
+  // The share's own sleeve is its first track that has one, at the address
+  // the list below asks for too: a cover asked again is at worst a 304, and
+  // never a visit.
+  const sleeve = tracks.findIndex(
+    (track, position) => track.coverUrl && !brokenCovers.has(rowIds[position]),
+  );
+  const coverFailed = (position: number) =>
+    setBrokenCovers((broken) => new Set(broken).add(rowIds[position]));
+
   function play(position: number) {
     setCurrent(position);
     setChoices((count) => count + 1);
   }
 
   return (
-    <main className="share-page">
-      <header className="share-header">
-        <span className="page-kicker">{t("share.kicker")}</span>
-        <h1>{data.description ?? t("share.defaultTitle")}</h1>
-        <p className="muted">
-          {t("common.tracks", { count: tracks.length })}
-          {data.expiresAt !== null
-            ? ` · ${t("share.until", {
-                date: new Intl.DateTimeFormat(locale, {
-                  dateStyle: "medium",
-                }).format(data.expiresAt),
-              })}`
-            : null}
-        </p>
-      </header>
+    <EntryPage>
+      <EntryScene className="entry-banner">
+        {sleeve >= 0 ? (
+          <img
+            className="entry-sleeve"
+            src={tracks[sleeve].coverUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => coverFailed(sleeve)}
+          />
+        ) : null}
+        <header>
+          <span className="eyebrow">{t("share.kicker")}</span>
+          <h1>{data.description ?? t("share.defaultTitle")}</h1>
+          <p>
+            {t("common.tracks", { count: tracks.length })}
+            {data.expiresAt !== null
+              ? ` · ${t("share.until", {
+                  date: new Intl.DateTimeFormat(locale, {
+                    dateStyle: "medium",
+                  }).format(data.expiresAt),
+                })}`
+              : null}
+          </p>
+        </header>
+      </EntryScene>
       {tracks.length ? (
         <>
           {/* Holds the first track before any row is chosen, so its own play
@@ -153,17 +175,13 @@ export function SharePage({ token }: { token: string }) {
                       alt=""
                       loading="lazy"
                       referrerPolicy="no-referrer"
-                      onError={() =>
-                        setBrokenCovers((broken) =>
-                          new Set(broken).add(rowIds[position]),
-                        )
-                      }
+                      onError={() => coverFailed(position)}
                     />
                   ) : (
                     <span className="share-track-cover" aria-hidden="true" />
                   )}
                   <span className="share-track-title">{track.title}</span>
-                  <span className="muted">
+                  <span className="muted share-track-artist">
                     {track.artist ?? t("common.unknownArtist")}
                   </span>
                   <span className="muted share-track-duration">
@@ -175,8 +193,8 @@ export function SharePage({ token }: { token: string }) {
           </ol>
         </>
       ) : (
-        <p className="muted">{t("share.empty")}</p>
+        <p className="muted entry-note">{t("share.empty")}</p>
       )}
-    </main>
+    </EntryPage>
   );
 }

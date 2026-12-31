@@ -1,40 +1,4 @@
-/* Sign-in, the player bar, then the narrow layouts and reduced motion. */
-
-.login-shell {
-  border-radius: 0.7rem;
-  background: var(--panel);
-}
-
-.login-story {
-  background: var(--panel-soft);
-}
-
-.login-story::after {
-  display: none;
-}
-
-/* The command that prints the setup token: on a line of its own, selected
-   whole by one click, and wrapped anywhere rather than widening the form. */
-.setup-token-command {
-  display: block;
-  margin-top: 0.35rem;
-  padding: 0.35rem 0.5rem;
-  border-radius: 0.4rem;
-  background: var(--panel-soft);
-  color: var(--text);
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.signal {
-  height: 1.6rem;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--accent) 0 2px,
-    transparent 2px 9px
-  );
-  opacity: 0.5;
-}
+/* The player bar, then the narrow layouts and reduced motion. */
 
 .player {
   border-radius: 0.7rem;
@@ -58,10 +22,6 @@
 }
 
 @media (max-width: 820px) {
-  .settings-page .settings-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .shell {
     padding: var(--space-20) 0 14rem;
   }

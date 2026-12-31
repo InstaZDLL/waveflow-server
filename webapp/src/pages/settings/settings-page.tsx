@@ -13,9 +13,9 @@ import {
   ownSubsonicCredentialQuery,
 } from "../../api/queries";
 import {
-  Loading,
   PageHeader,
   useReload,
+  Waiting,
 } from "../../components/layout/page-shell";
 import { ThemePicker } from "../../components/layout/theme-picker";
 import { LanguagePicker, type Locale, useI18n } from "../../state/i18n";
@@ -113,7 +113,7 @@ function RegisteredClients() {
   );
 
   return (
-    <article className="settings-panel">
+    <article className="settings-panel settings-half clients-panel">
       <h3>{t("clients.title")}</h3>
       <p className="muted">{t("clients.detail")}</p>
       <form className="inline-form" onSubmit={(event) => void register(event)}>
@@ -142,7 +142,7 @@ function RegisteredClients() {
           {t("common.loadError")}
         </p>
       ) : !value ? (
-        <Loading error={null} />
+        <Waiting />
       ) : live.length ? (
         <ul className="list resource-list">
           {live.map((token) => (
@@ -270,7 +270,7 @@ function SubsonicPassword() {
   }
 
   return (
-    <article className="settings-panel">
+    <article className="settings-panel settings-half">
       <h3>{t("subsonic.title")}</h3>
       <p className="muted">{t("subsonic.detail")}</p>
       {error ? (
@@ -284,7 +284,7 @@ function SubsonicPassword() {
         // They are two different things and the panel says different things
         // about them, so the test is on `undefined` and not on falsiness —
         // `!value` would call a loaded answer a pending one.
-        <Loading error={null} />
+        <Waiting />
       ) : value === SUBSONIC_DISABLED ? (
         <p className="muted">{t("subsonic.disabled")}</p>
       ) : value === null ? (
@@ -386,8 +386,8 @@ export function SettingsPage() {
         <LanguagePicker />
       </article>
       <IdentityProviderPanel />
-      <RegisteredClients />
       <SubsonicPassword />
+      <RegisteredClients />
     </section>
   );
 }
@@ -405,7 +405,7 @@ export function PlaybackSettingsPage() {
         title={t("settings.playback")}
         detail={t("settings.playbackDetail")}
       />
-      <article className="settings-panel">
+      <article className="settings-panel settings-half">
         <h3>{t("settings.levelling")}</h3>
         <ReplayGainPicker />
       </article>

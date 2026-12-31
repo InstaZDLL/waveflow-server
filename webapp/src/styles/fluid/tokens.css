@@ -103,8 +103,8 @@
      Until a cover is sampled the accent stands in, deepened into this
      theme's own ground rather than the default ground, so Midnight's
      stand-in light is a blue night and not a grey one. 40 % of the accent,
-     not the 58 % both materials shared: under the login story's 60 % pool
-     Sunset's stand-in read 3.84:1 against the muted ink, and 40 % holds
+     not the 58 % both materials shared: under a 60 % pool Sunset's
+     stand-in read 3.84:1 against the muted ink, and 40 % holds
      4.65. */
   --glow: color-mix(in srgb, var(--accent-700) 40%, var(--fe-bg));
   --glow-deep: color-mix(in srgb, var(--accent-700) 30%, var(--fe-bg));
@@ -154,8 +154,8 @@
   /* The sampled colour is deepened for a dark page; at full strength it
      would muddy this one, so it arrives washed into the ground. Washed hard:
      a dark cover pulls the paper towards the dark ink, and at the 34 % and
-     26 % this once took, the muted ink under the strongest pools (the login
-     story's 60 %, the lower pool's 70 %) fell to 3.42:1 on Midnight light.
+     26 % this once took, the muted ink under the strongest pools (60 % of
+     the one, 70 % of the other) fell to 3.42:1 on Midnight light.
      13 % and 11 % keep it at 4.64 for a cover as dark as black, on every
      light preset (`themes-contrast.test.ts`). */
   --fe-glow: color-mix(in srgb, var(--glow) 13%, var(--fe-bg));

@@ -215,7 +215,10 @@ test("a share page shows the covers its share hands out", async ({ page }) => {
     "src",
     "/share/wfs_covers/tracks/song-1/cover?visit=pass-1",
   );
-  await expect.poll(() => coverAsks).toEqual([null]);
+  // The page's head wears the same cover, so it may be asked for twice.
+  await expect(page.locator("img.entry-sleeve")).toHaveCount(1);
+  await expect.poll(() => coverAsks.length).toBeGreaterThan(0);
+  expect(coverAsks.every((session) => session === null)).toBe(true);
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });

@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { ApiError, startOidcLink, unlinkOwnOidc } from "../../api";
 import { ownOidcLinkQuery, signInMethodsQuery } from "../../api/queries";
-import { Loading, useReload } from "../../components/layout/page-shell";
+import { useReload } from "../../components/layout/page-shell";
 import { type Locale, useI18n } from "../../state/i18n";
 
 function when(milliseconds: number, locale: Locale): string {
@@ -48,7 +48,7 @@ export function IdentityProviderPanel() {
 
   if (error) {
     return (
-      <article className="settings-panel">
+      <article className="settings-panel settings-half identity-panel">
         <h3>{t("identity.title")}</h3>
         <p className="error" role="alert">
           {t("common.loadError")}
@@ -56,8 +56,9 @@ export function IdentityProviderPanel() {
       </article>
     );
   }
-  if (value === undefined) return <Loading error={null} />;
-  if (value === null) return null;
+  // Nothing while it is not known either: most servers have no provider, and
+  // a card that stands in for the wait would only appear to go away again.
+  if (!value) return null;
   const provider = value.provider;
 
   /** The refusal said in words, whichever request it came from. */
@@ -98,7 +99,7 @@ export function IdentityProviderPanel() {
   }
 
   return (
-    <article className="settings-panel">
+    <article className="settings-panel settings-half identity-panel">
       <h3>{t("identity.title")}</h3>
       <p className="muted">{t("identity.detail", { provider })}</p>
       {value.link ? (

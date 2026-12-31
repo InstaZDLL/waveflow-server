@@ -171,8 +171,8 @@ function evaluate(
 /**
  * The strongest share of `--fe-glow` and of `--fe-glow-deep` any background
  * in `fluid.css` spends, as `color-mix(in srgb, var(--fe-glow) N%,
- * transparent)`: the pools behind the page, the heads' light, the login
- * story's, the player's top edge. Read from the sheet, so a background that
+ * transparent)`: the pools behind the page, the heads' light, the
+ * player's top edge. Read from the sheet, so a background that
  * spends the light harder is measured at once. Shadows are left out: a glow
  * cast under a cover is not a ground any text sits on.
  */
@@ -229,6 +229,40 @@ function glowGrounds(
     }
   }
   return out;
+}
+
+/**
+ * The night behind the pages outside the shell (`fluid/entry.css`): its two
+ * stops under the moon's halo at full strength, bare and under each swell,
+ * and the inks set on it. Its colours are the scene's own, declared on the
+ * scene and not on the root, so they are read from its rules.
+ */
+function scene(tokens: Map<string, string>) {
+  const own = new Map(tokens);
+  const swells: string[] = [];
+  postcss.parse(fluid).walkDecls(/^--(scene-|tone$)/, (decl) => {
+    if (decl.prop === "--tone") swells.push(decl.value);
+    else own.set(decl.prop, decl.value);
+  });
+  if (swells.length !== 3) throw new Error("the scene has three swells");
+  const read = (value: string) => evaluate(value, own);
+  const grounds: Record<string, Rgba> = {};
+  for (const stop of ["--scene-ground", "--scene-sky"]) {
+    const lit = composite(read("var(--scene-halo)"), read(`var(${stop})`));
+    grounds[`${stop} in the halo`] = lit;
+    for (const [index, tone] of swells.entries()) {
+      grounds[`swell ${index + 1} over ${stop} in the halo`] = composite(
+        read(tone),
+        lit,
+      );
+    }
+  }
+  return {
+    grounds,
+    inks: ["--scene-ink", "--scene-ink-2"].map(
+      (name) => [name, read(`var(${name})`)] as const,
+    ),
+  };
 }
 
 /** WCAG 1.4.3: text at the sizes the interface sets it. */
@@ -311,6 +345,12 @@ function measure(preset: ThemePreset): Measure[] {
     composite(read("--accent"), page),
     TEXT,
   );
+  const night = scene(tokens);
+  for (const [ground, colour] of Object.entries(night.grounds)) {
+    for (const [name, ink] of night.inks) {
+      add(`${name} on ${ground}`, ink, colour, TEXT);
+    }
+  }
   return out;
 }
 

@@ -107,24 +107,6 @@
   word-break: break-all;
 }
 
-.consent {
-  max-width: 34rem;
-}
-
-.consent code {
-  word-break: break-all;
-}
-
-.consent-account {
-  margin-top: var(--space-3);
-}
-
-.consent-actions {
-  display: flex;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
 .skeleton-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));

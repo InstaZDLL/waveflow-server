@@ -1,4 +1,4 @@
-/* Menus and sheets, sign-in, phones, motion, and the track menu. */
+/* Menus and sheets, phones, motion, and the track menu. */
 
 /* ── Menus and sheets ───────────────────────────────────────── */
 
@@ -9,54 +9,6 @@
   box-shadow:
     inset 0 1px 0 var(--fe-highlight),
     0 2rem 4rem var(--fe-shadow-deep);
-}
-
-/* ── Sign-in ─────────────────────────────────────────────────── */
-
-:where(:root) .login-shell {
-  border: 0;
-  border-radius: var(--fe-radius-hero);
-  background: var(--fe-surface);
-  box-shadow:
-    inset 0 0 0 1px var(--fe-hairline),
-    0 2rem 5rem var(--fe-shadow-soft);
-}
-
-:where(:root) .login-story {
-  background:
-    radial-gradient(
-      ellipse 80% 70% at 20% 10%,
-      color-mix(in srgb, var(--fe-glow) 60%, transparent),
-      transparent 70%
-    ),
-    var(--fe-bg);
-}
-
-:where(:root) .login-story h1 {
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 0.96;
-}
-
-/* The serif italic, once on the page: the line that greets. */
-:where(:root) .login-story p {
-  color: var(--fe-ink-2);
-  font-family: var(--fe-font-editorial);
-  font-size: 1.375rem;
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-}
-
-:where(:root) .signal {
-  width: 7.5rem;
-  height: 0.625rem;
-  background: var(--accent);
-  opacity: 1;
-  mask: var(--fe-wave) repeat-x left center / 1.25rem 0.625rem;
-  /* The light theme cuts its bars into a jagged line with a clip-path; on the
-     wave it cut the wave itself, and the motif read as broken. */
-  clip-path: none;
 }
 
 /* ── Phones ──────────────────────────────────────────────────── */
