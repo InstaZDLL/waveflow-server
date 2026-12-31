@@ -240,8 +240,9 @@ describe("the spacing and type scale", () => {
     // check that only read a `clamp()` occupying the whole value walked past
     // all three while its count still looked thorough. Twenty-four since the
     // share page (RFC-020) added two, its padding and its title; thirty since
-    // the fluid sheet is read too.
-    expect(checked).toBe(30);
+    // the fluid sheet is read too; thirty-three since the pages outside the
+    // shell were redrawn there.
+    expect(checked).toBe(33);
   });
 
   it("finds the shapes it exists to refuse", () => {

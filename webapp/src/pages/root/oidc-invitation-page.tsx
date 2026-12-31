@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, startOidcInvitation } from "../../api";
+import { EntryPage, EntryScene } from "../../components/layout/entry-page";
 import { useI18n } from "../../state/i18n";
 
 /**
@@ -51,26 +52,30 @@ export function OidcInvitationPage() {
   }, []);
 
   return (
-    <main className="centered">
-      <section className="card login-card" aria-live="polite">
-        <span className="eyebrow">{t("login.server")}</span>
-        {failed ? (
-          <>
-            <p className={failed === "left" ? "muted" : "error"}>
-              {t(
-                failed === "invalid"
-                  ? "identity.invitationInvalid"
-                  : failed === "left"
-                    ? "identity.invitationLeft"
-                    : "oidc.unavailable",
-              )}
-            </p>
-            <Link to="/login">{t("oidc.back")}</Link>
-          </>
-        ) : (
-          <p className="muted">{t("identity.invitationOpening")}</p>
-        )}
-      </section>
-    </main>
+    <EntryPage>
+      <EntryScene>
+        <section className="entry-card" aria-live="polite">
+          <span className="eyebrow">{t("login.server")}</span>
+          {failed ? (
+            <>
+              <p className={failed === "left" ? "muted" : "error"}>
+                {t(
+                  failed === "invalid"
+                    ? "identity.invitationInvalid"
+                    : failed === "left"
+                      ? "identity.invitationLeft"
+                      : "oidc.unavailable",
+                )}
+              </p>
+              <Link className="entry-action" to="/login">
+                {t("oidc.back")}
+              </Link>
+            </>
+          ) : (
+            <p className="muted">{t("identity.invitationOpening")}</p>
+          )}
+        </section>
+      </EntryScene>
+    </EntryPage>
   );
 }

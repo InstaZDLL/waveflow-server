@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { formatDuration } from "../../api";
+import { EntryPage, EntryScene } from "../../components/layout/entry-page";
 import { Waiting } from "../../components/layout/page-shell";
 import {
   forgetOffline,
@@ -90,21 +91,25 @@ export function OfflinePage() {
   });
 
   return (
-    <main className="share-page offline-page">
-      <header className="share-header">
-        <span className="page-kicker">{t("offline.kicker")}</span>
-        <h1>{t("offline.title")}</h1>
-        <p className="muted">
-          {offlineSupported() ? t("offline.detail") : t("offline.unsupported")}
-        </p>
-        <p>
-          <Link to="/">{t("offline.back")}</Link>
-        </p>
-      </header>
+    <EntryPage>
+      <EntryScene className="entry-banner">
+        <header>
+          <span className="eyebrow">{t("offline.kicker")}</span>
+          <h1>{t("offline.title")}</h1>
+          <p>
+            {offlineSupported()
+              ? t("offline.detail")
+              : t("offline.unsupported")}
+          </p>
+          <Link className="entry-action" to="/">
+            {t("offline.back")}
+          </Link>
+        </header>
+      </EntryScene>
       {songs === null ? (
         <Waiting />
       ) : songs.length === 0 ? (
-        <p className="muted">{t("offline.empty")}</p>
+        <p className="muted entry-note">{t("offline.empty")}</p>
       ) : (
         <>
           {/* `autoPlay` only ever acts on a source a click put there. Keyed
@@ -138,7 +143,7 @@ export function OfflinePage() {
                 <button type="button" onClick={() => choose(song.id)}>
                   <span className="share-track-cover" aria-hidden="true" />
                   <span className="share-track-title">{song.title}</span>
-                  <span className="muted">
+                  <span className="muted share-track-artist">
                     {song.artist ?? t("common.unknownArtist")}
                   </span>
                   <span className="muted share-track-duration">
@@ -147,7 +152,7 @@ export function OfflinePage() {
                 </button>
                 <button
                   type="button"
-                  className="row-action offline-forget"
+                  className="offline-forget"
                   onClick={() => {
                     if (song.id === playingId) setCurrent(null);
                     void forgetOffline(song.id);
@@ -164,6 +169,6 @@ export function OfflinePage() {
           </ol>
         </>
       )}
-    </main>
+    </EntryPage>
   );
 }

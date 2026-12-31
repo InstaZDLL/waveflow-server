@@ -189,39 +189,6 @@
 }
 
 @media (max-width: 680px) {
-  .centered {
-    padding: 0;
-  }
-
-  .login-shell {
-    min-height: 100dvh;
-    grid-template-columns: 1fr;
-    border: 0;
-    border-radius: 0;
-  }
-
-  .login-story {
-    min-height: 38dvh;
-    padding: var(--space-8);
-  }
-
-  .login-story::after {
-    inset: 0.7rem;
-  }
-  .login-story h1 {
-    font-size: clamp(var(--text-3xl), 13vw, var(--text-5xl));
-  }
-
-  .signal,
-  .login-story p {
-    display: none;
-  }
-
-  .card {
-    min-width: 0;
-    padding: var(--space-8) var(--space-6) var(--space-12);
-  }
-
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

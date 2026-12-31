@@ -202,7 +202,7 @@ export function AuthorizePage() {
 
   if (missing) {
     return (
-      <section>
+      <section className="consent">
         <h2>{t("authorize.title")}</h2>
         <p className="error">{t("authorize.invalid")}</p>
       </section>
@@ -216,6 +216,9 @@ export function AuthorizePage() {
       <p className="muted">{t("authorize.redirect", { url: redirectUri })}</p>
       {user ? (
         <p className="consent-account">
+          <span className="account-initial" aria-hidden="true">
+            {user.username.slice(0, 1).toUpperCase()}
+          </span>
           {t("authorize.account", { username: user.username })}{" "}
           <button
             type="button"
@@ -229,7 +232,12 @@ export function AuthorizePage() {
       ) : null}
       {error && <p className="error">{error}</p>}
       <div className="consent-actions">
-        <button type="button" onClick={() => void approve()} disabled={busy}>
+        <button
+          type="button"
+          className="action-primary"
+          onClick={() => void approve()}
+          disabled={busy}
+        >
           {busy ? t("authorize.busy") : t("authorize.approve")}
         </button>
         <button type="button" onClick={deny} disabled={busy}>

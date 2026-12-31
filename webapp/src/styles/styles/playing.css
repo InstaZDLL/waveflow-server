@@ -1,4 +1,4 @@
-/* A track's clip, and the hubs' section menu. */
+/* A track's clip. */
 
 /* A track's music video, in place of the cover while it is open. Wider than the
    cover, since a clip is seldom square, and shown whole rather than cropped. */
@@ -55,60 +55,6 @@
 
 .clip-dialog .clip-stage.clip-dialog-stage {
   width: 100%;
-}
-
-/* Settings' sections: a row of tabs over the open section. They are links,
-   one route each, and the open one is the router's `aria-current`. */
-.section-menu {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  width: fit-content;
-  max-width: 100%;
-  margin-bottom: var(--space-8);
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  background: var(--panel-soft);
-}
-
-.section-menu-link {
-  display: flex;
-  align-items: center;
-  min-height: 2.25rem;
-  padding: var(--space-1) var(--space-4);
-  border-radius: 0.5rem;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.section-menu-link:hover {
-  color: var(--text);
-}
-
-.section-menu-link[aria-current="page"] {
-  background: var(--panel-strong);
-  color: var(--text);
-}
-
-/* On a phone the row would not fit and a scrolling strip hides what is past
-   its edge, so the same links become a list, two to a row, each a full
-   touch target. */
-@media (max-width: 820px) {
-  .section-menu {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: auto;
-    margin-bottom: var(--space-6);
-  }
-
-  .section-menu-link {
-    min-height: 2.75rem;
-    white-space: normal;
-  }
 }
 
 @media (width <= 52rem) {

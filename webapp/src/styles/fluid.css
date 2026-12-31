@@ -41,5 +41,7 @@
 @import "./fluid/manage.css";
 @import "./fluid/player-bar.css";
 @import "./fluid/player-sheet.css";
-@import "./fluid/menus-sign-in-motion.css";
+@import "./fluid/settings.css";
+@import "./fluid/entry.css";
+@import "./fluid/menus-and-motion.css";
 @import "./fluid/theme-picker.css";

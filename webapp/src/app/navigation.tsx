@@ -7,7 +7,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type MouseEvent, useRef, useState } from "react";
 
-import { currentUser, serverUrl } from "../api";
+import { currentUser } from "../api";
 import {
   albumsQuery,
   artistsQuery,
@@ -20,6 +20,7 @@ import {
   songsQuery,
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
+import { Wordmark } from "../components/layout/wordmark";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
 import { useSearchNeedle } from "../state/search-needle";
@@ -92,14 +93,7 @@ async function prepareTab(
 }
 
 /**
- * The horizontal logo, the brand guide's primary version, from the logo kit
- * unchanged: its wordmark is Inter outlined, which the guide asks for instead
- * of the name typed in an interface face. Two files, because the guide gives
- * one per background — the colour version on light, the dark one (mint and
- * white) on dark — and the theme is the reader's preference, not the system's,
- * so no `<picture>` media query can choose. Both are in the document and the
- * stylesheet shows the one that matches the root's `dark` class, which
- * `applyTheme` sets before the first render: nothing swaps after paint.
+ * The logo as the way home, with "server" beside it.
  *
  * The name has to contain the words on screen, in order (WCAG 2.5.3, which
  * axe checks as `label-content-name-mismatch`): someone who says "click
@@ -110,22 +104,7 @@ export function Brand() {
   const { t } = useI18n();
   return (
     <Link className="brand" to="/" aria-label={t("nav.home")}>
-      <img
-        className="brand-logo brand-logo-light"
-        src={serverUrl("/brand/waveflow-logo-horizontal-color.svg")}
-        alt=""
-        aria-hidden="true"
-        width={131}
-        height={32}
-      />
-      <img
-        className="brand-logo brand-logo-dark"
-        src={serverUrl("/brand/waveflow-logo-horizontal-dark.svg")}
-        alt=""
-        aria-hidden="true"
-        width={131}
-        height={32}
-      />
+      <Wordmark />
       <small>{t("nav.server")}</small>
     </Link>
   );

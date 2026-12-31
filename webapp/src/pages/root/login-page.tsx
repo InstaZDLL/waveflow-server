@@ -14,6 +14,7 @@ import {
   startOidcSetup,
   startOidcSignIn,
 } from "../../api";
+import { EntryPage, EntryScene } from "../../components/layout/entry-page";
 import { SourceOffer } from "../../components/layout/source-offer";
 import { keptSongs, offlineSupported } from "../../lib/offline";
 import { isOidcRefusal, OIDC_REFUSAL_MESSAGES } from "../../lib/oidc-refusals";
@@ -345,15 +346,9 @@ export function LoginPage() {
   }
 
   return (
-    <main className="centered">
-      <div className="login-shell">
-        <section className="login-story" aria-hidden="true">
-          <span className="eyebrow">{t("login.heroEyebrow")}</span>
-          <h1>{t("login.heroTitle")}</h1>
-          <div className="signal" />
-          <p>{t("login.heroDetail")}</p>
-        </section>
-        <form className="card login-card" onSubmit={submit}>
+    <EntryPage>
+      <EntryScene className="login-scene">
+        <form className="entry-card" onSubmit={submit}>
           <span className="eyebrow">{t("login.server")}</span>
           <h1>{setup ? t("login.createAdmin") : t("login.welcome")}</h1>
           {setup ? <p className="muted">{t("login.setupDetail")}</p> : null}
@@ -434,9 +429,14 @@ export function LoginPage() {
             </button>
           ) : null}
         </form>
-      </div>
+        <div className="login-story" aria-hidden="true">
+          <span className="eyebrow">{t("login.heroEyebrow")}</span>
+          <p className="login-story-title">{t("login.heroTitle")}</p>
+          <p>{t("login.heroDetail")}</p>
+        </div>
+      </EntryScene>
       <OfflineLink />
       <SourceOffer />
-    </main>
+    </EntryPage>
   );
 }

@@ -180,7 +180,7 @@ export function ScrobblingPage() {
   const { data: value, error } = useQuery(scrobbleRowsQuery());
 
   return (
-    <section>
+    <section className="settings-page">
       <PageHeader
         kicker={t("nav.settings")}
         title={t("scrobbling.title")}
@@ -443,7 +443,7 @@ function UncertainPanel({ onAnswered }: { onAnswered: () => void }) {
   }
 
   return (
-    <article className="scrobble-uncertain">
+    <article className="settings-panel scrobble-uncertain">
       <h3>{t("scrobbling.uncertain")}</h3>
       <p className="muted">{t("scrobbling.uncertainDetail")}</p>
       {failed ? (

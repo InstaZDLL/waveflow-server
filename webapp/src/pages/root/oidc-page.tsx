@@ -7,6 +7,7 @@ import {
   type KeptAttempt,
   takeOidcAttempt,
 } from "../../api";
+import { EntryPage, EntryScene } from "../../components/layout/entry-page";
 import {
   isOidcRefusal,
   OIDC_REFUSAL_MESSAGES,
@@ -75,26 +76,34 @@ export function OidcReturnPage() {
 
   const link = purpose === "link";
   return (
-    <main className="centered">
-      <section className="card login-card" aria-live="polite">
-        <span className="eyebrow">{t("login.server")}</span>
-        {refusal ? (
-          <>
-            <p className="error">{t(OIDC_REFUSAL_MESSAGES[refusal])}</p>
-            {link ? (
-              <Link to="/settings">{t("identity.backToSettings")}</Link>
-            ) : (
-              <Link to="/login" search={{ oidc_error: refusal }}>
-                {t("oidc.back")}
-              </Link>
-            )}
-          </>
-        ) : (
-          <p className="muted">
-            {t(link ? "identity.linking" : "oidc.working")}
-          </p>
-        )}
-      </section>
-    </main>
+    <EntryPage>
+      <EntryScene>
+        <section className="entry-card" aria-live="polite">
+          <span className="eyebrow">{t("login.server")}</span>
+          {refusal ? (
+            <>
+              <p className="error">{t(OIDC_REFUSAL_MESSAGES[refusal])}</p>
+              {link ? (
+                <Link className="entry-action" to="/settings">
+                  {t("identity.backToSettings")}
+                </Link>
+              ) : (
+                <Link
+                  className="entry-action"
+                  to="/login"
+                  search={{ oidc_error: refusal }}
+                >
+                  {t("oidc.back")}
+                </Link>
+              )}
+            </>
+          ) : (
+            <p className="muted">
+              {t(link ? "identity.linking" : "oidc.working")}
+            </p>
+          )}
+        </section>
+      </EntryScene>
+    </EntryPage>
   );
 }

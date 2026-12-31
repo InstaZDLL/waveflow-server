@@ -10,7 +10,11 @@ import {
   transcodeStatusQuery,
   transcodingProfilesQuery,
 } from "../../api/queries";
-import { Loading, useReload } from "../../components/layout/page-shell";
+import {
+  Loading,
+  useReload,
+  Waiting,
+} from "../../components/layout/page-shell";
 import {
   formatLabel,
   offeredFormats,
@@ -234,8 +238,8 @@ function ClientProfiles({
 
   const named = new Set(rows.map((row) => row.client?.toLowerCase()));
   return (
-    <>
-      <h4>{t("transcoding.oneApp")}</h4>
+    <article className="settings-panel">
+      <h3>{t("transcoding.oneApp")}</h3>
       <p className="muted">{t("transcoding.oneAppDetail")}</p>
       {rows.length ? (
         <ul className="list resource-list">
@@ -306,10 +310,11 @@ function ClientProfiles({
         </button>
         <WriteOutcome outcome={outcome} />
       </form>
-    </>
+    </article>
   );
 }
 
+/** Two cards: what every app gets, then what one app gets instead. */
 export function TranscodingProfilesPanel() {
   const { t } = useI18n();
   const profiles = useQuery(transcodingProfilesQuery());
@@ -320,27 +325,32 @@ export function TranscodingProfilesPanel() {
     refetchInterval: false,
     staleTime: 60_000,
   });
+  const failure = profiles.error ?? status.error;
 
   return (
-    <article className="settings-panel">
-      <h3>{t("transcoding.title")}</h3>
-      <p className="muted">{t("transcoding.detail")}</p>
-      <p className="muted">{t("transcoding.seeking")}</p>
-      {profiles.data && status.data ? (
-        <>
+    <>
+      <article className="settings-panel settings-half">
+        <h3>{t("transcoding.title")}</h3>
+        <p className="muted">{t("transcoding.detail")}</p>
+        <p className="muted">{t("transcoding.seeking")}</p>
+        {profiles.data && status.data ? (
           <DefaultProfile
             current={profiles.data.profiles.find((row) => row.client === null)}
             formats={status.data.formats}
           />
-          <ClientProfiles
-            rows={profiles.data.profiles.filter((row) => row.client !== null)}
-            seen={profiles.data.seen_clients}
-            formats={status.data.formats}
-          />
-        </>
-      ) : (
-        <Loading error={profiles.error ?? status.error} />
-      )}
-    </article>
+        ) : failure ? (
+          <Loading error={failure} />
+        ) : (
+          <Waiting />
+        )}
+      </article>
+      {profiles.data && status.data ? (
+        <ClientProfiles
+          rows={profiles.data.profiles.filter((row) => row.client !== null)}
+          seen={profiles.data.seen_clients}
+          formats={status.data.formats}
+        />
+      ) : null}
+    </>
   );
 }
