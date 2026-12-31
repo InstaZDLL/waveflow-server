@@ -26,6 +26,7 @@ export const podcasts = {
   "podcasts.open": "Episodes",
   "podcasts.hide": "Hide",
   "podcasts.unsubscribe": "Unsubscribe",
+  "podcasts.actions": "Actions for {name}",
   "podcasts.download": "Download",
   "podcasts.play": "Play {title}",
   "podcasts.pause": "Pause {title}",

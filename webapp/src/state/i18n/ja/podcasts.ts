@@ -28,6 +28,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.open": "エピソード",
   "podcasts.hide": "非表示",
   "podcasts.unsubscribe": "登録解除",
+  "podcasts.actions": "{name}の操作",
   "podcasts.download": "ダウンロード",
   "podcasts.play": "{title}を再生",
   "podcasts.pause": "{title}を一時停止",

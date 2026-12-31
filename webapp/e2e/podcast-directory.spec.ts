@@ -191,7 +191,8 @@ test("a show followed from a search is followed in the chart, until it is remove
 
   // Removed from the shows, it is offered again rather than opened.
   await page.getByRole("button", { name: "Shows", exact: true }).click();
-  await page.getByRole("button", { name: "Unsubscribe" }).click();
+  await page.getByRole("button", { name: "Actions for Night Shift" }).click();
+  await page.getByRole("menuitem", { name: "Unsubscribe" }).click();
   await expect(page.getByText("No podcasts yet.")).toBeVisible();
   await page.getByRole("button", { name: "Discover" }).click();
   await expect(

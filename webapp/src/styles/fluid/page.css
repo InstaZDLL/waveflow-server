@@ -94,6 +94,17 @@
   font-family: var(--fe-font);
 }
 
+/* A stand-in that has a sign of its own, a station's or a show's, is that
+   sign: the record's grooves and its label were drawn over it. */
+:where(:root) .cover-fallback:has(> svg)::before,
+:where(:root) .cover-fallback:has(> svg)::after {
+  content: none;
+}
+
+:where(:root) .cover-fallback > svg {
+  color: var(--fe-ink-3);
+}
+
 :where(:root) .album-related-grid .cover {
   border-radius: var(--fe-radius-tile);
 }
@@ -204,42 +215,8 @@
   color: var(--fe-ink);
 }
 
-:where(:root)
-  :is(.list li, .resource-list li, .queue-list li, .bookmark-list li) {
+:where(:root) :is(.list li, .resource-list li) {
   border-bottom-color: var(--fe-rule);
-}
-
-/* Rows with room inside them: the open one is a tone with the accent's edge,
-   and a cover pressed against that edge read as cut off. */
-:where(:root) :is(.queue-list li, .bookmark-list li) {
-  padding-inline: var(--space-3);
-}
-
-:where(:root) .queue-list li.active {
-  background: var(--fe-tone-2);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-:where(:root) :is(.queue-cover, .bookmark-cover) {
-  border-radius: var(--fe-radius-tile);
-}
-
-/* The row's own button is the row, not a ghost pill inside it: hovered, it
-   took the pill's tone and full radius and drew a second card in the first. */
-:where(:root) :is(.queue-track, .bookmark-track),
-:where(:root) :is(.queue-track, .bookmark-track):hover {
-  border-radius: 0;
-  background: transparent;
-}
-
-:where(:root) .view-switcher {
-  border: 0;
-  border-radius: 999px;
-  background: var(--fe-tone-1);
-}
-
-:where(:root) .view-switcher a[aria-current="page"] {
-  background: var(--fe-tone-3);
 }
 
 :where(:root) .section-menu {

@@ -245,10 +245,6 @@
 
 /* Links that are rows in a pill or a sheet. Ahead of the rail, whose tiles
    are links too and weigh more. */
-:where(:root) .view-switcher a {
-  border-radius: 999px;
-}
-
 :where(:root) .more-sheet nav a {
   border-radius: 0.5rem;
 }

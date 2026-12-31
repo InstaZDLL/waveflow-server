@@ -55,10 +55,6 @@
   padding-left: var(--space-6);
 }
 
-.podcast-episodes {
-  margin-top: var(--space-6);
-}
-
 /* The mixes the server drew today (RFC-024), one shelf over the albums. A row
    that scrolls sideways rather than a grid that wraps: a shelf is a glance at
    what is on offer, and the albums below are what the page is for. */

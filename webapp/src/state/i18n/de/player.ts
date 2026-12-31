@@ -23,6 +23,10 @@ export const player: Record<keyof typeof en, TranslationValue> = {
   "player.stopLive": "Sender stoppen",
   "player.liveError": "Dieser Sender konnte nicht abgespielt werden.",
   "player.closeAside": "Stoppen und schließen",
+  "player.expand": "Höransicht öffnen",
+  "player.collapse": "Höransicht schließen",
+  "player.elsewhere": "Gehe zu",
+  "player.fullPage": "Ganze Seite",
   "playing.idle": "Gerade läuft nichts.",
   "playing.empty":
     "Starte einen Titel, dann erscheint er hier – mit seinem Songtext.",

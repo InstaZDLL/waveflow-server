@@ -29,6 +29,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.open": "Episodios",
   "podcasts.hide": "Ocultar",
   "podcasts.unsubscribe": "Cancelar suscripción",
+  "podcasts.actions": "Acciones de {name}",
   "podcasts.download": "Descargar",
   "podcasts.play": "Reproducir {title}",
   "podcasts.pause": "Pausar {title}",

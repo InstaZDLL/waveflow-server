@@ -38,6 +38,18 @@ const follow = (episodes: Episode[], fromDirectory: boolean) => {
 const row = (page: Page, title: string) =>
   page.locator(".podcast-episodes li").filter({ hasText: title });
 
+/** The "⋯" of an episode's row, which holds what takes its copy away. */
+const actions = (page: Page, title: string) =>
+  row(page, title).getByRole("button", { name: `Actions for ${title}` });
+
+/** Opens that menu and gives back its entries. */
+const openActions = async (page: Page, title: string) => {
+  await actions(page, title).click();
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await expect(menu).toBeVisible();
+  return menu.getByRole("menuitem");
+};
+
 test("lets a listener download an episode of a directory's show, and give it back", async ({
   page,
 }) => {
@@ -52,11 +64,8 @@ test("lets a listener download an episode of a directory's show, and give it bac
   await expect(page.locator(".podcast-share")).toHaveText(
     "Your downloads use 0 kB of 2 GB.",
   );
-  // Nothing an administrator alone may do is offered beside it.
-  await expect(first.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await expect(
-    first.getByRole("button", { name: "Remove the download" }),
-  ).toHaveCount(0);
+  // Nothing to take away yet, and so no menu to do it from.
+  await expect(actions(page, "First night")).toHaveCount(0);
 
   await first.getByRole("button", { name: "Download", exact: true }).click();
   await expect.poll(() => state.podcastWrites).toEqual(["download episode-1"]);
@@ -68,10 +77,12 @@ test("lets a listener download an episode of a directory's show, and give it bac
   await expect(page.locator(".podcast-share")).toHaveText(
     "Your downloads use 7.9 kB of 2 GB.",
   );
-  await expect(first.getByRole("button", { name: "Delete" })).toHaveCount(0);
   await expectNoWcagViolations(page);
 
-  await first.getByRole("button", { name: "Remove the download" }).click();
+  // Its own copy to give back, and nothing an administrator alone may do.
+  const entries = await openActions(page, "First night");
+  await expect(entries).toHaveText(["Remove the download"]);
+  await entries.click();
   await expect
     .poll(() => state.podcastWrites)
     .toEqual(["download episode-1", "give back episode-1"]);
@@ -115,9 +126,7 @@ test("offers a listener no download from a show added by its feed, nor another a
   await expect(
     second.getByRole("button", { name: "Play Second night" }),
   ).toBeVisible();
-  await expect(
-    second.getByRole("button", { name: "Remove the download" }),
-  ).toHaveCount(0);
+  await expect(actions(page, "Second night")).toHaveCount(0);
 });
 
 for (const [code, status, sentence] of [
@@ -183,7 +192,6 @@ test("gives an administrator the removal beside the deletion, and reads a share 
   await expect(row(page, "First night")).toContainText("ready");
   await expect(page.locator(".podcast-share")).toHaveCount(0);
   const first = row(page, "First night");
-  await expect(first.getByRole("button", { name: "Delete" })).toBeVisible();
   await expect(row(page, "Second night")).toContainText(
     "download failed (it did not fit in the room left for downloads)",
   );
@@ -192,7 +200,9 @@ test("gives an administrator the removal beside the deletion, and reads a share 
     "download failed (http_404)",
   );
 
-  await first.getByRole("button", { name: "Remove the download" }).click();
+  const entries = await openActions(page, "First night");
+  await expect(entries).toHaveText(["Remove the download", "Delete"]);
+  await entries.filter({ hasText: "Remove the download" }).click();
   await expect.poll(() => state.podcastWrites).toEqual(["give back episode-1"]);
   await expect(first).toContainText("not downloaded");
   await expect(
@@ -221,9 +231,10 @@ test("shows an episode ready, and the share it takes, once its download ends", a
   await expect(
     first.getByRole("button", { name: "Download", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    first.getByRole("button", { name: "Remove the download" }),
-  ).toBeVisible();
+  await expect(await openActions(page, "First night")).toHaveText([
+    "Remove the download",
+  ]);
+  await page.keyboard.press("Escape");
 
   // The server finishes it. Nobody touches the page: it reads again.
   Object.assign(waiting, { status: "completed", suffix: "wav", size: 8044 });
@@ -323,14 +334,9 @@ test("shows a listener its share, and its copy to give back, when downloads are 
   await expect(page.locator(".podcast-share")).toHaveText(
     "Your downloads use 7.9 kB.",
   );
-  await expect(
-    row(page, "First night").getByRole("button", {
-      name: "Remove the download",
-    }),
-  ).toBeVisible();
   // Given back, it holds nothing, and nothing is said of a share.
-  await row(page, "First night")
-    .getByRole("button", { name: "Remove the download" })
+  await (await openActions(page, "First night"))
+    .filter({ hasText: "Remove the download" })
     .click();
   await expect(row(page, "First night")).toContainText("not downloaded");
   await expect(page.locator(".podcast-share")).toHaveCount(0);
@@ -342,7 +348,7 @@ test("shows a listener its share, and its copy to give back, when downloads are 
   ).toHaveCount(0);
 });
 
-test("sends one removal for a button pressed twice", async ({ page }) => {
+test("sends one removal for an entry pressed twice", async ({ page }) => {
   follow(
     [
       episode("episode-1", "First night", {
@@ -355,7 +361,13 @@ test("sends one removal for a button pressed twice", async ({ page }) => {
   );
   await page.goto("/podcasts?channel=channel-1");
   const first = row(page, "First night");
-  await first.getByRole("button", { name: "Remove the download" }).dblclick();
+  // Twice before the menu can close under the first press.
+  await (await openActions(page, "First night"))
+    .filter({ hasText: "Remove the download" })
+    .evaluate((entry: HTMLElement) => {
+      entry.click();
+      entry.click();
+    });
   await expect(first).toContainText("not downloaded");
   await expect(
     first.getByRole("button", { name: "Download", exact: true }),
@@ -413,7 +425,12 @@ test("shows how far a download has got, and follows it", async ({ page }) => {
   await expect(first.locator("progress")).toHaveCount(0);
 });
 
-test("keeps an administrator's two removals in one cell of the row", async ({
+/**
+ * Every row starts with its one button and ends with its menu, whatever the
+ * episode's state. The buttons were laid out by what each row happened to
+ * carry, so one column of them stood at three different places.
+ */
+test("lines up every episode's button and menu, whatever its state", async ({
   page,
 }) => {
   follow(
@@ -423,26 +440,41 @@ test("keeps an administrator's two removals in one cell of the row", async ({
         suffix: "wav",
         size: 8044,
       }),
+      episode("episode-2", "Second night"),
+      episode("episode-3", "Third night", {
+        status: "downloading",
+        downloaded_bytes: 512 * 1024,
+        download_total_bytes: 2048 * 1024,
+      }),
     ],
     false,
   );
   await page.goto("/podcasts?channel=channel-1");
-  const first = row(page, "First night");
-  await expect(first.getByRole("button", { name: "Delete" })).toBeVisible();
-  // Read in one pass: the page settles into place as it arrives, and three
-  // boxes read one after the other are three moments of it.
-  const [play, remove, gone] = await first.evaluate((item) =>
-    Array.from(item.querySelectorAll("button"), (button) => {
-      const box = button.getBoundingClientRect();
-      return { x: box.x, y: box.y, height: box.height };
+  await expect(actions(page, "Third night")).toBeVisible();
+  // Read in one pass: the page settles into place as it arrives.
+  const rows = await page.locator(".podcast-episodes li").evaluateAll((items) =>
+    items.map((item) => {
+      const box = (node: Element | null | undefined) =>
+        node?.getBoundingClientRect();
+      const menu = box(item.querySelector(".action-menu-button"));
+      const lead = box(item.firstElementChild);
+      const copy = box(item.querySelector(".episode-copy"));
+      return {
+        lead: Math.round(lead?.left ?? -1),
+        copy: Math.round(copy?.left ?? -1),
+        menu: menu ? Math.round(menu.right) : null,
+        clear: (lead?.right ?? 0) <= (copy?.left ?? 0),
+      };
     }),
   );
-  // On one line, in reading order: none wrapped under the title. A button
-  // on a second line would sit a whole button lower.
-  expect(Math.abs(remove.y - gone.y)).toBeLessThan(remove.height / 2);
-  expect(Math.abs(play.y - remove.y)).toBeLessThan(remove.height);
-  expect(remove.x).toBeGreaterThan(play.x);
-  expect(gone.x).toBeGreaterThan(remove.x);
+  expect(rows).toHaveLength(3);
+  expect(new Set(rows.map((item) => item.lead)).size).toBe(1);
+  expect(new Set(rows.map((item) => item.copy)).size).toBe(1);
+  expect(rows.every((item) => item.clear)).toBe(true);
+  // The second has nothing to take away; the two others end together.
+  expect(rows[1]?.menu).toBeNull();
+  expect(rows[0]?.menu).not.toBeNull();
+  expect(rows[2]?.menu).toBe(rows[0]?.menu);
 });
 
 test("tells a listener that an administrator downloads only when it may not itself", async ({

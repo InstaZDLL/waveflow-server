@@ -442,7 +442,7 @@ test("offers a listener no podcast control it may not use", async ({
   await expect(
     page.getByRole("button", { name: "Refresh every feed" }),
   ).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Unsubscribe" })).toHaveCount(
+  await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(
     0,
   );
   await page.getByRole("button", { name: "Episodes" }).click();

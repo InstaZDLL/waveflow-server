@@ -361,6 +361,7 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
                 <div className="directory-actions">
                   <button
                     type="button"
+                    className="round-play"
                     disabled={refusal !== null}
                     aria-pressed={playing}
                     aria-label={
@@ -374,7 +375,7 @@ export function RadioDirectory({ kept }: { kept: RadioStation[] }) {
                         : player.playLive(liveStation(station))
                     }
                   >
-                    <Icon name={playing ? "stop" : "play"} size={16} />
+                    <Icon name={playing ? "stop" : "play"} size={16} filled />
                   </button>
                   <button
                     type="button"

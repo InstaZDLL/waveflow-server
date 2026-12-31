@@ -272,7 +272,6 @@
 }
 
 .list li,
-.queue-list li,
 .resource-list li {
   padding-top: var(--space-4);
   padding-bottom: var(--space-4);
