@@ -105,9 +105,6 @@ select,
   background: transparent;
 }
 
-/* Windows can paint a native select menu white even inside a dark page.
-   Give its popup an explicit light scheme and dark option text. */
-
 /* The native select was the most visible unfinished edge of an interface that
    is otherwise styled by hand. The element itself stays — it carries keyboard
    handling and screen-reader semantics a custom listbox would have to rebuild,

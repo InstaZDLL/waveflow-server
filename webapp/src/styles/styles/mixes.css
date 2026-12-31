@@ -84,9 +84,7 @@
   border-radius: 0.85rem;
 }
 
-/* Square tiles meeting edge to edge; the mosaic rounds the four together.
-   Two classes deep, or the material's own `.cover` radius, loaded later,
-   wins the tie. */
+/* Square tiles meeting edge to edge; the mosaic rounds the four together. */
 .mix-cover .mix-mosaic > * {
   border: 0;
   border-radius: 0;

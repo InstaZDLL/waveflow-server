@@ -87,7 +87,9 @@
   gap: var(--space-4);
 }
 
-.home-shelf h3 {
+/* The shelf's own title, and not every one below it: a row's Properties opens
+   inside the shelf, and its sections keep their spacing. */
+.home-shelf > header h3 {
   margin: 0;
   font-size: var(--text-xl);
 }
