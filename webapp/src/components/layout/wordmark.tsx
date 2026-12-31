@@ -21,29 +21,35 @@ const FILES = {
  * `label` names it where nothing around it does. Without one it is
  * decoration, as in the rail, whose link already carries the name.
  *
- * The name is typed after all when a file will not load. The pages kept for
- * offline listening open with no server to ask, and a browser that never drew
- * the logo online has no copy of it.
+ * The name is typed after all when a file will not load, in the place of that
+ * file alone: the other may be the one on show. The pages kept for offline
+ * listening open with no server to ask, and a browser that never drew the
+ * logo online has no copy of it.
  */
 export function Wordmark({ label }: { label?: string }) {
-  const [missing, setMissing] = useState(false);
-  if (missing) {
-    return (
-      <span className="brand-name" aria-hidden={label ? undefined : true}>
+  const [missing, setMissing] = useState({ light: false, dark: false });
+  return (["light", "dark"] as const).map((background) =>
+    missing[background] ? (
+      <span
+        key={background}
+        className={`brand-name brand-logo-${background}`}
+        aria-hidden={label ? undefined : true}
+      >
         {label ?? "WaveFlow"}
       </span>
-    );
-  }
-  return (["light", "dark"] as const).map((background) => (
-    <img
-      key={background}
-      className={`brand-logo brand-logo-${background}`}
-      src={serverUrl(FILES[background])}
-      alt={label ?? ""}
-      aria-hidden={label ? undefined : true}
-      width={131}
-      height={32}
-      onError={() => setMissing(true)}
-    />
-  ));
+    ) : (
+      <img
+        key={background}
+        className={`brand-logo brand-logo-${background}`}
+        src={serverUrl(FILES[background])}
+        alt={label ?? ""}
+        aria-hidden={label ? undefined : true}
+        width={131}
+        height={32}
+        onError={() =>
+          setMissing((known) => ({ ...known, [background]: true }))
+        }
+      />
+    ),
+  );
 }

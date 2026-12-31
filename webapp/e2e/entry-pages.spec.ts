@@ -175,8 +175,25 @@ test("writes the name where the logo will not load", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Kept for offline" }),
   ).toBeVisible();
-  await expect(page.locator(".entry-brand")).toHaveText("WaveFlow");
+  await expect(page.locator(".entry-brand")).toHaveText("WaveFlow", {
+    useInnerText: true,
+  });
   await expect(page.locator(".entry-brand img")).toHaveCount(0);
+});
+
+test("a logo that loads stays when the other theme's will not", async ({
+  page,
+}) => {
+  // The suite runs in the dark theme, which hides the light background's file.
+  await page.route("**/brand/waveflow-logo-horizontal-color.svg", (route) =>
+    route.abort(),
+  );
+  await page.goto("/offline");
+  const brand = page.locator(".entry-brand");
+  // The failure has been taken in, and it is not what shows.
+  await expect(brand.locator(".brand-name")).toHaveCount(1);
+  await expect(brand.locator(".brand-name")).toBeHidden();
+  await expect(brand.getByRole("img", { name: "WaveFlow" })).toBeVisible();
 });
 
 test("a share wears the first cover that loads", async ({ page }) => {
