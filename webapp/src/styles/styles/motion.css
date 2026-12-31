@@ -7,16 +7,6 @@ main > section > dialog {
   animation: none;
 }
 
-@media (max-width: 820px) {
-  :is(.mobile-navigation a, .mobile-navigation .more-button) {
-    color: var(--fe-ink-3);
-  }
-
-  .player {
-    border-radius: var(--fe-radius-card);
-  }
-}
-
 /* A page rises ten pixels and fades in, block after block. */
 @keyframes fe-rise {
   from {

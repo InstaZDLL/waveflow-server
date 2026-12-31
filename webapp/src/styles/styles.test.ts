@@ -105,6 +105,20 @@ function offScale(source: string): string[] {
 }
 
 /**
+ * The tokens a rule reads and no rule declares: the client writes them, a
+ * theme's accent from `applyTheme` and a preset's own colours on its card.
+ */
+const WRITTEN_BY_THE_CLIENT = [
+  "--accent-800",
+  "--preview-accent",
+  "--preview-accent-deep",
+  "--preview-ground",
+  "--preview-ink",
+  "--preview-raised",
+  "--preview-sidebar",
+];
+
+/**
  * The sizes the Fluid Editorial material sets between two steps, by eye: the
  * titles of a page's own scale, the optical gaps of a pill or a kicker, the
  * room a control leaves for its icon. They came with the redesign, whose
@@ -272,6 +286,19 @@ describe("the spacing and type scale", () => {
       for (const [, name] of value.matchAll(/var\(\s*(--[a-z0-9-]+)/g))
         unread.delete(name);
     expect([...unread]).toEqual([]);
+  });
+
+  it("reads no token that nothing declares", () => {
+    // A `var()` with no fallback and no declaration makes its whole
+    // declaration invalid, and the browser says nothing: `--space-5` left the
+    // duplicates' groups touching each other. One with a fallback has its
+    // answer written beside it.
+    const declared = new Set(declarations(css).map(({ property }) => property));
+    const missing = new Set<string>();
+    for (const { value } of declarations(css))
+      for (const [, name] of value.matchAll(/var\(\s*(--[a-z0-9-]+)\s*\)/g))
+        if (!declared.has(name)) missing.add(name);
+    expect([...missing].sort()).toEqual(WRITTEN_BY_THE_CLIENT);
   });
 
   it("never lets a fluid range cross itself", () => {

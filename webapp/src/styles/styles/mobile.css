@@ -37,6 +37,7 @@
     min-height: 3rem;
     place-items: center;
     border-radius: 0.7rem;
+    color: var(--fe-ink-3);
   }
 
   /* The seventh slot is a button and not a link, so it has to be undressed

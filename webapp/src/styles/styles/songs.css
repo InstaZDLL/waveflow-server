@@ -264,6 +264,13 @@ button[aria-pressed="true"].star {
   }
 }
 
+@media (max-width: 820px) {
+  /* And under the phone's own header, `.mobile-header`'s 4.2rem. */
+  .selection-bar {
+    top: calc(4.2rem + var(--space-2));
+  }
+}
+
 .songs th {
   border-bottom: 1px solid var(--fe-hairline);
   color: var(--fe-ink-3);
