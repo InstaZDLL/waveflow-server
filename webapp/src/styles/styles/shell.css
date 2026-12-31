@@ -7,6 +7,27 @@
   padding-bottom: 7.5rem;
 }
 
+/* What the keyboard moves to is scrolled clear of the bars laid over the
+   page: without this, tabbing down a long list put every row it reached
+   under the player. */
+html:has(.shell) {
+  scroll-padding: calc(var(--fe-top-bar) + var(--space-2)) 0 var(--space-4);
+}
+
+html:has(.shell > .player) {
+  scroll-padding-bottom: 7.5rem;
+}
+
+@media (max-width: 820px) {
+  html:has(.shell) {
+    scroll-padding: 5rem 0 5.5rem;
+  }
+
+  html:has(.shell > .player) {
+    scroll-padding-bottom: 13rem;
+  }
+}
+
 /* The logo is the kit's file, never redrawn here: sizing and the choice of
    version only. 2rem tall puts it at 131px wide, above the guide's 120px
    minimum for the horizontal version, and its own viewBox carries the clear

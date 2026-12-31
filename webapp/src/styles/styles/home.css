@@ -152,6 +152,21 @@
   }
 }
 
+/* On the narrowest phones a name's longest word was cut in two. */
+@media (width <= 30rem) {
+  .home-banner {
+    gap: var(--space-4);
+  }
+
+  .home-banner h2 {
+    font-size: var(--text-xl);
+  }
+
+  .home-banner-cover {
+    width: 5.5rem;
+  }
+}
+
 /* ── Explore ─────────────────────────────────────────────────── */
 
 .explore-grid {

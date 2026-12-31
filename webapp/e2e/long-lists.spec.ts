@@ -219,3 +219,29 @@ test("draws the artists of a long list that are on screen", async ({
   expect(await entries.count()).toBeLessThan(100);
   await expectNoWcagViolations(page);
 });
+
+/**
+ * The player lies over the foot of the page. The browser scrolls what takes
+ * the focus just into the window, which put row after row of a long list
+ * under it: focused, and not to be seen.
+ */
+test("keeps what the keyboard reaches clear of the player", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await manyAlbums(page);
+  await page.goto("/albums");
+  const cards = page.locator(".grid li");
+  await cards.first().getByRole("button", { name: /^Play/ }).click();
+  const player = page.locator(".shell > .player");
+  await expect(player).toBeVisible();
+  await cards.first().getByRole("link").first().focus();
+  const top = (await player.boundingBox())?.y ?? 0;
+  for (let step = 0; step < 45; step += 1) {
+    await page.keyboard.press("Tab");
+    const foot = await page.evaluate(
+      () => document.activeElement?.getBoundingClientRect().bottom ?? 0,
+    );
+    expect(foot, `after ${step + 1} tabs`).toBeLessThanOrEqual(top);
+  }
+});
