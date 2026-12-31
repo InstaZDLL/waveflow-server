@@ -50,16 +50,13 @@ describe("applyTheme", () => {
   });
 
   it("clears overrides when going back to the default preset", () => {
-    // Lavender overrides --color-surface-dark; flipping back to the
-    // unstyled default must reset it, not leave the violet behind.
+    // Lavender brings its own ground; flipping back to the unstyled default
+    // must reset it, not leave the violet behind.
+    const root = document.documentElement;
     applyTheme(findTheme("lavender"));
-    expect(
-      document.documentElement.style.getPropertyValue("--color-surface-dark"),
-    ).toBe("#15101e");
+    expect(root.style.getPropertyValue("--theme-ground")).toBe("#15101e");
     applyTheme(findTheme("default-dark"));
-    expect(
-      document.documentElement.style.getPropertyValue("--color-surface-dark"),
-    ).toBe("#121212");
+    expect(root.style.getPropertyValue("--theme-ground")).toBe("#0c191c");
   });
 });
 
@@ -68,18 +65,17 @@ describe("themeCssDeclarations", () => {
     for (const preset of THEME_PRESETS) {
       const css = themeCssDeclarations(preset);
       expect(css).toContain("--accent-500: oklch(");
-      expect(css).toContain("--color-surface-dark:");
-      expect(css).toContain("--color-surface-light:");
       expect(css).toContain("--ambient-bg:");
+      expect(css.includes("--theme-surface:")).toBe(preset.mode === "dark");
     }
   });
 
   it("falls back to defaults when the preset leaves a surface unset", () => {
     const def = findTheme("default-dark");
     const css = themeCssDeclarations(def);
-    expect(css).toContain("--color-surface-dark: #121212;");
-    expect(css).toContain("--color-surface-dark-elevated: #181818;");
-    expect(css).toContain("--color-surface-light: #ffffff;");
+    expect(css).toContain("--theme-ground: #0c191c;");
+    expect(css).toContain("--theme-surface: #102225;");
+    expect(css).toContain("--theme-raised: #16292c;");
   });
 });
 
@@ -136,18 +132,14 @@ describe("themeSurfaces", () => {
       expect(root.style.getPropertyValue(property)).toBe("");
   });
 
-  it("names a light preset's raw tokens, as applyTheme writes them", () => {
+  it("names a light preset's ground as applyTheme writes it", () => {
     const root = document.documentElement;
     for (const preset of THEME_PRESETS.filter((t) => t.mode === "light")) {
       applyTheme(preset);
       const surfaces = themeSurfaces(preset);
       expect(surfaces.ground).toBe(root.style.getPropertyValue("--ambient-bg"));
-      expect(surfaces.surface).toBe(
-        root.style.getPropertyValue("--color-surface-light"),
-      );
-      expect(surfaces.raised).toBe(
-        root.style.getPropertyValue("--color-surface-light-elevated"),
-      );
+      expect(surfaces.surface).toBe(preset.surfaceLight ?? "#ffffff");
+      expect(surfaces.raised).toBe(preset.surfaceLightElevated ?? "#fafafa");
     }
   });
 });

@@ -1,0 +1,135 @@
+/* The queue and the saved positions. */
+
+.queue-page .page-header {
+  margin-bottom: var(--space-8);
+}
+
+/* The panel and the words bring their own room below; the empty page's box
+   has none. */
+
+.empty-state + .playing-bookmarks {
+  margin-top: var(--space-12);
+}
+
+.playing-bookmarks-header {
+  margin-bottom: var(--space-4);
+}
+
+:is(.playing-bookmarks-title, .playing-bookmarks-detail) {
+  margin: 0;
+}
+
+.playing-bookmarks-detail {
+  margin-top: var(--space-1);
+}
+
+:is(.queue-list, .bookmark-list) {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+/* One rhythm for both: the record, its names, a time in a column of its own
+   so that every one lines up, and a round button that takes the row away. */
+
+:is(.queue-list, .bookmark-list) li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4rem 2.25rem;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 4.25rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--fe-radius-card);
+}
+
+:is(.queue-list, .bookmark-list) li:not([aria-hidden]):hover {
+  background: var(--fe-tone-1);
+}
+
+/* The playing row: a tone and the accent's edge, as a song's is. */
+
+.queue-list li.active,
+.queue-list li.active:hover {
+  background: var(--fe-tone-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* The row's own button is the row, not a ghost pill inside it. */
+
+:is(.queue-track, .bookmark-track),
+:is(.queue-track, .bookmark-track):hover {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fe-radius-tile);
+  background: transparent;
+  color: var(--fe-ink);
+  text-align: left;
+}
+
+:is(.queue-cover, .bookmark-cover) {
+  width: 3rem;
+  height: 3rem;
+  flex: 0 0 3rem;
+  border-radius: var(--fe-radius-tile);
+}
+
+:is(.queue-copy, .bookmark-copy) {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+:is(.queue-song-title, .queue-artist, .bookmark-title, .bookmark-artist) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.queue-song-title, .bookmark-title) {
+  font-weight: 650;
+}
+
+:is(.queue-artist, .bookmark-artist) {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.queue-track:hover .queue-song-title,
+.queue-list li.active .queue-song-title,
+.bookmark-track:hover .bookmark-title {
+  color: var(--accent);
+}
+
+:is(.queue-duration, .bookmark-position) {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+:is(.queue-remove, .bookmark-forget) {
+  display: grid;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fe-ink-3);
+}
+
+:is(.queue-remove, .bookmark-forget):hover {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+@media (width <= 35rem) {
+  :is(.queue-list, .bookmark-list) li {
+    grid-template-columns: minmax(0, 1fr) 3.25rem 2.25rem;
+    gap: var(--space-2);
+    padding-inline: var(--space-2);
+  }
+}

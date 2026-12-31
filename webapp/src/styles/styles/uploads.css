@@ -1,0 +1,116 @@
+/* Uploads and the playlist import. */
+
+/* Uploads. The rows are the list's own; the progress bar takes the width the
+   name does not need, and a long file name wraps rather than pushing the bar
+   out of its row. */
+
+.upload-detail {
+  max-width: 44rem;
+  margin: 0 0 var(--space-6);
+}
+
+.upload-pick {
+  display: inline-grid;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* The playlist import, on the playlists page: a panel rather than a page,
+   because it is one file and one decision. */
+
+.import-panel {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-8);
+  padding: var(--space-4);
+}
+
+.import-panel h3,
+.import-panel p {
+  margin: 0;
+}
+
+.import-preview {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+/* The list of what would be lost. Scrollable rather than endless: a file from
+   another player can disagree with this catalogue on hundreds of lines, and a
+   report that pushes the Import button off the screen cannot be acted on. */
+
+.import-unresolved {
+  max-height: 14rem;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.import-unresolved li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.import-unresolved code {
+  overflow-wrap: anywhere;
+}
+
+.import-line {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-formats {
+  margin: var(--space-2) 0 var(--space-6);
+  font-size: var(--text-xs);
+}
+
+.upload-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(6rem, 12rem);
+  align-items: center;
+}
+
+.upload-name {
+  overflow-wrap: anywhere;
+}
+
+.upload-status {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.upload-item.done .upload-status,
+.upload-item.present .upload-status {
+  color: var(--accent);
+}
+
+.upload-item.refused .upload-status,
+.upload-item.failed .upload-status {
+  color: var(--danger);
+  white-space: normal;
+}
+
+.upload-list progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+@media (max-width: 40rem) {
+  .upload-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+
+.upload-into {
+  margin: 0 0 var(--space-3);
+}

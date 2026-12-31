@@ -1,32 +1,10 @@
-/* The shell. */
+/* The shell: the brand, the grid of rail, bar and page, and `main`. */
 
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100dvh;
-  padding-bottom: 6.4rem;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 2.6rem;
-  padding-inline: var(--space-2);
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-}
-
-.brand small {
-  margin-left: auto;
-  color: var(--muted);
-  font-family: var(--font-body);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  padding-bottom: 7.5rem;
 }
 
 /* The logo is the kit's file, never redrawn here: sizing and the choice of
@@ -38,6 +16,7 @@
    The colour version on a light theme and the dark one on a dark theme, by the
    class `applyTheme` sets on the root — the reader's choice, which the system
    colour scheme does not know about. */
+
 .brand-logo {
   width: auto;
   height: 2rem;
@@ -49,177 +28,83 @@
   display: none;
 }
 
-/**
- * What the file is, under the track's names on the playing screen.
- *
- * Five discrete steps rather than a filled proportion: the bands are a
- * summary of fields that do not share one scale — a bitrate and a bit depth
- * are not points on the same line — and a continuous bar would be claiming a
- * precision none of them carry.
- */
-.file-quality {
-  display: grid;
-  gap: var(--space-1);
-  margin: var(--space-3) 0;
-}
-
-.quality-meter {
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
-}
-
-.quality-meter span {
-  width: 1.4rem;
-  height: 0.3rem;
-  border-radius: 0.15rem;
-  background: color-mix(in srgb, var(--text) 16%, transparent);
-}
-
-.quality-meter span.on {
-  background: var(--accent-400);
-}
-
-.file-facts {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.nav-action {
-  display: flex;
-  min-height: 2.7rem;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-radius: 0.62rem;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  text-align: left;
-}
-
-.nav-action:hover {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.theme-picker {
-  display: grid;
-  gap: var(--space-1);
-}
-
-/* Sits under the brand, above the navigation, because it frames everything
-   below it rather than being one setting among the others at the foot. */
-.library-picker {
-  display: grid;
-  gap: var(--space-1);
-  margin: var(--space-4) 0 var(--space-2);
-  padding-inline: var(--space-2);
-}
-
-.library-picker > span {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.library-picker select {
-  width: 100%;
-  min-height: 2.35rem;
-  padding-block: var(--space-1);
-  font-size: var(--text-sm);
-}
-
-.scope-note {
-  margin: calc(var(--space-4) * -1) 0 var(--space-6);
-  font-size: var(--text-xs);
-}
-
-.language-picker {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.theme-picker span,
-.language-picker span {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.theme-picker select,
-.language-picker select {
-  width: 100%;
-  min-height: 2.35rem;
-  padding-block: var(--space-1);
-  font-size: var(--text-xs);
-  text-transform: capitalize;
-}
-
-.playlist-entry-actions {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.account-chip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-}
-
-.account-chip > span {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 0.48rem;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.account-chip div {
-  display: grid;
-  min-width: 0;
-}
-
-.account-chip strong,
-.account-chip small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-chip small {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  text-transform: capitalize;
-}
-
-.mobile-header,
-.mobile-navigation {
-  display: none;
+main.workspace {
+  width: min(100%, 150rem);
 }
 
 main {
   grid-column: 2;
-  width: min(100%, 90rem);
   margin: 0 auto;
-  padding: var(--space-12) clamp(var(--space-6), 4vw, var(--space-20))
+  min-width: 0;
+  padding: var(--space-12) clamp(var(--space-6), 4vw, var(--space-16))
     var(--space-20);
+  width: min(100%, 105rem);
+}
+
+main > section {
+  min-width: 0;
+}
+
+@media (max-width: 820px) {
+  .shell {
+    display: block;
+    padding: var(--space-20) 0 14rem;
+  }
+
+  main {
+    padding: var(--space-6) var(--space-4) var(--space-16);
+  }
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  min-height: 2.6rem;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  font-size: var(--text-lg);
+  font-family: var(--fe-font);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.brand small {
+  margin-left: auto;
+  font-family: var(--fe-font);
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--fe-ink-3);
+  font-size: var(--fe-label);
+  letter-spacing: 0.12em;
+}
+
+@media (width > 820px) {
+  /* Two rows, the bar's and the page's: left to stretch, a short page would
+     hand the bar half of the window. The bar's row is sized here and the bar
+     spans both, because a sticky grid item travels no further than its own
+     area: in a row of its own height it would leave with the page. */
+
+  .shell {
+    grid-template-rows: var(--fe-top-bar) minmax(0, 1fr);
+  }
+
+  /* The page starts close under the bar. */
+
+  main {
+    grid-row: 2;
+    padding-top: var(--space-4);
+  }
+}
+
+@media (width >= 64rem) {
+  main {
+    padding-inline: var(--fe-gutter);
+  }
+}
+
+.brand-name {
+  font-family: var(--fe-font-display);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  letter-spacing: -0.03em;
 }

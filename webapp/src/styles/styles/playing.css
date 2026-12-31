@@ -1,64 +1,161 @@
-/* A track's clip. */
+/* The playing page, and what the file is. */
 
-/* A track's music video, in place of the cover while it is open. Wider than the
-   cover, since a clip is seldom square, and shown whole rather than cropped. */
-.clip-stage {
-  display: grid;
-  flex: 0 0 auto;
-  gap: var(--space-3);
-  justify-items: start;
-  width: clamp(16rem, 40vw, 32rem);
-}
+/* What the file is, under the track's names on the playing screen.
+ *
+ * Five discrete steps rather than a filled proportion: the bands are a
+ * summary of fields that do not share one scale — a bitrate and a bit depth
+ * are not points on the same line — and a continuous bar would be claiming a
+ * precision none of them carry. */
 
-.clip-video {
-  width: 100%;
-  max-height: 70vh;
-  border-radius: 1.1rem;
-  background: #000;
-  box-shadow: var(--shadow);
-  object-fit: contain;
-}
-
-.clip-message {
-  margin: 0;
-}
-
-.clip-open {
-  margin-top: var(--space-3);
-}
-
-/* Any track's clip, from its menu: a panel like Properties, as wide as the
-   picture needs. `[open]`, for the reason the immersive view gives (`fluid/listening.css`). */
-.clip-dialog[open] {
-  display: grid;
-  gap: var(--space-4);
-  width: min(56rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-  padding: var(--space-6);
-  overflow-y: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: 1rem;
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: var(--shadow);
-}
-
-.clip-dialog::backdrop {
-  background: color-mix(in srgb, black 55%, transparent);
-}
-
-.clip-dialog-header {
+.file-quality {
   display: grid;
   gap: var(--space-1);
+  margin: var(--space-3) 0;
+}
+
+.quality-meter {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.quality-meter span {
+  width: 1.4rem;
+  height: 0.3rem;
+  border-radius: 0.15rem;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.quality-meter span.on {
+  background: var(--accent-400);
+}
+
+.file-facts {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* The track and its words, on one panel lit by the cover: the head of this
+   page is the record itself, so the panel is what the banners are on an
+   album's. In the middle range the cover sits beside the names with the
+   words under both; on a wide screen the track is a column of its own and
+   the words a tall one beside it (`.playing-split`). A track with no words
+   keeps one column, centred (`.playing-solo`), rather than half a screen
+   held open for nothing. Narrow, everything stacks, cover first. */
+
+.playing-page .page-header {
+  margin-bottom: var(--space-6);
+}
+
+.playing {
+  display: grid;
+  gap: clamp(var(--space-6), 4vw, var(--space-16));
+  margin-bottom: var(--space-12);
+  padding: clamp(var(--space-6), 3vw, var(--space-12));
+  border-radius: var(--fe-radius-hero);
+  background:
+    radial-gradient(
+      ellipse 70% 90% at 18% 0%,
+      color-mix(in srgb, var(--fe-glow) 62%, transparent),
+      transparent 72%
+    ),
+    var(--fe-surface);
+  outline: 1px solid var(--fe-hairline);
+  outline-offset: -1px;
+}
+
+/* The same gutter between the cover and its names as between the columns:
+   inherited, so the fluid range is written once. */
+
+.playing-track {
+  display: flex;
+  align-items: flex-start;
+  gap: inherit;
+  min-width: 0;
+}
+
+.playing-detail {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.playing-detail h2 {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: clamp(var(--text-2xl), 3vw, 2.75rem);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
   overflow-wrap: anywhere;
 }
 
-.clip-dialog .clip-stage.clip-dialog-stage {
-  width: 100%;
+.playing-detail > p {
+  margin: 0;
+  color: var(--fe-ink-2);
+  font-size: var(--text-lg);
+}
+
+.playing-detail .file-quality {
+  margin-top: var(--space-4);
+}
+
+@media (width > 64rem) {
+  .playing-split {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
+
+  :is(.playing-split, .playing-solo) .playing-track {
+    flex-direction: column;
+    gap: var(--space-6);
+    width: 100%;
+    max-width: 26rem;
+  }
+
+  :is(.playing-split, .playing-solo)
+    :is(.canvas-stage, .clip-stage, .cover.large, .playing-detail) {
+    width: 100%;
+  }
+
+  .playing-solo {
+    justify-items: center;
+  }
+
+  .playing-solo .playing-track {
+    align-items: center;
+    text-align: center;
+  }
+
+  .playing-solo .quality-meter {
+    justify-content: center;
+  }
+}
+
+@media (width <= 64rem) {
+  /* A clip is wider than a cover, and beside it the names had no room left: it
+   goes over them until the page has its two columns. */
+
+  .playing-track:has(.clip-stage) {
+    flex-direction: column;
+  }
 }
 
 @media (width <= 52rem) {
-  .clip-stage {
+  .playing-track {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  /* On a phone the record is what the page is for, not a thumbnail. */
+
+  .playing-track .cover.large {
+    width: min(68vw, 20rem);
+  }
+
+  .playing-detail {
     width: 100%;
+  }
+
+  .playing-detail .quality-meter {
+    justify-content: center;
   }
 }

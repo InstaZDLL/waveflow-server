@@ -27,10 +27,10 @@ crowded. What was reported on 2026-12-29, in front of a real library:
 - a station the directory lists over `http` cannot be added from a page served
   over `https`, with no way out offered.
 
-There is a structural reason as well. The styles are three generations laid
-one over the other — `styles.css`, `fluid.css`, `refresh.css`, 8,755 lines in
+There is a structural reason as well. The styles were, when this plan was
+written, three generations laid one over the other — `styles.css`, `fluid.css`, `refresh.css`, 8,755 lines in
 thirty-one parts, the later ones overriding the earlier — so every visual
-change has to be made against all three. A redesign is the occasion to end up
+change had to be made against all three. A redesign is the occasion to end up
 with one.
 
 ## 2. The prototype, and what it is

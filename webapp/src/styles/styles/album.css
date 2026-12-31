@@ -1,0 +1,353 @@
+/* The album page, coloured by its sleeve; a playlist's borrows it. */
+
+.albums-grid-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+}
+
+/* A playlist's page borrows the album's head and its row of actions. Its
+   "⋯" is a round button there, not a third pill. */
+
+.album-actions .action-menu-button {
+  width: 2.9rem;
+  padding: 0;
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+/* The cover lights its own page: the blurred copy behind, darkened so a
+   pale sleeve never pales the ground, and the record on its own light. */
+
+.album-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin: calc(var(--space-12) * -1)
+    calc(clamp(var(--space-6), 4vw, var(--space-16)) * -1) 0;
+  background: var(--fe-bg);
+  color: var(--fe-ink);
+}
+
+.album-hero-inner {
+  display: flex;
+  min-height: 21rem;
+  align-items: end;
+  gap: clamp(var(--space-6), 4vw, 3.5rem);
+  padding: 3.5rem clamp(var(--space-6), 4vw, var(--space-16)) 2.75rem;
+}
+
+.album-hero-cover.cover {
+  width: clamp(11rem, 22vw, 17rem);
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--fe-radius-hero);
+  box-shadow: 0 1.5rem 3.5rem var(--fe-shadow);
+}
+
+.album-hero-copy {
+  min-width: 0;
+  padding-bottom: 0.2rem;
+}
+
+.album-hero h2 {
+  max-width: 20ch;
+  margin: 0 0 var(--space-4);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font-size: var(--fe-banner);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+}
+
+.album-artist-link {
+  text-decoration: none;
+}
+
+.album-artist-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+
+.album-content {
+  padding-top: var(--space-6);
+}
+
+.album-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding-bottom: var(--space-6);
+}
+
+.album-actions button {
+  display: inline-flex;
+  min-height: 2.9rem;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-6);
+}
+
+.album-songs {
+  table-layout: fixed;
+}
+
+.album-songs th {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  border-bottom-color: var(--fe-hairline);
+}
+
+.album-songs th.index,
+.album-songs td.index {
+  width: 3.25rem;
+  text-align: center;
+}
+
+.album-songs .album-duration-heading,
+.album-songs .song-duration {
+  width: 5.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.album-songs .album-actions-heading,
+.album-songs .song-marks {
+  width: 11.5rem;
+  text-align: right;
+}
+
+.album-songs tbody tr {
+  height: 3.85rem;
+}
+
+.album-songs .song-title {
+  max-width: 100%;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.album-songs .song-title > span {
+  min-width: 0;
+  text-align: left;
+}
+
+.album-songs .song-title small {
+  font-weight: 400;
+}
+
+.album-related {
+  margin-top: var(--space-16);
+}
+
+.album-related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--space-6);
+}
+
+.album-related-grid a {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.album-related-grid a:hover strong {
+  color: var(--accent);
+}
+
+.album-related-grid strong {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .album-hero {
+    margin: calc(var(--space-6) * -1) calc(var(--space-4) * -1) 0;
+  }
+
+  .album-hero-inner {
+    min-height: 0;
+    align-items: center;
+    padding: var(--space-12) var(--space-4) var(--space-8);
+  }
+
+  .album-hero-cover.cover {
+    width: clamp(7.5rem, 28vw, 11rem);
+  }
+
+  .songs.album-songs td.song-duration {
+    display: table-cell;
+  }
+}
+
+@media (width <= 35rem) {
+  .album-hero-inner {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-6);
+  }
+
+  .album-hero-cover.cover {
+    width: min(50vw, 10rem);
+  }
+
+  .album-hero h2 {
+    margin-bottom: var(--space-3);
+  }
+
+  .album-songs .album-duration-heading,
+  .album-songs .song-duration {
+    display: table-cell;
+    width: 3.7rem;
+  }
+
+  .album-songs {
+    min-width: 22rem;
+  }
+
+  .album-songs .album-actions-heading,
+  .album-songs .song-marks {
+    width: 10.25rem;
+  }
+
+  .album-songs .album-actions-heading {
+    font-size: 0;
+  }
+
+  .album-songs th.index,
+  .album-songs td.index {
+    width: 2rem;
+  }
+}
+
+.album-related-grid .cover {
+  width: 100%;
+  margin-bottom: var(--space-2);
+  border-radius: var(--fe-radius-tile);
+}
+
+.album-hero-ambient.cover {
+  position: absolute;
+  z-index: -2;
+  inset: -35%;
+  width: 170%;
+  height: 170%;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+  pointer-events: none;
+  filter: blur(5rem) saturate(1.3);
+  opacity: 0.55;
+}
+
+.album-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--fe-wash) 35%, transparent) 0%,
+    color-mix(in srgb, var(--fe-wash) 70%, transparent) 70%,
+    var(--fe-bg) 100%
+  );
+}
+
+.album-type {
+  margin-bottom: 0.55rem;
+  color: var(--fe-ink-2);
+}
+
+.album-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--fe-ink-2);
+}
+
+.album-meta > * + *::before {
+  margin: 0 0.55rem;
+  content: "·";
+  color: var(--fe-ink-3);
+}
+
+.album-artist-link,
+.album-artist-link:hover {
+  color: var(--fe-ink);
+  font-weight: 560;
+}
+
+.album-actions .album-play {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--fe-accent-ink);
+}
+
+.album-actions .album-play:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.album-actions .album-enqueue {
+  border-color: transparent;
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+.album-actions .album-enqueue:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--fe-tone-3);
+  color: var(--fe-ink);
+}
+
+.album-songs .song-title:hover {
+  color: var(--accent);
+}
+
+.album-related h3 {
+  margin: 0 0 var(--space-6);
+  font-size: var(--fe-title);
+}
+
+.album-related-grid span {
+  font-size: var(--text-xs);
+  color: var(--fe-ink-2);
+}
+
+@media (width > 820px) {
+  /* Beside the rail an album's, a playlist's and an artist's head is a
+   rounded banner inside the page's gutters, as the home page's is, instead
+   of a band from one edge of the window to the other. A phone keeps the
+   band: it has no gutter worth keeping. */
+
+  /* The edge is an outline, drawn over what the head holds: its sleeve and
+     its wash are layers of their own and would cover a ring painted with
+     the box. */
+
+  .album-hero {
+    margin: 0;
+    border-radius: var(--fe-radius-hero);
+    outline: 1px solid var(--fe-hairline);
+    outline-offset: -1px;
+  }
+
+  .album-hero-inner {
+    padding-inline: clamp(var(--space-6), 3vw, var(--space-12));
+  }
+}

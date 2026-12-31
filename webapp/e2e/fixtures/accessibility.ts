@@ -33,7 +33,7 @@ export async function expectNoWcagViolations(page: Page) {
 }
 
 /**
- * The light themes on the 2.0 structure. fluid.css lays the same rail, heads
+ * The light themes on the 2.0 structure. The stylesheet lays the same rail, heads
  * and player bar over a light material, so every page the dark redesign
  * recomposed is audited again in the light: the home page has its own test
  * in `shell.spec.ts` ("keeps the light appearance readable"), and the tests

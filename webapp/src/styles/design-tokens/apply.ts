@@ -12,8 +12,6 @@
 
 import type { ThemePreset } from "./themes";
 
-const DEFAULT_SURFACE_DARK = "#121212";
-const DEFAULT_SURFACE_DARK_ELEVATED = "#181818";
 const DEFAULT_SURFACE_LIGHT = "#ffffff";
 const DEFAULT_SURFACE_LIGHT_ELEVATED = "#fafafa";
 
@@ -36,22 +34,6 @@ export function applyTheme(theme: ThemePreset): void {
     "--ambient-bg",
     theme.ambient ?? (theme.mode === "dark" ? "#121212" : "#ffffff"),
   );
-  root.style.setProperty(
-    "--color-surface-dark",
-    theme.surfaceDark ?? DEFAULT_SURFACE_DARK,
-  );
-  root.style.setProperty(
-    "--color-surface-dark-elevated",
-    theme.surfaceDarkElevated ?? DEFAULT_SURFACE_DARK_ELEVATED,
-  );
-  root.style.setProperty(
-    "--color-surface-light",
-    theme.surfaceLight ?? DEFAULT_SURFACE_LIGHT,
-  );
-  root.style.setProperty(
-    "--color-surface-light-elevated",
-    theme.surfaceLightElevated ?? DEFAULT_SURFACE_LIGHT_ELEVATED,
-  );
   // The dark material's surfaces, written only for a dark preset and cleared
   // otherwise, so a light page never carries a dark preset's leftovers.
   const surfaces = themeSurfaces(theme);
@@ -71,7 +53,7 @@ export function applyTheme(theme: ThemePreset): void {
 }
 
 /**
- * The dark material's own surfaces (`fluid.css`), which a dark preset that
+ * The dark material's own surfaces (`tokens.css`), which a dark preset that
  * names none of its own keeps: Emerald dark is the deep green-black.
  */
 const MATERIAL_DARK_GROUND = "#0c191c";
@@ -92,17 +74,17 @@ const DARK_SURFACE_PROPERTIES = {
  *
  * **For a dark preset these are the page's surfaces too**: `applyTheme`
  * writes them as `--theme-ground`, `--theme-surface` and `--theme-raised`,
- * which the dark material reads (`fluid.css`), so a card and the page it
+ * which the dark material reads (`tokens.css`), so a card and the page it
  * previews cannot disagree. The ground is the preset's `ambient`, the raised
  * surface its `surfaceDarkElevated`. The panel is its `surfaceDark` lifted by
- * the step the fluid material put between its ground and panels (three parts
+ * the step the dark material puts between its ground and panels (three parts
  * in a hundred of white): every preset sets
  * `surfaceDark` to its ambient, as the desktop's sidebar sits flush with its
  * page, and taken as it is the web's panels and cards would vanish into the
  * page. A preset that names none of them keeps the material's own.
  *
- * A light preset's values are its raw tokens; the light material tints its
- * paper from `--ambient-bg` itself.
+ * A light preset's panels are drawn on its card alone: the light material
+ * tints its paper, and what it lays on it, from `--ambient-bg` itself.
  */
 export function themeSurfaces(theme: ThemePreset): {
   ground: string;
@@ -140,18 +122,6 @@ export function themeCssDeclarations(theme: ThemePreset): string {
   }
   lines.push(
     `--ambient-bg: ${theme.ambient ?? (theme.mode === "dark" ? "#121212" : "#ffffff")};`,
-  );
-  lines.push(
-    `--color-surface-dark: ${theme.surfaceDark ?? DEFAULT_SURFACE_DARK};`,
-  );
-  lines.push(
-    `--color-surface-dark-elevated: ${theme.surfaceDarkElevated ?? DEFAULT_SURFACE_DARK_ELEVATED};`,
-  );
-  lines.push(
-    `--color-surface-light: ${theme.surfaceLight ?? DEFAULT_SURFACE_LIGHT};`,
-  );
-  lines.push(
-    `--color-surface-light-elevated: ${theme.surfaceLightElevated ?? DEFAULT_SURFACE_LIGHT_ELEVATED};`,
   );
   if (theme.mode === "dark") {
     const surfaces = themeSurfaces(theme);

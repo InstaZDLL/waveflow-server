@@ -38,11 +38,11 @@ export interface ThemePreset {
   accent: AccentPalette;
   /** Page-body ambient tint. `null` keeps the Tailwind default. */
   ambient?: string | null;
-  /** Override for `--color-surface-dark` (sidebar / right panels). */
+  /** A dark preset's panel, lifted a step before the page paints it. */
   surfaceDark?: string | null;
-  /** Override for `--color-surface-dark-elevated` (PlayerBar / cards). */
+  /** A dark preset's raised panel. */
   surfaceDarkElevated?: string | null;
-  /** Light-mode mirror of `surfaceDark` (sidebar / right panels in light themes). */
+  /** Light-mode mirror of `surfaceDark`, drawn on the preset's card. */
   surfaceLight?: string | null;
   /** Light-mode mirror of `surfaceDarkElevated`. */
   surfaceLightElevated?: string | null;

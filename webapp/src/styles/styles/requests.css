@@ -1,6 +1,4 @@
-/* Maintenance › Requests (RFC-033): a library's jobs, what it grants each
-   worker, and the dialog an edition is chosen in. Lists, badges and panels
-   are the shared ones; what is here is only what those do not say. */
+/* The requests a worker serves, and the edition dialog. */
 
 .jobs-review {
   display: grid;
@@ -14,6 +12,7 @@
 
 /* A title, a name or a note is somebody else's text, of any length and
    sometimes with no space in it. */
+
 .job-about,
 .job-worker,
 .edition-tracks li {
@@ -32,6 +31,7 @@
 }
 
 /* What a member wrote with a request: theirs, so not dimmed like the rest. */
+
 .job-note {
   font-style: italic;
 }
@@ -53,6 +53,7 @@
 
 /* One kind to a row, its choice under its name: the choices are sentences,
    and a sentence beside a name does not fit half a page. */
+
 .job-policies li {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -95,6 +96,7 @@
 }
 
 /* Under the capability it is about, not under its box. */
+
 .job-capabilities small {
   grid-column: 2;
 }
@@ -130,7 +132,6 @@
 
 .edition-tracks h3 {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-base);
   overflow-wrap: anywhere;
 }
 
