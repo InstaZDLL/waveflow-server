@@ -87,6 +87,10 @@
   .quality-table td:nth-child(2) {
     white-space: nowrap;
   }
+
+  .quality-table .song-title > span {
+    overflow-wrap: anywhere;
+  }
 }
 
 .quality-highs {

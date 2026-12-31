@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { currentUser } from "../api";
 import { Icon } from "../components/layout/icons";
 import { PopupMenu } from "../components/menus/popup-menu";
+import { initial } from "../lib/initial";
 import { useI18n } from "../state/i18n";
 import { useThemePreference } from "../state/preferences";
 import {
@@ -184,7 +185,7 @@ function AccountMenu() {
         onClick={toggle}
       >
         <span className="account-initial" aria-hidden="true">
-          {user?.username.slice(0, 1).toUpperCase()}
+          {initial(user?.username)}
         </span>
         {/* Named by what it shows, with what it is said first: the words on
             screen are then part of the name read out (WCAG 2.5.3). */}

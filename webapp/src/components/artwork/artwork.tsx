@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { artworkUrl, cachedArtworkUrl } from "../../api";
+import { initial } from "../../lib/initial";
 
 type ArtworkProps = {
   artworkId: string | null;
@@ -118,7 +119,7 @@ export function Artwork({
     >
       {/* A symbol is centred as the grid places it, where the letter is set
           in the corner by `.cover-fallback span`. */}
-      {placeholder ?? <span>{title.slice(0, 1).toLocaleUpperCase()}</span>}
+      {placeholder ?? <span>{initial(title)}</span>}
     </span>
   );
 }
