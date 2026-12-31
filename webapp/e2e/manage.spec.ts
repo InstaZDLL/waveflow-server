@@ -60,6 +60,19 @@ async function openManage(page: Page) {
   }
 }
 
+/** What a server that checks for updates, and is on the last one, answers. */
+const UPDATES = {
+  policy: "ask",
+  decision: true,
+  enabled: true,
+  current: "2.6.0",
+  channel: "stable",
+  latest: null,
+  update_available: false,
+  checked_at: 1_700_000_000_000,
+  failure: null,
+};
+
 /** A library with something waiting on every page of its upkeep. */
 async function serveUpkeep(page: Page) {
   mock.libraries = [
@@ -338,17 +351,7 @@ test("fits Manage's rail at a common desktop height", async ({
 /** The overview says how much waits on each page, and leads there. */
 test("counts what waits on each page and leads to it", async ({ page }) => {
   await serveUpkeep(page);
-  mock.updateStatus = {
-    policy: "ask",
-    decision: true,
-    enabled: true,
-    current: "2.6.0",
-    channel: "stable",
-    latest: null,
-    update_available: false,
-    checked_at: 1_700_000_000_000,
-    failure: null,
-  };
+  mock.updateStatus = UPDATES;
   await page.goto("/maintenance");
   const cards = page
     .getByRole("list", { name: "Maintenance" })
@@ -544,32 +547,40 @@ test("offers no scan to an account that may not start one", async ({
   ).toHaveCount(2);
 });
 
-/** The server's pages, audited in the light; the others are with their own. */
+/** The server's pages, in both themes; the others are with their own. */
 for (const [path, heading] of [
   ["/settings/admin", "Libraries"],
   ["/settings/admin/accounts", "Accounts"],
   ["/settings/admin/activity", "Activity"],
+  ["/settings/admin/updates", "Updates"],
   ["/settings/admin/workers", "Workers"],
   ["/settings/upload", "Upload to Ma musique"],
 ]) {
-  test(`keeps ${heading} readable in the light`, async ({ page }) => {
-    mock.libraries = [
-      { ...library("library-1", "Ma musique"), accepts_uploads: true },
-    ];
-    await chooseLightTheme(page);
-    await page.goto(path);
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
-    await expect(
-      page.getByRole("heading", { name: heading, exact: true }),
-    ).toBeVisible();
-    await expectNoWcagViolations(page);
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(1);
-  });
+  for (const theme of ["light", "dark"]) {
+    test(`keeps ${heading} readable in the ${theme}`, async ({ page }) => {
+      mock.updateStatus = UPDATES;
+      mock.libraries = [
+        { ...library("library-1", "Ma musique"), accepts_uploads: true },
+      ];
+      if (theme === "light") await chooseLightTheme(page);
+      await page.goto(path);
+      if (theme === "dark") {
+        await expect(page.locator("html")).toHaveClass(/dark/);
+      } else {
+        await expect(page.locator("html")).not.toHaveClass(/dark/);
+      }
+      await expect(
+        page.getByRole("heading", { name: heading, exact: true }),
+      ).toBeVisible();
+      await expectNoWcagViolations(page);
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+  }
 }
 
 /**
