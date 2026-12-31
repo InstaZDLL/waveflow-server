@@ -27,14 +27,32 @@ const opener = (page: Page) =>
     name: "Open the listening view",
   });
 
-/** The album playing, and its sheet open over the album's page. */
-async function openOverAlbum(page: Page) {
+/** The album playing, over its own page. */
+async function playAlbum(page: Page) {
   await serveStationAndQueue(page);
   await page.goto("/albums/album-2");
   await page.getByRole("button", { name: "Play album" }).click();
   await expect(
     page.locator(".player").getByRole("button", { name: "Pause" }),
   ).toBeVisible();
+}
+
+/** The element the queue's track is heard from, itself rather than a copy. */
+const heard = (page: Page) =>
+  page.evaluateHandle(() => {
+    const { __played } = window as unknown as {
+      __played: Set<HTMLMediaElement>;
+    };
+    const found = [...__played].find((element) =>
+      element.currentSrc.includes("/api/v2/stream/ticket-"),
+    );
+    if (!found) throw new Error("nothing is heard from the queue");
+    return found;
+  });
+
+/** The album playing, and its sheet open over the album's page. */
+async function openOverAlbum(page: Page) {
+  await playAlbum(page);
   await opener(page).click();
   await expect(sheetOf(page)).toBeVisible();
   return sheetOf(page);
@@ -51,7 +69,27 @@ test.describe("over the queue", () => {
   test("opens over the page with every control, and leaves the music alone", async ({
     page,
   }) => {
-    const sheet = await openOverAlbum(page);
+    await playAlbum(page);
+    // Watched from before the sheet opens: the element, where it had got to,
+    // and anything that interrupts it — a track started again at zero would
+    // show the same source, playing.
+    await expect
+      .poll(async () =>
+        (await heard(page)).evaluate((element) => element.currentTime),
+      )
+      .toBeGreaterThan(0.2);
+    const element = await heard(page);
+    const before = await element.evaluate((node) => {
+      const interrupted: string[] = [];
+      for (const type of ["pause", "seeking", "emptied", "loadstart"]) {
+        node.addEventListener(type, () => interrupted.push(type));
+      }
+      Object.assign(node, { interrupted });
+      return node.currentTime;
+    });
+    const sheet = sheetOf(page);
+    await opener(page).click();
+    await expect(sheet).toBeVisible();
     await expect(page).toHaveURL(/\/albums\/album-2$/);
     await expect(
       sheet.getByRole("heading", { name: "Hidden Place" }),
@@ -73,14 +111,18 @@ test.describe("over the queue", () => {
     await expect(sheet.locator(".progress-wave")).toBeVisible();
     await expectNoWcagViolations(page);
 
-    const { source } = (await elements(page)).queue ?? {};
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     await expect(opener(page)).toBeFocused();
-    expect((await elements(page)).queue).toMatchObject({
-      paused: false,
-      source,
-    });
+    const after = await element.evaluate((node) => ({
+      interrupted: (node as unknown as { interrupted: string[] }).interrupted,
+      paused: node.paused,
+      time: node.currentTime,
+    }));
+    expect(after).toMatchObject({ interrupted: [], paused: false });
+    expect(after.time).toBeGreaterThan(before);
+    const now = await heard(page);
+    expect(await now.evaluate((node, was) => node === was, element)).toBe(true);
   });
 
   test("stays readable in the light", async ({ page }) => {
