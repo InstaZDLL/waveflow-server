@@ -387,7 +387,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v2/similar-songs/{id}", get(list_similar_songs))
         .route(
             "/api/v2/playlists",
-            get(list_playlists).post(create_playlist),
+            get(list_playlists)
+                .post(create_playlist)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    crate::services::playlist_write_body_limit(),
+                )),
         )
         // Its own ceiling, derived from the playlist ceiling rather than
         // configured: a file holding the most tracks a playlist may hold must
@@ -413,7 +417,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v2/playlists/{playlist_id}",
             get(get_playlist)
                 .patch(update_playlist)
-                .delete(delete_playlist),
+                .delete(delete_playlist)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    crate::services::playlist_write_body_limit(),
+                )),
         )
         .route(
             "/api/v2/api-tokens",

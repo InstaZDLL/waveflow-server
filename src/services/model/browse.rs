@@ -57,6 +57,16 @@ pub fn playlist_import_body_limit() -> usize {
     MAX_PLAYLIST_TRACKS.saturating_mul(512).saturating_add(4096)
 }
 
+/// The body ceiling the native routes that write a playlist's tracks carry,
+/// creation and appending, sixty-four bytes an id as for the queue below. The
+/// server-wide ceiling of 16 KiB holds about four hundred ids, so a longer
+/// queue or selection was refused before its length was ever judged.
+pub fn playlist_write_body_limit() -> usize {
+    MAX_PLAYLIST_TRACKS
+        .saturating_mul(64)
+        .saturating_add(16 * 1024)
+}
+
 /// The body ceiling the native queue route carries, derived from
 /// [`MAX_QUEUE_TRACKS`] like the import's from the playlist ceiling: a JSON
 /// string of a UUID with its quotes and comma is thirty-nine bytes, so
