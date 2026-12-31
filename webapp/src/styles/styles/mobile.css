@@ -12,7 +12,6 @@
      from the least specific to the most: the same declaration for each, so
      the order cannot change what any element gets, and none of them sits
      behind a selector that already outranks it. */
-
   .mobile-navigation a span,
   .player > .player-progress span,
   .mobile-navigation .more-button span,
@@ -23,7 +22,6 @@
 
   /* The sidebar is out of reach here, so the scope moves into the header
      rather than becoming unreachable on a phone. */
-
   .mobile-header .library-picker {
     margin: 0;
     padding: 0;
@@ -43,7 +41,6 @@
 
   /* The seventh slot is a button and not a link, so it has to be undressed
      back to what the six beside it look like. */
-
   .mobile-navigation .more-button {
     min-width: 0;
     padding: 0;
@@ -95,7 +92,6 @@
    scroll. The entries' height above leaves room for the header and for this,
    so that on a short phone held in landscape the way out is still on screen
    rather than under the fold of a sheet that scrolls twice. */
-
 .more-sheet footer {
   display: grid;
   gap: var(--space-2);
@@ -117,7 +113,6 @@
 }
 
 /* Links that are rows in a pill or a sheet. */
-
 .more-sheet nav a {
   display: flex;
   align-items: center;
@@ -132,7 +127,6 @@
    the page behind it come from the element rather than from code, which is
    the difference between an accessibility gate that holds and one that has
    to be rewritten each time the markup moves. */
-
 .more-sheet {
   width: min(100%, 26rem);
   max-width: 100%;
@@ -189,7 +183,6 @@
   }
 
   /* The open item carries the accent's edge, here along its foot. */
-
   .mobile-navigation a[data-status="active"] {
     background: var(--fe-tone-2);
     color: var(--fe-ink);

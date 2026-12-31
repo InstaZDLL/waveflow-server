@@ -1,7 +1,6 @@
 /* The statistics page. */
 
 /* Statistics (RFC-024): five figures, a timeline of bars, four top lists. */
-
 .stats-totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
@@ -34,7 +33,6 @@
 
 /* Each bar is its bucket's share of the busiest one; an empty bucket keeps a
    hairline so the period still reads as a row of days. */
-
 .stats-timeline {
   display: flex;
   align-items: flex-end;
@@ -83,7 +81,6 @@
 }
 
 /* The cover, then the names stacked beside it. */
-
 .stats-entry {
   display: flex;
   align-items: center;

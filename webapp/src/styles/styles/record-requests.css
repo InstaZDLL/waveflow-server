@@ -2,7 +2,6 @@
 
 /* The section a search ends with: set apart from the library's own answer,
    which it follows. */
-
 .record-requests {
   display: grid;
   justify-items: start;
@@ -16,7 +15,6 @@
 
 /* A link in a sentence, where the base rule gives links the text's colour:
    told from the words around it by more than where it stands. */
-
 .record-requests-detail a,
 .my-requests > .muted a {
   color: var(--accent);
@@ -29,7 +27,6 @@
 
 /* What MusicBrainz is asked: a title, an artist, and the button that asks,
    on one line where there is room for them. */
-
 .record-search {
   display: flex;
   flex-wrap: wrap;
@@ -55,7 +52,6 @@
 
 /* A record MusicBrainz lists: a catalogue card, with what became of a
    request in words and one button where an album has its two. */
-
 .record-grid li.record-item {
   display: grid;
   align-content: start;
@@ -87,7 +83,6 @@
 }
 
 /* The base field rule covers inputs and selects, and no multi-line one. */
-
 .request-note textarea {
   width: 100%;
   padding: var(--space-2) var(--space-3);

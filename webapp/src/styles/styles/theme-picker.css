@@ -5,7 +5,6 @@
    the `--preview-*` properties the card carries inline, so each card paints
    its own theme whichever one is applied; everything around it is the
    material's. */
-
 .theme-gallery {
   display: grid;
   gap: var(--space-4);
@@ -35,7 +34,6 @@
 /* A fieldset for its grouping, without its frame. `min-inline-size` matters:
    a fieldset is as wide as its content by default, and the grid inside it
    would push the page sideways on a phone instead of reflowing. */
-
 .theme-group {
   display: grid;
   gap: var(--space-3);
@@ -47,7 +45,6 @@
 
 /* Reflows rather than scrolls: two cards abreast on a phone, as many as fit
    on a desktop, never narrower than a miniature stays legible. */
-
 .theme-grid {
   display: grid;
   gap: var(--space-3);
@@ -76,7 +73,6 @@
 /* The radio the card labels: laid over the whole card and see-through, so it
    keeps the focus, the keyboard and the checked state the card only draws,
    and a press anywhere on the card is a press on it. */
-
 .theme-card-input {
   position: absolute;
   z-index: 1;
@@ -90,14 +86,12 @@
 
 /* The chosen card: the accent's edge, doubled so it reads as a state and not
    as a hairline, and the check in its corner. */
-
 .theme-card:has(.theme-card-input:checked) {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
 
 /* The focus ring the hidden radio cannot show, drawn around its card. */
-
 .theme-card:has(.theme-card-input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 3px;

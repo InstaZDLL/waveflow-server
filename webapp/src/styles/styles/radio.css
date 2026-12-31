@@ -1,7 +1,6 @@
 /* Radio: the stations, the directory and the station form. */
 
 /* The station form, in a dialog drawn as the folder picker is. */
-
 .station-dialog[open] {
   display: grid;
   gap: var(--space-4);
@@ -38,7 +37,6 @@
 }
 
 /* The form's notes sit in its grid gap, without margins of their own. */
-
 .station-dialog .radio-form > :where(p) {
   margin: 0;
 }
@@ -58,7 +56,6 @@
 
 /* One card per station: its image, its name and the button that plays it;
    the rest behind the card's "⋯" menu. */
-
 .station-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
@@ -85,7 +82,6 @@
 }
 
 /* The one on the air: the accent around its image and on its name. */
-
 .station-card.on-air .station-cover {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -96,7 +92,6 @@
 }
 
 /* On the image, where the eye already is, as a cover's play button is. */
-
 .station-play {
   position: absolute;
   right: var(--space-3);
@@ -147,8 +142,7 @@
 
 @media (max-width: 820px) {
   /* Two to a row on a phone: one card the width of the screen is a poster,
-   and a short list of stations should be seen at a glance. */
-
+     and a short list of stations should be seen at a glance. */
   .station-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-6) var(--space-4);
@@ -166,7 +160,6 @@
 
 /* Under the account's own stations, or in the shows' place: what to look
    for on one panel, then one row per find. */
-
 :is(.radio-directory, .podcast-directory) {
   display: grid;
   gap: var(--space-4);
@@ -206,7 +199,6 @@
 
 /* A list is as wide as its longest option, and the directory's longest
    country is wider than a phone: it takes its column's width instead. */
-
 .directory-filters select {
   width: 100%;
   min-width: 0;
@@ -230,7 +222,6 @@
 }
 
 /* A show: its picture, what it is, and the one thing to do with it. */
-
 .directory-row.podcast-show {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
@@ -250,7 +241,6 @@
 }
 
 /* A station's note says why it cannot play; it wraps rather than lose that. */
-
 .directory-copy > :is(strong, .muted:not(.station-note)),
 .podcast-channels .resource-copy > strong {
   overflow: hidden;

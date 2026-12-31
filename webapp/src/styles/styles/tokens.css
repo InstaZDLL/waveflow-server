@@ -4,7 +4,6 @@
    in. A gradient does not interpolate, so a transition on the backgrounds
    that read these did nothing and the light jumped; a typed property does,
    and every gradient built from it follows. */
-
 @property --glow {
   syntax: "<color>";
   inherits: true;
@@ -19,7 +18,6 @@
 
 /* What every theme stands on: the accent ladder a preset writes over, the
    colours that are not a material's, the rhythm and the type. */
-
 :root {
   --accent-300: #6ee7b7;
   --accent-400: #34d399;
@@ -81,7 +79,6 @@
 
 /* What both materials share. Doubled to `.dark` and `:not(.dark)` so it
    weighs what a material's own tokens weigh, and those win by coming later. */
-
 :root.dark,
 :root:not(.dark) {
   /* The cover's light. `CoverLight` writes the sampled pair on the root's
@@ -136,7 +133,6 @@
    everything below that is a translucent white — the hairlines, the tones,
    the rules — tints with them. The inks are a cool near-white in three
    strengths, light enough to hold AA on every preset's ground. */
-
 :root.dark {
   --fe-bg: var(--theme-ground, #0c191c);
   --fe-surface: var(--theme-surface, #102225);
@@ -190,7 +186,6 @@
    surfaces a step towards white, a deep green ink in three strengths that
    each hold AA on the ground and on its deepest tone, and the accent's 700
    stop, dark enough to carry white ink and to be read as text. */
-
 :root:not(.dark) {
   --danger: #a53d3d;
   --warn: #8a6314;
@@ -240,7 +235,6 @@
    warmest: together they read 4.29:1, short of AA for the links and kickers
    the accent is spent on. A fifth of the 800 stop takes it to 4.58 and keeps
    the orange; the palette itself stays the desktop's. */
-
 :root:not(.dark)[data-theme="sunset-light"] {
   --accent: color-mix(in srgb, var(--accent-700) 80%, var(--accent-800));
 }
@@ -253,9 +247,8 @@
 
 @media (width >= 64rem) {
   /* The guide's gutters, from 1024 px. Below that `main` keeps a fluid
-   gutter, and the phone its own. One variable, so that nothing spells the gutter a
-   second way: that is how the page once grew a horizontal scroll. */
-
+     gutter, and the phone its own. One variable, so that nothing spells the gutter a
+     second way: that is how the page once grew a horizontal scroll. */
   :root {
     --fe-gutter: 2rem;
   }
@@ -275,7 +268,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   /* The new record's light arrives at once. */
-
   :root {
     transition: none;
   }

@@ -3,7 +3,6 @@
 /* The disc that plays one row's thing, drawn quiet until it is pointed at:
    a list of them in the accent would be a column of it. The same disc
    fetches an episode that is not here yet. */
-
 :is(.round-play, .episode-download, .episode-idle) {
   display: grid;
   width: 2.5rem;
@@ -36,7 +35,6 @@
 }
 
 /* The address of a feed and what adding it means, one thing on one panel. */
-
 .podcast-subscribe {
   display: grid;
   gap: var(--space-2);
@@ -74,7 +72,6 @@
 
 /* The whole card opens the show: its button is laid over it, under the
    "⋯" menu, so the two never fight for the same press. */
-
 .podcast-channels li {
   position: relative;
   display: grid;
@@ -94,7 +91,6 @@
 
 /* A station's or a channel's image in its list, and a channel's above its
    episodes: tiles, as the bar's cover is. */
-
 :is(.resource-cover, .podcast-cover) {
   border-radius: var(--fe-radius-tile);
 }
@@ -119,7 +115,6 @@
 }
 
 /* The chevron leaves the row's end to the menu, where there is one. */
-
 .podcast-channels li:has(.action-menu-button) .podcast-open {
   padding-right: calc(2.25rem + var(--space-3) * 2);
 }
@@ -180,7 +175,6 @@
 
 /* One place for each thing on every row: what plays or fetches it, what it
    is, and its menu, whichever of the three this episode has. */
-
 .episode-list li {
   display: grid;
   grid-template-columns: 2.5rem minmax(0, 1fr) 2.25rem;
@@ -198,7 +192,6 @@
 /* How far an episode's download has got, under its line: thin, the width
    of the text, and in the accent. Without a value the browser draws it
    moving, which is what a download of unknown length is. */
-
 .podcast-progress {
   width: 100%;
   max-width: 24rem;
@@ -209,10 +202,9 @@
 
 @media (width >= 64rem) {
   /* Two panels from 1024 px of window: the shows on the left, the open show's
-   episodes beside them. The same breakpoint as `TWO_PANELS` in
-   `podcasts-page.tsx`, which also opens the first show when none is named.
-   Below it the episodes stack under the list. */
-
+     episodes beside them. The same breakpoint as `TWO_PANELS` in
+     `podcasts-page.tsx`, which also opens the first show when none is named.
+     Below it the episodes stack under the list. */
   .podcast-workspace {
     /* A third of the room for the shows, never more than 24rem: at 1024 px
        the episodes, which carry the buttons, keep the larger share. */
@@ -223,7 +215,6 @@
   /* Held in view under the top bar while the list scrolls, and scrolled on
      its own when it is longer than the window, above the player bar: a long
      feed never pushes the shows out of reach. */
-
   .podcast-episodes {
     position: sticky;
     top: calc(var(--fe-top-bar) + var(--space-2));

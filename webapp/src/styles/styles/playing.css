@@ -6,7 +6,6 @@
  * summary of fields that do not share one scale — a bitrate and a bit depth
  * are not points on the same line — and a continuous bar would be claiming a
  * precision none of them carry. */
-
 .file-quality {
   display: grid;
   gap: var(--space-1);
@@ -42,7 +41,6 @@
    the words a tall one beside it (`.playing-split`). A track with no words
    keeps one column, centred (`.playing-solo`), rather than half a screen
    held open for nothing. Narrow, everything stacks, cover first. */
-
 .playing-page .page-header {
   margin-bottom: var(--space-6);
 }
@@ -66,7 +64,6 @@
 
 /* The same gutter between the cover and its names as between the columns:
    inherited, so the fluid range is written once. */
-
 .playing-track {
   display: flex;
   align-items: flex-start;
@@ -131,8 +128,7 @@
 
 @media (width <= 64rem) {
   /* A clip is wider than a cover, and beside it the names had no room left: it
-   goes over them until the page has its two columns. */
-
+     goes over them until the page has its two columns. */
   .playing-track:has(.clip-stage) {
     flex-direction: column;
   }
@@ -146,7 +142,6 @@
   }
 
   /* On a phone the record is what the page is for, not a thumbnail. */
-
   .playing-track .cover.large {
     width: min(68vw, 20rem);
   }

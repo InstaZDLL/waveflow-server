@@ -3,7 +3,6 @@
 /* The quality page (RFC-016). The verdicts read as the lists of "Needs
    attention" do (`overview.css`); the verdict itself is a pill whose
    colour says how much it accuses the file of, and the words say the rest. */
-
 .quality-help {
   max-width: 62ch;
   margin: 0 0 var(--space-4);
@@ -12,7 +11,6 @@
 
 /* Where the analysis stands. The dot pulses while it works, and is still for
    whoever asked the system for less motion: the words say the same thing. */
-
 .quality-status {
   display: flex;
   align-items: center;
@@ -106,7 +104,6 @@
 
 /* The caution under the measured bit depth, set as the
    explanation above the figures is. */
-
 .quality-note {
   max-width: 62ch;
   margin: var(--space-2) 0 var(--space-3);

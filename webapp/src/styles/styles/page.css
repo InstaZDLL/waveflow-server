@@ -40,7 +40,6 @@
 }
 
 /* The way back from a page reached from somewhere else, above its header. */
-
 .page-back {
   display: inline-flex;
   align-items: center;
@@ -66,7 +65,6 @@
 
 /* Kicker, display title, one meta line; the primary action as a pill. No
    rule under it: blocks are told apart by spacing. */
-
 .page-header {
   display: flex;
   justify-content: space-between;
@@ -107,8 +105,7 @@
 
 @media (width > 820px) {
   /* The search page's own form is the top bar's field where the bar is drawn,
-   so it is drawn only where the bar is not. */
-
+     so it is drawn only where the bar is not. */
   .page-search {
     display: none;
   }

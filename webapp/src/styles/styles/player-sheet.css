@@ -2,7 +2,6 @@
 
 /* A card in the middle of a wide window; on a phone it rises from the foot,
    where the bar it opened from is. */
-
 .player-sheet[open] {
   width: min(30rem, calc(100vw - 2rem));
   max-width: none;
@@ -71,7 +70,6 @@
 }
 
 /* As large as the window leaves it: a short one still shows the transport. */
-
 .player-sheet-cover {
   width: min(100%, 38dvh, 20rem);
   justify-self: center;
@@ -183,7 +181,6 @@
   }
 
   /* Five discs and their gaps, whole at 320 px. */
-
   .player-sheet .player-controls {
     gap: var(--space-2);
   }

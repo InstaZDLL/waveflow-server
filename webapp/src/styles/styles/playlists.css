@@ -18,7 +18,6 @@
 
 /* Smart playlists (RFC-025): beside the ordinary ones, set apart by a rule
    above them and a word after their name. */
-
 .smart-playlists {
   margin-top: var(--space-8);
   padding-top: var(--space-6);
@@ -34,7 +33,6 @@
 }
 
 /* A condition reads as a sentence: field, comparison, value. */
-
 .smart-condition {
   display: flex;
   flex-wrap: wrap;
@@ -56,7 +54,6 @@
    element, which is a link where the playlist has a page and a button where
    it has none — a smart playlist, which the tile plays. Both are laid out as
    `.grid a` lays a card out. */
-
 .playlist-grid {
   margin-bottom: var(--space-8);
 }
@@ -76,7 +73,6 @@
    cover's lift and its shadow would be cut at the holder's edge — and
    neither takes the line's margin, which set an empty cover lower than a
    drawn one. Three classes deep, to outweigh that rule. */
-
 .playlist-grid .playlist-tile .mix-cover,
 .playlist-grid .playlist-tile .mix-cover > .cover {
   overflow: visible;
@@ -90,7 +86,6 @@
 /* The marker rides the cover as it lifts. It is a span too, and keeps its
    own ink: `.grid span`'s muted colour, on the marker's light ground, was
    text nobody could read. Two classes deep, to outweigh that rule. */
-
 .playlist-grid .mix-badge {
   margin-top: 0;
   color: var(--bg);
@@ -107,7 +102,6 @@
 
 /* Focus is in the menu while it is open, and the menu is not in the tile:
    the buttons stay, or the "⋯" would fade from under the menu it opened. */
-
 .playlist-grid li:has(.action-menu-button[aria-expanded="true"]) .card-actions {
   opacity: 1;
 }

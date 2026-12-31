@@ -4,7 +4,6 @@
    and the state on one line, then a line each for the note, the actions and
    the hint. A single wrapping row ran the long `sub`, the hint and three
    buttons into one another. */
-
 .identity-link {
   display: grid;
   gap: var(--space-2);
@@ -42,7 +41,6 @@
 
 /* The account's deletion, last in its card and set apart from what precedes
    it, since it is the one action nothing undoes. */
-
 .account-removal {
   display: grid;
   justify-items: start;
@@ -59,7 +57,6 @@
 
 /* A row of pills over the open section. They are links, one route each, and
    the open one is the router's `aria-current`. */
-
 .section-menu {
   display: flex;
   flex-wrap: wrap;
@@ -93,7 +90,6 @@
 
 /* Cards two abreast where there is room; a card takes the whole width unless
    it says it is a half. */
-
 .settings-page {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -110,13 +106,11 @@
 }
 
 /* Beside the Subsonic password, unless the identity provider's card is. */
-
 .settings-page > .identity-panel ~ .clients-panel {
   grid-column: 1 / -1;
 }
 
 /* A tool's title, not a page of music's, as in Manage. */
-
 .settings-page > .page-header {
   margin-bottom: var(--space-2);
 }
@@ -182,7 +176,6 @@
 }
 
 /* A list that is a card: its rows carry the air, and the last no rule. */
-
 .settings-page > .resource-list {
   padding-block: var(--space-2);
 }
@@ -196,13 +189,11 @@
 }
 
 /* The text gives way before the gesture does: half a card is narrow. */
-
 .clients-panel .resource-list > li {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* A row's gesture keeps its own width once it drops under the text. */
-
 .settings-page .resource-list > li > button {
   justify-self: start;
 }
@@ -242,7 +233,6 @@
 /* ReplayGain (RFC-022): the mode is a picker like the theme; the preamp is a
    slider under it, labelled like the pickers so the panel reads as one form,
    with its value in ordinary case — "+3 dB", not "+3 DB". */
-
 .replay-gain-picker {
   display: grid;
   gap: var(--space-4);
@@ -283,7 +273,6 @@
    gesture it offers. The health word carries a colour of its own because
    three states need three, and `--muted` would say "less important" about the
    one state that is asking for attention. */
-
 .settings-page .scrobble-row {
   grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
   align-items: start;
@@ -333,7 +322,6 @@
 }
 
 /* Where the token comes from, on a line of its own under its field. */
-
 .scrobble-row .inline-form small {
   flex-basis: 100%;
 }
@@ -369,9 +357,8 @@
 
 @media (width <= 820px) {
   /* On a phone the row would not fit and a scrolling strip hides what is past
-   its edge, so the same links become a list, two to a row, each a full touch
-   target. */
-
+     its edge, so the same links become a list, two to a row, each a full touch
+     target. */
   .section-menu {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

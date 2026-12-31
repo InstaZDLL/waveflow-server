@@ -2,7 +2,6 @@
 
 /* The Deezer picker borrows the folder picker's dialog, wider for a grid of
    faces. */
-
 .deezer-picker[open] {
   width: min(52rem, calc(100vw - 2rem));
   max-height: min(48rem, calc(100dvh - 2rem));

@@ -3,7 +3,6 @@
 
 /* The source offer (AGPL-3.0 §13) sits in muted text, which links inherit
    here: underlined, so the offer reads as one without hovering. */
-
 .source-offer {
   margin-top: var(--space-6);
   text-align: center;
@@ -55,7 +54,6 @@ main.entry {
    accent only tints it: each stop is held under a near-black, and both inks
    read on the lightest of them, a swell in the moon's halo, whatever the
    theme (`themes-contrast.test.ts`). */
-
 .entry-scene {
   --scene-ink: #f3faf7;
   --scene-ink-2: #cfdedb;
@@ -88,7 +86,6 @@ main.entry {
 
 /* Each swell is the mark's own stroke, filled below, tiled wider than the
    scene so that it can move by one tile and be where it started. */
-
 .entry-swells {
   --swell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cpath d='M0 40 C 66 4, 134 4, 200 40 S 334 76, 400 40 V 200 H 0 Z'/%3E%3C/svg%3E");
 
@@ -138,7 +135,6 @@ main.entry {
 }
 
 /* Nothing plays here: the water is flat and does not move. */
-
 .entry-scene[data-still] i {
   animation: none;
   mask: none;
@@ -151,7 +147,6 @@ main.entry {
 }
 
 /* The eyebrow, the title and the sentence written on the night itself. */
-
 .entry-scene .eyebrow {
   color: var(--scene-ink-2);
 }
@@ -203,7 +198,6 @@ main.entry {
 }
 
 /* A way on that is a link, drawn as the button it stands for. */
-
 .entry-action {
   display: inline-flex;
   min-height: 2.75rem;
@@ -258,7 +252,6 @@ main.entry {
 
 /* The provider's button (RFC-031), above the password form and as wide as it,
    outlined so that the password's stays the form's own. */
-
 .login-provider {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--fe-hairline-strong);
@@ -286,7 +279,6 @@ main.entry {
 
 /* The command that prints the setup token: on a line of its own, selected
    whole by one click, and wrapped anywhere rather than widening the form. */
-
 .setup-token-command {
   display: block;
   margin-top: var(--space-2);
@@ -322,7 +314,6 @@ main.entry {
 
 /* Its title is somebody's own words, as long as they like: the moon keeps to
    the far corner, and out of a phone's, so that no light text crosses it. */
-
 .entry-banner {
   --moon: 1.75rem;
   --moon-at: 94% 22%;
@@ -364,7 +355,6 @@ main.entry {
 }
 
 /* On the night the accent's dark stop would sink: the button is the ink. */
-
 .entry-banner .entry-action {
   margin-top: var(--space-2);
   background: var(--scene-ink);
@@ -372,7 +362,6 @@ main.entry {
 }
 
 /* Nor would the ring of a light theme's accent show there. */
-
 .entry-banner .entry-action:focus-visible {
   outline-color: var(--scene-ink);
 }
@@ -418,7 +407,6 @@ main.entry {
 }
 
 /* The row that plays: a tone and the accent's edge, as in the song table. */
-
 .share-tracks li[aria-current="true"] {
   background: var(--fe-tone-2);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -427,7 +415,6 @@ main.entry {
 }
 
 /* The cover, then the title over the artist, then how long it is. */
-
 .share-tracks li > button:first-child {
   display: grid;
   min-width: 0;
@@ -510,7 +497,6 @@ main.entry {
 
 /* Who the device would be linked to, set apart: on a shared browser it is
    the line to read. */
-
 .consent > .consent-account {
   display: flex;
   flex-wrap: wrap;
@@ -542,7 +528,6 @@ main.entry {
 
   /* The form is what the page is for: the night shows above it, and what the
      night says gives way. */
-
   .login-scene {
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);

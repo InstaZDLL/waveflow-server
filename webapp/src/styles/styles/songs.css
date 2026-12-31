@@ -8,7 +8,6 @@
 /* A long table draws the rows on screen, and the browser sizes a table's
    columns from the rows it has: the artists' column would widen and narrow
    with whichever names scrolled past. Given a share of its own, it stays. */
-
 .songs.windowed .song-artists {
   width: 30%;
 }
@@ -21,7 +20,6 @@
 /* The row that pages a track list, "Load more": set apart from the last row
    so it reads as what follows the list rather than as part of it (#497). Its
    own class, because `.actions` also lays out forms and panels. */
-
 .list-more {
   margin-top: var(--space-4);
 }
@@ -32,7 +30,6 @@
 
 /* Each credited artist is a link; at rest it reads as the muted text it was,
    and says it can be followed only when pointed at or focused. */
-
 .song-artists a:hover,
 .song-artists a:focus-visible {
   color: var(--text);
@@ -90,7 +87,6 @@ button[aria-pressed="true"].star {
    this" and "how good is it" — and the table has no room for two columns.
    The flex box is the inner div, not the cell: a `td` set to `display: flex`
    stops being a table cell and its row's borders drift out of line. */
-
 .song-marks {
   width: 1%;
   white-space: nowrap;
@@ -106,7 +102,6 @@ button[aria-pressed="true"].star {
 /* A radio group, so one of five is the shape the assistive layer sees and
    arrow keys select. The inputs stay in the accessibility tree and out of the
    picture; the stars beside them carry the paint. */
-
 .rating {
   display: flex;
   padding: 0;
@@ -154,7 +149,6 @@ button[aria-pressed="true"].star {
 
 /* The stars a hovered rating would set, so the target is visible before the
    click commits it. `:has` walks back up from the hovered label. */
-
 .rating:has(label:nth-child(1):hover) label:nth-child(-n + 1),
 .rating:has(label:nth-child(2):hover) label:nth-child(-n + 2),
 .rating:has(label:nth-child(3):hover) label:nth-child(-n + 3),
@@ -166,7 +160,6 @@ button[aria-pressed="true"].star {
 @media (max-width: 820px) {
   /* The third column, the artists, is the fourth where a column of
      checkboxes leads the row. */
-
   .songs:not(.picking) td:nth-child(3),
   .songs.picking td:nth-child(4) {
     display: none;
@@ -191,7 +184,6 @@ button[aria-pressed="true"].star {
 
 /* A control of a row's own, in the marks cell beside the rating and the
    heart because the table has no room for another column. */
-
 .row-action {
   display: inline-flex;
   align-items: center;
@@ -204,7 +196,6 @@ button[aria-pressed="true"].star {
 
 /* Picking tracks to act on together: a checkbox leads each row, a picked row
    keeps a tone, and what can be done with them stands above the list. */
-
 .songs .song-pick {
   width: 2.25rem;
   text-align: center;
@@ -249,7 +240,6 @@ button[aria-pressed="true"].star {
 /* A row its owner may drag to another place. The line says which side of the
    row under the pointer the dragged one would land on; drawn inside the
    cells, so it adds no height and the rows do not shift under the pointer. */
-
 .songs tr[draggable="true"] {
   cursor: grab;
 }
@@ -273,7 +263,6 @@ button[aria-pressed="true"].star {
 
 @media (width > 820px) {
   /* What pins itself to the top of the window pins itself under the bar. */
-
   .selection-bar {
     top: calc(var(--fe-top-bar) + var(--space-2));
   }
@@ -301,7 +290,6 @@ button[aria-pressed="true"].star {
 
 /* The playing row: a tone and the accent's edge. The text stays ink; the
    accent is the edge, not the words. */
-
 .songs tr.active {
   background: var(--fe-tone-2);
   color: var(--fe-ink);
@@ -325,11 +313,10 @@ button[aria-pressed="true"].star {
 
 @media (hover: hover) and (not (any-pointer: coarse)) {
   /* A heart and one menu. The rating stays where it was, and stays quiet: it
-   shows on the row the pointer or the keyboard is on, and on a row that has
-   one — a column of empty stars down a list of nine hundred tracks was most
-   of what made it look busy. Where a finger may be what presses, every row
-   shows it: a rating that cannot be seen must not be one that can be set. */
-
+     shows on the row the pointer or the keyboard is on, and on a row that has
+     one — a column of empty stars down a list of nine hundred tracks was most
+     of what made it look busy. Where a finger may be what presses, every row
+     shows it: a rating that cannot be seen must not be one that can be set. */
   .songs tr:not(:hover, :focus-within) .rating:not(:has(label.on)) {
     opacity: 0;
   }

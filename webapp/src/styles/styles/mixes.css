@@ -3,7 +3,6 @@
 /* The mixes the server drew today (RFC-024), one shelf over the albums. A row
    that scrolls sideways rather than a grid that wraps: a shelf is a glance at
    what is on offer, and the albums below are what the page is for. */
-
 .mix-shelf {
   margin-bottom: var(--space-8);
 }
@@ -88,7 +87,6 @@
 /* Square tiles meeting edge to edge; the mosaic rounds the four together.
    Two classes deep, or the material's own `.cover` radius, loaded later,
    wins the tie. */
-
 .mix-cover .mix-mosaic > * {
   border: 0;
   border-radius: 0;

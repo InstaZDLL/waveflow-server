@@ -6,7 +6,6 @@
 }
 
 /* The banner: one thing to play, on the accent's wash, with its cover. */
-
 .home-banner {
   display: flex;
   min-height: 15rem;
@@ -66,7 +65,6 @@
 
 /* The shadow is the cover's as a whole: a mix's is four sleeves in one
    square, and each would otherwise cast its own. */
-
 .home-banner-cover > * {
   display: block;
   width: 100%;
@@ -76,7 +74,6 @@
 }
 
 /* A shelf: its title with the way to the rest at the end of the line. */
-
 .home-shelf {
   display: grid;
   min-width: 0;
@@ -107,7 +104,6 @@
 }
 
 /* The account's playlists, as cards the size of the albums above them. */
-
 .home-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));

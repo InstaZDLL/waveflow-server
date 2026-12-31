@@ -25,7 +25,6 @@
 
    A dialog opened from the header sits inside it in the tree and carries its
    own colours, so nothing here reaches into one. */
-
 .artist-hero {
   display: flex;
   align-items: flex-end;
@@ -64,7 +63,6 @@
 
 /* The local history sits between the hero and the discography, so it takes the
    rhythm a section has everywhere else rather than the browser default. */
-
 .artist-played {
   display: grid;
   gap: var(--space-3);
@@ -92,7 +90,6 @@
 }
 
 /* Paragraphs arrive as line breaks in plain text, not as markup. */
-
 .artist-bio {
   max-width: 70ch;
   margin: 0;
@@ -105,7 +102,6 @@
 }
 
 /* What MusicBrainz says of an accepted artist: a few lines, no heading. */
-
 .artist-facts {
   display: grid;
   gap: var(--space-2);
@@ -236,7 +232,6 @@
 
 /* Out of the flow on a wide screen, in the header's top corner, so the
    controls never narrow the title beside the portrait. */
-
 .artist-image-controls {
   position: absolute;
   top: var(--space-6);
@@ -267,7 +262,6 @@
 /* The image actions behind one button. It holds the corner
    the row of five used to fill, and says it is a menu by its dots as much as
    by its name. */
-
 .artist-image-menu {
   gap: var(--space-1);
   padding-inline: var(--space-3) var(--space-4);
@@ -284,7 +278,6 @@
      where the wash had barely begun. It reaches its middle strength there
      instead — and, where the text is held to the stronger wash, starts at it,
      since how far down the kicker lands depends on how many rows wrap. */
-
   .artist-hero,
   :root:not(.dark) .artist-hero,
   .artist-hero.has-banner {
@@ -307,7 +300,6 @@
 /* The head's own title, not the title of a dialog the head opened: the
    Deezer picker lives inside the artist hero in the tree, and its heading
    was set at banner size. */
-
 .artist-hero h2:not(:where(dialog *)) {
   font-size: var(--fe-banner);
   font-weight: 800;
@@ -323,7 +315,6 @@
    found, and two columns of names with a small disc beside each left most
    of a wide window empty. The list reads its columns from the page, so the
    long one is still drawn a window at a time. */
-
 .artist-grid {
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
   gap: var(--space-8) var(--space-4);

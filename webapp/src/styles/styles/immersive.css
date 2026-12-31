@@ -8,7 +8,6 @@
    brings, and the element stays mounted between the close and the navigation
    that follows it — so it would appear in the page's own flow, 100vw by 100vh
    and outside the top layer, for as long as that took. */
-
 .immersive[open] {
   display: flex;
   flex-direction: column;
@@ -57,7 +56,6 @@
    has none, because its letter is positioned out of flow. With `width: auto`
    in a centred column it shrank to its border — two pixels — and a borderless
    theme took even those away. */
-
 .immersive-cover.cover-fallback {
   width: min(78vw, 60vh);
 }
@@ -66,7 +64,6 @@
    centred with its button under it rather than to its left. A little shorter
    than the cover may be, because that button is a row the cover has not: at
    60vh the view overflowed a 600-pixel window and scrolled. */
-
 .immersive .clip-stage.immersive-clip {
   width: min(92vw, calc(52vh * 16 / 9));
   justify-items: center;
@@ -97,7 +94,6 @@
 
 /* The transport, because this view covers the player bar. A mode that fills
    the screen and leaves no way to pause is a trap rather than a mode. */
-
 .immersive-transport {
   display: flex;
   align-items: center;

@@ -71,7 +71,6 @@ p {
 }
 
 /* Read by a screen reader, not drawn: a status the eye gets from the page. */
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -115,7 +114,6 @@ select,
    and rebuilding them is how the accessibility gate starts failing. Only its
    chrome is replaced: the platform arrow goes, and a chevron drawn in CSS
    takes its place, inheriting the theme through `currentColor`. */
-
 select {
   padding-right: var(--space-8);
   appearance: none;
@@ -140,7 +138,6 @@ body {
 
 /* Two soft pools of the cover's colour behind the page. Fixed, so nothing
    repaints on scroll; the fade comes from the registered `--glow`. */
-
 body::before {
   display: block;
   position: fixed;
@@ -204,7 +201,6 @@ h3 {
 
 /* The mark under a section title: the one ornament the language allows,
    and it marks rather than fills. */
-
 :is(
   .page-heading h2,
   .album-related h3,
@@ -231,14 +227,12 @@ h3 {
 /* A secondary action is a ghost pill: a tone of the ink, no line. A ring
    would be the look, but every bare button in the client — a row, a tile, an
    icon — clears its background and nothing else, and would keep the ring. */
-
 button {
   min-height: 2.55rem;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   cursor: pointer;
   font-size: var(--text-sm);
-  border-color: transparent;
   border-radius: 999px;
   background: var(--fe-tone-2);
   color: var(--fe-ink);
@@ -260,7 +254,6 @@ button:active {
 }
 
 /* The primary action is the accent, spent once, with dark ink on it. */
-
 :is(button[type="submit"], button.action-primary) {
   border-color: transparent;
   background: var(--accent);
@@ -301,7 +294,6 @@ button.danger {
 /* A field is the panel's surface with a hairline ring drawn inside it, so the
    ring never changes the box; focus brings the accent ring and a soft halo of
    the accent. */
-
 :is(
   input:not([type="range"], [type="checkbox"], [type="radio"]),
   select,
@@ -345,7 +337,6 @@ input::placeholder {
 }
 
 /* The native popup follows the ground, not a white Windows sheet. */
-
 :where(:root.dark) select {
   color-scheme: dark;
 }

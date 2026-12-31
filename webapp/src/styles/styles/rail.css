@@ -45,7 +45,6 @@
 
 @media (width > 820px) {
   /* The player bar runs under the rail's foot, so the rail ends above it. */
-
   .sidebar {
     padding-bottom: calc(5.75rem + var(--space-4));
   }
@@ -59,7 +58,6 @@
 
 /* The destinations and, under them, the playlists: one scroller, pulled out
    to the rail's edge so its bar does not sit on the rows. */
-
 .rail-scroll {
   display: flex;
   min-height: 0;
@@ -89,7 +87,6 @@
 }
 
 /* A row: an icon and a name, with room around both. */
-
 :is(.primary-navigation a, .sidebar-footer a) {
   display: flex;
   min-height: 2.625rem;
@@ -119,7 +116,6 @@
 /* The open row: the accent's wash under the ink, and the accent on its
    icon. The name keeps the ink, which holds its contrast on every preset;
    the accent on a wash of itself does not. */
-
 :is(.primary-navigation a, .sidebar-footer a)[data-status="active"] {
   background: var(--accent-soft);
   color: var(--fe-ink);
@@ -132,7 +128,6 @@
 
 /* The actions drawn as rows elsewhere: the phone's sheet, the player's
    queue link. */
-
 .nav-action {
   display: flex;
   align-items: center;
@@ -168,7 +163,6 @@
 }
 
 /* The heading folds the list: a label that is also a button. */
-
 .rail-playlists-toggle {
   display: flex;
   width: 100%;
@@ -202,7 +196,6 @@
 
 /* One column no wider than the rail: left to size itself, it took the width
    of the longest name and the name was never cut. */
-
 .rail-playlists ul {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -269,7 +262,6 @@
 }
 
 /* The account, as the phone's sheet names it beside its way out. */
-
 .account-chip {
   display: flex;
   align-items: center;
@@ -294,14 +286,13 @@
 
 @media (width > 820px) and (max-height: 56rem) {
   /* A shorter window draws a slightly denser rail, so that every destination
-   is in view without the rail scrolling; the playlists under them are what
-   is scrolled to. One step, at a laptop's height: the rail lists ten places
-   at most since the Explore page took the rest, and needs no more than the
-   space between things taken in and a few pixels off each row.
+     is in view without the rail scrolling; the playlists under them are what
+     is scrolled to. One step, at a laptop's height: the rail lists ten places
+     at most since the Explore page took the rest, and needs no more than the
+     space between things taken in and a few pixels off each row.
 
-   Every row stays 36 px tall, well above the 24 px WCAG 2.5.8 asks of a
-   target, and the type keeps its size. */
-
+     Every row stays 36 px tall, well above the 24 px WCAG 2.5.8 asks of a
+     target, and the type keeps its size. */
   .sidebar {
     padding-top: var(--space-4);
   }

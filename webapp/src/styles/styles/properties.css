@@ -46,7 +46,6 @@
 }
 
 /* Where a list of credits comes from: the file, or MusicBrainz. */
-
 .property-source {
   margin: var(--space-4) 0 var(--space-1);
   color: var(--muted);
@@ -69,7 +68,6 @@
 }
 
 /* The instrument or the vocal part, beside the name it belongs to. */
-
 .property-detail {
   margin-inline-start: var(--space-1);
   color: var(--muted);
@@ -84,7 +82,6 @@
 }
 
 /* A track's properties: a sheet of facts, read-only. */
-
 .track-properties[open] {
   display: grid;
   gap: var(--space-6);

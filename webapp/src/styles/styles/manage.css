@@ -1,7 +1,6 @@
 /* Manage: its frame, its rail and the server's own pages. */
 
 /* The update dialog (RFC-028): the folder picker's frame, narrower. */
-
 .update-notice[open] {
   display: grid;
   gap: var(--space-4);
@@ -32,7 +31,6 @@
 }
 
 /* A link that reads as one, out of the prose around it. */
-
 .update-notice a,
 .updates-panel a {
   color: var(--accent);
@@ -55,7 +53,6 @@
 
 /* A tool's title, not a page of music's: no mark under it, half the display
    size, and the first card within reach. */
-
 main.manage {
   padding-top: var(--space-6);
 }
@@ -97,8 +94,7 @@ main.manage section > h3 {
   /* ── The rail ────────────────────────────────────────────────── */
 
   /* Thirteen places where the music's rail has nine: its denser rows, taken
-   from a taller window, keep every one of them in view on a laptop. */
-
+     from a taller window, keep every one of them in view on a laptop. */
   .rail-scroll:has(> .manage-navigation) {
     margin-top: var(--space-4);
   }
@@ -124,7 +120,6 @@ main.manage section > h3 {
 
 /* One row that scrolls sideways, edge to edge, where the rail is not drawn.
    The next place shows cut at the edge, which says there are more. */
-
 .manage-strip {
   display: none;
 }
@@ -186,7 +181,6 @@ main.manage
 }
 
 /* A list that is a card: its rows carry the air, and the last no rule. */
-
 main.manage
   :is(section, .attention-credits, .duplicate-group)
   > :is(.resource-list, .attention-rows) {
@@ -220,7 +214,6 @@ main.manage :is(.resource-list, .attention-rows) > li:last-child {
 }
 
 /* What a row offers stays on its line while there is room for it. */
-
 main.manage .resource-list li > .actions {
   display: flex;
   flex-wrap: wrap;
@@ -262,7 +255,6 @@ main.manage .resource-list li > .actions {
 
 /* What opens under a card: a row of it, whose name is the button that opens
    it, and not a card inside the card. */
-
 .token-panel {
   padding: 0;
   border-radius: 0;
@@ -345,7 +337,6 @@ main.manage .token-panel > h3 {
 
 /* The account's Subsonic password. Its button is the second gesture of the
    card, so it does not take the accent. */
-
 .credential-form {
   display: flex;
   flex-wrap: wrap;
@@ -421,7 +412,6 @@ main.manage .token-panel > h3 {
 
   /* A column, where a field's basis is its height: asked for its 16 rem, the
      password's field was a box as tall as the screen. */
-
   .credential-form {
     align-items: stretch;
     flex-direction: column;

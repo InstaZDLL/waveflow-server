@@ -16,7 +16,6 @@
    The colour version on a light theme and the dark one on a dark theme, by the
    class `applyTheme` sets on the root — the reader's choice, which the system
    colour scheme does not know about. */
-
 .brand-logo {
   width: auto;
   height: 2rem;
@@ -83,13 +82,11 @@ main > section {
      hand the bar half of the window. The bar's row is sized here and the bar
      spans both, because a sticky grid item travels no further than its own
      area: in a row of its own height it would leave with the page. */
-
   .shell {
     grid-template-rows: var(--fe-top-bar) minmax(0, 1fr);
   }
 
   /* The page starts close under the bar. */
-
   main {
     grid-row: 2;
     padding-top: var(--space-4);

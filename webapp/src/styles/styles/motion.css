@@ -3,7 +3,6 @@
 /* A page's blocks rise into place as it opens (`fe-rise`), and
    a dialog mounted later as one of them rose with them: invisible for the
    delay, then fading in under the reader's click. A dialog opens at once. */
-
 main > section > dialog {
   animation: none;
 }
@@ -19,7 +18,6 @@ main > section > dialog {
 }
 
 /* A page rises ten pixels and fades in, block after block. */
-
 @keyframes fe-rise {
   from {
     opacity: 0;

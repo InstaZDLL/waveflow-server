@@ -4,8 +4,9 @@
 > (2.6.0-beta.1) and against the prototype at commit `796dbef` of a separate,
 > private repository. No code was modified.
 >
-> **Status as of 2026-12-29:** proposed. Nothing below is built, and the
-> decisions of §3 are open. Revised the same day after an outside review, each
+> **Status as of 2026-12-31:** steps 0 to 7 are on `main`; step 8 is under way,
+> its screenshots aside, and step 9 has not started. §1 to §4 describe the
+> client as it stood on 2026-12-29. Revised that day after an outside review, each
 > of whose findings was checked against the code: bookmarks exist and stay,
 > history cannot name a playlist, no preset is dropped, and an inventory step
 > comes first.

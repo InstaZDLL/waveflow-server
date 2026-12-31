@@ -4,7 +4,6 @@
    label's edge, so it stays centred whatever height the select is given. Both
    are placed explicitly: an auto-placed select would be pushed into a third row
    by the pseudo-element already sitting in the second. */
-
 .control select,
 .theme-picker select,
 .language-picker select,
@@ -123,7 +122,6 @@
 }
 
 /* A setting that is on or off, said in a sentence beside its box. */
-
 .toggle-row {
   display: flex;
   align-items: center;
@@ -155,7 +153,6 @@
 
 /* Sits under the brand, above the navigation, because it frames everything
    below it rather than being one setting among the others at the foot. */
-
 .library-picker {
   display: grid;
   gap: var(--space-1);
@@ -197,7 +194,6 @@
 
 /* The header's filters are underlined rather than boxed, in the guide's
    hairline. */
-
 .page-header .control :is(input, select) {
   border-radius: 0;
   background: transparent;
@@ -224,7 +220,6 @@
 }
 
 /* A button that carries a glyph before its words. */
-
 button.with-icon {
   display: inline-flex;
   align-items: center;
@@ -234,7 +229,6 @@ button.with-icon {
 /* In the page header beside the bookmark button. Links and not buttons,
    because each one is a location. The podcasts' two views are the same
    control over buttons. */
-
 :is(.view-switcher, .podcast-views) {
   display: flex;
   width: fit-content;
@@ -265,7 +259,6 @@ button.with-icon {
 
 /* The one being looked at. `aria-current` and `aria-pressed` carry the
    meaning, so the styling reads them rather than a second class. */
-
 :is(
   .view-switcher a[aria-current="page"],
   .podcast-views button[aria-pressed="true"]
@@ -277,7 +270,6 @@ button.with-icon {
 
 /* On the dark material the raised surface is darker than the track under it,
    and the open view read as a hole: it is a light there. */
-
 :where(:root.dark)
   :is(
     .view-switcher a[aria-current="page"],

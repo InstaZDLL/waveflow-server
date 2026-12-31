@@ -6,7 +6,6 @@
 
 /* The panel and the words bring their own room below; the empty page's box
    has none. */
-
 .empty-state + .playing-bookmarks {
   margin-top: var(--space-12);
 }
@@ -31,7 +30,6 @@
 
 /* One rhythm for both: the record, its names, a time in a column of its own
    so that every one lines up, and a round button that takes the row away. */
-
 :is(.queue-list, .bookmark-list) li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 4rem 2.25rem;
@@ -47,7 +45,6 @@
 }
 
 /* The playing row: a tone and the accent's edge, as a song's is. */
-
 .queue-list li.active,
 .queue-list li.active:hover {
   background: var(--fe-tone-2);
@@ -55,7 +52,6 @@
 }
 
 /* The row's own button is the row, not a ghost pill inside it. */
-
 :is(.queue-track, .bookmark-track),
 :is(.queue-track, .bookmark-track):hover {
   display: flex;

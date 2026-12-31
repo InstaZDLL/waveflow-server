@@ -3,7 +3,6 @@
 /* The canvas. On the playing page the loop lies over the cover, which keeps
    the image's name and shows through until the loop can play; in the editor it
    is a preview, shown whole rather than cropped to a square. */
-
 .canvas-stage {
   position: relative;
   flex: 0 0 auto;

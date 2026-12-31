@@ -3,7 +3,6 @@
 /* The card is a positioning context for its actions; the link stays the whole
    card, and the buttons sit above it rather than inside it — a button nested in
    an anchor is neither valid nor operable by keyboard. */
-
 .grid li {
   position: relative;
 }
@@ -34,22 +33,19 @@
    last touched. The blur goes the moment the pointer leaves, while the
    buttons take 160ms to fade: a transition would have to restate the one
    every button already has. */
-
 :is(.grid, .mix-shelf) li:is(:hover, :focus-within) .card-action {
   backdrop-filter: blur(0.5rem);
 }
 
 /* Travel with the cover so the buttons stay on it, not beside it. Keyboard
    focus reveals them without the lift, which is what the cover does too. */
-
 .grid li:hover .card-actions {
   translate: 0 -0.28rem;
 }
 
 @media (hover: none) {
   /* Pointer-only reveal hides the actions from touch, where there is no hover to
-   reveal them with. */
-
+     reveal them with. */
   .card-actions {
     opacity: 1;
   }
@@ -85,9 +81,8 @@
 }
 
 /* The "⋯" on a cover is one of its buttons: it carries `.card-action` and
-   takes that class's material from every sheet. Only its own size, set for a
-   card's corner, has to give way. */
-
+   takes that class's material. Only its own size, set for a card's corner,
+   has to give way. */
 .card-actions .action-menu-button {
   width: 2.1rem;
   min-height: 2.1rem;
@@ -133,10 +128,9 @@
   position: absolute;
   width: 70%;
   aspect-ratio: 1;
-  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border: 1px solid var(--fe-hairline-strong);
   border-radius: 50%;
   content: "";
-  border-color: var(--fe-hairline-strong);
   background: repeating-radial-gradient(
     circle,
     var(--fe-tone-2) 0 1px,
@@ -148,10 +142,9 @@
   position: absolute;
   width: 17%;
   aspect-ratio: 1;
-  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
+  border: 1px solid var(--fe-hairline-strong);
   border-radius: 50%;
   content: "";
-  border-color: var(--fe-hairline-strong);
   background: var(--fe-surface);
 }
 
@@ -170,7 +163,6 @@
 
 /* A stand-in that has a sign of its own, a station's or a show's, is that
    sign: the record's grooves and its label were drawn over it. */
-
 .cover-fallback:has(> svg)::before,
 .cover-fallback:has(> svg)::after {
   content: none;
@@ -181,7 +173,6 @@
 }
 
 /* A tile rises three pixels with the cover's light as its shadow. */
-
 .grid li:hover .cover {
   transform: translateY(-3px);
   box-shadow: 0 1rem 2.25rem color-mix(in srgb, var(--fe-glow) 70%, transparent);
@@ -190,7 +181,6 @@
 /* Two lines rather than one: single-line truncation cut nearly every title in
    a real catalogue, and the second line costs a fixed 2.4em whether it is used
    or not, so the covers below stay on a common baseline. */
-
 .grid strong {
   display: -webkit-box;
   overflow: hidden;
@@ -206,6 +196,8 @@
   letter-spacing: -0.01em;
 }
 
+/* Its ink stays here, after `.cover-fallback span`: the two weigh the same,
+   and in a tile this one has always won. */
 .grid span {
   color: var(--fe-ink-2);
 }

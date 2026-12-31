@@ -3,7 +3,6 @@
 /* Uploads. The rows are the list's own; the progress bar takes the width the
    name does not need, and a long file name wraps rather than pushing the bar
    out of its row. */
-
 .upload-detail {
   max-width: 44rem;
   margin: 0 0 var(--space-6);
@@ -18,7 +17,6 @@
 
 /* The playlist import, on the playlists page: a panel rather than a page,
    because it is one file and one decision. */
-
 .import-panel {
   display: grid;
   gap: var(--space-2);
@@ -42,7 +40,6 @@
 /* The list of what would be lost. Scrollable rather than endless: a file from
    another player can disagree with this catalogue on hundreds of lines, and a
    report that pushes the Import button off the screen cannot be acted on. */
-
 .import-unresolved {
   max-height: 14rem;
   overflow-y: auto;

@@ -53,7 +53,6 @@
 
 /* Nothing waits there: the figure steps back, and the eye goes to the cards
    that ask for something. */
-
 .overview-count.none {
   color: var(--fe-ink-3);
 }
@@ -190,7 +189,6 @@
 
 /* An empty list stays where it is, so the page keeps its shape as lists
    empty; it only stops asking. */
-
 .attention-category.empty {
   color: var(--fe-ink-3);
   font-weight: 500;
@@ -263,7 +261,6 @@
 
 /* A fragment the library already knows is the strongest hint a split is
    right, so it reads as a link to that artist. */
-
 .attention-fragment.known {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -283,7 +280,6 @@
 
 @media (width > 820px) and (width < 84rem) {
   /* Two rows of three where six do not fit on one: never five and one. */
-
   .overview-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

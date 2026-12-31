@@ -3,7 +3,6 @@
 /* Genres are labels: a grid of small tiles, each a tag's mark beside the
    name and what is filed under it. As many across as fit, so a wide window
    shows a library's genres at a glance and a phone shows them two abreast. */
-
 .genre-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
@@ -55,7 +54,6 @@
 }
 
 /* One line each: a tile is as tall as its neighbours whatever its name. */
-
 .genre-tile-copy > * {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -72,8 +70,7 @@
 
 @media (width <= 30rem) {
   /* Two abreast on a phone, where a label has room for one count: the tracks
-   stay, and the albums are on the genre's own page. */
-
+     stay, and the albums are on the genre's own page. */
   .genre-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
@@ -86,9 +83,8 @@
 
 @media (width <= 22rem) {
   /* One a row on the narrowest phones: two abreast at 320 pixels leave a label
-   some seventy for its text, and a genre of ten thousand tracks had its count
-   cut. A row to itself, the label has room for both counts again. */
-
+     some seventy for its text, and a genre of ten thousand tracks had its count
+     cut. A row to itself, the label has room for both counts again. */
   .genre-grid {
     grid-template-columns: minmax(0, 1fr);
   }

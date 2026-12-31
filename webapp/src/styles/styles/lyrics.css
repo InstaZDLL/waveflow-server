@@ -2,7 +2,6 @@
 
 /* The lyrics in a track's properties: each sheet with its source, and what
    may be done with them under the list. */
-
 .lyrics-actions {
   display: flex;
   flex-wrap: wrap;
@@ -66,7 +65,6 @@
 
 /* The words as the subject: one column, centred, wide type, and the sung line
    held in the middle of it by the view itself. */
-
 .lyrics-view {
   display: grid;
   gap: var(--space-6);
@@ -115,7 +113,6 @@
 
 /* The line a synced sheet is on. An unsynced sheet never sets it, so the
    whole text stays evenly weighted rather than pretending to follow. */
-
 :is(.lyrics, .lyrics-view) li.on {
   color: var(--fe-ink);
   font-weight: 700;
@@ -123,14 +120,12 @@
 
 /* In the accent where the type is large: over the cover's light the accent
    keeps the ratio large text asks for, and not the one small text does. */
-
 .lyrics-view li.on {
   color: var(--accent);
 }
 
 /* A seekable line is a button and has to look like the text it is, not like a
    control: what makes it pressable is already said by its label. */
-
 :is(.lyrics, .lyrics-view) .link {
   display: block;
   width: 100%;
@@ -153,7 +148,6 @@
 @media (width > 64rem) {
   /* Tall enough to read a verse without scrolling, and set larger than the
      strip it was: the words are half the screen now, not a footnote. */
-
   .playing-split .lyrics ol {
     max-height: min(70vh, 44rem);
     scroll-padding: 40% 0;

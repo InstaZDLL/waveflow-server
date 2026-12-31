@@ -3,7 +3,6 @@
 /* The tag editor. One column: each field carries a second line — what the
    file says beneath the correction — and two columns of those read as a table
    nobody asked for. */
-
 .correction-page {
   max-width: 44rem;
 }
@@ -31,7 +30,6 @@
 }
 
 /* It grows downward only: it holds a list of names, one per line. */
-
 .correction-field textarea {
   min-height: 5.5rem;
   padding: var(--space-2) var(--space-3);

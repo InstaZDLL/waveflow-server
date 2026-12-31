@@ -2,7 +2,6 @@
 
 /* A track's music video, in place of the cover while it is open. Wider than the
    cover, since a clip is seldom square, and shown whole rather than cropped. */
-
 .clip-stage {
   display: grid;
   flex: 0 0 auto;
@@ -30,7 +29,6 @@
 
 /* Any track's clip, from its menu: a panel like Properties, as wide as the
    picture needs. `[open]`, for the reason the immersive view gives (`immersive.css`). */
-
 .clip-dialog[open] {
   display: grid;
   gap: var(--space-4);

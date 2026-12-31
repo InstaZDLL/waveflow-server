@@ -24,7 +24,6 @@
 /* A grid item grows to its content's minimum width unless told otherwise, and
    a playlist's table with its entry controls is wider than a phone: the card
    pushed past the screen instead of letting the table scroll inside it. */
-
 .stack > .collection {
   min-width: 0;
 }
@@ -175,7 +174,6 @@
 
 /* An empty page that is new to somebody: a discreet symbol, what the page
    is for, and the first step when the reader may take it. */
-
 .empty-state-rich {
   align-content: center;
   gap: var(--space-3);
