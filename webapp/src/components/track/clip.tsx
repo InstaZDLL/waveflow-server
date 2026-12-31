@@ -270,9 +270,15 @@ export function ClipPlayer({
     };
   }, [song.id]);
 
+  // Whether the next element takes the focus: the first one, for a dialog, and
+  // one that replaces an element that had it. A renewed ticket must not take
+  // it from the button somebody has moved to meanwhile.
+  const focusNext = useRef(takesFocus);
   useEffect(() => {
-    if (takesFocus && state.kind === "playing") video.current?.focus();
-  }, [takesFocus, state]);
+    if (state.kind !== "playing" || !focusNext.current) return;
+    focusNext.current = false;
+    video.current?.focus();
+  }, [state]);
 
   /**
    * Where the clip stands. A place still waiting for the element's metadata
@@ -336,11 +342,15 @@ export function ClipPlayer({
     renewed.current = true;
     restoreAt.current = position();
     clipUrl(song.id)
-      .then((ticket) =>
+      .then((ticket) => {
+        // Read now and not when the renewal was asked for: the focus may have
+        // moved while the ticket was on its way.
+        focusNext.current =
+          video.current !== null && document.activeElement === video.current;
         setState(
           ticket ? { kind: "playing", url: ticket.url } : { kind: "gone" },
-        ),
-      )
+        );
+      })
       .catch(() => setState({ kind: "failed" }));
   }
 

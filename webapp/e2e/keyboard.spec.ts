@@ -263,12 +263,8 @@ test("answers Space in a menu and a dialog by what opened them", async ({
   await expect(play).toBeVisible();
 });
 
-/**
- * A clip has controls of its own, and Space on it is its pause: as it opens,
- * and once it has been clicked, which is a press like any other but must not
- * start the music over it.
- */
-test("leaves Space to a clip, clicked or not", async ({ page, isMobile }) => {
+/** Opens the clip of a track that has one, in its dialog. */
+async function openClip(page: Page) {
   await serveSilence(page);
   await page.route("**/api/v2/songs?*", (route) =>
     route.fulfill({
@@ -280,14 +276,17 @@ test("leaves Space to a clip, clicked or not", async ({ page, isMobile }) => {
       ],
     }),
   );
-  await page.route("**/api/v2/tracks/*/clip-ticket", (route) =>
-    route.fulfill({
+  // A new address each time, as the server seals a new ticket.
+  let tickets = 0;
+  await page.route("**/api/v2/tracks/*/clip-ticket", (route) => {
+    tickets += 1;
+    return route.fulfill({
       json: {
-        url: "/api/v2/clip-stream/ticket-e2e",
+        url: `/api/v2/clip-stream/ticket-${tickets}`,
         expires_at: Date.now() + 3_600_000,
       },
-    }),
-  );
+    });
+  });
   await page.route("**/api/v2/clip-stream/*", (route) =>
     route.fulfill({ contentType: "audio/wav", body: silentWav(60) }),
   );
@@ -295,6 +294,15 @@ test("leaves Space to a clip, clicked or not", async ({ page, isMobile }) => {
   await page.locator(".songs button.song-title").first().focus();
   await page.keyboard.press("Shift+F10");
   await page.getByRole("menuitem", { name: "Watch the clip" }).click();
+}
+
+/**
+ * A clip has controls of its own, and Space on it is its pause: as it opens,
+ * and once it has been clicked, which is a press like any other but must not
+ * start the music over it.
+ */
+test("leaves Space to a clip, clicked or not", async ({ page, isMobile }) => {
+  await openClip(page);
   const video = page.locator("video.clip-video");
   const paused = () =>
     video.evaluate((node) => (node as HTMLVideoElement).paused);
@@ -314,4 +322,42 @@ test("leaves Space to a clip, clicked or not", async ({ page, isMobile }) => {
   await page.keyboard.press("Space");
   await expect.poll(paused).toBe(!before);
   await expect(play).toHaveCount(1);
+});
+
+/**
+ * A ticket renewed under an open clip puts a new element in place of the old
+ * one. It takes the focus if the old one had it, or Space would go to nothing;
+ * it does not take it from the button somebody has moved to.
+ */
+test("leaves the focus where it is when a clip's ticket is renewed", async ({
+  page,
+}) => {
+  await openClip(page);
+  const video = page.locator("video.clip-video");
+  const close = page.getByRole("button", { name: "Back to the track" });
+  const expire = () =>
+    video.evaluate((node) => node.dispatchEvent(new Event("error")));
+  const playing = () =>
+    expect
+      .poll(() =>
+        video.evaluate((node) => {
+          const media = node as HTMLVideoElement;
+          return !media.paused && media.currentTime > 0;
+        }),
+      )
+      .toBe(true);
+  await expect(video).toBeFocused();
+  await playing();
+
+  await expire();
+  await expect(video).toHaveAttribute("src", /ticket-2$/);
+  await expect(video).toBeFocused();
+  await playing();
+
+  await page.keyboard.press("Tab");
+  await close.focus();
+  await expire();
+  await expect(video).toHaveAttribute("src", /ticket-3$/);
+  await playing();
+  await expect(close).toBeFocused();
 });
