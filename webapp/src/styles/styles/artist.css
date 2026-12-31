@@ -313,19 +313,19 @@
 
 /* A face is a disc wherever it stands, so that an artist is told from an
    album before the name is read. After `.cover`, whose corners it rounds. */
-:is(.artist-avatar, .artist-portrait) {
+:is(.artist-avatar, .artist-portrait, .stats-art-round) {
   border-radius: 50%;
 }
 
 /* Without a picture, the initial stands in the middle: the corner a record's
    stand-in keeps it in is outside a disc. */
-:is(.artist-avatar, .artist-portrait).cover-fallback > span {
+:is(.artist-avatar, .artist-portrait, .stats-art-round).cover-fallback > span {
   position: relative;
   inset: auto;
   font-size: var(--text-xl);
 }
 
-:is(.artist-avatar, .artist-portrait).cover-fallback::after {
+:is(.artist-avatar, .artist-portrait, .stats-art-round).cover-fallback::after {
   content: none;
 }
 
