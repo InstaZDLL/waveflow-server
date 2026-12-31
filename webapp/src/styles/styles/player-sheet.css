@@ -1,0 +1,197 @@
+/* The playing sheet a phone opens over the page. */
+
+/* A card in the middle of a wide window; on a phone it rises from the foot,
+   where the bar it opened from is. */
+.player-sheet[open] {
+  width: min(30rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden auto;
+  border: 0;
+  border-radius: var(--fe-radius-hero);
+  background:
+    radial-gradient(
+      ellipse 95% 48% at 50% 24%,
+      color-mix(in srgb, var(--fe-glow) 74%, transparent),
+      transparent 78%
+    ),
+    var(--fe-surface);
+  color: var(--fe-ink);
+  box-shadow:
+    inset 0 0 0 1px var(--fe-hairline),
+    0 2rem 5rem var(--fe-shadow-deep);
+  animation: player-sheet-in 280ms var(--fe-ease);
+  overscroll-behavior: contain;
+}
+
+.player-sheet::backdrop {
+  background: color-mix(in srgb, var(--fe-bg) 68%, transparent);
+  backdrop-filter: blur(0.5rem);
+}
+
+@keyframes player-sheet-in {
+  from {
+    opacity: 0;
+    translate: 0 1.5rem;
+  }
+}
+
+.player-sheet-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6) var(--space-6);
+}
+
+.player-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.player-sheet header .eyebrow {
+  margin: 0;
+}
+
+:is(.player-sheet header button, .player-sheet-level button) {
+  display: grid;
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fe-ink-2);
+}
+
+:is(.player-sheet header button, .player-sheet-level button):hover {
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+/* As large as the window leaves it: a short one still shows the transport. */
+.player-sheet-cover {
+  width: min(100%, 38dvh, 20rem);
+  justify-self: center;
+  border: 0;
+  border-radius: var(--fe-radius-card);
+  box-shadow: 0 1.5rem 3.5rem var(--fe-shadow);
+}
+
+.player-sheet-names {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  text-align: center;
+}
+
+.player-sheet-names h2 {
+  margin: 0;
+  font-size: var(--fe-title);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.player-sheet-names p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.player-sheet-names p:not(.error) {
+  color: var(--fe-ink-2);
+}
+
+.player-sheet-names a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.player-sheet-names a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.player-sheet .player-progress span:last-child {
+  text-align: right;
+}
+
+.player-sheet .player-controls {
+  gap: var(--space-3);
+}
+
+.player-sheet .player-controls button {
+  width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.player-sheet .player-controls button.primary {
+  width: 3.75rem;
+  min-height: 3.75rem;
+}
+
+.player-sheet-level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.player-sheet-level .volume {
+  width: min(12rem, 60%);
+}
+
+.player-sheet-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.player-sheet-links a {
+  display: inline-flex;
+  min-height: 2.5rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  border-radius: 999px;
+  background: var(--fe-tone-2);
+  color: var(--fe-ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.player-sheet-links a:hover {
+  background: var(--fe-tone-3);
+  color: var(--fe-ink);
+}
+
+@media (max-width: 820px) {
+  .player-sheet[open] {
+    width: 100%;
+    max-height: calc(100dvh - 1.5rem);
+    margin: auto 0 0;
+    border-radius: var(--fe-radius-hero) var(--fe-radius-hero) 0 0;
+  }
+
+  .player-sheet-body {
+    gap: var(--space-6);
+    padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Five discs and their gaps, whole at 320 px. */
+  .player-sheet .player-controls {
+    gap: var(--space-2);
+  }
+
+  .player-sheet-links a {
+    padding: 0 var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-sheet[open] {
+    animation: none;
+  }
+}

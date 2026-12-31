@@ -1,0 +1,213 @@
+/* Home and Explore. */
+
+.home {
+  display: grid;
+  gap: var(--space-12);
+}
+
+/* The banner: one thing to play, on the accent's wash, with its cover. */
+.home-banner {
+  display: flex;
+  min-height: 15rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) clamp(var(--space-6), 4vw, var(--space-12));
+  overflow: hidden;
+  border-radius: var(--fe-radius-hero);
+  background:
+    radial-gradient(
+      circle at 85% 20%,
+      color-mix(in srgb, var(--fe-glow) 45%, transparent),
+      transparent 60%
+    ),
+    linear-gradient(120deg, var(--accent-soft), transparent 70%),
+    var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+}
+
+.home-banner-text {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.home-banner h2 {
+  margin: 0;
+  font-size: clamp(var(--text-3xl), 4.2vw, var(--text-5xl));
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.home-banner p {
+  margin: 0;
+}
+
+.home-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.home-banner-actions .action-primary {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-6);
+}
+
+.home-banner-cover {
+  width: clamp(8rem, 18vw, 12.5rem);
+  flex: none;
+}
+
+/* The shadow is the cover's as a whole: a mix's is four sleeves in one
+   square, and each would otherwise cast its own. */
+.home-banner-cover > * {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--fe-radius-card);
+  box-shadow: 0 1.25rem 2.5rem var(--fe-shadow);
+}
+
+/* A shelf: its title with the way to the rest at the end of the line. */
+.home-shelf {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-4);
+}
+
+.home-shelf > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* The shelf's own title, and not every one below it: a row's Properties opens
+   inside the shelf, and its sections keep their spacing. */
+.home-shelf > header h3 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.home-shelf > header a {
+  flex: none;
+  color: var(--fe-ink-2);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.home-shelf > header a:hover {
+  color: var(--fe-ink);
+}
+
+/* The account's playlists, as cards the size of the albums above them. */
+.home-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--space-6) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-cards a {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.home-cards .cover {
+  width: 100%;
+  margin-bottom: var(--space-2);
+  border-radius: var(--fe-radius-card);
+}
+
+.home-cards :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-cards span {
+  font-size: var(--text-sm);
+}
+
+@media (width <= 820px) {
+  .home {
+    gap: var(--space-8);
+  }
+
+  .home-banner {
+    min-height: 0;
+    padding: var(--space-6);
+  }
+
+  .home-banner-cover {
+    width: 6.5rem;
+  }
+}
+
+/* ── Explore ─────────────────────────────────────────────────── */
+
+.explore-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explore-grid a {
+  display: flex;
+  min-height: 5.5rem;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--fe-radius-card);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+  transition:
+    background-color 180ms var(--fe-ease),
+    box-shadow 180ms var(--fe-ease);
+}
+
+.explore-grid a:hover {
+  background: var(--fe-surface-2);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline-strong);
+}
+
+.explore-icon {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  place-items: center;
+  border-radius: var(--fe-radius-tile);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.explore-grid strong {
+  min-width: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 820px) {
+  .explore-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .explore-grid a {
+    min-height: 4.5rem;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+}

@@ -4,8 +4,9 @@
 > (2.6.0-beta.1) and against the prototype at commit `796dbef` of a separate,
 > private repository. No code was modified.
 >
-> **Status as of 2026-12-29:** proposed. Nothing below is built, and the
-> decisions of §3 are open. Revised the same day after an outside review, each
+> **Status as of 2026-12-31:** steps 0 to 8 are built; step 9, the campaign
+> before the tag, has not started. §1 to §4 describe the client as it stood on
+> 2026-12-29. Revised that day after an outside review, each
 > of whose findings was checked against the code: bookmarks exist and stay,
 > history cannot name a playlist, no preset is dropped, and an inventory step
 > comes first.
@@ -27,10 +28,10 @@ crowded. What was reported on 2026-12-29, in front of a real library:
 - a station the directory lists over `http` cannot be added from a page served
   over `https`, with no way out offered.
 
-There is a structural reason as well. The styles are three generations laid
-one over the other — `styles.css`, `fluid.css`, `refresh.css`, 8,755 lines in
+There is a structural reason as well. The styles were, when this plan was
+written, three generations laid one over the other — `styles.css`, `fluid.css`, `refresh.css`, 8,755 lines in
 thirty-one parts, the later ones overriding the earlier — so every visual
-change has to be made against all three. A redesign is the occasion to end up
+change had to be made against all three. A redesign is the occasion to end up
 with one.
 
 ## 2. The prototype, and what it is

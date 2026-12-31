@@ -1,0 +1,44 @@
+/* Motion: how a page arrives, and what stays still when asked to. */
+
+/* A page's blocks rise into place as it opens (`fe-rise`), and
+   a dialog mounted later as one of them rose with them: invisible for the
+   delay, then fading in under the reader's click. A dialog opens at once. */
+main > section > dialog {
+  animation: none;
+}
+
+/* A page rises ten pixels and fades in, block after block. */
+@keyframes fe-rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+main > section > * {
+  animation: fe-rise 640ms var(--fe-ease) both;
+}
+
+main > section > :nth-child(2) {
+  animation-delay: 70ms;
+}
+
+main > section > :nth-child(3) {
+  animation-delay: 140ms;
+}
+
+main > section > :nth-child(n + 4) {
+  animation-delay: 210ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main > section > * {
+    animation: none;
+  }
+
+  .grid li:hover .cover,
+  :is(button[type="submit"], button.action-primary):hover,
+  .album-actions .album-play:hover:not(:disabled) {
+    transform: none;
+  }
+}

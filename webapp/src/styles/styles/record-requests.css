@@ -1,5 +1,4 @@
-/* What a member asks a library for (RFC-033): the records under a search
-   that the library does not have, and the dialog that asks for one. */
+/* Asking for a record the library lacks. */
 
 /* The section a search ends with: set apart from the library's own answer,
    which it follows. */
@@ -87,10 +86,6 @@
 .request-note textarea {
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: 0.55rem;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  color: var(--text);
   font: inherit;
   resize: vertical;
 }

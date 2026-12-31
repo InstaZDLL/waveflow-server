@@ -142,11 +142,7 @@ export function DeezerPortraitPicker({
           aria-label={t("artistImage.deezerQuery")}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <button
-          type="submit"
-          className="deezer-search-button"
-          disabled={busy || !query.trim()}
-        >
+        <button type="submit" disabled={busy || !query.trim()}>
           <Icon name="search" size={16} />
           {t("artistImage.deezerSearch")}
         </button>

@@ -1,0 +1,138 @@
+/* A track's Properties. */
+
+.track-properties::backdrop {
+  background: color-mix(in srgb, black 55%, transparent);
+}
+
+.track-properties header {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.track-properties h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  overflow-wrap: anywhere;
+}
+
+.track-properties header p {
+  margin: var(--space-1) 0 0;
+}
+
+.property-list {
+  display: grid;
+  margin: 0;
+}
+
+.property-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  border-bottom-color: var(--fe-rule);
+}
+
+.property-list code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: var(--text-xs);
+}
+
+.property-corrected {
+  color: var(--accent);
+  font-size: var(--text-xs);
+}
+
+/* Where a list of credits comes from: the file, or MusicBrainz. */
+.property-source {
+  margin: var(--space-4) 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.track-properties h3 + .property-source {
+  margin-top: 0;
+}
+
+.property-people {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The instrument or the vocal part, beside the name it belongs to. */
+.property-detail {
+  margin-inline-start: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+@media (width <= 35rem) {
+  .property-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+
+/* A track's properties: a sheet of facts, read-only. */
+.track-properties[open] {
+  display: grid;
+  gap: var(--space-6);
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: min(48rem, calc(100dvh - 2rem));
+  padding: var(--space-6);
+  overflow-y: auto;
+  color: var(--text);
+  border: 0;
+  border-radius: var(--fe-radius-hero);
+  background: var(--fe-surface);
+  box-shadow:
+    inset 0 0 0 1px var(--fe-hairline),
+    0 2rem 5rem var(--fe-shadow-deep);
+}
+
+.track-properties h3 {
+  margin: 0 0 var(--space-3);
+  color: var(--fe-ink-3);
+  font-family: var(--fe-font);
+  font-size: var(--fe-label);
+  font-weight: 540;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.property-list dt {
+  font-size: var(--text-sm);
+  color: var(--fe-ink-3);
+}
+
+.property-list dd {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: var(--fe-ink);
+}
+
+.properties-cover {
+  width: 4.5rem;
+  border-radius: var(--fe-radius-tile);
+}
+
+.properties-close {
+  display: grid;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  place-items: center;
+  background: var(--fe-tone-2);
+}

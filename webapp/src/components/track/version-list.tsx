@@ -54,7 +54,7 @@ export function VersionList({
     <ul className="list resource-list version-list">
       {versions.map((version) => (
         <li key={version.id} data-version={version.id}>
-          <div className="version-text">
+          <div>
             <strong>{versionFacts(version, locale, t)}</strong>
             <small className="muted version-path">
               {version.relative_path}

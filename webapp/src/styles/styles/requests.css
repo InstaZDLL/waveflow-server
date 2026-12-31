@@ -1,6 +1,4 @@
-/* Maintenance › Requests (RFC-033): a library's jobs, what it grants each
-   worker, and the dialog an edition is chosen in. Lists, badges and panels
-   are the shared ones; what is here is only what those do not say. */
+/* The requests a worker serves, and the edition dialog. */
 
 .jobs-review {
   display: grid;
@@ -130,7 +128,6 @@
 
 .edition-tracks h3 {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-base);
   overflow-wrap: anywhere;
 }
 

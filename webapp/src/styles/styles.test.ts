@@ -1,7 +1,7 @@
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
 
-import { styles as css, fluid } from "./sheets";
+import { styles as css } from "./sheets";
 
 /**
  * Inside the scale's range, the scale is what is used.
@@ -16,7 +16,9 @@ import { styles as css, fluid } from "./sheets";
  * a clearance for a fixed bar, a decorative glyph hanging off an edge — and
  * neither is a step in a rhythm. So the check bounds itself by the scale's own
  * range instead of carrying an allowlist that would need a reason written
- * beside every entry and would grow without anybody deciding to let it.
+ * beside every entry and would grow without anybody deciding to let it. The
+ * one list there is, `KEPT`, is what the design language set between two steps
+ * before this check read its rules; it is compared whole, so it cannot grow.
  *
  * **And it reads the sheet with a parser.** Five findings in four review
  * rounds went to a version that walked the text by hand, and every one of them
@@ -101,6 +103,53 @@ function offScale(source: string): string[] {
   }
   return found;
 }
+
+/**
+ * The tokens a rule reads and no rule declares: the client writes them, a
+ * theme's accent from `applyTheme` and a preset's own colours on its card.
+ */
+const WRITTEN_BY_THE_CLIENT = [
+  "--accent-800",
+  "--preview-accent",
+  "--preview-accent-deep",
+  "--preview-ground",
+  "--preview-ink",
+  "--preview-raised",
+  "--preview-sidebar",
+];
+
+/**
+ * The sizes the Fluid Editorial material sets between two steps, by eye: the
+ * titles of a page's own scale, the optical gaps of a pill or a kicker, the
+ * room a control leaves for its icon. They came with the redesign, whose
+ * sheet this check did not read while there were three.
+ *
+ * Compared whole and in both directions: a value that moves onto the scale
+ * leaves this list with it, and a new one is refused.
+ */
+const KEPT = [
+  "font-size: 1.375rem",
+  "font-size: 1.625rem",
+  "font-size: 2.75rem",
+  "gap: 0.125rem",
+  "gap: 0.125rem",
+  "gap: 0.125rem",
+  "gap: 0.1875rem",
+  "gap: 0.1875rem",
+  "gap: 0.875rem",
+  "gap: 3.5rem",
+  "margin-bottom: 0.55rem",
+  "margin-inline-end: 0.2rem",
+  "margin-left: 3.75rem",
+  "margin: 0.55rem",
+  "padding-bottom: 0.2rem",
+  "padding-right: 2.25rem",
+  "padding: 0.125rem",
+  "padding: 0.2rem",
+  "padding: 0.375rem",
+  "padding: 2.75rem",
+  "padding: 3.5rem",
+];
 
 /** The steps the stylesheet declares, in rem. */
 function stepsOf(source: string): Record<string, number> {
@@ -191,7 +240,10 @@ function crossedRanges(source: string): {
 
 describe("the spacing and type scale", () => {
   it("is the only source of rhythm inside its own range", () => {
-    expect(offScale(css)).toEqual([]);
+    const found = offScale(css).map((entry) =>
+      entry.replace(/^line \d+: /, ""),
+    );
+    expect(found.sort()).toEqual([...KEPT].sort());
   });
 
   it("declares every step it claims", () => {
@@ -216,7 +268,6 @@ describe("the spacing and type scale", () => {
         "text-3xl",
         "text-4xl",
         "text-5xl",
-        "text-6xl",
       ].sort(),
     );
     // The two ends the checks above bound themselves by, read off the sheet
@@ -225,14 +276,37 @@ describe("the spacing and type scale", () => {
     expect(Math.max(...Object.values(steps))).toBe(LARGEST_STEP);
   });
 
+  it("declares no token that no rule reads", () => {
+    const declared = declarations(css)
+      .filter(({ property, defining }) => defining && property.startsWith("--"))
+      .map(({ property }) => property);
+    expect(declared.length).toBeGreaterThan(50);
+    const unread = new Set(declared);
+    for (const { value } of declarations(css))
+      for (const [, name] of value.matchAll(/var\(\s*(--[a-z0-9-]+)/g))
+        unread.delete(name);
+    expect([...unread]).toEqual([]);
+  });
+
+  it("reads no token that nothing declares", () => {
+    // A `var()` with no fallback and no declaration makes its whole
+    // declaration invalid, and the browser says nothing: `--space-5` left the
+    // duplicates' groups touching each other. One with a fallback has its
+    // answer written beside it.
+    const declared = new Set(declarations(css).map(({ property }) => property));
+    const missing = new Set<string>();
+    for (const { value } of declarations(css))
+      for (const [, name] of value.matchAll(/var\(\s*(--[a-z0-9-]+)\s*\)/g))
+        if (!declared.has(name)) missing.add(name);
+    expect([...missing].sort()).toEqual(WRITTEN_BY_THE_CLIENT);
+  });
+
   it("never lets a fluid range cross itself", () => {
     // **The one way snapping to a scale can break a rule it did not write.** A
     // `clamp()` whose floor was widened and whose ceiling tightened can end up
     // with the floor above the ceiling, and the browser then serves the floor
     // at every width — a size that silently stops being fluid.
-    // The fluid sheet is read with it: the playing screen's ranges went there,
-    // and a range crosses itself as easily in one sheet as in the other.
-    const { crossed, checked } = crossedRanges(`${css}\n${fluid}`);
+    const { crossed, checked } = crossedRanges(css);
     expect(crossed).toEqual([]);
     // Pinned, so a walk that stops finding them cannot make the line above
     // vacuous. Twenty-two, not the nineteen this said at first: three sit
@@ -240,9 +314,10 @@ describe("the spacing and type scale", () => {
     // check that only read a `clamp()` occupying the whole value walked past
     // all three while its count still looked thorough. Twenty-four since the
     // share page (RFC-020) added two, its padding and its title; thirty since
-    // the fluid sheet is read too; thirty-three since the pages outside the
-    // shell were redrawn there.
-    expect(checked).toBe(33);
+    // the redesign's rules are read too; thirty-three since the pages outside
+    // the shell were redrawn; thirty-one since the three sheets became one,
+    // which dropped two that a later rule had always overridden.
+    expect(checked).toBe(31);
   });
 
   it("finds the shapes it exists to refuse", () => {

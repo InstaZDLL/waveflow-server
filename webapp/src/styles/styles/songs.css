@@ -1,0 +1,353 @@
+/* The song table: its rows, the heart, the rating, and picking tracks. */
+
+.songs-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+/* A long table draws the rows on screen, and the browser sizes a table's
+   columns from the rows it has: the artists' column would widen and narrow
+   with whichever names scrolled past. Given a share of its own, it stays. */
+.songs.windowed .song-artists {
+  width: 30%;
+}
+
+.songs {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* The row that pages a track list, "Load more": set apart from the last row
+   so it reads as what follows the list rather than as part of it (#497). Its
+   own class, because `.actions` also lays out forms and panels. */
+.list-more {
+  margin-top: var(--space-4);
+}
+
+.songs tr {
+  transition: background-color 180ms ease;
+}
+
+/* Each credited artist is a link; at rest it reads as the muted text it was,
+   and says it can be followed only when pointed at or focused. */
+.song-artists a:hover,
+.song-artists a:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.songs .index {
+  width: 2.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+button.link,
+button.star {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+button.link:hover,
+button.star:hover {
+  background: none;
+  color: var(--accent);
+}
+
+.song-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.song-title > span {
+  display: grid;
+}
+
+.song-title small {
+  font-size: var(--text-xs);
+}
+
+button.star {
+  display: grid;
+  color: var(--muted);
+  font-size: var(--text-lg);
+  place-items: center;
+}
+
+button[aria-pressed="true"].star {
+  color: var(--accent);
+}
+
+/* Favourite and rating share a cell. They are different questions — "keep
+   this" and "how good is it" — and the table has no room for two columns.
+   The flex box is the inner div, not the cell: a `td` set to `display: flex`
+   stops being a table cell and its row's borders drift out of line. */
+.song-marks {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.song-marks > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* A radio group, so one of five is the shape the assistive layer sees and
+   arrow keys select. The inputs stay in the accessibility tree and out of the
+   picture; the stars beside them carry the paint. */
+.rating {
+  display: flex;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  gap: 0.05rem;
+}
+
+.rating label {
+  position: relative;
+  display: grid;
+  color: color-mix(in srgb, var(--muted) 45%, transparent);
+  cursor: pointer;
+  font-size: var(--text-base);
+  line-height: 1;
+  place-items: center;
+}
+
+.rating label.on {
+  color: var(--accent);
+}
+
+.rating:hover label {
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.rating input {
+  position: absolute;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  inset: 0;
+}
+
+.rating input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The stars a hovered rating would set, so the target is visible before the
+   click commits it. `:has` walks back up from the hovered label. */
+.rating:has(label:nth-child(1):hover) label:nth-child(-n + 1),
+.rating:has(label:nth-child(2):hover) label:nth-child(-n + 2),
+.rating:has(label:nth-child(3):hover) label:nth-child(-n + 3),
+.rating:has(label:nth-child(4):hover) label:nth-child(-n + 4),
+.rating:has(label:nth-child(5):hover) label:nth-child(-n + 5) {
+  color: var(--accent);
+}
+
+@media (max-width: 820px) {
+  /* The third column, the artists, is the fourth where a column of
+     checkboxes leads the row. */
+  .songs:not(.picking) td:nth-child(3),
+  .songs.picking td:nth-child(4) {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .song-cover {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .songs tr {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* A control of a row's own, in the marks cell beside the rating and the
+   heart because the table has no room for another column. */
+.row-action {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.row-action:hover {
+  color: var(--accent);
+}
+
+/* Picking tracks to act on together: a checkbox leads each row, a picked row
+   keeps a tone, and what can be done with them stands above the list. */
+.songs .song-pick {
+  width: 2.25rem;
+  text-align: center;
+}
+
+.songs .song-pick input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent);
+}
+
+.songs tr.selected {
+  background: var(--accent-soft);
+}
+
+.selection-bar {
+  position: sticky;
+  top: var(--space-2);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: 0.75rem;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.selection-bar strong {
+  margin-inline-end: auto;
+}
+
+.selection-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A row its owner may drag to another place. The line says which side of the
+   row under the pointer the dragged one would land on; drawn inside the
+   cells, so it adds no height and the rows do not shift under the pointer. */
+.songs tr[draggable="true"] {
+  cursor: grab;
+}
+
+.songs tr.dragging {
+  opacity: 0.45;
+}
+
+.songs tr.drop-before td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.songs tr.drop-after td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.songs tr.active .muted,
+.songs tr.active small {
+  color: var(--text);
+}
+
+@media (width > 820px) {
+  /* What pins itself to the top of the window pins itself under the bar. */
+  .selection-bar {
+    top: calc(var(--fe-top-bar) + var(--space-2));
+  }
+}
+
+@media (max-width: 820px) {
+  /* And under the phone's own header, `.mobile-header`'s 4.2rem. */
+  .selection-bar {
+    top: calc(4.2rem + var(--space-2));
+  }
+}
+
+.songs th {
+  border-bottom: 1px solid var(--fe-hairline);
+  color: var(--fe-ink-3);
+  font-size: var(--fe-label);
+  font-weight: 540;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.songs td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--fe-rule);
+  vertical-align: middle;
+}
+
+@media (max-width: 820px) {
+  .songs td {
+    padding-inline: var(--space-1);
+  }
+}
+
+.songs tr:hover {
+  background: var(--fe-tone-1);
+}
+
+/* The playing row: a tone and the accent's edge. The text stays ink; the
+   accent is the edge, not the words. */
+.songs tr.active {
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.songs tr.active .song-title,
+.album-songs tr.active .song-title {
+  color: var(--fe-ink);
+}
+
+.songs .song-title small {
+  color: var(--fe-ink-2);
+}
+
+.song-cover {
+  width: 2.7rem;
+  flex: 0 0 auto;
+  border-radius: 0.375rem;
+}
+
+@media (hover: hover) and (not (any-pointer: coarse)) {
+  /* A heart and one menu. The rating stays where it was, and stays quiet: it
+     shows on the row the pointer or the keyboard is on, and on a row that has
+     one — a column of empty stars down a list of nine hundred tracks was most
+     of what made it look busy. Where a finger may be what presses, every row
+     shows it: a rating that cannot be seen must not be one that can be set. */
+  .songs tr:not(:hover, :focus-within) .rating:not(:has(label.on)) {
+    opacity: 0;
+  }
+}
+
+.songs .rating {
+  transition: opacity 160ms var(--fe-ease);
+}
+
+.songs .row-menu {
+  display: inline-grid;
+  width: 2rem;
+  min-height: 2rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fe-ink-3);
+}
+
+.songs .row-menu:hover,
+.songs .row-menu[aria-expanded="true"] {
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}

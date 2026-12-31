@@ -1,7 +1,7 @@
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
 
-import { fluid, refresh, styles } from "../sheets";
+import { styles } from "../sheets";
 import { applyTheme } from "./apply";
 import {
   composite,
@@ -12,9 +12,6 @@ import {
   toHex,
 } from "./contrast";
 import { THEME_PRESETS, type ThemePreset } from "./themes";
-
-/** The sheets in the order `main.tsx` imports them: later wins a tie. */
-const SHEETS = [styles, refresh, fluid];
 
 type Declaration = {
   name: string;
@@ -39,42 +36,39 @@ function tokenDeclarations(): Array<
     Declaration & { dark: boolean | null; theme: string | null }
   > = [];
   let order = 0;
-  for (const sheet of SHEETS) {
-    const root = postcss.parse(sheet);
-    root.each((node) => {
-      if (node.type !== "rule") return;
-      for (const selector of node.selectors) {
-        const match = selector.trim().match(ROOT_SELECTOR);
-        if (!match) continue;
-        const qualifiers = match[1] ?? "";
-        const dark = qualifiers.includes(":not(.dark)")
-          ? false
-          : qualifiers.includes(".dark")
-            ? true
-            : null;
-        const theme = qualifiers.match(/\[data-theme="([^"]+)"\]/)?.[1] ?? null;
-        const weight =
-          1 + (qualifiers.match(/\.dark|\[data-theme/g)?.length ?? 0);
-        node.walkDecls((decl) => {
-          if (!decl.prop.startsWith("--")) return;
-          order += 1;
-          found.push({
-            name: decl.prop,
-            value: decl.value,
-            weight,
-            order,
-            dark,
-            theme,
-          });
+  postcss.parse(styles).each((node) => {
+    if (node.type !== "rule") return;
+    for (const selector of node.selectors) {
+      const match = selector.trim().match(ROOT_SELECTOR);
+      if (!match) continue;
+      const qualifiers = match[1] ?? "";
+      const dark = qualifiers.includes(":not(.dark)")
+        ? false
+        : qualifiers.includes(".dark")
+          ? true
+          : null;
+      const theme = qualifiers.match(/\[data-theme="([^"]+)"\]/)?.[1] ?? null;
+      const weight =
+        1 + (qualifiers.match(/\.dark|\[data-theme/g)?.length ?? 0);
+      node.walkDecls((decl) => {
+        if (!decl.prop.startsWith("--")) return;
+        order += 1;
+        found.push({
+          name: decl.prop,
+          value: decl.value,
+          weight,
+          order,
+          dark,
+          theme,
         });
-      }
-    });
-  }
+      });
+    }
+  });
   return found;
 }
 
 /**
- * The custom properties in force on the root for one preset: the sheets'
+ * The custom properties in force on the root for one preset: the sheet's
  * token blocks that match its mode and id, by specificity then source order,
  * and over them the inline values `applyTheme` itself writes — read back from
  * the element, so the mapping from preset fields to variables is the real one
@@ -170,7 +164,7 @@ function evaluate(
 
 /**
  * The strongest share of `--fe-glow` and of `--fe-glow-deep` any background
- * in `fluid.css` spends, as `color-mix(in srgb, var(--fe-glow) N%,
+ * in the sheet spends, as `color-mix(in srgb, var(--fe-glow) N%,
  * transparent)`: the pools behind the page, the heads' light, the
  * player's top edge. Read from the sheet, so a background that
  * spends the light harder is measured at once. Shadows are left out: a glow
@@ -182,11 +176,11 @@ function strongestSpend(name: "--fe-glow" | "--fe-glow-deep"): number {
     "g",
   );
   const spends: number[] = [];
-  postcss.parse(fluid).walkDecls(/^background/, (decl) => {
+  postcss.parse(styles).walkDecls(/^background/, (decl) => {
     const value = decl.value.replace(/\s+/g, " ");
     for (const match of value.matchAll(pattern)) spends.push(Number(match[1]));
   });
-  if (spends.length === 0) throw new Error(`fluid.css never spends ${name}`);
+  if (spends.length === 0) throw new Error(`the sheet never spends ${name}`);
   return Math.max(...spends);
 }
 
@@ -232,7 +226,7 @@ function glowGrounds(
 }
 
 /**
- * The night behind the pages outside the shell (`fluid/entry.css`): its two
+ * The night behind the pages outside the shell (`entry.css`): its two
  * stops under the moon's halo at full strength, bare and under each swell,
  * and the inks set on it. Its colours are the scene's own, declared on the
  * scene and not on the root, so they are read from its rules.
@@ -240,7 +234,7 @@ function glowGrounds(
 function scene(tokens: Map<string, string>) {
   const own = new Map(tokens);
   const swells: string[] = [];
-  postcss.parse(fluid).walkDecls(/^--(scene-|tone$)/, (decl) => {
+  postcss.parse(styles).walkDecls(/^--(scene-|tone$)/, (decl) => {
     if (decl.prop === "--tone") swells.push(decl.value);
     else own.set(decl.prop, decl.value);
   });
@@ -278,12 +272,11 @@ type Measure = { pair: string; ratio: number; minimum: number };
  * Every pairing the material makes, measured for one preset.
  *
  * The grounds are the ones text actually sits on in the Fluid Editorial
- * material (`fluid.css`, the last sheet, which redefines every colour token
- * the earlier ones set): the page, a panel, a raised panel, the deepest of
+ * material: the page, a panel, a raised panel, the deepest of
  * the translucent tones a hovered or open item lays over the page — and the
  * page under the cover's light at its strongest (see `glowGrounds`).
  *
- * Then the pairs. The three inks hold AA on every ground — `fluid.css`
+ * Then the pairs. The three inks hold AA on every ground — `tokens.css`
  * promises it for the deepest tone in so many words. The accent is spent as
  * text (links, kickers, a hovered title), so it is held to the text minimum,
  * stricter than the 3:1 a mark alone would need; it is also the edge of the

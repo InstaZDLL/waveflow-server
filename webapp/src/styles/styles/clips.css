@@ -1,0 +1,64 @@
+/* A track's clip. */
+
+/* A track's music video, in place of the cover while it is open. Wider than the
+   cover, since a clip is seldom square, and shown whole rather than cropped. */
+.clip-stage {
+  display: grid;
+  flex: 0 0 auto;
+  gap: var(--space-3);
+  justify-items: start;
+  width: clamp(16rem, 40vw, 32rem);
+}
+
+.clip-video {
+  width: 100%;
+  max-height: 70vh;
+  border-radius: 1.1rem;
+  background: #000;
+  box-shadow: var(--shadow);
+  object-fit: contain;
+}
+
+.clip-message {
+  margin: 0;
+}
+
+.clip-open {
+  margin-top: var(--space-3);
+}
+
+/* Any track's clip, from its menu: a panel like Properties, as wide as the
+   picture needs. `[open]`, for the reason the immersive view gives (`immersive.css`). */
+.clip-dialog[open] {
+  display: grid;
+  gap: var(--space-4);
+  width: min(56rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-6);
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.clip-dialog::backdrop {
+  background: color-mix(in srgb, black 55%, transparent);
+}
+
+.clip-dialog-header {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.clip-dialog .clip-stage.clip-dialog-stage {
+  width: 100%;
+}
+
+@media (width <= 52rem) {
+  .clip-stage {
+    width: 100%;
+  }
+}

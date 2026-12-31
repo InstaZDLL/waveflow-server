@@ -1,20 +1,76 @@
-/* The base sheet, in parts. The cascade is their order: keep it. */
+/* ============================================================
+   Fluid Editorial — the structure, and its two materials
+   ============================================================
+   WaveFlow's design language since 2.0, written down in the desktop
+   repository's `docs/design/fluid-editorial.md`; this sheet carries it to
+   the web client. Cinematic, music first: the cover lights the page, the
+   type carries the editorial voice, the wave is the mark.
 
+   **One structure, two materials.** The guide separates the structure (the
+   rail, the heads, the bar, the type, the mark, the rhythm, the ease) from
+   the material a skin lays over it, and lets a material be light. The rules
+   are the structure and read tokens; the tokens are the material
+   (`tokens.css`), declared twice: the guide's own dark one under
+   `:root.dark`, and a light one under `:root:not(.dark)`. The light material
+   keeps the guide's rule not to borrow the dark inks: its ground takes the
+   theme's ambient tint, its tones are dark ink at a low alpha, its accent is
+   the theme's 700 stop under white ink, and the cover's light reaches it
+   washed out to a pastel.
+
+   The theme chooses the accent and the cover chooses the light (`--glow`,
+   written by `CoverLight`). The inks are the material's. The surfaces are
+   the theme's where it names them: a dark preset's ground, panel and raised
+   surface arrive as `--theme-ground`, `--theme-surface` and `--theme-raised`
+   (written by `applyTheme`, from the same `themeSurfaces` the Settings
+   cards are drawn with), and the light ground takes the theme's tint.
+
+   **One part per component, and their order is the cascade.** The tokens and
+   the bare elements come first, then what every page shares, then the pages.
+   A rule goes into the part of the thing it draws, its narrow layouts with
+   it; between two rules of one weight, the later part wins. */
+
+@import "./styles/tokens.css";
 @import "./styles/base.css";
-@import "./styles/shell.css";
-@import "./styles/catalog.css";
-@import "./styles/panels.css";
-@import "./styles/player.css";
-@import "./styles/phone.css";
-@import "./styles/playing.css";
-@import "./styles/admin.css";
+@import "./styles/controls.css";
 @import "./styles/menus.css";
+@import "./styles/grid.css";
+@import "./styles/panels.css";
+@import "./styles/page.css";
+@import "./styles/shell.css";
+@import "./styles/rail.css";
+@import "./styles/top-bar.css";
+@import "./styles/mobile.css";
+@import "./styles/songs.css";
+@import "./styles/album.css";
+@import "./styles/artist.css";
 @import "./styles/folders.css";
-@import "./styles/artist-hero.css";
+@import "./styles/portraits.css";
+@import "./styles/home.css";
+@import "./styles/playlists.css";
+@import "./styles/mixes.css";
+@import "./styles/stats.css";
+@import "./styles/genres.css";
+@import "./styles/canvas.css";
+@import "./styles/clips.css";
+@import "./styles/playing.css";
+@import "./styles/lyrics.css";
+@import "./styles/queue.css";
+@import "./styles/immersive.css";
+@import "./styles/radio.css";
+@import "./styles/podcasts.css";
+@import "./styles/player-bar.css";
+@import "./styles/player-sheet.css";
+@import "./styles/properties.css";
+@import "./styles/uploads.css";
+@import "./styles/corrections.css";
+@import "./styles/quality.css";
 @import "./styles/maintenance.css";
 @import "./styles/requests.css";
 @import "./styles/record-requests.css";
 @import "./styles/musicbrainz.css";
-@import "./styles/mixes-and-stats.css";
-@import "./styles/playlists.css";
-@import "./styles/workspace.css";
+@import "./styles/manage.css";
+@import "./styles/overview.css";
+@import "./styles/settings.css";
+@import "./styles/theme-picker.css";
+@import "./styles/entry.css";
+@import "./styles/motion.css";

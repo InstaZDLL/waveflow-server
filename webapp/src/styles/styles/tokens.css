@@ -1,0 +1,274 @@
+/* The tokens: the scales every theme shares, then the two materials. */
+
+/* The cover's light, registered as colours so a new record's light can fade
+   in. A gradient does not interpolate, so a transition on the backgrounds
+   that read these did nothing and the light jumped; a typed property does,
+   and every gradient built from it follows. */
+@property --glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1f5a48;
+}
+
+@property --glow-deep {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0f2b22;
+}
+
+/* What every theme stands on: the accent ladder a preset writes over, the
+   colours that are not a material's, the rhythm and the type. */
+:root {
+  --accent-300: #6ee7b7;
+  --accent-400: #34d399;
+  --accent-500: #10b981;
+  --accent-700: #047857;
+  --ambient-bg: #101311;
+  --danger: #ef9a9a;
+  /* Between the two: a state that is not an error and is not fine either.
+     Added for the scrobbling queue's `degraded`, which reads as "nothing is
+     moving" and had no colour that said so. */
+  --warn: #e0bd7a;
+
+  /* **The rhythm, named once.** Before this the stylesheet carried 49 distinct
+     spacing values and no variable at all, 24 of them used once or twice — so
+     nothing said what a gap between two things ought to be and every screen
+     answered for itself. That is what reads as cardboard: not a wrong value
+     anywhere, an absence of agreement everywhere.
+
+     Nine steps on a quarter-rem grid. Ties resolve upwards, deliberately: the
+     complaint this answers was that things sit too close together, so 0.65
+     becomes 0.75 rather than 0.5.
+
+     A `rem` in a width, a height, a radius or an offset is left alone. Those
+     are dimensions, not steps in a rhythm, and a scale that swallowed them
+     would be renaming what it does not govern. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+
+  /* **And the type, which was worse.** 37 distinct sizes, seven of them
+     between 0.70 and 0.86rem — the same size spelled seven ways, which is
+     exactly why nothing on a screen looked more important than anything else.
+
+     Seven body steps and two display ones. The display tier is not body copy
+     enlarged: a figure or a page's own title lives there, and folding it onto
+     the top body step erased it. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.5rem;
+  --text-4xl: 3rem;
+  --text-5xl: 4rem;
+
+  color-scheme: dark;
+  font-synthesis: none;
+  transition:
+    --glow 900ms var(--fe-ease),
+    --glow-deep 900ms var(--fe-ease);
+}
+
+/* What both materials share. Doubled to `.dark` and `:not(.dark)` so it
+   weighs what a material's own tokens weigh, and those win by coming later. */
+:root.dark,
+:root:not(.dark) {
+  /* The cover's light. `CoverLight` writes the sampled pair on the root's
+     own style, which outranks these; until the first sample lands, the
+     theme's accent stands in, deepened the way a cover would be. */
+  --glow: color-mix(in srgb, var(--accent-700) 58%, #0b0b0e);
+  --glow-deep: color-mix(in srgb, var(--accent-700) 30%, #0b0b0e);
+
+  --fe-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fe-font:
+    "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The display face, for titles. `main.tsx` imports it with every subset
+     it has, so a name in Czech or Turkish is set whole and not letter by
+     letter; a script it lacks falls through to the text face. */
+  --fe-font-display: "Manrope Variable", var(--fe-font);
+
+  --fe-display: clamp(2.25rem, 3vw, 3.5rem);
+  --fe-banner: clamp(3rem, 5vw, 5.25rem);
+  --fe-title: 1.5rem;
+  --fe-body: 0.9375rem;
+  --fe-label: 0.6875rem;
+  --fe-section-gap: 3.5rem;
+  --fe-rail-gap: 1.75rem;
+  --fe-radius-card: 0.875rem;
+  --fe-radius-hero: 1.375rem;
+  --fe-radius-tile: 0.625rem;
+  --fe-radius-input: 0.8125rem;
+  /* The progress thumb, which the wave and the line both measure from. */
+  --fe-thumb: 0.625rem;
+
+  /* The mark: one sine-like stroke in a 40 × 10 box, used as a mask so it
+     takes whatever colour it is painted with. `--fe-wave` is the same
+     stroke as one full period, so it tiles without a seam. */
+  --fe-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 10'%3E%3Cpath d='M0.5 5 C 5 0.5, 9 0.5, 13.5 5 S 22 9.5, 26.5 5 S 35 0.5, 39.5 5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  --fe-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'%3E%3Cpath d='M0 5 C 3.3 0.5, 6.7 0.5, 10 5 S 16.7 9.5, 20 5' fill='none' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E");
+
+  /* The names the rest of the stylesheet already reads, pointed at the
+     material's values. */
+  --bg: var(--fe-bg);
+  --panel: var(--fe-surface);
+  --panel-soft: var(--fe-surface);
+  --panel-strong: var(--fe-surface-2);
+  --line: var(--fe-hairline);
+  --line-strong: var(--fe-hairline-strong);
+  --text: var(--fe-ink);
+  --muted: var(--fe-ink-3);
+  --sidebar-width: 16rem;
+}
+
+/* The dark material: tone over a deep green-black, no blur, hairlines. That
+   ground is the default; a dark preset brings its own three surfaces, and
+   everything below that is a translucent white — the hairlines, the tones,
+   the rules — tints with them. The inks are a cool near-white in three
+   strengths, light enough to hold AA on every preset's ground. */
+:root.dark {
+  --fe-bg: var(--theme-ground, #0c191c);
+  --fe-surface: var(--theme-surface, #102225);
+  --fe-surface-2: var(--theme-raised, #16292c);
+  --fe-ink: #f0f9f4;
+  --fe-ink-2: #c6d6d4;
+  --fe-ink-3: #a3b8b7;
+  --fe-hairline: rgb(255 255 255 / 9%);
+  --fe-hairline-strong: rgb(255 255 255 / 15%);
+  --fe-tone-1: rgb(255 255 255 / 4%);
+  --fe-tone-2: rgb(255 255 255 / 6%);
+  --fe-tone-3: rgb(255 255 255 / 9%);
+  --fe-accent-ink: #072828;
+  /* Rows parted inside a list or a table. */
+  --fe-rule: rgb(255 255 255 / 5%);
+
+  /* The cover's light as the structure spends it: at full strength here.
+     Until a cover is sampled the accent stands in, deepened into this
+     theme's own ground rather than the default ground, so Midnight's
+     stand-in light is a blue night and not a grey one. 40 % of the accent,
+     not the 58 % both materials shared: under a 60 % pool Sunset's
+     stand-in read 3.84:1 against the muted ink, and 40 % holds
+     4.65. */
+  --glow: color-mix(in srgb, var(--accent-700) 40%, var(--fe-bg));
+  --glow-deep: color-mix(in srgb, var(--accent-700) 30%, var(--fe-bg));
+  --fe-glow: var(--glow);
+  --fe-glow-deep: var(--glow-deep);
+
+  /* What a head lays over a blurred cover so its text stays legible: the
+     ground itself, at the strengths each head asks for. Then the text set
+     over that wash, and the glass of the buttons that sit on it. */
+  --fe-wash: var(--fe-bg);
+  --fe-on-wash: #fff;
+  --fe-on-wash-2: rgb(255 255 255 / 76%);
+  --fe-on-wash-tone: rgb(0 0 0 / 38%);
+  --fe-on-wash-line: rgb(255 255 255 / 22%);
+
+  /* Shadows in three strengths — the player's record and a sheet, a cover,
+     a popover — and the inset highlight along a popover's top edge. */
+  --fe-shadow: rgb(0 0 0 / 50%);
+  --fe-shadow-soft: rgb(0 0 0 / 45%);
+  --fe-shadow-deep: rgb(0 0 0 / 55%);
+  --fe-highlight: rgb(255 255 255 / 6%);
+
+  --accent: var(--accent-400);
+  --accent-soft: color-mix(in srgb, var(--accent-400) 14%, transparent);
+  --shadow: 0 1.5rem 3rem rgb(0 0 0 / 45%);
+}
+
+/* The light material. A ground a breath off white, tinted by the theme,
+   surfaces a step towards white, a deep green ink in three strengths that
+   each hold AA on the ground and on its deepest tone, and the accent's 700
+   stop, dark enough to carry white ink and to be read as text. */
+:root:not(.dark) {
+  --danger: #a53d3d;
+  --warn: #8a6314;
+
+  color-scheme: light;
+  --fe-bg: color-mix(in srgb, var(--ambient-bg) 40%, #f6faf9);
+  --fe-surface: color-mix(in srgb, var(--fe-bg) 25%, white);
+  --fe-surface-2: #fff;
+  --fe-ink: #122d30;
+  --fe-ink-2: #33494c;
+  --fe-ink-3: #4b6164;
+  --fe-hairline: rgb(18 45 48 / 10%);
+  --fe-hairline-strong: rgb(18 45 48 / 17%);
+  --fe-tone-1: rgb(18 45 48 / 4%);
+  --fe-tone-2: rgb(18 45 48 / 6.5%);
+  --fe-tone-3: rgb(18 45 48 / 9%);
+  --fe-accent-ink: #fff;
+  --fe-rule: rgb(18 45 48 / 8%);
+
+  /* The sampled colour is deepened for a dark page; at full strength it
+     would muddy this one, so it arrives washed into the ground. Washed hard:
+     a dark cover pulls the paper towards the dark ink, and at the 34 % and
+     26 % this once took, the muted ink under the strongest pools (60 % of
+     the one, 70 % of the other) fell to 3.42:1 on Midnight light.
+     13 % and 11 % keep it at 4.64 for a cover as dark as black, on every
+     light preset (`themes-contrast.test.ts`). */
+  --fe-glow: color-mix(in srgb, var(--glow) 13%, var(--fe-bg));
+  --fe-glow-deep: color-mix(in srgb, var(--glow-deep) 11%, var(--fe-bg));
+
+  --fe-wash: var(--fe-bg);
+  --fe-on-wash: var(--fe-ink);
+  --fe-on-wash-2: var(--fe-ink-2);
+  --fe-on-wash-tone: color-mix(in srgb, var(--fe-surface) 72%, transparent);
+  --fe-on-wash-line: var(--fe-hairline-strong);
+
+  --fe-shadow: rgb(18 45 48 / 20%);
+  --fe-shadow-soft: rgb(18 45 48 / 14%);
+  --fe-shadow-deep: rgb(18 45 48 / 18%);
+  --fe-highlight: rgb(255 255 255 / 80%);
+
+  --accent: var(--accent-700);
+  --accent-soft: color-mix(in srgb, var(--accent-700) 10%, transparent);
+  --shadow: 0 1.5rem 3rem rgb(18 45 48 / 12%);
+}
+
+/* Sunset's amber 700 is the lightest of the light accents and its ground the
+   warmest: together they read 4.29:1, short of AA for the links and kickers
+   the accent is spent on. A fifth of the 800 stop takes it to 4.58 and keeps
+   the orange; the palette itself stays the desktop's. */
+:root:not(.dark)[data-theme="sunset-light"] {
+  --accent: color-mix(in srgb, var(--accent-700) 80%, var(--accent-800));
+}
+
+@media (width > 820px) {
+  :root {
+    --fe-top-bar: 4.5rem;
+  }
+}
+
+@media (width >= 64rem) {
+  /* The guide's gutters, from 1024 px. Below that `main` keeps a fluid
+     gutter, and the phone its own. One variable, so that nothing spells the gutter a
+     second way: that is how the page once grew a horizontal scroll. */
+  :root {
+    --fe-gutter: 2rem;
+  }
+}
+
+@media (width >= 80rem) {
+  :root {
+    --fe-gutter: 3rem;
+  }
+}
+
+@media (width >= 96rem) {
+  :root {
+    --fe-gutter: 3.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The new record's light arrives at once. */
+  :root {
+    transition: none;
+  }
+}

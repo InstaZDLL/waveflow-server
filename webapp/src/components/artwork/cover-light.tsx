@@ -10,7 +10,7 @@ import { usePlayer } from "../../player/player";
  * Writes `--glow` and `--glow-deep` on the document root, where the page's
  * atmosphere and the player bar read them. Both materials do: the dark one at
  * full strength, the light one washed into its paper (`--fe-glow` in
- * fluid.css), since the colour is deepened for a dark page.
+ * tokens.css), since the colour is deepened for a dark page.
  *
  * Kept when playback stops — the guide's light is the playing *or last-played*
  * cover — and left alone when a cover cannot be sampled, so the page keeps the

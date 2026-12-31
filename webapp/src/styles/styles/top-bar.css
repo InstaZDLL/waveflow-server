@@ -1,0 +1,210 @@
+/* The bar over the page: history, search and the account. */
+
+.top-bar {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  display: flex;
+  width: min(100%, 105rem);
+  height: var(--fe-top-bar);
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: start;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 auto;
+  padding: 0 clamp(var(--space-6), 4vw, var(--space-16));
+  background: color-mix(in srgb, var(--fe-bg) 88%, transparent);
+  backdrop-filter: blur(1.25rem) saturate(120%);
+}
+
+/* As wide as the page under it, where the page takes more of the window. */
+.top-bar.workspace {
+  width: min(100%, 150rem);
+}
+
+@media (width >= 64rem) {
+  .top-bar {
+    padding: 0 var(--fe-gutter);
+  }
+}
+
+@media (width <= 820px) {
+  .top-bar {
+    display: none;
+  }
+}
+
+.top-bar .icon-button {
+  display: inline-grid;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fe-ink-2);
+}
+
+.top-bar .icon-button:hover:not(:disabled) {
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+.top-bar .icon-button:disabled {
+  opacity: 0.4;
+}
+
+.top-bar-history {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  margin-left: calc(var(--space-2) * -1);
+}
+
+.top-bar search {
+  min-width: 0;
+  max-width: 28.75rem;
+  flex: 1 1 auto;
+}
+
+/* One field: the symbol, the text and the shortcut share its frame, and the
+   frame takes the focus ring the text would have drawn inside it. */
+.top-bar-search {
+  display: flex;
+  min-height: 2.625rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border-radius: var(--fe-radius-input);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+  color: var(--fe-ink-3);
+  transition: box-shadow 180ms var(--fe-ease);
+}
+
+.top-bar-search:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 3px var(--accent-soft);
+}
+
+/* The keyboard's ring, drawn on the frame: an outline, which a forced
+   palette keeps where it drops a shadow. */
+.top-bar-search:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.top-bar-search svg {
+  flex: none;
+}
+
+.top-bar-search input {
+  min-width: 0;
+  min-height: 2.25rem;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--fe-ink);
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.top-bar-search input::placeholder {
+  color: var(--fe-ink-3);
+}
+
+.top-bar-search kbd {
+  flex: none;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.3125rem;
+  background: var(--fe-tone-2);
+  color: var(--fe-ink-2);
+  font: 500 0.75rem var(--fe-font);
+  white-space: nowrap;
+}
+
+.top-bar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.top-bar-account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: var(--space-4);
+  box-shadow: inset 1px 0 0 var(--fe-hairline);
+}
+
+.top-bar-account .error {
+  max-width: 16rem;
+}
+
+.account-button {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fe-ink);
+  text-align: start;
+}
+
+.account-button:hover,
+.account-button[aria-expanded="true"] {
+  background: var(--fe-tone-2);
+}
+
+.account-initial {
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--fe-accent-ink);
+  font-weight: 750;
+}
+
+.account-names {
+  display: grid;
+  min-width: 0;
+  max-width: 10rem;
+  line-height: 1.2;
+}
+
+.account-names :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-names strong {
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.account-names small {
+  color: var(--fe-ink-3);
+  font-size: var(--text-xs);
+  text-transform: capitalize;
+}
+
+@media (width <= 64rem) {
+  /* Narrower than a laptop: the names give way, the initial stays. */
+  .account-names {
+    display: none;
+  }
+}

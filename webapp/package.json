@@ -19,7 +19,6 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "5",
     "@fontsource-variable/manrope": "5",
-    "@fontsource/playfair-display": "5",
     "@noble/hashes": "2.5.1",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",

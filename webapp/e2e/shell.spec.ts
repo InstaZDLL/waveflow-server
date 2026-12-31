@@ -205,7 +205,7 @@ test("shows one current navigation item and separates administration panels", as
  * a face arriving late changes every row's height. Three things got it
  * there: the Account group became one Settings entry, three maintenance
  * pages became one entry, Manage's, and a short window draws a denser rail
- * (fluid.css). Before all three the rail was 1112 px tall in 456 px at
+ * (rail.css). Before all three the rail was 1112 px tall in 456 px at
  * 1366×768, and in 588 px at 1440×900.
  */
 test("fits the rail without scrolling at common desktop heights", async ({

@@ -1,0 +1,424 @@
+/* Manage: its frame, its rail and the server's own pages. */
+
+/* The update dialog (RFC-028): the folder picker's frame, narrower. */
+.update-notice[open] {
+  display: grid;
+  gap: var(--space-4);
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: min(36rem, calc(100dvh - 2rem));
+  padding: var(--space-6);
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.update-notice::backdrop {
+  background: color-mix(in srgb, black 55%, transparent);
+}
+
+.update-notice h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.update-notice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A link that reads as one, out of the prose around it. */
+.update-notice a,
+.updates-panel a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.update-toggle {
+  justify-self: start;
+}
+
+/* ── Heads ───────────────────────────────────────────────────── */
+
+/* A tool's title, not a page of music's: no mark under it, half the display
+   size, and the first card within reach. */
+main.manage {
+  padding-top: var(--space-6);
+}
+
+main.manage .page-header {
+  margin-bottom: var(--space-6);
+}
+
+main.manage .page-header h2 {
+  max-width: none;
+  font-size: var(--text-3xl);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+main.manage .page-header h2::after {
+  content: none;
+}
+
+main.manage .page-heading {
+  gap: var(--space-1);
+}
+
+main.manage .page-header p {
+  max-width: 62ch;
+  margin-top: var(--space-1);
+}
+
+main.manage :is(h3, .danger-zone > strong) {
+  font-size: var(--text-lg);
+  letter-spacing: -0.02em;
+}
+
+main.manage section > h3 {
+  margin-top: 0;
+}
+
+@media (width > 820px) and (max-height: 66rem) {
+  /* ── The rail ────────────────────────────────────────────────── */
+
+  /* Thirteen places where the music's rail has nine: its denser rows, taken
+     from a taller window, keep every one of them in view on a laptop. */
+  .rail-scroll:has(> .manage-navigation) {
+    margin-top: var(--space-4);
+  }
+
+  .manage-navigation {
+    gap: var(--space-3);
+  }
+
+  .manage-navigation .nav-group {
+    gap: 0;
+  }
+
+  :is(.manage-navigation, .rail-scroll:has(> .manage-navigation) + div) a {
+    min-height: 2.25rem;
+  }
+
+  .manage-navigation .nav-label {
+    padding-bottom: var(--space-1);
+  }
+}
+
+/* ── The places, on a phone ──────────────────────────────────── */
+
+/* One row that scrolls sideways, edge to edge, where the rail is not drawn.
+   The next place shows cut at the edge, which says there are more. */
+.manage-strip {
+  display: none;
+}
+
+@media (width <= 820px) {
+  .manage-strip {
+    position: relative;
+    display: flex;
+    gap: var(--space-2);
+    margin: 0 calc(var(--space-4) * -1) var(--space-6);
+    padding: var(--space-1) var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .manage-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .manage-strip a {
+    display: inline-flex;
+    min-height: 2.75rem;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-4);
+    border-radius: 999px;
+    background: var(--fe-surface);
+    box-shadow: inset 0 0 0 1px var(--fe-hairline);
+    color: var(--fe-ink-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .manage-strip a[aria-current="page"] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--fe-ink);
+  }
+
+  .manage-strip a[aria-current="page"] svg {
+    color: var(--accent);
+  }
+}
+
+/* ── Cards ───────────────────────────────────────────────────── */
+
+:is(.admin-panel, .user-row),
+main.manage
+  :is(section, .attention-credits, .duplicate-group)
+  > :is(.resource-list, .attention-rows) {
+  margin: 0;
+  padding: var(--space-6);
+  border: 0;
+  border-radius: var(--fe-radius-card);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+}
+
+/* A list that is a card: its rows carry the air, and the last no rule. */
+main.manage
+  :is(section, .attention-credits, .duplicate-group)
+  > :is(.resource-list, .attention-rows) {
+  padding-block: var(--space-2);
+}
+
+main.manage :is(.resource-list, .attention-rows) > li:last-child {
+  border-bottom: 0;
+}
+
+.admin-panel > h3 {
+  margin: 0 0 var(--space-4);
+}
+
+.admin-panel > p {
+  margin: 0;
+}
+
+.admin-panel > p + :is(ul, form),
+.admin-panel > form + ul {
+  margin-top: var(--space-4);
+}
+
+.admin-panel > .inline-form {
+  margin-bottom: 0;
+}
+
+.admin-panel .resource-list li > div {
+  display: grid;
+  min-width: 0;
+}
+
+/* What a row offers stays on its line while there is room for it. */
+main.manage .resource-list li > .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-panel .resource-list small {
+  font-size: var(--text-xs);
+}
+
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.admin-page > * + * {
+  margin-top: var(--space-4);
+}
+
+.admin-page > .page-header + * {
+  margin-top: 0;
+}
+
+/* ── One library, one account ────────────────────────────────── */
+
+.user-row > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.user-row > header strong {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+/* What opens under a card: a row of it, whose name is the button that opens
+   it, and not a card inside the card. */
+.token-panel {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 1px 0 var(--fe-hairline);
+}
+
+.user-row > * + * {
+  margin-top: var(--space-4);
+}
+
+.user-row > .token-panel + .token-panel {
+  margin-top: 0;
+}
+
+.user-row > .token-panel:last-child {
+  margin-bottom: calc(var(--space-4) * -1);
+}
+
+main.manage .token-panel > h3 {
+  margin: 0;
+  font-family: var(--fe-font);
+  font-size: var(--fe-body);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.token-panel > h3 button {
+  display: flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fe-ink-2);
+  font: inherit;
+  text-align: start;
+}
+
+.token-panel > h3 button::before {
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-inline-end: 0.2rem;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  rotate: -45deg;
+  transition: rotate 180ms var(--fe-ease);
+}
+
+.token-panel > h3 button[aria-expanded="true"]::before {
+  rotate: 45deg;
+}
+
+.token-panel > h3 button:hover {
+  background: none;
+  color: var(--fe-ink);
+}
+
+.token-panel > h3 ~ * {
+  margin-bottom: var(--space-4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .token-panel > h3 button::before {
+    transition: none;
+  }
+}
+
+.token-panel .control {
+  min-width: 8rem;
+}
+
+.token-panel > :is(.control, .stacked-form) {
+  max-width: 34rem;
+}
+
+/* The account's Subsonic password. Its button is the second gesture of the
+   card, so it does not take the accent. */
+.credential-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.credential-form input {
+  max-width: 34rem;
+  flex: 1 1 16rem;
+}
+
+.credential-form > button[type="submit"] {
+  border-color: transparent;
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+.credential-form > button[type="submit"]:hover {
+  background: var(--fe-tone-3);
+}
+
+/* ── What the server is doing ────────────────────────────────── */
+
+.transcoding-panel {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.transcoding-panel > :is(h3, p) {
+  margin: 0;
+}
+
+.transcoding-panel meter {
+  width: min(100%, 14rem);
+  height: 0.5rem;
+}
+
+.updates-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.updates-panel p {
+  margin: 0;
+}
+
+@media (width <= 820px) {
+  /* ── On a phone ──────────────────────────────────────────────── */
+
+  main.manage {
+    padding-top: var(--space-2);
+  }
+
+  main.manage .page-header h2 {
+    font-size: var(--text-2xl);
+  }
+
+  :is(.admin-panel:not(.token-panel), .user-row) {
+    padding: var(--space-4);
+  }
+
+  main.manage
+    :is(section, .attention-credits, .duplicate-group)
+    > :is(.resource-list, .attention-rows) {
+    padding-inline: var(--space-4);
+  }
+
+  .admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A column, where a field's basis is its height: asked for its 16 rem, the
+     password's field was a box as tall as the screen. */
+  .credential-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .credential-form input {
+    max-width: none;
+    flex: none;
+  }
+}

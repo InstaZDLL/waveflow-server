@@ -1,0 +1,284 @@
+/* Labelled controls, forms, switches and the segmented views. */
+
+/* The chevron shares the select's grid cell instead of being offset from the
+   label's edge, so it stays centred whatever height the select is given. Both
+   are placed explicitly: an auto-placed select would be pushed into a third row
+   by the pseudo-element already sitting in the second. */
+.control select,
+.theme-picker select,
+.language-picker select,
+.library-picker select {
+  grid-area: 2 / 1;
+}
+
+.control:has(select)::after,
+.theme-picker::after,
+.language-picker::after,
+.library-picker::after {
+  z-index: 1;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  margin-right: var(--space-3);
+  margin-bottom: 0.12rem;
+  color: var(--muted);
+  content: "";
+  grid-area: 2 / 1;
+  pointer-events: none;
+  place-self: center end;
+  rotate: 45deg;
+}
+
+.control:has(select):hover::after,
+.theme-picker:hover::after,
+.language-picker:hover::after,
+.library-picker:hover::after {
+  color: var(--text);
+}
+
+.theme-picker {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.library-picker select {
+  width: 100%;
+  min-height: 2.35rem;
+  padding-block: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.language-picker {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.theme-picker select,
+.language-picker select {
+  width: 100%;
+  min-height: 2.35rem;
+  padding-block: var(--space-1);
+  font-size: var(--text-xs);
+  text-transform: capitalize;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.control {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.control > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.control input {
+  width: min(14rem, 40vw);
+}
+
+@media (width <= 52rem) {
+  .control input {
+    width: 100%;
+  }
+}
+
+.search,
+.inline-form,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.search,
+.inline-form {
+  margin-bottom: var(--space-6);
+}
+
+.search input,
+.inline-form input {
+  flex: 1 1 18rem;
+}
+
+.stacked-form {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+
+.secret-output {
+  flex-basis: 100%;
+  word-break: break-all;
+}
+
+/* A setting that is on or off, said in a sentence beside its box. */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.toggle-box {
+  flex: none;
+  width: 1.1rem;
+  min-height: 1.1rem;
+  padding: 0;
+}
+
+.radio-form {
+  max-width: 34rem;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-8);
+}
+
+.radio-form > label {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Sits under the brand, above the navigation, because it frames everything
+   below it rather than being one setting among the others at the foot. */
+.library-picker {
+  display: grid;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.control select,
+.control input {
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+  min-height: 2.65rem;
+}
+
+.page-header .control input,
+.page-header .control select {
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  padding-left: 0;
+}
+
+.page-header .control input:hover,
+.page-header .control select:hover,
+.page-header .control input:focus,
+.page-header .control select:focus {
+  border-bottom-color: var(--accent);
+}
+
+@media (max-width: 40rem) {
+  .inline-form > input {
+    min-width: 0;
+  }
+
+  .page-controls .control select,
+  .page-controls .control input {
+    width: 100%;
+  }
+}
+
+/* The header's filters are underlined rather than boxed, in the guide's
+   hairline. */
+.page-header .control :is(input, select) {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--fe-hairline-strong);
+}
+
+.page-header .control :is(input, select):hover,
+.page-header .control :is(input, select):focus-visible {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+
+:is(
+  .control > span,
+  .theme-picker span,
+  .language-picker span,
+  .library-picker > span
+) {
+  color: var(--fe-ink-3);
+  font-size: var(--fe-label);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* A button that carries a glyph before its words. */
+button.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* In the page header beside the bookmark button. Links and not buttons,
+   because each one is a location. The podcasts' two views are the same
+   control over buttons. */
+:is(.view-switcher, .podcast-views) {
+  display: flex;
+  width: fit-content;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: 999px;
+  background: var(--fe-tone-2);
+}
+
+:is(.view-switcher a, .podcast-views button) {
+  display: grid;
+  min-height: 2.125rem;
+  padding: 0 var(--space-4);
+  place-items: center;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fe-ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+:is(.view-switcher a, .podcast-views button):hover {
+  background: transparent;
+  color: var(--fe-ink);
+}
+
+/* The one being looked at. `aria-current` and `aria-pressed` carry the
+   meaning, so the styling reads them rather than a second class. */
+:is(
+  .view-switcher a[aria-current="page"],
+  .podcast-views button[aria-pressed="true"]
+) {
+  background: var(--fe-surface-2);
+  color: var(--fe-ink);
+  box-shadow: 0 1px 0.25rem var(--fe-shadow-soft);
+}
+
+/* On the dark material the raised surface is darker than the track under it,
+   and the open view read as a hole: it is a light there. */
+:where(:root.dark)
+  :is(
+    .view-switcher a[aria-current="page"],
+    .podcast-views button[aria-pressed="true"]
+  ) {
+  background: color-mix(in srgb, var(--fe-ink) 14%, transparent);
+  box-shadow: none;
+}
+
+.stacked-form > button[type="submit"] {
+  justify-self: start;
+}
