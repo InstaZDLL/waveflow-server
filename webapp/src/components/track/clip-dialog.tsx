@@ -87,6 +87,7 @@ export function ClipDialog({
         song={song}
         onClose={done}
         closer={closer}
+        takesFocus
         className="clip-dialog-stage"
       />
     </dialog>
