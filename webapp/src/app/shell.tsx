@@ -87,6 +87,8 @@ function useManageArea(): boolean {
   });
 }
 
+const HOME: Place = { to: "/", params: {}, search: {} };
+
 /**
  * The music's rail or Manage's.
  *
@@ -99,14 +101,21 @@ function Rail({ mobile = false }: { mobile?: boolean }) {
   const { ready } = useLibraryScope();
   const manages = useManageEntries().length > 0;
   const area = useManageArea();
-  const { pathname, search } = useLocation();
   // The last page of music, to go back to. Settings is neither: from there,
-  // "back to the music" would not lead to any.
-  const music = useRef<Place>({ pathname: "/", search: {} });
-  const away = area || pathname.startsWith("/settings");
+  // "back to the music" would not lead to any. Read from the matches, as the
+  // area is, and not from the location: that one moves first, and named a
+  // page of Manage while the music's was still the one matched.
+  const open = useMatches({ select: (matches) => matches.at(-1) });
+  const music = useRef<Place>(HOME);
+  const away = area || !open || open.fullPath.startsWith("/settings");
   useEffect(() => {
-    if (!away) music.current = { pathname, search };
-  }, [away, pathname, search]);
+    if (away || !open) return;
+    music.current = {
+      to: open.fullPath,
+      params: open.params,
+      search: open.search,
+    };
+  }, [away, open]);
   // Which libraries the account manages is one round trip away: the music's
   // rail drawn meanwhile would flash before the other on every reload.
   if (!mobile && area && !ready && !manages) return null;

@@ -374,8 +374,8 @@ test("says what became of a request older than a hundred others", async ({
 
 /**
  * What a library offers follows from its policy and from what its workers
- * are granted. Changed from this client, the rail says so at once, without
- * the page being read again.
+ * are granted. Changed from this client, the music's rail says so as soon as
+ * it is back, without the page being read again.
  */
 test("puts the way to requests in the rail once the library takes them", async ({
   page,
@@ -389,11 +389,11 @@ test("puts the way to requests in the rail once the library takes them", async (
     name: "Albums and other releases",
   });
   await expect(policy).toHaveValue("off");
-  await expect(entry).toHaveCount(0);
   // The server offers the kind from now on, as it would once the policy
   // is set.
   jobs.offered = [{ kind: "acquire.release", worker_online: true }];
   await policy.selectOption("manual");
+  await page.getByRole("link", { name: "Back to the music" }).click();
   await expect(entry).toBeVisible();
 });
 
@@ -424,6 +424,7 @@ test("does not keep an answer asked before the library changed", async ({
   jobs.offered = [{ kind: "acquire.release", worker_online: true }];
   await policy.selectOption("manual");
   await expect(policy).toHaveValue("manual");
+  await page.getByRole("link", { name: "Back to the music" }).click();
   // The entry is there while that reading is still out: it was not waited
   // for.
   await expect(entry).toBeVisible();

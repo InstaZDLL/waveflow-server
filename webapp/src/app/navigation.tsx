@@ -147,8 +147,12 @@ function permitted(
   return !item.manage || manages;
 }
 
-/** An address the router can be sent back to. */
-export type Place = { pathname: string; search: Record<string, unknown> };
+/**
+ * A page the router can be sent back to: its route and what filled it, so
+ * that a genre named with a slash or a percent sign is encoded by the router
+ * as it was the first time.
+ */
+export type Place = { to: string; params: object; search: object };
 
 export function Navigation({
   mobile = false,
@@ -276,7 +280,8 @@ export function Navigation({
             .filter((item) => item.to === "/settings")
             .map((item) => entry(item, "nav-action"))}
           <Link
-            to={music.pathname as "/"}
+            to={music.to as "/"}
+            params={music.params as never}
             search={music.search as never}
             className="nav-action"
             activeOptions={{ exact: true }}

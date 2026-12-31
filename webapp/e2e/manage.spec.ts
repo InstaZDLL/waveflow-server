@@ -291,6 +291,23 @@ test("keeps playing through Manage and returns to the page it left", async ({
   expect(await heard()).toMatchObject({ elements: 1, playing: 1 });
 });
 
+/** A genre is an address holding whatever its name does. */
+test("returns to a genre whose name needs encoding", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the way back is the rail's");
+  const address = `/genres/${encodeURIComponent("50% R&B/$oul")}`;
+  await page.goto(address);
+  await expect(page.locator("main h2").first()).toBeVisible();
+  const before = new URL(page.url()).pathname;
+  await openManage(page);
+  await expect(
+    page.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to the music" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === before);
+});
+
 /** Every place of the longest rail is in view at a desktop's 1440×900. */
 test("fits Manage's rail at a common desktop height", async ({
   page,
@@ -298,6 +315,8 @@ test("fits Manage's rail at a common desktop height", async ({
   test.skip(testInfo.project.name !== "desktop", "the rail is desktop-only");
   mock.libraries = [
     { ...library("library-1", "Ma musique"), accepts_uploads: true },
+    // A second one, so that the picker over the rail takes its room.
+    library("library-2", "Les enfants"),
   ];
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/maintenance");
