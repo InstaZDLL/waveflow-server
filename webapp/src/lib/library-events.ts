@@ -38,7 +38,7 @@ const SCOPED_LISTINGS = new Map([
   ["mix", 2],
 ]);
 
-/** The maintenance panels, each keyed with its library second. */
+/** The panels of Manage, each keyed with its library second. */
 const LIBRARY_PANELS = new Set([
   "attention",
   "quality",
@@ -46,6 +46,7 @@ const LIBRARY_PANELS = new Set([
   "duplicates",
   "filed-tree",
   "folder-tracks",
+  "library-state",
 ]);
 
 /**

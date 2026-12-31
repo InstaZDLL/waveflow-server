@@ -7,6 +7,7 @@ import { type FormEvent, useState } from "react";
 import { addLibrary, startScan } from "../../../api";
 import { administrationQuery } from "../../../api/queries";
 import { ScanProgress } from "../../../components/catalog/scan-progress";
+import { useWatchedScan } from "../../../components/catalog/watched-scan";
 import {
   Loading,
   PageHeader,
@@ -29,7 +30,7 @@ export function LibrariesPage() {
   const [busy, setBusy] = useState(false);
   // The scan whose progress is on screen — whichever was started last from
   // here. Starting another replaces it rather than stacking panels.
-  const [watchedScan, setWatchedScan] = useState<string | null>(null);
+  const { watched, watch, ended } = useWatchedScan();
   const { data, error } = useQuery(administrationQuery());
 
   async function register(event: FormEvent) {
@@ -42,7 +43,7 @@ export function LibrariesPage() {
       setName("");
       setPath("");
       setNotice(t("admin.initialScan", { id: result.scan_id }));
-      setWatchedScan(result.scan_id);
+      watch({ scanId: result.scan_id, libraryId: result.library_id });
       reload();
       refreshScope();
     } catch {
@@ -58,7 +59,7 @@ export function LibrariesPage() {
     try {
       const result = await startScan(libraryId);
       setNotice(t("admin.scanQueued", { id: result.scan_id }));
-      setWatchedScan(result.scan_id);
+      watch({ scanId: result.scan_id, libraryId });
     } catch {
       setFailure(t("admin.scanError"));
     }
@@ -86,10 +87,13 @@ export function LibrariesPage() {
       {header}
       {notice ? <p className="notice">{notice}</p> : null}
       {failure ? <p className="error">{failure}</p> : null}
-      {watchedScan ? (
+      {watched ? (
         <article className="admin-panel scan-panel">
           <h3>{t("admin.scanning")}</h3>
-          <ScanProgress scanId={watchedScan} />
+          <ScanProgress
+            scanId={watched.scanId}
+            onDone={() => ended(watched.scanId)}
+          />
         </article>
       ) : null}
       <article className="admin-panel admin-new">
@@ -138,7 +142,7 @@ export function LibrariesPage() {
             <LibraryMembersPanel libraryId={library.id} users={users} />
             <LibrarySettingsPanel
               library={library}
-              onScan={setWatchedScan}
+              onScan={(scanId) => watch({ scanId, libraryId: library.id })}
               onDeleted={(message) => {
                 setFailure(null);
                 setNotice(message);

@@ -117,12 +117,14 @@ function Rail({ mobile = false }: { mobile?: boolean }) {
     };
   }, [away, open]);
   // Which libraries the account manages is one round trip away: the music's
-  // rail drawn meanwhile would flash before the other on every reload.
-  if (!mobile && area && !ready && !manages) return null;
+  // rail drawn meanwhile would flash before the other on every reload, and an
+  // administrator's, drawn without the library's places, would jump.
+  if (!mobile && area && !ready) return null;
   return (
     <Navigation
       mobile={mobile}
       managing={area && manages}
+      inManage={area}
       music={music.current}
     />
   );

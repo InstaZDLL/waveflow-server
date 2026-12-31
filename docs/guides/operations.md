@@ -230,7 +230,7 @@ start with it and no `WAVEFLOW_OIDC_ISSUER`. Then:
 - **No password signs anyone in.** Both sign-in routes answer
   `403 password_sign_in_disabled`, before the limiter counts anything,
   administrators included. The sign-in page shows the provider's button alone.
-- **No web password is set.** The administration page creates an account
+- **No web password is set.** *Manage → Accounts* creates an account
   without one, linked at once to the `sub` given, or later by an invitation;
   the API refuses `web_password`. The password setup is closed, even with the
   right token: the first administrator is made through the provider.
@@ -265,7 +265,7 @@ to the provider. The setting does nothing while passwords are on, nor inside
 Home Assistant's panel.
 
 **Moving an instance into the mode.** Alongside first: everyone links their
-account from *Settings*, and the administration page lists the accounts not
+account from *Settings*, and *Manage → Accounts* lists the accounts not
 linked yet — the ones the switch would lock out. Review the API tokens on the
 same page: they survive the switch, an administrator's included. Then set the
 variable and restart.
@@ -1630,7 +1630,7 @@ is not a deletion.
 
 ### Renaming, moving and deleting a library
 
-From the administration page, or:
+From *Manage → Libraries*, or:
 
 ```bash
 waveflow-server library rename   --actor admin --library-id <uuid> --name "Lossless"
@@ -1655,8 +1655,8 @@ have been quiet for `WAVEFLOW_WATCH_DELAY_SECS` (10 by default); a copy that
 never pauses is still scanned every thirty delays. The periodic scan stays as
 the safety net — **as long as `WAVEFLOW_SCAN_INTERVAL_SECS` is not `0`**, which
 turns it off and leaves only the scan at boot. Set `WAVEFLOW_WATCH=false` to
-turn watching off everywhere, or switch one library off — from its settings on
-the administration page, or with
+turn watching off everywhere, or switch one library off — from its settings under
+*Manage → Libraries*, or with
 `waveflow-server library set-watch --actor admin --library-id <uuid> --watch false`.
 
 In a library that does not follow links, a watched change scans **only the

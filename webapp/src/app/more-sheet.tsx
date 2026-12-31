@@ -24,6 +24,7 @@ export function MoreSheet({
   sheet,
   entries,
   managing,
+  inManage,
   pendingTab,
   onNavigate,
   user,
@@ -32,8 +33,10 @@ export function MoreSheet({
 }: {
   sheet: RefObject<HTMLDialogElement | null>;
   entries: typeof navigation;
-  /** A page of Manage is open, two of which sit under Settings' address. */
+  /** A page of Manage is open, and the account has that area. */
   managing: boolean;
+  /** One is open, whoever reads it: some sit under Settings' address. */
+  inManage: boolean;
   pendingTab: NavigationTarget | null;
   onNavigate: (
     event: MouseEvent<HTMLAnchorElement>,
@@ -101,7 +104,7 @@ export function MoreSheet({
                 }
               }}
               activeOptions={{
-                exact: item.to === "/" || (managing && item.to === "/settings"),
+                exact: item.to === "/" || (inManage && item.to === "/settings"),
               }}
               // Those two are Manage's, whatever their address says.
               {...(managing && item.to === "/maintenance"

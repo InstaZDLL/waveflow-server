@@ -1,16 +1,15 @@
 // The overview's panel on the active library: its last scan, and a new one.
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type Library, startScan } from "../../../api";
+import { libraryStateQuery } from "../../../api/queries";
 import { ScanProgress } from "../../../components/catalog/scan-progress";
+import { useWatchedScan } from "../../../components/catalog/watched-scan";
 import { Icon } from "../../../components/layout/icons";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
-import {
-  mayCorrectTracks,
-  useLibraryScope,
-} from "../../../state/library-scope";
+import { mayCorrectTracks } from "../../../state/library-scope";
 
 const ROLE: Record<Library["role"], TranslationKey> = {
   owner: "admin.roleOwner",
@@ -18,14 +17,25 @@ const ROLE: Record<Library["role"], TranslationKey> = {
   listener: "admin.roleListener",
 };
 
-/** The keys of the counts drawn above the panel, which a scan moves. */
-const COUNTS = ["attention", "missing", "quality", "duplicates", "enrichment"];
+/** The keys of what a scan moves here: its own date, and the cards' counts. */
+const MOVED = [
+  "library-state",
+  "attention",
+  "missing",
+  "quality",
+  "duplicates",
+  "enrichment",
+];
 
 export function LibraryPanel({ library }: { library: Library }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
-  const { refresh } = useLibraryScope();
-  const [scan, setScan] = useState<string | null>(null);
+  // Read here and not from the scope, which is the list as it was when the
+  // tab opened. Refreshing that one instead would start the library feed
+  // again from its head, past the changes the scan has just made.
+  const { data: state = library } = useQuery(libraryStateQuery(library.id));
+  const { watched, watch, ended: over } = useWatchedScan();
+  const scan = watched?.libraryId === library.id ? watched.scanId : null;
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -34,7 +44,7 @@ export function LibraryPanel({ library }: { library: Library }) {
     setFailed(false);
     try {
       const result = await startScan(library.id);
-      setScan(result.scan_id);
+      watch({ scanId: result.scan_id, libraryId: library.id });
     } catch {
       setFailed(true);
     } finally {
@@ -42,15 +52,14 @@ export function LibraryPanel({ library }: { library: Library }) {
     }
   }
 
-  function ended() {
-    // The date of the last scan is the scope's, and the counts are the cards'.
-    refresh();
-    for (const key of COUNTS) {
+  function ended(scanId: string) {
+    over(scanId);
+    for (const key of MOVED) {
       void client.invalidateQueries({ queryKey: [key, library.id] });
     }
   }
 
-  const last = library.last_scan_completed_at;
+  const last = state.last_scan_completed_at;
   return (
     <article className="admin-panel overview-library">
       <h3>{library.name}</h3>
@@ -83,7 +92,7 @@ export function LibraryPanel({ library }: { library: Library }) {
           {t("admin.scanError")}
         </p>
       ) : null}
-      {scan ? <ScanProgress scanId={scan} onDone={ended} /> : null}
+      {scan ? <ScanProgress scanId={scan} onDone={() => ended(scan)} /> : null}
     </article>
   );
 }

@@ -13,8 +13,12 @@ import {
 } from "../../../api/queries";
 import type { ManageEntry } from "../../../app/manage-entries";
 import { Icon } from "../../../components/layout/icons";
+import { analysisIsWorking } from "../../../lib/quality";
 import { useI18n } from "../../../state/i18n";
 import { blocked } from "../requests-page/job-text";
+
+/** How often the quality is counted again while the analysis works. */
+const ANALYSIS_REFRESH_MS = 10_000;
 
 type CardProps = { libraryId: string; entry: ManageEntry };
 
@@ -95,7 +99,15 @@ function MissingCard({ libraryId, entry }: CardProps) {
 
 function QualityCard({ libraryId, entry }: CardProps) {
   const { t } = useI18n();
-  const query = useQuery(qualitySummaryQuery(libraryId));
+  // The analysis starts once a scan has ended, and moves the count for as long
+  // as it works.
+  const query = useQuery({
+    ...qualitySummaryQuery(libraryId),
+    refetchInterval: (query) =>
+      analysisIsWorking(query.state.data?.analysis?.state)
+        ? ANALYSIS_REFRESH_MS
+        : false,
+  });
   const summary = query.data;
   // With the analysis off, or no lossless file to measure, a zero would read
   // as a library checked and found clean.
@@ -166,13 +178,15 @@ function MusicBrainzCard({ libraryId, entry }: CardProps) {
     <UpkeepCard
       entry={entry}
       // The sure ones and the ones to check: both wait for a yes or a no. The
-      // ones already accepted, whose turn has not come, do not.
+      // ones already accepted, whose turn has not come, do not. An artist is
+      // never applied without being asked, so all of those found wait.
       count={
         status &&
         (compared
           ? status.albums.confident -
             status.albums.accepting +
-            status.albums.pending
+            status.albums.pending +
+            (status.artists?.pending ?? 0)
           : null)
       }
       failed={unread(query)}

@@ -157,11 +157,14 @@ export type Place = { to: string; params: object; search: object };
 export function Navigation({
   mobile = false,
   managing = false,
+  inManage = false,
   music,
 }: {
   mobile?: boolean;
   /** A page of Manage is open, whose rail this one gives its place to. */
   managing?: boolean;
+  /** The same, whoever reads it: `managing` is for who has that rail. */
+  inManage?: boolean;
   /** Where the music was left, for the way back out of Manage. */
   music: Place;
 }) {
@@ -263,7 +266,7 @@ export function Navigation({
       // is: two of that area's addresses are under Settings', and neither is
       // a section of it.
       activeOptions={{
-        exact: item.to === "/" || (managing && item.to === "/settings"),
+        exact: item.to === "/" || (inManage && item.to === "/settings"),
       }}
     >
       <Icon name={item.icon} />
@@ -356,6 +359,7 @@ export function Navigation({
           sheet={sheet}
           entries={overflow}
           managing={managing}
+          inManage={inManage}
           pendingTab={pendingTab}
           onNavigate={openTab}
           user={user}

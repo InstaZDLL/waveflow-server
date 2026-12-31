@@ -10,7 +10,7 @@ import { resetAndMockApi } from "./fixtures/api";
 import { serveAttention } from "./fixtures/attention";
 import { library, missingTrack, session } from "./fixtures/catalogue";
 import { serveDuplicates } from "./fixtures/duplicates";
-import { enrichment, match } from "./fixtures/enrichment";
+import { artistMatch, enrichment, match } from "./fixtures/enrichment";
 import { jobs, pendingJob } from "./fixtures/jobs";
 import { silentWav } from "./fixtures/media";
 import { onPhoneNavigation } from "./fixtures/navigation";
@@ -427,6 +427,104 @@ test("scans the library from the overview and counts again", async ({
   await panel.getByRole("button", { name: "Scan now" }).click();
   await expect(panel.getByText("10 of 10 files")).toBeVisible();
   await expect(missing).toContainText("1");
+});
+
+/**
+ * A scan outlasts a visit to the page that started it, and its date is told on
+ * the overview, which asks for it again: the list of libraries the tab opened
+ * with says "never scanned" for as long as the tab lives.
+ */
+test("keeps a scan in sight across the pages, then tells its date", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "one path, one rail");
+  let finishScan = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finishScan = resolve;
+  });
+  await page.route("**/api/v2/scans/scan-1/events", async (route) => {
+    await finished;
+    // The first stream was given up with the page it was read on.
+    await route.fallback().catch(() => {});
+  });
+  await page.goto("/settings/admin");
+  await page.getByRole("button", { name: "Scan now" }).first().click();
+  const panel = page.locator(".scan-panel");
+  // The stream has not answered: the scan runs, and Accounts is opened.
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("Finished")).toHaveCount(0);
+  await places(page).getByRole("link", { name: "Accounts" }).click();
+  await expect(page.getByRole("heading", { name: "Accounts" })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await places(page).getByRole("link", { name: "Libraries" }).click();
+  await expect(panel).toBeVisible();
+
+  finishScan();
+  await expect(panel.getByText("Finished")).toBeVisible();
+  mock.libraries = mock.libraries.map((held) => ({
+    ...held,
+    last_scan_completed_at: 1_700_000_000_000 as never,
+  }));
+  await places(page).getByRole("link", { name: "Overview" }).click();
+  const overview = page.locator(".overview-library");
+  await expect(overview).toContainText(/owner · last scan Nov 1\d, 2023/);
+  // Over, and its page left: nobody comes back to it.
+  await expect(overview.getByText("Finished")).toHaveCount(0);
+});
+
+/** Artists wait for a decision as albums do, and none is applied without. */
+test("counts the artists to decide with the albums", async ({ page }) => {
+  await serveUpkeep(page);
+  enrichment.albums = [];
+  enrichment.artists = [
+    artistMatch("artist-9", "Nine"),
+    artistMatch("artist-10", "Ten"),
+  ];
+  await page.goto("/maintenance");
+  await expect(
+    page
+      .getByRole("list", { name: "Maintenance" })
+      .getByRole("link", { name: /MusicBrainz/ }),
+  ).toHaveText("2MusicBrainzTo decide");
+});
+
+/**
+ * The rail waits for the libraries: drawn before them, an administrator's
+ * holds the server's places alone, and jumps when the others come.
+ */
+test("draws Manage's rail once, whole", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the rail is the desktop's");
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/v2/libraries", async (route) => {
+    await answered;
+    await route.fallback();
+  });
+  await page.goto("/maintenance");
+  await expect(page.locator(".sidebar .brand")).toBeVisible();
+  await expect(page.locator(".sidebar nav")).toHaveCount(0);
+  answer();
+  await expect(places(page).getByRole("link")).toHaveCount(12);
+});
+
+/** Uploads kept their address under Settings', and are no section of it. */
+test("does not mark Settings open on the uploads of a listener", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the rail is the desktop's");
+  await asMember(page);
+  mock.libraries = [
+    { ...library("library-1", "Ma musique"), role: "listener" },
+  ];
+  await page.goto("/settings/upload");
+  const settings = page
+    .locator(".sidebar-footer")
+    .getByRole("link", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === "/settings/upload");
+  await expect(settings).not.toHaveAttribute("aria-current", "page");
 });
 
 /** An administrator who only listens here cannot scan: the server refuses it. */
