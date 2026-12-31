@@ -389,6 +389,35 @@ export const SEARCH_MAX = 500;
 
 export const getTrack = (id: string) => call<Song>(`/api/v2/tracks/${id}`);
 
+/** The most ids of one kind the server reads in one lookup. */
+const LOOKUP_MAX = 500;
+
+/**
+ * The tracks with these ids, in the order asked, a batch at a time: a page
+ * that names what a list of ids points at asked for each on its own, and a
+ * thousand favourites were a thousand requests. A track that is gone, or that
+ * this account may no longer reach, is left out by the server; a request that
+ * fails is an error, never a list quietly made shorter.
+ */
+export async function getTracks(ids: readonly string[]): Promise<Song[]> {
+  const batches: string[][] = [];
+  for (let from = 0; from < ids.length; from += LOOKUP_MAX) {
+    batches.push(ids.slice(from, from + LOOKUP_MAX));
+  }
+  const answers = await Promise.all(
+    batches.map((tracks) =>
+      call<{ tracks: Song[] }>("/api/v2/catalog/lookup", {
+        method: "POST",
+        body: JSON.stringify({ tracks }),
+      }),
+    ),
+  );
+  const found = new Map(
+    answers.flatMap((answer) => answer.tracks.map((song) => [song.id, song])),
+  );
+  return ids.flatMap((id) => found.get(id) ?? []);
+}
+
 export type Genre = {
   name: string;
   song_count: number;

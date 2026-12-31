@@ -62,6 +62,7 @@ export {
   getArtist,
   getArtistImageCandidates,
   getTrack,
+  getTracks,
   listAlbums,
   listArtistAlbums,
   listArtists,

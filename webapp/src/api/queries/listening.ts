@@ -7,10 +7,10 @@ import {
   tracksToName,
 } from "../../lib/scrobbling";
 import {
-  ApiError,
   getListeningStats,
   getMix,
   getTrack,
+  getTracks,
   listFavorites,
   listHistory,
   listMixes,
@@ -78,10 +78,8 @@ export const nowPlayingQuery = () =>
   });
 
 /**
- * The favourites, resolved to the tracks themselves.
- *
- * `Promise.allSettled`, so one track that has since become unreadable costs its
- * own row and not the page.
+ * The favourites, resolved to the tracks themselves. One that has since become
+ * unreadable costs its own row and not the page.
  */
 export const favoriteTracksQuery = () =>
   queryOptions({
@@ -89,12 +87,7 @@ export const favoriteTracksQuery = () =>
     queryFn: async () => {
       const favorites = await listFavorites();
       const tracks = favorites.filter((item) => item.entity_type === "track");
-      const resolved = await Promise.allSettled(
-        tracks.map((item) => getTrack(item.entity_id)),
-      );
-      return resolved.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      );
+      return getTracks(tracks.map((item) => item.entity_id));
     },
   });
 
@@ -116,23 +109,7 @@ export const historyTracksQuery = (limit: number) =>
         seen.add(play.track_id);
         return true;
       });
-      const resolved = await Promise.allSettled(
-        ordered.slice(0, limit).map((play) => getTrack(play.track_id)),
-      );
-      // A track that is gone answers 404, as one this account may no longer
-      // reach does: it is left out. Any other failure is not an answer about
-      // the track, and a list quietly made shorter by it would read as a
-      // history with less in it than there is.
-      for (const result of resolved) {
-        if (
-          result.status === "rejected" &&
-          !(result.reason instanceof ApiError && result.reason.status === 404)
-        )
-          throw result.reason;
-      }
-      return resolved.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      );
+      return getTracks(ordered.slice(0, limit).map((play) => play.track_id));
     },
   });
 

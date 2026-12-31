@@ -557,21 +557,18 @@ test("shows a genre's counts whole on the narrowest phone", async ({
 });
 
 /**
- * `GET /history` answers plays and not songs, so every distinct track on this
- * screen is a request of its own, and they all leave together. Without a cap a
- * long history meant a hundred-odd round trips for a list nobody reads to the
- * bottom of. The window stays wide — 200 plays asked for — and only what is
- * resolved is bounded.
+ * `GET /history` answers plays and not songs, so the tracks on this screen are
+ * read by id: in one lookup, where each used to be a request of its own. The
+ * window stays wide — 200 plays asked for — and only what is resolved is
+ * bounded.
  */
 test("resolves a bounded number of tracks from a long history", async ({
   page,
 }) => {
-  // The track itself and nothing under it: `/tracks/{id}/stream-ticket` shares
-  // the prefix, and the restored queue asks for those as soon as it loads.
-  const asked: string[] = [];
+  const asked: string[][] = [];
   page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (/^\/api\/v2\/tracks\/[^/]+$/.test(path)) asked.push(path);
+    if (new URL(request.url()).pathname === "/api/v2/catalog/lookup")
+      asked.push(request.postDataJSON().tracks);
   });
 
   await page.goto("/history");
@@ -580,10 +577,10 @@ test("resolves a bounded number of tracks from a long history", async ({
   ).toBeVisible();
 
   await expect(page.locator(".songs tbody tr")).toHaveCount(50);
-  expect(asked).toHaveLength(50);
   // The newest plays are the ones kept, not an arbitrary fifty.
-  expect(asked[0]).toBe("/api/v2/tracks/t0");
-  expect(asked.at(-1)).toBe("/api/v2/tracks/t49");
+  expect(asked).toEqual([
+    Array.from({ length: 50 }, (_, index) => `t${index}`),
+  ]);
 });
 
 /**
