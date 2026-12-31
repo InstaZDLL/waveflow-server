@@ -104,7 +104,7 @@ export const folders = {
   "upload.notAllowed":
     "Only an owner or a manager of this library can add files to it.",
   "upload.closed":
-    "This library does not take files. An administrator opens it to uploads in its settings, under Administration.",
+    "This library does not take files. An administrator opens it to uploads in its settings, under Manage › Libraries.",
   "upload.waiting": "Waiting",
   "upload.hashing": "Fingerprinting…",
   "upload.negotiating": "Asking the server…",

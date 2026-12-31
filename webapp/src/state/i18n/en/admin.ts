@@ -1,7 +1,5 @@
 // Administration, scans, maintenance and missing files.
 export const admin = {
-  "admin.title": "Administration",
-  "admin.detail": "Libraries, scans and accounts",
   "admin.libraries": "Libraries",
   "admin.libraryName": "Library name",
   "admin.libraryPath": "Absolute server folder path",
@@ -122,7 +120,19 @@ export const admin = {
   "scan.lost":
     "The progress stream could not be opened. The scan itself is unaffected.",
   "scan.leftOut": "{excluded} left out · {links} links not followed",
-  "maintenance.sections": "Maintenance sections",
+  "manage.sections": "Manage sections",
+  "manage.overview": "Overview",
+  "manage.librariesDetail":
+    "The folders this server reads, their scans, and who may see each",
+  "manage.accountsDetail": "Who can sign in to this server, and with what",
+  "manage.newAccount": "New account",
+  "manage.activityDetail":
+    "Who is listening now, and how much the server is transcoding",
+  "overview.detail":
+    "What this library waits for, and what the server is doing",
+  "overview.lastScan": "last scan {when}",
+  "overview.neverScanned": "never scanned",
+  "overview.notCompared": "Not compared with MusicBrainz",
   "maintenance.none": "Nothing here is yours to maintain in this library.",
   "missing.total": {
     one: "{count} file the scans can no longer find",
@@ -170,7 +180,7 @@ export const admin = {
   // The update check (RFC-028).
   "update.askTitle": "Check for new versions?",
   "update.askBody":
-    "Once a day, this server can ask download.waveflow.app which version is the newest, and tell administrators when one is out. The request carries this server's version and nothing else about it. You can change this later in Settings › Administration.",
+    "Once a day, this server can ask download.waveflow.app which version is the newest, and tell administrators when one is out. The request carries this server's version and nothing else about it. You can change this later in Manage › Updates.",
   "update.askYes": "Check once a day",
   "update.askNo": "Don't check",
   "update.title": "WaveFlow Server {version} is available",

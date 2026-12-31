@@ -1,4 +1,4 @@
-// Maintenance and its sections, and the addresses they had before it.
+// The overview, the upkeep of a library, and the addresses they had before it.
 import { createRoute, redirect } from "@tanstack/react-router";
 
 import {
@@ -6,41 +6,32 @@ import {
   isAttentionCategory,
 } from "../../pages/maintenance/attention-page";
 import { DuplicatesPage } from "../../pages/maintenance/duplicates-page";
-import {
-  MaintenanceHub,
-  MaintenanceIndex,
-} from "../../pages/maintenance/maintenance-hub";
 import { MissingPage } from "../../pages/maintenance/missing-page";
 import {
   isEnrichmentArtistState,
   isEnrichmentState,
   MusicBrainzPage,
 } from "../../pages/maintenance/musicbrainz-page";
+import { OverviewPage } from "../../pages/maintenance/overview-page";
 import {
   isQualityVerdict,
   QualityPage,
 } from "../../pages/maintenance/quality-page";
 import { RequestsPage } from "../../pages/maintenance/requests-page";
+import { manageRoute } from "./manage";
 import { authedRoute } from "./root";
 
-/**
- * Maintenance: "Needs attention", "Missing files" and "Quality" behind one
- * rail entry, as Settings holds the account's pages. `/maintenance` itself
- * opens the first section the account may use.
- */
+/** The upkeep of a library, under Manage's frame and beside its rail. */
 export const maintenanceRoute = createRoute({
-  getParentRoute: () => authedRoute,
+  getParentRoute: () => manageRoute,
   path: "/maintenance",
-  // Every section under the hub inherits it: a child route's match carries
-  // its own static data, but the hub's match is in the list beside it.
-  staticData: { layout: "workspace" },
-  component: MaintenanceHub,
 });
 
+/** What the upkeep comes to, and the server's state: Manage's first page. */
 export const maintenanceIndexRoute = createRoute({
   getParentRoute: () => maintenanceRoute,
   path: "/",
-  component: MaintenanceIndex,
+  component: OverviewPage,
 });
 
 const validateAttentionSearch = (search: Record<string, unknown>) => ({

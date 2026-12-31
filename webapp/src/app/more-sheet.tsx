@@ -23,6 +23,7 @@ import type { NavigationTarget, navigation } from "./navigation-entries";
 export function MoreSheet({
   sheet,
   entries,
+  managing,
   pendingTab,
   onNavigate,
   user,
@@ -31,6 +32,8 @@ export function MoreSheet({
 }: {
   sheet: RefObject<HTMLDialogElement | null>;
   entries: typeof navigation;
+  /** A page of Manage is open, two of which sit under Settings' address. */
+  managing: boolean;
   pendingTab: NavigationTarget | null;
   onNavigate: (
     event: MouseEvent<HTMLAnchorElement>,
@@ -97,7 +100,13 @@ export function MoreSheet({
                   sheet.current?.close();
                 }
               }}
-              activeOptions={{ exact: item.to === "/" }}
+              activeOptions={{
+                exact: item.to === "/" || (managing && item.to === "/settings"),
+              }}
+              // Those two are Manage's, whatever their address says.
+              {...(managing && item.to === "/maintenance"
+                ? { "aria-current": "page", "data-status": "active" }
+                : {})}
             >
               <Icon name={item.icon} />
               <span>{t(item.labelKey)}</span>

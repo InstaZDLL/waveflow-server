@@ -54,7 +54,16 @@ export type IconName =
   | "sun"
   | "moon"
   | "home"
-  | "explore";
+  | "explore"
+  | "attention"
+  | "missing"
+  | "duplicates"
+  | "database"
+  | "accounts"
+  | "activity"
+  | "update"
+  | "worker"
+  | "scan";
 
 const paths: Record<IconName, ReactNode> = {
   // Lucide `disc-3`. A record.
@@ -305,6 +314,69 @@ const paths: Record<IconName, ReactNode> = {
   // Lucide `wrench`. A spanner: the pages that put the library right.
   maintenance: (
     <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />
+  ),
+  // Lucide `triangle-alert`. What waits for somebody to look at it.
+  attention: (
+    <>
+      <path d="m21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4m0 4h.01" />
+    </>
+  ),
+  // Lucide `file-x`. A file the scans can no longer find.
+  missing: (
+    <>
+      <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+      <path d="M14 2v5a1 1 0 0 0 1 1h5m-5.5 4.5l-5 5m0-5l5 5" />
+    </>
+  ),
+  // Lucide `copy`. One recording held twice.
+  duplicates: (
+    <>
+      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    </>
+  ),
+  // Lucide `database`. The libraries, as the server holds them.
+  database: (
+    <>
+      <ellipse cx="12" cy="5" rx="9" ry="3" />
+      <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+      <path d="M3 12a9 3 0 0 0 18 0" />
+    </>
+  ),
+  // Lucide `users`.
+  accounts: (
+    <>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87" />
+      <circle cx="9" cy="7" r="4" />
+    </>
+  ),
+  // Lucide `activity`. What the server is doing now.
+  activity: (
+    <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+  ),
+  // Lucide `circle-arrow-up`. A newer version of the server.
+  update: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m16 12l-4-4l-4 4m4 4V8" />
+    </>
+  ),
+  // Lucide `bot`. A program that works beside the server.
+  worker: (
+    <>
+      <path d="M12 8V4H8" />
+      <rect width="16" height="12" x="4" y="8" rx="2" />
+      <path d="M2 14h2m16 0h2m-7-1v2m-6-2v2" />
+    </>
+  ),
+  // Lucide `refresh-cw`. Read the folder again.
+  scan: (
+    <>
+      <path d="M3 12a9 9 0 0 1 9-9a9.75 9.75 0 0 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5m5 4a9 9 0 0 1-9 9a9.75 9.75 0 0 1-6.74-2.74L3 16" />
+      <path d="M8 16H3v5" />
+    </>
   ),
 };
 

@@ -1,11 +1,5 @@
 /* Library admin: scans, tokens, the tag editor, uploads, canvas, scrobbling. */
 
-/* The scan panel sits above the grid: while one runs, it is the thing the
-   operator came for. */
-.scan-panel {
-  margin-bottom: var(--space-6);
-}
-
 .scan-progress {
   display: grid;
   gap: var(--space-2);
@@ -52,94 +46,6 @@
   direction: rtl;
   text-align: left;
   unicode-bidi: plaintext;
-}
-
-/* Transcoding sits under who is listening, the other reading of what the
-   server is doing now. A grid, so the badge keeps its own width rather than
-   stretching across the panel, and the gap spaces the heading too. */
-.transcoding-panel {
-  display: grid;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
-}
-
-.transcoding-panel > h3,
-.transcoding-panel > p {
-  margin: 0;
-}
-
-.transcoding-panel meter {
-  width: min(100%, 14rem);
-  height: 0.5rem;
-}
-
-.admin-panel .resource-list li > div {
-  display: grid;
-  min-width: 0;
-}
-
-.admin-panel .resource-list small {
-  font-size: var(--text-xs);
-}
-
-/* The token list is closed until asked for. Its heading is the control that
-   opens it, so the button has to read as the heading it sits in. */
-.token-panel h3 {
-  margin: 0;
-}
-
-.token-panel h3 button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.token-panel h3 button::before {
-  color: var(--muted);
-  content: "▸";
-  font-size: var(--text-xs);
-  transition: rotate 160ms ease;
-}
-
-.token-panel h3 button[aria-expanded="true"]::before {
-  rotate: 90deg;
-}
-
-.token-panel h3 button:hover {
-  background: none;
-  color: var(--accent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .token-panel h3 button::before {
-    transition: none;
-  }
-}
-
-/* The membership panel is a row of the library list rather than a column of
-   its own: it belongs to one library, and there is one of them per library. */
-.member-row {
-  display: block;
-  padding: 0;
-  border: 0;
-}
-
-.member-row .admin-panel {
-  padding: var(--space-2) 0;
-  border: 0;
-  background: none;
-}
-
-.member-row .control {
-  min-width: 8rem;
 }
 
 /* A control of a row's own, in the marks cell beside the rating and the
@@ -533,16 +439,6 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-3);
-}
-
-.updates-panel {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-}
-
-.updates-panel p {
-  margin: 0;
 }
 
 .update-toggle {

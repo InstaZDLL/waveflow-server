@@ -203,18 +203,13 @@ test("asks for the header again on every visit", async ({ page }, testInfo) => {
   await expect(page.getByText("0 of 3 lossless files analysed")).toBeVisible();
   // Away and back inside the cache's thirty seconds: an answer held from the
   // first visit would contradict the rows drawn on the second.
-  const sidebar = page.getByRole("navigation");
-  await sidebar.getByRole("link", { name: "Queue" }).click();
-  await expect(page.getByRole("heading", { name: "Queue" })).toBeVisible();
-  // The rail's entry opens the first section this owner may use, and the
-  // hub's menu the one this test is about.
-  await page
-    .locator(".sidebar")
-    .getByRole("link", { name: "Maintenance" })
-    .click();
-  await page
-    .getByRole("navigation", { name: "Maintenance sections" })
-    .getByRole("link", { name: "Quality" })
-    .click();
+  // Straight from one page of Manage to another: the overview would ask for
+  // the same summary on the way.
+  const sidebar = page.getByRole("navigation", { name: "Manage sections" });
+  await sidebar.getByRole("link", { name: "Missing files" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Missing files" }),
+  ).toBeVisible();
+  await sidebar.getByRole("link", { name: "Quality" }).click();
   await expect(page.getByText("2 of 3 lossless files analysed")).toBeVisible();
 });

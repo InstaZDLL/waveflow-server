@@ -180,17 +180,17 @@ test("shows one current navigation item and separates administration panels", as
   expect(hoverBackground).not.toBe(activeBackground);
 
   await page.goto("/admin");
-  await expect(page.locator(".admin-page > .stack .user-row")).toBeVisible();
-  await expect(page.locator(".now-playing-panel")).toBeVisible();
+  const card = page.locator(".admin-page > .stack .user-row").first();
+  await expect(card).toBeVisible();
   const gap = await page.evaluate(() => {
-    const accounts = document.querySelector(".admin-page > .stack");
-    const playing = document.querySelector(".now-playing-panel");
+    const form = document.querySelector(".admin-page > .admin-panel");
+    const libraries = document.querySelector(".admin-page > .stack");
     return (
-      (playing?.getBoundingClientRect().top ?? 0) -
-      (accounts?.getBoundingClientRect().bottom ?? 0)
+      (libraries?.getBoundingClientRect().top ?? 0) -
+      (form?.getBoundingClientRect().bottom ?? 0)
     );
   });
-  expect(gap).toBeGreaterThanOrEqual(24);
+  expect(gap).toBeGreaterThanOrEqual(16);
 });
 
 /**
@@ -204,7 +204,7 @@ test("shows one current navigation item and separates administration panels", as
  * library that takes files — and measured after the fonts have loaded, since
  * a face arriving late changes every row's height. Three things got it
  * there: the Account group became one Settings entry, three maintenance
- * pages became one Maintenance entry, and a short window draws a denser rail
+ * pages became one entry, Manage's, and a short window draws a denser rail
  * (fluid.css). Before all three the rail was 1112 px tall in 456 px at
  * 1366×768, and in 588 px at 1440×900.
  */
@@ -223,7 +223,9 @@ test("fits the rail without scrolling at common desktop heights", async ({
     await page.goto("/albums");
     await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
     const rail = page.locator(".primary-navigation");
-    await expect(rail.locator('a[href="/maintenance"]')).toHaveCount(1);
+    await expect(
+      page.locator('.sidebar-footer a[href="/maintenance"]'),
+    ).toHaveCount(1);
     await page.evaluate(() => document.fonts.ready);
     const measured = await rail.evaluate((node) => {
       const scroller = node.closest(".rail-scroll");
@@ -368,13 +370,13 @@ test("opens the rest of the client from the mobile bar", async ({
   // Six since the Explore page took the nine places reached for now and
   // then (genres, folders, random, history, statistics, now playing, radio,
   // podcasts, offline): the hub itself, the catalogue's three listings,
-  // Maintenance and Settings. `e2e/home.spec.ts` holds the hub's own tiles.
+  // Manage and Settings. `e2e/home.spec.ts` holds the hub's own tiles.
   for (const name of [
     "Explore",
     "Albums",
     "Artists",
     "Songs",
-    "Maintenance",
+    "Manage",
     "Settings",
   ]) {
     await expect(sheet.getByRole("link", { name })).toBeVisible();
@@ -427,9 +429,9 @@ test("offers nothing in the sheet that the account may not reach", async ({
   await expect(sheet.getByRole("link", { name: "Settings" })).toBeVisible();
   await expect(sheet.getByRole("link", { name: "Admin" })).toHaveCount(0);
   await expect(sheet.getByRole("link", { name: "Upload" })).toHaveCount(0);
-  // Every member reads the quality of the files (RFC-016), so Maintenance
-  // has a section for a listener; which ones is the hub's test.
-  await expect(sheet.getByRole("link", { name: "Maintenance" })).toBeVisible();
+  // Nothing of the server's either: what a listener may read there, the
+  // quality of the files, is a tile of Explore for them.
+  await expect(sheet.getByRole("link", { name: "Manage" })).toHaveCount(0);
   await expect(
     sheet.getByRole("link", { name: "Needs attention" }),
   ).toHaveCount(0);

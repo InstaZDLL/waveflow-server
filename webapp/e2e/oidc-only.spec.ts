@@ -191,7 +191,7 @@ test("an account is made without a password, its subject optional", async ({
       },
     });
   });
-  await page.goto("/admin");
+  await page.goto("/settings/admin/accounts");
   await expect(page.getByText(/^Passwords are turned off/)).toBeVisible();
   await expect(
     page.getByPlaceholder("Web password, 12 characters minimum"),

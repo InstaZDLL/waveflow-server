@@ -154,8 +154,7 @@
     width: min(35vw, 9rem);
   }
 
-  .artist-list,
-  .admin-grid {
+  .artist-list {
     grid-template-columns: 1fr;
   }
 
@@ -175,8 +174,7 @@
     padding-inline: var(--space-1);
   }
 
-  .collection-header,
-  .user-row > header {
+  .collection-header {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -187,11 +185,6 @@
 
   .resource-list li > div {
     grid-column: 1 / -1;
-  }
-
-  .credential-form {
-    align-items: stretch;
-    flex-direction: column;
   }
 }
 

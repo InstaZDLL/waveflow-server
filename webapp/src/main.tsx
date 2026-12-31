@@ -36,10 +36,15 @@ declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
     /**
      * `workspace` for the pages that manage something rather than present
-     * it — Radio, Podcasts, Folders and the Maintenance hub. They take more of
+     * it — Radio, Podcasts, Folders and Manage. They take more of
      * a wide window; the editorial pages keep the contained column.
      */
     layout?: "workspace";
+    /**
+     * The pages of Manage: the shell draws that area's rail beside them, in
+     * place of the music's, for an account that has something to manage.
+     */
+    area?: "manage";
     /**
      * A page that reads nothing of the music libraries — Radio, Podcasts —
      * and so stays open to an account that reaches none.

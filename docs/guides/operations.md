@@ -52,14 +52,14 @@ them, add the library by hand as below.
 
 The read-only mount the compose file uses is enough to register and scan the
 library. Uploads are another matter: a library takes none until an
-administrator opens it from Administration (see
+administrator opens it from Manage → Libraries (see
 [Receiving files](#receiving-files)), and the files
 it receives are written under `.waveflow-managed` at its root, which a
 read-only mount refuses. Keep `:ro` unless you open the library to uploads,
 and mount the folder writable only then.
 
-Unset, setup creates no library, and one is added under **Settings →
-Administration**, or with `waveflow-server library add`. A path that is not a
+Unset, setup creates no library, and one is added under **Manage →
+Libraries**, or with `waveflow-server library add`. A path that is not a
 directory is passed over with a warning in the log, and setup succeeds anyway.
 The setting is read only at setup: it never adds a second library, nor moves
 the first. Creating the first account from the command line does not read it.
@@ -176,7 +176,7 @@ three ways:
   live when the provider answers, and only from a session a person opened, with
   a password or through the provider — an API token, or a session one
   authorized, is refused with `403 interactive_session_required`.
-- **By an invitation**: *Administration*, on the account, *Invitation to link*,
+- **By an invitation**: *Manage → Accounts*, on the account, *Invitation to link*,
   or `waveflow-server account oidc-invite --actor <admin> --username <name>`.
   It gives an address valid 24 hours, shown once, whose secret is in the
   fragment so no log or `Referer` carries it. Whoever opens it signs in at the
@@ -1054,7 +1054,7 @@ tell administrators, in the web client, when one is out
 ([RFC-028](../rfcs/RFC-028-update-check.md); [privacy](privacy.md) says what
 is sent). By default it asks first: the first administrator who signs in after
 the upgrade is asked whether it may, and the answer can be changed in
-Settings › Administration.
+Manage › Updates.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -1086,7 +1086,7 @@ Artists are compared once the albums are done, one request each as a rule
 and three at most: an identifier the files carry, then one a matched album
 credits, when MusicBrainz knows neither, and then the name. **Nothing is
 applied to an artist on its own**, whatever `WAVEFLOW_MUSICBRAINZ_AUTO_APPLY`
-says: two bands share a name, and the candidate waits under Maintenance ›
+says: two bands share a name, and the candidate waits under Manage ›
 MusicBrainz › Artists until an owner or a manager accepts it, beside what tells
 it from its namesakes and where it comes from: the files' own identifier, the
 albums that credit it, or its name alone. The artists a matched album vouches
@@ -1096,7 +1096,7 @@ began, its genres.
 
 Two switches are needed, and both start off. `WAVEFLOW_MUSICBRAINZ=true` allows
 the feature on the server. Then an owner or a manager enrols a library in
-Maintenance › MusicBrainz, which is what lets its album titles and artist names
+Manage › MusicBrainz, which is what lets its album titles and artist names
 leave.
 
 **Nothing is filled without being accepted.** Each album is compared with a
@@ -1157,7 +1157,7 @@ often as MusicBrainz allows; it then slows both down.
 
 A worker is a program you run beside the server, which calls it to do work the
 server does not do itself ([RFC-033](../rfcs/RFC-033-external-workers.md)).
-Register each one in Settings › Administration › Workers: the server hands
+Register each one in Manage › Workers: the server hands
 you its token once, starting with `wfw_`, and keeps only its hash. Give it to
 the worker as its configuration says; lost, it is replaced with **New token**,
 which stops the old one at once, as disabling or deleting the worker does.
@@ -1177,7 +1177,7 @@ delivered, and the server publishes them together. Jobs in progress when the
 server stops keep their attempt: on boot, every lease is renewed from the
 moment the server is back.
 
-**Where a library decides.** In the web client, under Maintenance › Requests,
+**Where a library decides.** In the web client, under Manage › Requests,
 for the library's owners and managers, whether or not they administer the
 server. Three things are set there. *Asking for records*: off, as every
 library starts; each request waiting for an approval; or queued at once when
@@ -1384,8 +1384,8 @@ completes fills it
 
 So an existing library is filed at its first scan after the upgrade, and a
 track taken out of its folder is filed again by the next one. To sort a
-library by hand, untick **File after each scan** under **Settings →
-Administration → Name, folder and deletion**; its owner may also send
+library by hand, untick **File after each scan** under **Manage →
+Libraries → Name, folder and deletion**; its owner may also send
 `{"file_from_disk": false}` to `PATCH /api/v2/libraries/{id}`. The Folders
 page then offers **File by disk folders** again, which runs the first of the
 two passes once, on request. A filing that fails is a warning in the log and
@@ -1680,7 +1680,7 @@ scan.
 ## Receiving files
 
 A library takes no uploaded file until an administrator opens it, under
-**Settings → Administration → Name, folder and deletion**, with **Accept
+**Manage → Libraries → Name, folder and deletion**, with **Accept
 uploads**, or from the command line:
 
 ```bash

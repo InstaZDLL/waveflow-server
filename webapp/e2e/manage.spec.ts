@@ -1,0 +1,468 @@
+// Manage: its own rail, who is given it, the way back, and its overview.
+
+import { expect, type Page, test } from "@playwright/test";
+
+import {
+  chooseLightTheme,
+  expectNoWcagViolations,
+} from "./fixtures/accessibility";
+import { resetAndMockApi } from "./fixtures/api";
+import { serveAttention } from "./fixtures/attention";
+import { library, missingTrack, session } from "./fixtures/catalogue";
+import { serveDuplicates } from "./fixtures/duplicates";
+import { enrichment, match } from "./fixtures/enrichment";
+import { jobs, pendingJob } from "./fixtures/jobs";
+import { silentWav } from "./fixtures/media";
+import { onPhoneNavigation } from "./fixtures/navigation";
+import { serveQuality } from "./fixtures/quality";
+import { mock } from "./fixtures/state";
+
+test.beforeEach(resetAndMockApi);
+
+const MAINTENANCE = [
+  "Needs attention",
+  "Missing files",
+  "Quality",
+  "Duplicates",
+  "Requests",
+  "MusicBrainz",
+];
+const SERVER = ["Libraries", "Accounts", "Activity", "Updates", "Workers"];
+
+/** Manage's own navigation: the rail, or a phone's row of the same places. */
+const places = (page: Page) =>
+  page.getByRole("navigation", { name: "Manage sections" });
+
+/** Signs in as an account that does not administer the server. */
+const asMember = (page: Page) =>
+  page.route("**/api/v2/web/auth/refresh", (route) =>
+    route.fulfill({
+      json: { ...session, user: { ...session.user, role: "user" } },
+    }),
+  );
+
+/** The music's way into Manage, wherever this viewport draws it. */
+async function openManage(page: Page) {
+  if (await onPhoneNavigation(page)) {
+    await page
+      .locator(".mobile-navigation")
+      .getByRole("button", { name: "More" })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("link", { name: "Manage" })
+      .click();
+  } else {
+    await page
+      .locator(".sidebar-footer")
+      .getByRole("link", { name: "Manage" })
+      .click();
+  }
+}
+
+/** A library with something waiting on every page of its upkeep. */
+async function serveUpkeep(page: Page) {
+  mock.libraries = [
+    {
+      ...library("library-1", "Ma musique"),
+      accepts_uploads: true,
+      last_scan_completed_at: 1_700_000_000_000 as never,
+    },
+  ];
+  mock.missingTracks = [1, 2, 3].map((n) => missingTrack(n, `Lost ${n}`));
+  await serveAttention(page);
+  await serveQuality(page);
+  await serveDuplicates(page);
+  enrichment.albums = [
+    match("one", "First Record"),
+    match("two", "Second Record", { state: "pending", paired_tracks: 1 }),
+  ];
+  jobs.list = [pendingJob("job-1", "Vespertine")];
+}
+
+/**
+ * What each account is given of Manage. The rule is the plan's: it shows an
+ * account what it may do there and nothing else, and a listener sees a music
+ * player with no server furniture in it.
+ */
+test("gives an administrator who owns the library every place", async ({
+  page,
+}) => {
+  mock.libraries = [
+    { ...library("library-1", "Ma musique"), accepts_uploads: true },
+  ];
+  await page.goto("/albums");
+  await openManage(page);
+  await expect(page).toHaveURL((url) => url.pathname === "/maintenance");
+  await expect(
+    page.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+  await expect(places(page).getByRole("link")).toHaveText([
+    "Overview",
+    "Upload",
+    ...MAINTENANCE,
+    ...SERVER,
+  ]);
+});
+
+for (const role of ["owner", "manager"] as const) {
+  test(`gives a library's ${role} its upkeep and nothing of the server`, async ({
+    page,
+  }) => {
+    await asMember(page);
+    mock.libraries = [{ ...library("library-1", "Ma musique"), role }];
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (
+        /\/(admin\/|transcode\/status|server\/update|now-playing)/.test(
+          `${pathname}/`,
+        )
+      ) {
+        asked.push(pathname);
+      }
+    });
+    await page.goto("/maintenance");
+    await expect(places(page).getByRole("link")).toHaveText([
+      "Overview",
+      ...MAINTENANCE,
+    ]);
+    await expect(
+      page.getByRole("heading", { name: "Ma musique", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".overview-server")).toHaveCount(0);
+    // Nor is the server asked for what it would refuse.
+    expect(asked).toEqual([]);
+  });
+}
+
+test("gives a listener no Manage, and the quality through Explore", async ({
+  page,
+}) => {
+  await asMember(page);
+  mock.libraries = [
+    { ...library("library-1", "Ma musique"), role: "listener" },
+  ];
+  await page.goto("/explore");
+  const tile = page
+    .locator(".explore-grid")
+    .getByRole("link", { name: "Quality" });
+  await expect(tile).toBeVisible();
+  await expect(page.locator('a[href="/maintenance"]')).toHaveCount(0);
+  await tile.click();
+  await expect(
+    page.getByRole("heading", { name: "Quality", exact: true }),
+  ).toBeVisible();
+  // The music's navigation stays beside it, and no row of places over it.
+  await expect(places(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Back to the music" }),
+  ).toHaveCount(0);
+  if (!(await onPhoneNavigation(page))) {
+    await expect(
+      page.locator(".primary-navigation").getByRole("link", { name: "Albums" }),
+    ).toBeVisible();
+  }
+});
+
+/** The first visit to a new server: it is under Manage that a library is made. */
+test("gives an administrator without a library the server's places", async ({
+  page,
+}) => {
+  mock.libraries = [];
+  await page.goto("/settings/admin");
+  await expect(
+    page.getByRole("heading", { name: "Libraries", exact: true }),
+  ).toBeVisible();
+  await expect(places(page).getByRole("link")).toHaveText([
+    "Overview",
+    ...SERVER,
+  ]);
+  await expect(
+    page.getByRole("button", { name: "Register and scan" }),
+  ).toBeVisible();
+});
+
+/**
+ * Two addresses of Manage are under Settings', kept from before the move. On
+ * them one entry is current, the place that is open, and Settings is not.
+ */
+test("marks one place as current, never Settings with it", async ({
+  page,
+}, testInfo) => {
+  mock.libraries = [
+    { ...library("library-1", "Ma musique"), accepts_uploads: true },
+  ];
+  for (const [path, name] of [
+    ["/maintenance", "Overview"],
+    ["/maintenance/missing", "Missing files"],
+    ["/settings/upload", "Upload"],
+    ["/settings/admin", "Libraries"],
+    ["/settings/admin/workers", "Workers"],
+  ]) {
+    await page.goto(path);
+    await expect(places(page).locator('a[aria-current="page"]')).toHaveText([
+      name,
+    ]);
+    // Brought into view, however far along the row or down the rail it is.
+    await expect(places(page).locator('a[aria-current="page"]')).toBeInViewport(
+      { ratio: 1 },
+    );
+    if (testInfo.project.name === "desktop") {
+      await expect(page.locator(".sidebar a[data-status='active']")).toHaveText(
+        [name],
+      );
+    } else {
+      await page
+        .locator(".mobile-navigation")
+        .getByRole("button", { name: "More" })
+        .click();
+      await expect(
+        page.getByRole("dialog").locator("a[aria-current='page']"),
+      ).toHaveText(["Manage"]);
+    }
+  }
+});
+
+/**
+ * Going to Manage and back is a change of rail, not of application: what
+ * plays goes on, on the same element, and the way back leads to the page of
+ * music that was left, its search with it.
+ */
+test("keeps playing through Manage and returns to the page it left", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the way back is the rail's");
+  await page.addInitScript(() => {
+    const played = new Set<HTMLMediaElement>();
+    (window as unknown as { __played: Set<HTMLMediaElement> }).__played =
+      played;
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      played.add(this);
+      return play.call(this);
+    };
+  });
+  const audio = silentWav(60);
+  await page.route("**/api/v2/tracks/*/stream-ticket", (route) =>
+    route.fulfill({
+      json: {
+        url: "/api/v2/stream/ticket-e2e",
+        expires_at: Date.now() + 60_000,
+      },
+    }),
+  );
+  await page.route("**/api/v2/stream/*", (route) =>
+    route.fulfill({ body: audio, headers: { "content-type": "audio/wav" } }),
+  );
+  const heard = () =>
+    page.evaluate(() => {
+      const all = [
+        ...(window as unknown as { __played: Set<HTMLMediaElement> }).__played,
+      ];
+      return {
+        elements: all.length,
+        playing: all.filter((element) => !element.paused).length,
+        at: Math.max(0, ...all.map((element) => element.currentTime)),
+      };
+    });
+
+  await page.goto("/albums/album-2");
+  await page.getByRole("button", { name: "Play album" }).click();
+  await expect.poll(async () => (await heard()).at).toBeGreaterThan(0);
+
+  await openManage(page);
+  await places(page).getByRole("link", { name: "Accounts" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Accounts", exact: true }),
+  ).toBeVisible();
+  const before = await heard();
+  expect(before).toMatchObject({ elements: 1, playing: 1 });
+  await expect.poll(async () => (await heard()).at).toBeGreaterThan(before.at);
+
+  // By way of Settings, which is not music either.
+  await page
+    .locator(".sidebar-footer")
+    .getByRole("link", { name: "Settings" })
+    .click();
+  await openManage(page);
+  await page.getByRole("link", { name: "Back to the music" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/albums/album-2");
+  expect(await heard()).toMatchObject({ elements: 1, playing: 1 });
+});
+
+/** Every place of the longest rail is in view at a desktop's 1440×900. */
+test("fits Manage's rail at a common desktop height", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the rail is desktop-only");
+  mock.libraries = [
+    { ...library("library-1", "Ma musique"), accepts_uploads: true },
+  ];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/maintenance");
+  await expect(places(page).getByRole("link")).toHaveCount(13);
+  await page.evaluate(() => document.fonts.ready);
+  const measured = await page.locator(".rail-scroll").evaluate((box) => ({
+    height: box.clientHeight,
+    content: box.scrollHeight,
+    smallest: Math.min(
+      ...[...box.querySelectorAll("a")].map(
+        (target) => target.getBoundingClientRect().height,
+      ),
+    ),
+  }));
+  expect(measured.content).toBeLessThanOrEqual(measured.height);
+  expect(measured.smallest).toBeGreaterThanOrEqual(24);
+});
+
+/** The overview says how much waits on each page, and leads there. */
+test("counts what waits on each page and leads to it", async ({ page }) => {
+  await serveUpkeep(page);
+  mock.updateStatus = {
+    policy: "ask",
+    decision: true,
+    enabled: true,
+    current: "2.6.0",
+    channel: "stable",
+    latest: null,
+    update_available: false,
+    checked_at: 1_700_000_000_000,
+    failure: null,
+  };
+  await page.goto("/maintenance");
+  const cards = page
+    .getByRole("list", { name: "Maintenance" })
+    .getByRole("link");
+  await expect(cards).toHaveText([
+    "2Needs attention",
+    "3Missing files",
+    "1QualityProbably from a lossy file",
+    "1Duplicates",
+    "1RequestsTo decide",
+    "2MusicBrainzTo decide",
+  ]);
+
+  const server = page.locator(".overview-server");
+  await expect(server.getByRole("link")).toHaveText([
+    "Libraries1",
+    "Accounts1",
+    "Playing now0",
+    "TranscodingAvailable",
+    "Updates2.6.0",
+    "Workers0",
+  ]);
+  await expect(page.locator(".overview-library")).toContainText(
+    /owner · last scan Nov 1\d, 2023/,
+  );
+  await expectNoWcagViolations(page);
+
+  await cards.filter({ hasText: "Missing files" }).click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === "/maintenance/missing",
+  );
+});
+
+test("keeps the overview readable in the light", async ({ page }) => {
+  await serveUpkeep(page);
+  await chooseLightTheme(page);
+  await page.goto("/maintenance");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
+  await expect(page.locator(".overview-card[aria-busy='true']")).toHaveCount(0);
+  await expectNoWcagViolations(page);
+});
+
+/**
+ * A count that could not be read is not a zero: on this page a zero says
+ * there is nothing to do there.
+ */
+test("says a count could not be read instead of drawing none", async ({
+  page,
+}) => {
+  await serveUpkeep(page);
+  await page.route("**/api/v2/libraries/library-1/attention", (route) =>
+    route.fulfill({ status: 503, body: "" }),
+  );
+  await page.goto("/maintenance");
+  const card = page
+    .getByRole("list", { name: "Maintenance" })
+    .getByRole("link", { name: /Needs attention/ });
+  await expect(card).toContainText("We could not load this view", {
+    timeout: 15_000,
+  });
+  await expect(card.locator(".overview-count")).toHaveText("–");
+});
+
+/** A scan started from the overview is followed there, and moves its counts. */
+test("scans the library from the overview and counts again", async ({
+  page,
+}) => {
+  await serveUpkeep(page);
+  await page.goto("/maintenance");
+  const missing = page
+    .getByRole("list", { name: "Maintenance" })
+    .getByRole("link", { name: /Missing files/ });
+  await expect(missing).toContainText("3");
+  mock.missingTracks = [missingTrack(1, "Lost 1")];
+  const panel = page.locator(".overview-library");
+  await panel.getByRole("button", { name: "Scan now" }).click();
+  await expect(panel.getByText("10 of 10 files")).toBeVisible();
+  await expect(missing).toContainText("1");
+});
+
+/** An administrator who only listens here cannot scan: the server refuses it. */
+test("offers no scan to an account that may not start one", async ({
+  page,
+}) => {
+  mock.libraries = [
+    { ...library("library-1", "Ma musique"), role: "listener" },
+  ];
+  await page.goto("/maintenance");
+  await expect(page.locator(".overview-library")).toContainText(
+    "listener · never scanned",
+  );
+  await expect(page.getByRole("button", { name: "Scan now" })).toHaveCount(0);
+  await expect(
+    page.getByRole("list", { name: "Maintenance" }).getByRole("link"),
+  ).toHaveCount(2);
+});
+
+/** The server's pages, audited in the light; the others are with their own. */
+for (const [path, heading] of [
+  ["/settings/admin", "Libraries"],
+  ["/settings/admin/accounts", "Accounts"],
+  ["/settings/admin/activity", "Activity"],
+  ["/settings/admin/workers", "Workers"],
+  ["/settings/upload", "Upload to Ma musique"],
+]) {
+  test(`keeps ${heading} readable in the light`, async ({ page }) => {
+    mock.libraries = [
+      { ...library("library-1", "Ma musique"), accepts_uploads: true },
+    ];
+    await chooseLightTheme(page);
+    await page.goto(path);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
+    await expect(
+      page.getByRole("heading", { name: heading, exact: true }),
+    ).toBeVisible();
+    await expectNoWcagViolations(page);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+}
+
+/**
+ * On a phone the form is a column, where a field's basis is its height: the
+ * password's field was as tall as the screen.
+ */
+test("draws the Subsonic password's field one line tall", async ({ page }) => {
+  await page.goto("/settings/admin/accounts");
+  const field = page.getByPlaceholder("Dedicated Subsonic password");
+  await expect(field).toBeVisible();
+  const box = await field.boundingBox();
+  expect(box?.height).toBeLessThan(64);
+});

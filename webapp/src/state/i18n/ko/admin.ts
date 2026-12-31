@@ -3,8 +3,6 @@ import type { TranslationValue } from "..";
 import type { admin as en } from "../en/admin";
 
 export const admin: Record<keyof typeof en, TranslationValue> = {
-  "admin.title": "관리",
-  "admin.detail": "보관함, 스캔, 계정",
   "admin.libraries": "보관함",
   "admin.libraryName": "보관함 이름",
   "admin.libraryPath": "서버 폴더의 절대 경로",
@@ -125,7 +123,18 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "추가 {added} · 업데이트 {updated} · 이동 {moved} · 변경 없음 {skipped} · 오류 {errors}",
   "scan.lost": "진행 상황을 불러올 수 없어요. 스캔 자체에는 영향이 없어요.",
   "scan.leftOut": "제외 {excluded}개 · 따라가지 않은 링크 {links}개",
-  "maintenance.sections": "유지 관리 항목",
+  "manage.sections": "관리 섹션",
+  "manage.overview": "개요",
+  "manage.librariesDetail":
+    "이 서버가 읽는 폴더와 스캔, 그리고 각각을 볼 수 있는 사람",
+  "manage.accountsDetail": "이 서버에 로그인할 수 있는 사람과 그 방법",
+  "manage.newAccount": "새 계정",
+  "manage.activityDetail":
+    "지금 누가 듣고 있는지, 서버가 얼마나 트랜스코딩하는지",
+  "overview.detail": "이 보관함에서 처리할 일과 서버의 상태",
+  "overview.lastScan": "마지막 스캔: {when}",
+  "overview.neverScanned": "스캔한 적 없음",
+  "overview.notCompared": "MusicBrainz와 비교하지 않음",
   "maintenance.none": "이 보관함에는 내가 관리할 항목이 없어요.",
   "missing.total": {
     one: "스캔에서 더 이상 찾을 수 없는 파일 {count}개",
@@ -173,7 +182,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   // The update check (RFC-028).
   "update.askTitle": "새 버전을 확인할까요?",
   "update.askBody":
-    "이 서버는 하루에 한 번 download.waveflow.app에 최신 버전을 물어보고, 새 버전이 나오면 관리자에게 알려 줄 수 있어요. 요청에는 이 서버의 버전 말고는 아무것도 담기지 않아요. 나중에 설정 › 관리에서 바꿀 수 있어요.",
+    "이 서버는 하루에 한 번 download.waveflow.app에 최신 버전을 물어보고, 새 버전이 나오면 관리자에게 알려 줄 수 있어요. 요청에는 이 서버의 버전 말고는 아무것도 담기지 않아요. 나중에 관리 › 업데이트에서 바꿀 수 있어요.",
   "update.askYes": "하루에 한 번 확인",
   "update.askNo": "확인하지 않음",
   "update.title": "WaveFlow Server {version}을(를) 사용할 수 있어요",

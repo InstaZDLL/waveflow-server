@@ -3,8 +3,6 @@ import type { TranslationValue } from "..";
 import type { admin as en } from "../en/admin";
 
 export const admin: Record<keyof typeof en, TranslationValue> = {
-  "admin.title": "Administration",
-  "admin.detail": "Bibliotheken, Scans und Konten",
   "admin.libraries": "Bibliotheken",
   "admin.libraryName": "Name der Bibliothek",
   "admin.libraryPath": "Absoluter Ordnerpfad auf dem Server",
@@ -127,7 +125,19 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "scan.lost":
     "Der Fortschritt konnte nicht abgerufen werden. Der Scan selbst läuft normal weiter.",
   "scan.leftOut": "{excluded} ausgelassen · {links} Links übersprungen",
-  "maintenance.sections": "Wartungsbereiche",
+  "manage.sections": "Bereiche der Verwaltung",
+  "manage.overview": "Übersicht",
+  "manage.librariesDetail":
+    "Die Ordner, die dieser Server liest, ihre Scans und wer sie sehen darf",
+  "manage.accountsDetail": "Wer sich an diesem Server anmelden kann und womit",
+  "manage.newAccount": "Neues Konto",
+  "manage.activityDetail":
+    "Wer gerade hört und wie viel der Server transkodiert",
+  "overview.detail":
+    "Was in dieser Bibliothek ansteht und was der Server gerade tut",
+  "overview.lastScan": "letzter Scan: {when}",
+  "overview.neverScanned": "noch nie gescannt",
+  "overview.notCompared": "Nicht mit MusicBrainz verglichen",
   "maintenance.none": "In dieser Bibliothek gibt es für dich nichts zu warten.",
   "missing.total": {
     one: "{count} Datei, die die Scans nicht mehr finden",
@@ -177,7 +187,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   // The update check (RFC-028).
   "update.askTitle": "Nach neuen Versionen suchen?",
   "update.askBody":
-    "Einmal am Tag kann dieser Server bei download.waveflow.app nachfragen, welche Version die neueste ist, und Administratoren Bescheid geben, wenn eine erscheint. Die Anfrage enthält die Version dieses Servers und sonst nichts über ihn. Du kannst das später unter Einstellungen › Administration ändern.",
+    "Einmal am Tag kann dieser Server bei download.waveflow.app nachfragen, welche Version die neueste ist, und Administratoren Bescheid geben, wenn eine erscheint. Die Anfrage enthält die Version dieses Servers und sonst nichts über ihn. Du kannst das später unter Verwaltung › Updates ändern.",
   "update.askYes": "Einmal am Tag prüfen",
   "update.askNo": "Nicht prüfen",
   "update.title": "WaveFlow Server {version} ist verfügbar",

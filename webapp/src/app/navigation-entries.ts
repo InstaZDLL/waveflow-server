@@ -15,8 +15,8 @@ import type { TranslationKey } from "../state/i18n";
  * search is the top bar's field there, and what is playing is the player
  * bar's.
  *
- * Settings is in none of them. It sits in the rail's foot, where it stays in
- * view however long the rail above it grows.
+ * Manage and Settings are in none of them. They sit in the rail's foot, where
+ * they stay in view however long the rail above them grows.
  */
 export const NAVIGATION_GROUPS = ["main", "library"] as const;
 type NavigationGroup = (typeof NAVIGATION_GROUPS)[number] | "phone" | "footer";
@@ -46,10 +46,10 @@ export const navigation: Array<{
   labelKey: TranslationKey;
   icon: IconName;
   /**
-   * Shown only when at least one of Maintenance's sections is this account's
-   * to use in the active library; each keeps the rule its own entry had.
+   * Shown only to an account with something to manage: a library it may keep
+   * in order or add files to, or the server itself (`manage-entries.ts`).
    */
-  maintenance?: boolean;
+  manage?: boolean;
   /**
    * Shown where a library the account belongs to takes requests that a
    * worker could fetch, and to an account that has asked for something
@@ -119,18 +119,16 @@ export const navigation: Array<{
     requests: true,
     group: "library",
   },
-  // One entry where three were: "Needs attention", "Missing files" and
-  // "Quality" are the sections of Maintenance, each behind its own rule.
+  // The way into the other rail: the libraries' upkeep and the server.
   {
     to: "/maintenance",
-    labelKey: "nav.maintenance",
+    labelKey: "nav.manage",
     icon: "maintenance",
-    maintenance: true,
-    group: "library",
+    manage: true,
+    group: "footer",
   },
   // One entry for everything about the account: the sections behind it
-  // (shares, scrobbling, upload, administration) are the Settings page's own
-  // menu, and each keeps its gate there.
+  // (playback, scrobbling, shares) are the Settings page's own menu.
   {
     to: "/settings",
     labelKey: "nav.settings",

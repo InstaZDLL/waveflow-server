@@ -108,7 +108,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "upload.notAllowed":
     "Seul un propriétaire ou un gestionnaire de cette bibliothèque peut y ajouter des fichiers.",
   "upload.closed":
-    "Cette bibliothèque n’accepte pas de fichiers. Un administrateur peut l’ouvrir aux envois dans ses réglages, sous Administration.",
+    "Cette bibliothèque n’accepte pas de fichiers. Un administrateur peut l’ouvrir aux envois dans ses réglages, sous Gestion › Bibliothèques.",
   "upload.waiting": "En attente",
   "upload.hashing": "Identification…",
   "upload.negotiating": "Question au serveur…",

@@ -1,106 +1,31 @@
-// What the server is doing now: a scan's progress, who is listening, how
+// Manage › Activity: what the server is doing now, who is listening and how
 // much it is transcoding.
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-
-import { type ScanJob, watchScan } from "../../../api";
 import { nowPlayingQuery, transcodeStatusQuery } from "../../../api/queries";
+import { PageHeader } from "../../../components/layout/page-shell";
 import { type TranscodeLoad, transcodeLoad } from "../../../lib/transcoding";
 import { type TranslationKey, useI18n } from "../../../state/i18n";
 
-/**
- * The statuses `scan_job.status` holds. Looked up rather than cast: an unknown
- * key makes `translate` read a property of `undefined` and takes the page down,
- * so a status this table does not know is shown as it came.
- */
-const SCAN_STATUS: Record<string, TranslationKey> = {
-  queued: "scan.queued",
-  running: "scan.running",
-  completed: "scan.completed",
-  failed: "scan.failed",
-};
-
-/**
- * A scan while it runs. The admin screen used to start one and say nothing
- * more; the progress stream has been there all along.
- */
-export function ScanProgress({ scanId }: { scanId: string }) {
+export function ActivityPage() {
   const { t } = useI18n();
-  const [job, setJob] = useState<ScanJob | null>(null);
-  const [lost, setLost] = useState(false);
-
-  useEffect(() => {
-    setJob(null);
-    setLost(false);
-    // The snapshot arrives on the stream itself, so there is nothing to fetch
-    // first; a stream that cannot open leaves the panel on its last reading.
-    return watchScan(scanId, setJob, () => setLost(true));
-  }, [scanId]);
-
-  // A stream that cannot open has to say so: without this the panel waited on
-  // a first reading that was never coming, for as long as the page stayed up.
-  if (!job && lost) {
-    return (
-      <p className="error" role="alert">
-        {t("scan.lost")}
-      </p>
-    );
-  }
-  if (!job) return <p className="muted">{t("scan.connecting")}</p>;
-  const done = job.status !== "running" && job.status !== "queued";
-  const share = job.total_files > 0 ? job.processed_files / job.total_files : 0;
   return (
-    <div className="scan-progress">
-      <div className="scan-line">
-        <strong>
-          {SCAN_STATUS[job.status] ? t(SCAN_STATUS[job.status]) : job.status}
-        </strong>
-        <span className="muted">
-          {t("scan.counted", {
-            processed: job.processed_files,
-            total: job.total_files,
-          })}
-        </span>
+    <section className="admin-page">
+      <PageHeader
+        kicker={t("nav.group.server")}
+        title={t("nav.activity")}
+        detail={t("manage.activityDetail")}
+      />
+      <div className="admin-grid">
+        <NowPlayingPanel />
+        <TranscodingPanel />
       </div>
-      <progress
-        max={job.total_files || 1}
-        value={job.processed_files}
-        aria-label={t("scan.progress")}
-      >
-        {Math.round(share * 100)}%
-      </progress>
-      <p className="muted scan-tally">
-        {t("scan.tally", {
-          added: job.added,
-          updated: job.updated,
-          moved: job.moved,
-          skipped: job.skipped,
-          errors: job.errors,
-        })}
-      </p>
-      {/* What the walk left out (RFC-021): only when there is something to
-          say, since most libraries have neither. */}
-      {job.excluded > 0 || job.skipped_links > 0 ? (
-        <p className="muted scan-tally">
-          {t("scan.leftOut", {
-            excluded: job.excluded,
-            links: job.skipped_links,
-          })}
-        </p>
-      ) : null}
-      {/* The path is the only thing here that moves fast enough to read as
-          liveness, and it is what tells a long scan from a stuck one. */}
-      {!done && job.current_path ? (
-        <p className="muted scan-path">{job.current_path}</p>
-      ) : null}
-      {job.message ? <p className="error">{job.message}</p> : null}
-    </div>
+    </section>
   );
 }
 
 /** Who is listening to what, right now, across the accounts one can see. */
-export function NowPlayingPanel() {
+function NowPlayingPanel() {
   const { t } = useI18n();
   // No stream exists for this one, so it is polled, on the interval the query
   // carries. A query keeps the reading it has while it refetches, so the panel
@@ -133,7 +58,7 @@ export function NowPlayingPanel() {
 }
 
 /** The word for each load, and the colour the scrobbling rows give a health. */
-const LOAD_BADGE: Record<
+export const LOAD_BADGE: Record<
   TranscodeLoad,
   { label: TranslationKey; tone: string }
 > = {
@@ -153,7 +78,7 @@ const LOAD_BADGE: Record<
  * first reading arrives a failure says so, rather than leaving the panel on a
  * wait that is not coming; after one, a failed poll keeps the last reading.
  */
-export function TranscodingPanel() {
+function TranscodingPanel() {
   const { t } = useI18n();
   const { data: status, error } = useQuery(transcodeStatusQuery());
 

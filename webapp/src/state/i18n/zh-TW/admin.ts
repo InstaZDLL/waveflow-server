@@ -3,8 +3,6 @@ import type { TranslationValue } from "..";
 import type { admin as en } from "../en/admin";
 
 export const admin: Record<keyof typeof en, TranslationValue> = {
-  "admin.title": "管理",
-  "admin.detail": "音樂庫、掃描與帳號",
   "admin.libraries": "音樂庫",
   "admin.libraryName": "音樂庫名稱",
   "admin.libraryPath": "伺服器上資料夾的絕對路徑",
@@ -122,7 +120,16 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
     "新增 {added} · 更新 {updated} · 移動 {moved} · 未變更 {skipped} · 錯誤 {errors}",
   "scan.lost": "無法連線以取得掃描進度。掃描本身不受影響。",
   "scan.leftOut": "排除 {excluded} 個 · 未追蹤 {links} 個連結",
-  "maintenance.sections": "維護項目",
+  "manage.sections": "管理的各個部分",
+  "manage.overview": "總覽",
+  "manage.librariesDetail": "此伺服器讀取的資料夾、它們的掃描，以及誰可以檢視",
+  "manage.accountsDetail": "誰可以登入此伺服器，以及用什麼登入",
+  "manage.newAccount": "新帳號",
+  "manage.activityDetail": "現在誰在聽，以及伺服器正在轉碼多少",
+  "overview.detail": "這個音樂庫有哪些待辦，以及伺服器正在做什麼",
+  "overview.lastScan": "上次掃描：{when}",
+  "overview.neverScanned": "從未掃描",
+  "overview.notCompared": "未與 MusicBrainz 比對",
   "maintenance.none": "這個音樂庫中沒有需要你維護的內容。",
   "missing.total": {
     one: "{count} 個檔案掃描時已找不到",
@@ -168,7 +175,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   // The update check (RFC-028).
   "update.askTitle": "要檢查新版本嗎？",
   "update.askBody":
-    "此伺服器每天可以向 download.waveflow.app 詢問一次最新版本，並在有新版本時通知管理員。請求中只包含此伺服器的版本號，不含其他任何資訊。之後可以在「設定 › 管理」中變更。",
+    "此伺服器每天可以向 download.waveflow.app 詢問一次最新版本，並在有新版本時通知管理員。請求中只包含此伺服器的版本號，不含其他任何資訊。之後可以在「管理 › 更新」中變更。",
   "update.askYes": "每天檢查一次",
   "update.askNo": "不檢查",
   "update.title": "WaveFlow Server {version} 已推出",

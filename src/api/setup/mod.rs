@@ -165,7 +165,7 @@ pub(super) async fn first_library(state: AppState, owner: Uuid) -> Option<Create
         Err(ApiError::Validation) => {
             tracing::warn!(
                 path = %path.display(),
-                "WAVEFLOW_MUSIC_DIR names no directory this server can register; add a library from Administration"
+                "WAVEFLOW_MUSIC_DIR names no directory this server can register; add a library from Manage, Libraries"
             );
             None
         }
@@ -173,7 +173,7 @@ pub(super) async fn first_library(state: AppState, owner: Uuid) -> Option<Create
         Err(_) => {
             tracing::warn!(
                 path = %path.display(),
-                "the first library could not be created from WAVEFLOW_MUSIC_DIR; check Administration"
+                "the first library could not be created from WAVEFLOW_MUSIC_DIR; check Manage, Libraries"
             );
             None
         }

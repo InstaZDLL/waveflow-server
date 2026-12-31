@@ -3,8 +3,6 @@ import type { TranslationValue } from "..";
 import type { admin as en } from "../en/admin";
 
 export const admin: Record<keyof typeof en, TranslationValue> = {
-  "admin.title": "管理",
-  "admin.detail": "ライブラリ、スキャン、アカウント",
   "admin.libraries": "ライブラリ",
   "admin.libraryName": "ライブラリ名",
   "admin.libraryPath": "サーバー上のフォルダの絶対パス",
@@ -125,7 +123,18 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "scan.lost":
     "進行状況のストリームを開けませんでした。スキャン自体には影響ありません。",
   "scan.leftOut": "除外 {excluded} · たどらなかったリンク {links}",
-  "maintenance.sections": "メンテナンスの項目",
+  "manage.sections": "管理のセクション",
+  "manage.overview": "概要",
+  "manage.librariesDetail":
+    "このサーバーが読み込むフォルダ、そのスキャン、閲覧できる人",
+  "manage.accountsDetail": "このサーバーにサインインできる人と、その方法",
+  "manage.newAccount": "新しいアカウント",
+  "manage.activityDetail":
+    "いま誰が聴いているか、サーバーがどれだけトランスコードしているか",
+  "overview.detail": "このライブラリで対応が必要なことと、サーバーの状態",
+  "overview.lastScan": "最後のスキャン：{when}",
+  "overview.neverScanned": "未スキャン",
+  "overview.notCompared": "MusicBrainz と照合していません",
   "maintenance.none":
     "このライブラリには、メンテナンス権限のある項目がありません。",
   "missing.total": {
@@ -176,7 +185,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   // The update check (RFC-028).
   "update.askTitle": "新しいバージョンを確認しますか？",
   "update.askBody":
-    "このサーバーは 1 日 1 回 download.waveflow.app に最新バージョンを問い合わせ、新しいものが出たら管理者に知らせることができます。リクエストに含まれるのはこのサーバーのバージョンだけです。あとで「設定 › 管理」から変更できます。",
+    "このサーバーは 1 日 1 回 download.waveflow.app に最新バージョンを問い合わせ、新しいものが出たら管理者に知らせることができます。リクエストに含まれるのはこのサーバーのバージョンだけです。あとで「管理 › アップデート」から変更できます。",
   "update.askYes": "1 日 1 回確認する",
   "update.askNo": "確認しない",
   "update.title": "WaveFlow Server {version} が利用可能です",

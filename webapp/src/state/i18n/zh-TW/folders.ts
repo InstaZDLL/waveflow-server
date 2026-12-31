@@ -104,7 +104,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "upload.noLibrary": "請先選擇一個音樂庫。",
   "upload.notAllowed": "只有這個音樂庫的擁有者或管理者可以新增檔案。",
   "upload.closed":
-    "這個音樂庫不接受檔案。管理員可以在「管理」中該音樂庫的設定裡開啟上傳。",
+    "這個音樂庫不接受檔案。管理員可以在「管理 › 音樂庫」中該音樂庫的設定裡開啟上傳。",
   "upload.waiting": "等待中",
   "upload.hashing": "正在計算指紋…",
   "upload.negotiating": "正在詢問伺服器…",

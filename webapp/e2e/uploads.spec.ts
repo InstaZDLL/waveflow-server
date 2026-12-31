@@ -124,23 +124,22 @@ test("fails a file whose fingerprinting worker cannot load, and moves on", async
 test("offers the upload only where the library takes files and the role may add them", async ({
   page,
 }) => {
-  // The link is a section of Settings now, and the gate moved with it. The
-  // section menu is drawn at every width, so a zero below is a zero on a
-  // phone as well — the rail entry it replaces was counted in the DOM because
-  // the rail is hidden there.
-  const link = page.locator('.section-menu a[href="/settings/upload"]');
-  const account = page.getByRole("heading", { name: "Account", exact: true });
+  // A place of Manage, whose list is drawn at every width: the rail, or a
+  // phone's row. An administrator is given Manage whatever their role in the
+  // library, so a zero below is the gate's and not a list that is missing.
+  const places = page.getByRole("navigation", { name: "Manage sections" });
+  const link = places.getByRole("link", { name: "Upload" });
 
   // The fixture's default: an owner, in a library closed to files.
-  await page.goto("/settings");
-  await expect(account).toBeVisible();
+  await page.goto("/maintenance");
+  await expect(places).toBeVisible();
   await expect(link).toHaveCount(0);
 
   mock.libraries = [
     { ...library("library-1", "Ma musique"), accepts_uploads: true },
   ];
   await page.reload();
-  await expect(account).toBeVisible();
+  await expect(places).toBeVisible();
   await expect(link).toHaveCount(1);
 
   mock.libraries = [
@@ -151,7 +150,7 @@ test("offers the upload only where the library takes files and the role may add 
     },
   ];
   await page.reload();
-  await expect(account).toBeVisible();
+  await expect(places).toBeVisible();
   await expect(link).toHaveCount(0);
   await page.goto("/upload");
   await expect(

@@ -64,7 +64,7 @@ test("an administrator deletes another account once they have confirmed", async 
     gone = true;
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/admin");
+  await page.goto("/settings/admin/accounts");
 
   const guest = page.locator(".user-row", { hasText: "guest" });
   const own = page.locator(".user-row", { hasText: "listener" });
@@ -109,7 +109,7 @@ test("the owner of a library is told why it cannot be deleted", async ({
         })
       : route.fallback(),
   );
-  await page.goto("/admin");
+  await page.goto("/settings/admin/accounts");
 
   const owner = page.locator(".user-row", { hasText: "owner" });
   await owner.getByRole("button", { name: "Delete account" }).click();
@@ -139,7 +139,7 @@ test("the identity provider row puts the sub and its buttons on one line, the hi
       last_sign_in_at: Date.UTC(2026, 10, 30),
     }),
   ]);
-  await page.goto("/admin");
+  await page.goto("/settings/admin/accounts");
 
   const unlinked = page.locator(".user-row", { hasText: "unlinked" });
   const input = unlinked.getByPlaceholder("Subject (sub)");

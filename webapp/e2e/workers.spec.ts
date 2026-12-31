@@ -13,7 +13,7 @@ test.beforeEach(resetAndMockApi);
  * says that no worker can connect yet.
  */
 test("registers a worker and shows its token once", async ({ page }) => {
-  await page.goto("/admin");
+  await page.goto("/settings/admin/workers");
   const panel = page.locator(".workers-panel");
   await expect(panel.getByText("WAVEFLOW_WORKERS is off")).toBeVisible();
   await expect(panel.getByText("No worker registered.")).toBeVisible();
@@ -50,7 +50,7 @@ test("registers a worker and shows its token once", async ({ page }) => {
 test("disables, rotates and deletes a worker", async ({ page }) => {
   workers.enabled = true;
   workers.list = [seenWorker("clips")];
-  await page.goto("/admin");
+  await page.goto("/settings/admin/workers");
   const panel = page.locator(".workers-panel");
   await expect(panel.getByText("WAVEFLOW_WORKERS is off")).toHaveCount(0);
   const row = panel.getByRole("listitem").filter({ hasText: "clips" });
@@ -103,7 +103,7 @@ test("keeps a deleted worker gone when the registry cannot be read again", async
 }) => {
   workers.enabled = true;
   workers.list = [seenWorker("clips"), seenWorker("radar")];
-  await page.goto("/admin");
+  await page.goto("/settings/admin/workers");
   const panel = page.locator(".workers-panel");
   const row = panel.getByRole("listitem").filter({ hasText: "clips" });
   await expect(row).toBeVisible();
@@ -127,7 +127,7 @@ test("keeps a deleted worker gone when the registry cannot be read again", async
 test("drops a shown token another rotation replaced", async ({ page }) => {
   workers.enabled = true;
   workers.list = [seenWorker("clips")];
-  await page.goto("/admin");
+  await page.goto("/settings/admin/workers");
   const panel = page.locator(".workers-panel");
   const row = panel.getByRole("listitem").filter({ hasText: "clips" });
   await row.getByRole("button", { name: "New token: clips" }).click();
@@ -151,7 +151,7 @@ test("drops a shown token whose worker was deleted elsewhere", async ({
 }) => {
   workers.enabled = true;
   workers.list = [seenWorker("radar")];
-  await page.goto("/admin");
+  await page.goto("/settings/admin/workers");
   const panel = page.locator(".workers-panel");
   await expect(panel.getByRole("listitem")).toHaveCount(1);
 
@@ -181,7 +181,7 @@ test("shows a worker enabled when the registry cannot be read again", async ({
 }) => {
   workers.enabled = true;
   workers.list = [{ ...seenWorker("clips"), disabled: true }];
-  await page.goto("/admin");
+  await page.goto("/settings/admin/workers");
   const row = page
     .locator(".workers-panel")
     .getByRole("listitem")
