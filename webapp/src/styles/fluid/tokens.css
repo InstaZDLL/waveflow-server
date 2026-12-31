@@ -1,10 +1,5 @@
 /* The tokens: what both materials share, then the dark and the light one. */
 
-/* Drawn only beside the rail, where the player bar has room for it. */
-.progress-wave {
-  display: none;
-}
-
 /* ── Tokens ──────────────────────────────────────────────────── */
 
 /* The cover's light, registered as colours so a new record's light can fade

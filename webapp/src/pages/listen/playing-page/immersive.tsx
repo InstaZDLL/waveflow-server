@@ -128,7 +128,7 @@ export function ImmersiveView({ song, clip }: { song: Song; clip: ClipOpen }) {
             aria-label={t(player.playing ? "player.pause" : "player.play")}
             onClick={() => player.toggle()}
           >
-            <Icon name={player.playing ? "pause" : "play"} />
+            <Icon name={player.playing ? "pause" : "play"} size={24} filled />
           </button>
           <button
             type="button"

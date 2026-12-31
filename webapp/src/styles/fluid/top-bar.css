@@ -31,14 +31,6 @@
   }
 }
 
-/* The episodes are pinned from 64rem only: below it they are not capped. */
-@media (width >= 64rem) {
-  :where(:root) .podcast-workspace .podcast-episodes {
-    top: calc(var(--fe-top-bar) + var(--space-2));
-    max-height: calc(100dvh - 12.5rem);
-  }
-}
-
 :where(:root) .top-bar {
   position: sticky;
   z-index: 4;

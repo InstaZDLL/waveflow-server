@@ -233,6 +233,8 @@ function glowGrounds(
 
 /** WCAG 1.4.3: text at the sizes the interface sets it. */
 const TEXT = 4.5;
+/** The same, from 18.66 px in bold. */
+const LARGE_TEXT = 3;
 /** WCAG 1.4.11: a mark that carries state — a focus ring, an edge, a border. */
 const INDICATOR = 3;
 
@@ -278,8 +280,17 @@ function measure(preset: ThemePreset): Measure[] {
       add(`${ink} on ${ground}`, read(ink), colour, TEXT);
     }
   }
-  // The accent is not set over the glow: the heads' kickers and counts that
-  // sit there are `--fe-ink-3`, measured above.
+  // Over the light the accent is set in large type alone: the sung line on the
+  // playing panel. The heads' kickers and counts there are `--fe-ink-3`,
+  // measured above.
+  for (const ground of Object.keys(glowGrounds(preset, tokens, page))) {
+    add(
+      `--accent as large text on ${ground}`,
+      read("--accent"),
+      surfaces[ground] as Rgba,
+      LARGE_TEXT,
+    );
+  }
   for (const ground of ["page", "panel", "raised"]) {
     add(
       `--accent as text on ${ground}`,

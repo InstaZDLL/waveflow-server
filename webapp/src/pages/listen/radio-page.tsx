@@ -227,13 +227,16 @@ export function RadioPage() {
           {stations.map((station) => {
             const playing = playingId === station.id;
             return (
-              <li key={station.id} className="station-card">
+              <li
+                key={station.id}
+                className={playing ? "station-card on-air" : "station-card"}
+              >
                 <div className="station-art">
                   <Artwork
                     artworkId={station.artwork_hash}
                     title={station.name}
                     className="station-cover"
-                    placeholder={<Icon name="radio" size={36} />}
+                    placeholder={<Icon name="radio" size={56} />}
                   />
                   <button
                     type="button"
@@ -248,7 +251,7 @@ export function RadioPage() {
                         : t("radio.listenTo", { name: station.name })
                     }
                   >
-                    <Icon name={playing ? "stop" : "play"} size={20} />
+                    <Icon name={playing ? "stop" : "play"} size={20} filled />
                   </button>
                 </div>
                 <div className="station-copy">

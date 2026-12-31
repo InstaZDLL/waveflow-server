@@ -29,6 +29,7 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.open": "单集",
   "podcasts.hide": "收起",
   "podcasts.unsubscribe": "取消订阅",
+  "podcasts.actions": "{name} 的操作",
   "podcasts.download": "下载",
   "podcasts.play": "播放 {title}",
   "podcasts.pause": "暂停 {title}",

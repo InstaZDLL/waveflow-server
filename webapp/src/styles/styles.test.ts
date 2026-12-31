@@ -1,7 +1,7 @@
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
 
-import { styles as css } from "./sheets";
+import { styles as css, fluid } from "./sheets";
 
 /**
  * Inside the scale's range, the scale is what is used.
@@ -230,15 +230,18 @@ describe("the spacing and type scale", () => {
     // `clamp()` whose floor was widened and whose ceiling tightened can end up
     // with the floor above the ceiling, and the browser then serves the floor
     // at every width — a size that silently stops being fluid.
-    const { crossed, checked } = crossedRanges(css);
+    // The fluid sheet is read with it: the playing screen's ranges went there,
+    // and a range crosses itself as easily in one sheet as in the other.
+    const { crossed, checked } = crossedRanges(`${css}\n${fluid}`);
     expect(crossed).toEqual([]);
     // Pinned, so a walk that stops finding them cannot make the line above
     // vacuous. Twenty-two, not the nineteen this said at first: three sit
     // inside a longer value — one wrapped in a `calc()` to negate it — and a
     // check that only read a `clamp()` occupying the whole value walked past
     // all three while its count still looked thorough. Twenty-four since the
-    // share page (RFC-020) added two, its padding and its title.
-    expect(checked).toBe(24);
+    // share page (RFC-020) added two, its padding and its title; thirty since
+    // the fluid sheet is read too.
+    expect(checked).toBe(30);
   });
 
   it("finds the shapes it exists to refuse", () => {

@@ -11,10 +11,6 @@
     0 2rem 4rem var(--fe-shadow-deep);
 }
 
-:where(:root) .immersive {
-  background: var(--fe-bg);
-}
-
 /* ── Sign-in ─────────────────────────────────────────────────── */
 
 :where(:root) .login-shell {

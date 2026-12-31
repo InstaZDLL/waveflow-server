@@ -23,6 +23,7 @@ import {
   PageHeader,
   useReload,
 } from "../../components/layout/page-shell";
+import { ActionMenu } from "../../components/menus/action-menu";
 import { onMediaChange } from "../../lib/media-query";
 import { forgetChannel } from "../../lib/podcast-listings";
 import { useI18n } from "../../state/i18n";
@@ -257,9 +258,9 @@ export function PodcastsPage({
         </div>
       ) : null}
       {overview.can_manage && !discovering ? (
-        <>
+        <div className="podcast-subscribe">
           <form
-            className="inline-form"
+            className="podcast-subscribe-form"
             onSubmit={(event) => void subscribe(event)}
           >
             <input
@@ -282,7 +283,7 @@ export function PodcastsPage({
           <p id="podcast-shared" className="muted">
             {t("podcasts.shared")}
           </p>
-        </>
+        </div>
       ) : null}
       {message ? (
         <p className="muted" role="status">
@@ -297,40 +298,37 @@ export function PodcastsPage({
         />
       ) : overview.channels.length ? (
         <div className="podcast-workspace">
-          <ul
-            className="resource-list podcast-channels"
-            aria-label={t("podcasts.channels")}
-          >
+          <ul className="podcast-channels" aria-label={t("podcasts.channels")}>
             {overview.channels.map((channel) => (
               <li
                 key={channel.id}
                 className={selected === channel.id ? "selected" : undefined}
               >
-                <div className="resource-with-cover">
-                  {/* Fetched by the server into the artwork store: the feed's
+                {/* Fetched by the server into the artwork store: the feed's
                     own host is never asked by the browser. */}
-                  <Artwork
-                    artworkId={channel.artwork_hash}
-                    title={channel.title}
-                    className="resource-cover"
-                    placeholder={<Icon name="podcasts" size={20} />}
-                  />
-                  <div className="resource-copy">
-                    <strong>{channel.title}</strong>
-                    <span className="muted">
-                      {t("podcasts.episodes", { count: channel.episode_count })}
-                      {channel.status === "error"
-                        ? ` · ${t("podcasts.failed", { reason: channel.error ?? "" })}`
-                        : ""}
-                    </span>
-                  </div>
+                <Artwork
+                  artworkId={channel.artwork_hash}
+                  title={channel.title}
+                  className="resource-cover"
+                  placeholder={<Icon name="podcasts" size={22} />}
+                />
+                <div className="resource-copy">
+                  <strong>{channel.title}</strong>
+                  <span className="muted">
+                    {t("podcasts.episodes", { count: channel.episode_count })}
+                    {channel.status === "error"
+                      ? ` · ${t("podcasts.failed", { reason: channel.error ?? "" })}`
+                      : ""}
+                  </span>
                 </div>
-                {/* Beside the list, a channel is chosen rather than toggled:
-                  the panel always shows one, so there is nothing to hide.
-                  Focus stays on this button; the status below says what the
-                  panel now holds. */}
+                {/* One button, laid over the whole card: the card is what
+                    opens the show. Beside the list, a channel is chosen
+                    rather than toggled: the panel always shows one, so there
+                    is nothing to hide. Focus stays on this button; the
+                    status below says what the panel now holds. */}
                 <button
                   type="button"
+                  className="podcast-open"
                   aria-pressed={selected === channel.id}
                   aria-controls={
                     selected === channel.id ? "podcast-panel" : undefined
@@ -341,19 +339,26 @@ export function PodcastsPage({
                       : choose(selected === channel.id ? null : channel.id)
                   }
                 >
-                  {selected === channel.id && !wide
-                    ? t("podcasts.hide")
-                    : t("podcasts.open")}
+                  <span className="visually-hidden">
+                    {selected === channel.id && !wide
+                      ? t("podcasts.hide")
+                      : t("podcasts.open")}
+                  </span>
+                  <Icon name="chevronRight" size={18} />
                 </button>
                 {overview.can_manage ? (
-                  <button
-                    type="button"
-                    className="danger"
+                  <ActionMenu
+                    label={t("podcasts.actions", { name: channel.title })}
                     disabled={busy}
-                    onClick={() => void unsubscribe(channel)}
-                  >
-                    {t("podcasts.unsubscribe")}
-                  </button>
+                    items={[
+                      {
+                        key: "unsubscribe",
+                        label: t("podcasts.unsubscribe"),
+                        danger: true,
+                        run: () => void unsubscribe(channel),
+                      },
+                    ]}
+                  />
                 ) : null}
               </li>
             ))}

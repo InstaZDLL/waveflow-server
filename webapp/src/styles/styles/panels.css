@@ -63,54 +63,19 @@
   margin-bottom: var(--space-4);
 }
 
-.queue-list li,
 .resource-list li {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) minmax(9rem, 0.7fr) auto auto;
+  grid-template-columns: minmax(12rem, 1fr) auto auto;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--line);
 }
 
-.queue-list li.active {
-  color: var(--accent);
-}
-
 .resource-url {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.resource-list li {
-  grid-template-columns: minmax(12rem, 1fr) auto auto;
-}
-
-/* A station or a channel with its image beside its name: the image the
-   server fetched into the artwork store, or the generic symbol. */
-.resource-with-cover {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.resource-copy {
-  display: grid;
-  min-width: 0;
-}
-
-.resource-cover {
-  width: 3rem;
-  flex: 0 0 3rem;
-  border-radius: 0.5rem;
-}
-
-.podcast-cover {
-  width: 5rem;
-  border-radius: 0.75rem;
 }
 
 .empty-state,

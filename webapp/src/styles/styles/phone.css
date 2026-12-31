@@ -26,8 +26,8 @@
      from the least specific to the most: the same declaration for each, so
      the order cannot change what any element gets, and none of them sits
      behind a selector that already outranks it. */
-  .player-progress span,
   .mobile-navigation a span,
+  .player > .player-progress span,
   .mobile-navigation .more-button span,
   .mobile-header .library-picker span,
   .mobile-header .theme-picker span,
@@ -117,20 +117,12 @@
     width: 3.2rem;
   }
 
-  .player-progress {
-    position: absolute;
-    right: 0.85rem;
-    bottom: 0.15rem;
-    left: 0.85rem;
-    display: block;
-  }
-
   /* Narrow: the modes and the skip buttons give way to the transport. */
-  .player-controls button.mode {
+  .player > .player-controls button.mode {
     display: none;
   }
 
-  .player-controls button.primary {
+  .player > .player-controls button.primary {
     width: 2.75rem;
     min-height: 2.75rem;
   }

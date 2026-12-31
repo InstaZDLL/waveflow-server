@@ -48,6 +48,9 @@ export type IconName =
   | "chevronLeft"
   | "chevronRight"
   | "chevronDown"
+  | "chevronUp"
+  | "expand"
+  | "bookmark"
   | "sun"
   | "moon"
   | "home"
@@ -247,6 +250,12 @@ const paths: Record<IconName, ReactNode> = {
   chevronRight: <path d="m9 18l6-6l-6-6" />,
   // Lucide `chevron-down`. Something opens below.
   chevronDown: <path d="m6 9l6 6l6-6" />,
+  // Lucide `chevron-up`. The player opened out.
+  chevronUp: <path d="m18 15l-6-6l-6 6" />,
+  // Lucide `maximize-2`. What is playing, on a page of its own.
+  expand: <path d="M15 3h6v6m0-6l-7 7M3 21l7-7m-1 7H3v-6" />,
+  // Lucide `bookmark`. A saved position.
+  bookmark: <path d="m19 21l-7-4l-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />,
   // Lucide `sun`. The light theme.
   sun: (
     <>

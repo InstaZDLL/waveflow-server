@@ -18,6 +18,10 @@ import {
   Loading,
   useReload,
 } from "../../components/layout/page-shell";
+import {
+  ActionMenu,
+  type ActionMenuItem,
+} from "../../components/menus/action-menu";
 import { resumeSeconds } from "../../lib/aside";
 import {
   awaitsDownload,
@@ -175,23 +179,22 @@ export function ChannelEpisodes({
   return (
     <section
       id="podcast-panel"
-      className="collection podcast-episodes"
+      className="podcast-episodes"
       aria-labelledby="podcast-title"
     >
-      <header className="collection-header">
-        <div className="resource-with-cover podcast-heading">
-          <Artwork
-            artworkId={channel.artwork_hash}
-            title={channel.title}
-            className="podcast-cover"
-            placeholder={<Icon name="podcasts" size={32} />}
-          />
-          <div className="resource-copy">
-            <h3 id="podcast-title">{channel.title}</h3>
-            {channel.description ? (
-              <p className="muted">{channel.description}</p>
-            ) : null}
-          </div>
+      <header className="podcast-heading">
+        <Artwork
+          artworkId={channel.artwork_hash}
+          title={channel.title}
+          className="podcast-cover"
+          placeholder={<Icon name="podcasts" size={40} />}
+        />
+        <div className="resource-copy">
+          <h3 id="podcast-title">{channel.title}</h3>
+          {channel.description ? (
+            <p className="muted">{channel.description}</p>
+          ) : null}
+          {share ? <p className="muted podcast-share">{share}</p> : null}
         </div>
         {canManage ? (
           <button type="button" onClick={() => reload()}>
@@ -199,7 +202,6 @@ export function ChannelEpisodes({
           </button>
         ) : null}
       </header>
-      {share ? <p className="muted podcast-share">{share}</p> : null}
       {message ? (
         <p className="error" role="alert">
           {message}
@@ -209,7 +211,7 @@ export function ChannelEpisodes({
         <p className="error">{t("podcasts.playbackError")}</p>
       ) : null}
       {episodes.length ? (
-        <ul className="resource-list">
+        <ul className="episode-list">
           {episodes.map((episode) => {
             const isPlaying = current?.id === episode.id && player.asidePlaying;
             const resume = resumeSeconds(episode);
@@ -217,9 +219,90 @@ export function ChannelEpisodes({
             const sentence = episode.error
               ? episodeErrorSentence(episode.error)
               : null;
+            const menu: ActionMenuItem[] = [];
+            if (episode.can_remove_download) {
+              menu.push({
+                key: "remove",
+                label: t("podcasts.removeDownload"),
+                run: () => {
+                  // Out of the bar, playing or paused: its file is going.
+                  player.stopAside(episode.id);
+                  void act(
+                    () => removePodcastDownload(episode.id),
+                    removalRefusal,
+                  );
+                },
+              });
+            }
+            if (canManage && episode.status === "completed") {
+              menu.push({
+                key: "delete",
+                label: t("common.delete"),
+                danger: true,
+                run: () => {
+                  player.stopAside(episode.id);
+                  void act(
+                    () => deletePodcastEpisode(episode.id),
+                    () => "podcasts.mutationError",
+                  );
+                },
+              });
+            }
             return (
-              <li key={episode.id}>
-                <div>
+              <li
+                key={episode.id}
+                className={current?.id === episode.id ? "active" : undefined}
+              >
+                {/* What the episode is for, first and always in the same
+                    place: heard when it is here, asked for when it may be,
+                    and a mark that says neither otherwise. */}
+                {episode.status === "completed" ? (
+                  <button
+                    type="button"
+                    className="round-play"
+                    aria-label={
+                      isPlaying
+                        ? t("podcasts.pause", { title: episode.title })
+                        : t("podcasts.play", { title: episode.title })
+                    }
+                    onClick={() =>
+                      isPlaying
+                        ? player.toggleAside()
+                        : player.playEpisode(episode)
+                    }
+                  >
+                    <Icon
+                      name={isPlaying ? "pause" : "play"}
+                      size={18}
+                      filled
+                    />
+                  </button>
+                ) : episode.can_download ? (
+                  <button
+                    type="button"
+                    className="episode-download"
+                    aria-label={t("podcasts.download")}
+                    title={t("podcasts.download")}
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        await downloadPodcastEpisode(episode.id);
+                        // Accepted: looked for until a read shows it.
+                        asked.current.set(
+                          episode.id,
+                          Date.now() + ASKED_WATCH_MS,
+                        );
+                      }, downloadRefusal)
+                    }
+                  >
+                    <Icon name="download" size={18} />
+                  </button>
+                ) : (
+                  <span className="episode-idle" aria-hidden="true">
+                    <Icon name={standing ? "download" : "podcasts"} size={18} />
+                  </span>
+                )}
+                <div className="episode-copy">
                   <strong>{episode.title}</strong>
                   <span className="muted">
                     {episode.published_at
@@ -264,78 +347,16 @@ export function ChannelEpisodes({
                     />
                   ) : null}
                 </div>
-                {episode.status === "completed" ? (
-                  <button
-                    type="button"
-                    aria-label={
-                      isPlaying
-                        ? t("podcasts.pause", { title: episode.title })
-                        : t("podcasts.play", { title: episode.title })
-                    }
-                    onClick={() =>
-                      isPlaying
-                        ? player.toggleAside()
-                        : player.playEpisode(episode)
-                    }
-                  >
-                    <Icon name={isPlaying ? "pause" : "play"} />
-                  </button>
-                ) : episode.can_download ? (
-                  <button
-                    type="button"
+                {/* What takes the copy away is behind the row's menu, as it
+                    is on a station: a press that loses something is never
+                    one press beside the one that plays. */}
+                {menu.length ? (
+                  <ActionMenu
+                    label={t("podcasts.actions", { name: episode.title })}
                     disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        await downloadPodcastEpisode(episode.id);
-                        // Accepted: looked for until a read shows it.
-                        asked.current.set(
-                          episode.id,
-                          Date.now() + ASKED_WATCH_MS,
-                        );
-                      }, downloadRefusal)
-                    }
-                  >
-                    {t("podcasts.download")}
-                  </button>
-                ) : (
-                  <span />
-                )}
-                {/* One cell for what takes the copy away, so that a row
-                    holds three whoever reads it: an administrator has both. */}
-                <span className="podcast-episode-actions">
-                  {episode.can_remove_download ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        // Out of the bar, playing or paused: its file is going.
-                        player.stopAside(episode.id);
-                        void act(
-                          () => removePodcastDownload(episode.id),
-                          removalRefusal,
-                        );
-                      }}
-                    >
-                      {t("podcasts.removeDownload")}
-                    </button>
-                  ) : null}
-                  {canManage && episode.status === "completed" ? (
-                    <button
-                      type="button"
-                      className="danger"
-                      disabled={busy}
-                      onClick={() => {
-                        player.stopAside(episode.id);
-                        void act(
-                          () => deletePodcastEpisode(episode.id),
-                          () => "podcasts.mutationError",
-                        );
-                      }}
-                    >
-                      {t("common.delete")}
-                    </button>
-                  ) : null}
-                </span>
+                    items={menu}
+                  />
+                ) : null}
               </li>
             );
           })}

@@ -12,6 +12,7 @@ import {
 } from "../../../api";
 import { bookmarksQuery } from "../../../api/queries";
 import { Artwork } from "../../../components/artwork/artwork";
+import { Icon } from "../../../components/layout/icons";
 import {
   EmptyState,
   PageHeader,
@@ -146,7 +147,7 @@ export function PlayingPage() {
   }
 
   return (
-    <section>
+    <section className="playing-page">
       <PageHeader
         kicker={t("nav.group.listen")}
         title={t("nav.playing")}
@@ -158,8 +159,10 @@ export function PlayingPage() {
             <button
               type="button"
               disabled={busy}
+              className="with-icon"
               onClick={() => void saveHere(current)}
             >
+              <Icon name="bookmark" size={16} />
               {t("bookmarks.save")}
             </button>
           </>
@@ -186,7 +189,7 @@ export function PlayingPage() {
           )}
         </>
       ) : (
-        <EmptyState message={t("playing.empty")} />
+        <EmptyState icon="lyrics" message={t("playing.empty")} />
       )}
 
       {bookmarks?.length ? (
@@ -232,7 +235,7 @@ export function PlayingPage() {
                   onClick={() => void forget(bookmark.song.id)}
                   aria-label={`${t("bookmarks.forget")}: ${bookmark.song.title}`}
                 >
-                  {t("bookmarks.forget")}
+                  <Icon name="close" size={16} />
                 </button>
               </li>
             ))}
