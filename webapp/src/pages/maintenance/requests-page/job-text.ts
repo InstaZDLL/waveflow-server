@@ -2,9 +2,10 @@
 // components so it can be tested without drawing them.
 
 import type { Job } from "../../../api";
+import { blocked } from "../../../lib/job-labels";
 import type { TranslationKey } from "../../../state/i18n";
 
-export { ERROR_LABEL, PHASE_LABEL } from "../../../lib/job-labels";
+export { blocked, ERROR_LABEL, PHASE_LABEL } from "../../../lib/job-labels";
 
 /** Where a job stands on the review screen. */
 export type JobGroup = "decide" | "running" | "done";
@@ -56,11 +57,6 @@ export function mergedJobs(...readings: Job[][]): Job[] {
     (left, right) =>
       right.created_at - left.created_at || left.id.localeCompare(right.id),
   );
-}
-
-/** Whether a publication has stopped and waits for a decision. */
-export function blocked(job: Job): boolean {
-  return job.state === "publishing" && job.publication_blocked !== null;
 }
 
 /**

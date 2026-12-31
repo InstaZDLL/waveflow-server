@@ -1,4 +1,4 @@
-// The administration page: scans, tokens, members and a library's watch.
+// Manage's server pages: scans, tokens, members and a library's watch.
 
 import { expect, test } from "@playwright/test";
 
@@ -17,9 +17,7 @@ test.beforeEach(resetAndMockApi);
  */
 test("follows a scan while it runs", async ({ page }) => {
   await page.goto("/admin");
-  await expect(
-    page.getByRole("heading", { name: "Administration" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Libraries" })).toBeVisible();
 
   await page.getByRole("button", { name: "Scan now" }).first().click();
 
@@ -49,10 +47,8 @@ test("asks for a account's tokens only when its panel is opened", async ({
     if (path.endsWith("/tokens")) asked.push(path);
   });
 
-  await page.goto("/admin");
-  await expect(
-    page.getByRole("heading", { name: "Administration" }),
-  ).toBeVisible();
+  await page.goto("/settings/admin/accounts");
+  await expect(page.getByRole("heading", { name: "Accounts" })).toBeVisible();
   const disclosure = page.getByRole("button", {
     name: "API tokens for listener",
   });
@@ -76,7 +72,7 @@ test("says a token list failed instead of calling it empty", async ({
   page,
 }) => {
   mock.tokensFail = true;
-  await page.goto("/admin");
+  await page.goto("/settings/admin/accounts");
   await page.getByRole("button", { name: "API tokens for listener" }).click();
 
   // Scoped to the panel: the player bar raises an alert of its own here, its
@@ -151,18 +147,18 @@ test("lists who may see a library, once its panel is opened", async ({
   await expect(disclosure).toHaveAttribute("aria-expanded", "false");
   expect(asked).toEqual([]);
 
-  // Each library's membership sits directly under that library, not after the
-  // whole list: two render passes put the third library's members four rows
-  // below it, which reads as belonging to whatever is above them. Its name,
-  // folder and deletion (RFC-021) follow, still before the next library.
-  const rows = page.locator(".admin-panel .resource-list > li");
-  await expect(rows.nth(0)).toContainText("Ma musique");
-  await expect(rows.nth(1)).toContainText("Who may see this library");
-  await expect(rows.nth(2)).toContainText("Name, folder and deletion");
-  await expect(rows.nth(3)).toContainText("Les enfants");
-  await expect(rows.nth(4)).toContainText("Who may see this library");
-  await expect(rows.nth(5)).toContainText("Name, folder and deletion");
-  await expect(rows).toHaveCount(6);
+  // Each library is a card holding its own membership, then its name, folder
+  // and deletion (RFC-021): one list after another put the third library's
+  // members four rows below it, under whatever was above them.
+  const cards = page.locator(".library-card");
+  await expect(cards).toHaveCount(2);
+  for (const [index, name] of ["Ma musique", "Les enfants"].entries()) {
+    await expect(cards.nth(index).locator("header strong")).toHaveText(name);
+    await expect(cards.nth(index).getByRole("heading")).toHaveText([
+      "Who may see this library",
+      "Name, folder and deletion",
+    ]);
+  }
   // Neither panel asks for anything until it is opened: the folder on the
   // server is fetched for the one library somebody is looking at.
   expect(asked).toEqual([]);
@@ -191,10 +187,11 @@ test("names the roles and the library count in the reader's language", async ({
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem("waveflow.locale", "fr"));
-  await page.goto("/admin");
+  await page.goto("/settings/admin/accounts");
 
   await expect(page.getByText("administrateur · 1 bibliothèque")).toBeVisible();
 
+  await page.goto("/settings/admin");
   await page
     .getByRole("button", { name: "Qui peut voir cette bibliothèque" })
     .first()
@@ -224,7 +221,7 @@ test("offers no membership to grant while the list is unknown", async ({
     .first()
     .click();
 
-  const panel = page.locator(".member-row .admin-panel").first();
+  const panel = page.locator(".library-card .token-panel").first();
   await expect(panel.getByRole("alert")).toHaveText(
     "We could not load this view",
   );
@@ -279,8 +276,8 @@ test("opens a library to uploads from its settings", async ({ page }) => {
     await route.fulfill({ json: { scan_id: null } });
   });
   await page.goto("/admin");
-  const sections = page.getByRole("navigation", { name: "Settings sections" });
-  // Closed: the menu offers no upload, since the active library takes none.
+  const sections = page.getByRole("navigation", { name: "Manage sections" });
+  // Closed: Manage offers no upload, since the active library takes none.
   await expect(sections.getByRole("link", { name: "Upload" })).toHaveCount(0);
   await page.getByRole("button", { name: "Name, folder and deletion" }).click();
   const uploads = page.getByRole("checkbox", { name: /Accept uploads/ });
@@ -345,7 +342,7 @@ test("turns filing after a scan on from a library's settings", async ({
 test("shows the transcoding state and follows it while the screen is open", async ({
   page,
 }) => {
-  await page.goto("/admin");
+  await page.goto("/settings/admin/activity");
   const panel = page.locator(".transcoding-panel");
   await expect(
     panel.getByRole("heading", { name: "Transcoding" }),
@@ -382,7 +379,7 @@ test("says what a server that cannot transcode gives its listeners", async ({
     available: false,
     active: 0,
   };
-  await page.goto("/admin");
+  await page.goto("/settings/admin/activity");
   const panel = page.locator(".transcoding-panel");
   await expect(panel.getByText("Unavailable", { exact: true })).toBeVisible();
   await expect(
@@ -393,7 +390,7 @@ test("says what a server that cannot transcode gives its listeners", async ({
 
 test("says the transcoding state could not be read", async ({ page }) => {
   mock.transcodeFails = true;
-  await page.goto("/admin");
+  await page.goto("/settings/admin/activity");
   const panel = page.locator(".transcoding-panel");
   await expect(panel.getByRole("alert")).toHaveText(
     "The transcoding state could not be read.",

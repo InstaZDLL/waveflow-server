@@ -100,6 +100,10 @@ test("keeps the rail to the places reached for most", async ({
     "Artists",
     "Songs",
     "Playlists",
-    "Maintenance",
+  ]);
+  // The other rail and the account's own places are in the foot.
+  await expect(page.locator(".sidebar-footer").getByRole("link")).toHaveText([
+    "Manage",
+    "Settings",
   ]);
 });

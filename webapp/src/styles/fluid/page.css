@@ -179,28 +179,9 @@
 /* ── Surfaces: panels, cards, lists ─────────────────────────── */
 
 :where(:root)
-  :is(
-    .collection,
-    .admin-panel,
-    .user-row,
-    .empty-state,
-    .error-state,
-    .settings-panel,
-    .import-panel
-  ) {
+  :is(.collection, .empty-state, .error-state, .settings-panel, .import-panel) {
   border: 0;
   border-radius: var(--fe-radius-card);
-  background: var(--fe-surface);
-}
-
-:where(:root)
-  .admin-page
-  :is(
-    .admin-grid > .admin-panel,
-    .user-row,
-    .now-playing-panel,
-    .transcoding-panel
-  ) {
   background: var(--fe-surface);
 }
 
@@ -208,11 +189,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: inset 0 1px 0 var(--fe-hairline);
-}
-
-:where(:root) .admin-page .credential-form > button[type="submit"] {
-  background: var(--fe-tone-2);
-  color: var(--fe-ink);
 }
 
 :where(:root) :is(.list li, .resource-list li) {

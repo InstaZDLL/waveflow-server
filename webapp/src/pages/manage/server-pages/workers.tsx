@@ -1,4 +1,4 @@
-// Settings › Administration › Workers: the registry of external workers
+// Manage › Workers: the registry of external workers
 // (RFC-033). Registering one hands it a token of its own and grants it nothing
 // else; what it may do in a library is granted later, by the people concerned.
 
@@ -15,7 +15,7 @@ import {
   type WorkerRegistry,
 } from "../../../api";
 import { workersQuery } from "../../../api/queries";
-import { useReload } from "../../../components/layout/page-shell";
+import { PageHeader, useReload } from "../../../components/layout/page-shell";
 import { useI18n } from "../../../state/i18n";
 
 /**
@@ -26,7 +26,21 @@ import { useI18n } from "../../../state/i18n";
  */
 type Issued = { id: string; name: string; secret: string; issuedAt: number };
 
-export function WorkersPanel() {
+export function WorkersPage() {
+  const { t } = useI18n();
+  return (
+    <section className="admin-page">
+      <PageHeader
+        kicker={t("nav.group.server")}
+        title={t("workers.panel")}
+        detail={t("workers.detail")}
+      />
+      <WorkersPanel />
+    </section>
+  );
+}
+
+function WorkersPanel() {
   const { t } = useI18n();
   const reload = useReload(workersQuery().queryKey);
   const queryClient = useQueryClient();
@@ -130,8 +144,6 @@ export function WorkersPanel() {
 
   return (
     <article className="admin-panel workers-panel">
-      <h3>{t("workers.panel")}</h3>
-      <p className="muted">{t("workers.detail")}</p>
       {registry && !registry.enabled ? (
         <p className="notice">{t("workers.off")}</p>
       ) : null}

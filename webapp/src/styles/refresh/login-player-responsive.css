@@ -130,7 +130,6 @@
 }
 
 @media (max-width: 40rem) {
-  .credential-form > input,
   .inline-form > input {
     min-width: 0;
   }

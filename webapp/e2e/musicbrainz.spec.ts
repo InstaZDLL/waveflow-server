@@ -299,7 +299,7 @@ test("is the owners' and managers' alone", async ({ page }) => {
   ).toBeVisible();
   await expect(
     page
-      .getByRole("navigation", { name: "Maintenance sections" })
+      .getByRole("navigation", { name: "Manage sections" })
       .getByRole("link", { name: "MusicBrainz" }),
   ).toHaveCount(0);
 });

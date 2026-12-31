@@ -1,4 +1,5 @@
-// The Maintenance hub and its sections, and the missing files (RFC-021).
+// The upkeep pages of Manage and their addresses, and the missing files
+// (RFC-021). `manage.spec.ts` is about the area itself.
 
 import { expect, test } from "@playwright/test";
 
@@ -13,7 +14,7 @@ import { mock } from "./fixtures/state";
 test.beforeEach(resetAndMockApi);
 
 /**
- * The sections of Maintenance, in the order its menu offers them, with the
+ * The upkeep pages, in the order Manage lists them, with the
  * heading each opens on. The pages draw their heading whatever their lists
  * answer, so these tests need none of the lists served.
  */
@@ -46,57 +47,14 @@ const MAINTENANCE_SECTIONS = [
 ];
 
 /**
- * "Needs attention", "Missing files" and "Quality" are one rail entry,
- * Maintenance, and each is a section of it: opened from the rail on a
- * desktop and from the More sheet on a phone, each at its own address,
- * marked current in the menu, with Back walking between them.
+ * Each at its own address, marked current in Manage's navigation, with Back
+ * walking between them.
  */
-test("opens every section of Maintenance from its menu", async ({
-  page,
-}, testInfo) => {
-  await page.goto("/albums");
-  await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
-  for (const name of ["Needs attention", "Missing files", "Quality"]) {
-    await expect(
-      page.locator(".sidebar, .mobile-navigation").getByRole("link", { name }),
-      name,
-    ).toHaveCount(0);
-  }
-  if (testInfo.project.name === "mobile") {
-    await page
-      .locator(".mobile-navigation")
-      .getByRole("button", { name: "More" })
-      .click();
-    await page
-      .getByRole("dialog")
-      .getByRole("link", { name: "Maintenance" })
-      .click();
-  } else {
-    await page
-      .locator(".sidebar")
-      .getByRole("link", { name: "Maintenance" })
-      .click();
-  }
-
-  // The entry opens the first section this owner may use.
-  await expect(page).toHaveURL(
-    (url) => url.pathname === "/maintenance/attention",
-  );
-  const menu = page.getByRole("navigation", { name: "Maintenance sections" });
-  await expect(menu.getByRole("link")).toHaveText(
-    MAINTENANCE_SECTIONS.map((section) => section.link),
-  );
-  if (testInfo.project.name === "desktop") {
-    // The rail's entry stays current in every section.
-    await expect(page.locator(".sidebar a[data-status='active']")).toHaveText([
-      "Maintenance",
-    ]);
-  }
-
-  for (const section of [
-    ...MAINTENANCE_SECTIONS.slice(1),
-    MAINTENANCE_SECTIONS[0],
-  ]) {
+test("opens every upkeep page from Manage's navigation", async ({ page }) => {
+  await page.goto("/maintenance");
+  const menu = page.getByRole("navigation", { name: "Manage sections" });
+  await expect(menu).toBeVisible();
+  for (const section of MAINTENANCE_SECTIONS) {
     await menu.getByRole("link", { name: section.link, exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === section.path);
     await expect(
@@ -108,8 +66,8 @@ test("opens every section of Maintenance from its menu", async ({
   }
   await expectNoWcagViolations(page);
 
-  // Back to the section opened before the last: the menu's last one.
-  const before = MAINTENANCE_SECTIONS[MAINTENANCE_SECTIONS.length - 1];
+  // Back to the page opened before the last.
+  const before = MAINTENANCE_SECTIONS[MAINTENANCE_SECTIONS.length - 2];
   await page.goBack();
   await expect(page).toHaveURL((url) => url.pathname === before.path);
   await expect(
@@ -161,11 +119,11 @@ test("lands every old address on its section of Maintenance", async ({
 });
 
 /**
- * Each section keeps the rule its rail entry had. A listener who is not an
- * administrator may only read the quality of the files, so that is the only
- * section their menu shows and the one the entry opens.
+ * A listener who is not an administrator may only read the quality of the
+ * files, so that is where the area's first address leads them, replacing its
+ * own history entry.
  */
-test("shows a listener only the Maintenance sections theirs to use", async ({
+test("sends a listener from Manage's address to the quality of the files", async ({
   page,
 }) => {
   await page.route("**/api/v2/web/auth/refresh", (route) =>
@@ -176,6 +134,8 @@ test("shows a listener only the Maintenance sections theirs to use", async ({
   mock.libraries = [
     { ...library("library-1", "Ma musique"), role: "listener" },
   ];
+  await page.goto("/albums");
+  await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   await page.goto("/maintenance");
   await expect(page).toHaveURL(
     (url) => url.pathname === "/maintenance/quality",
@@ -183,11 +143,8 @@ test("shows a listener only the Maintenance sections theirs to use", async ({
   await expect(
     page.getByRole("heading", { name: "Quality", exact: true }),
   ).toBeVisible();
-  await expect(
-    page
-      .getByRole("navigation", { name: "Maintenance sections" })
-      .getByRole("link"),
-  ).toHaveText(["Quality"]);
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname === "/albums");
 });
 
 /**
@@ -201,18 +158,15 @@ test("shows an administrator listening in a library the missing files", async ({
     { ...library("library-1", "Ma musique"), role: "listener" },
   ];
   await page.goto("/maintenance");
-  await expect(page).toHaveURL(
-    (url) => url.pathname === "/maintenance/missing",
-  );
   await expect(
     page
-      .getByRole("navigation", { name: "Maintenance sections" })
-      .getByRole("link"),
+      .getByRole("navigation", { name: "Manage sections" })
+      .locator('a[href^="/maintenance/"]'),
   ).toHaveText(["Missing files", "Quality"]);
 });
 
 for (const section of MAINTENANCE_SECTIONS) {
-  test(`keeps the Maintenance menu readable in the light on ${section.link}`, async ({
+  test(`keeps the upkeep pages readable in the light on ${section.link}`, async ({
     page,
   }) => {
     await chooseLightTheme(page);

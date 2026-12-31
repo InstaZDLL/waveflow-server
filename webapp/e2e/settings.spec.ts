@@ -26,14 +26,12 @@ const SETTINGS_SECTIONS = [
     heading: "External scrobbling",
   },
   { link: "Shares", path: "/settings/shares", heading: "Shares" },
-  { link: "Upload", path: "/settings/upload", heading: "Upload to Ma musique" },
-  { link: "Admin", path: "/settings/admin", heading: "Administration" },
 ];
 
 /**
  * The rail carried an "Account" group of five entries — Shares, Settings,
  * Scrobbling, Upload and Admin. One Settings entry replaces it, in the rail's
- * foot beside the account, and the five are the Settings page's sections.
+ * foot, for the account's own; the last two are places of Manage beside it.
  *
  * Asked of the longest rail any account sees: an administrator owning a
  * library that takes files, for whom every one of the five used to show.
@@ -48,7 +46,7 @@ test("gathers the account's places behind one Settings entry", async ({
   await page.goto("/albums");
   await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
   const sidebar = page.locator(".sidebar");
-  // Drawn in full before anything is counted: the Maintenance entry is gated
+  // Drawn in full before anything is counted: the Manage entry is gated
   // on what the account may do in the library, and a count taken before it
   // arrives proves nothing.
   await expect(sidebar.locator('a[href="/maintenance"]')).toHaveCount(1);
@@ -60,6 +58,7 @@ test("gathers the account's places behind one Settings entry", async ({
   const settings = sidebar.getByRole("link", { name: "Settings" });
   await expect(settings).toHaveCount(1);
   await expect(page.locator(".sidebar-footer").getByRole("link")).toHaveText([
+    "Manage",
     "Settings",
   ]);
   for (const href of [
@@ -174,8 +173,9 @@ test("lands every old address on its section of Settings", async ({ page }) => {
     ["/settings", "/settings", "Account"],
     ["/settings/scrobbling", "/settings/scrobbling", "External scrobbling"],
     ["/shares", "/settings/shares", "Shares"],
+    // Pages of Manage since, at the addresses Settings gave them.
     ["/upload", "/settings/upload", "Upload to Ma musique"],
-    ["/admin", "/settings/admin", "Administration"],
+    ["/admin", "/settings/admin", "Libraries"],
   ]) {
     await page.goto(address);
     await expect(page).toHaveURL((url) => url.pathname === path);
@@ -202,11 +202,10 @@ test("lands every old address on its section of Settings", async ({ page }) => {
 });
 
 /**
- * The gates the rail entries had moved with them onto the menu: someone who
- * is not an administrator sees no Admin section, and someone who may not
- * upload sees no Upload one. Neither address opens for them either.
+ * The sections are the account's own, the same for everyone; and none of the
+ * server's pages opens for an account that does not administer it.
  */
-test("hides Admin and Upload from the Settings menu of an account without them", async ({
+test("offers a listener the same sections, and none of the server's pages", async ({
   page,
 }) => {
   await page.route("**/api/v2/web/auth/refresh", (route) =>
@@ -233,7 +232,14 @@ test("hides Admin and Upload from the Settings menu of an account without them",
     "Shares",
   ]);
 
-  for (const address of ["/admin", "/settings/admin"]) {
+  for (const address of [
+    "/admin",
+    "/settings/admin",
+    "/settings/admin/accounts",
+    "/settings/admin/activity",
+    "/settings/admin/updates",
+    "/settings/admin/workers",
+  ]) {
     await page.goto(address);
     await expect(page).toHaveURL((url) => url.pathname === "/");
     await expect(page.locator(".home")).toBeVisible();

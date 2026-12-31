@@ -108,7 +108,7 @@ export const folders: Record<keyof typeof en, TranslationValue> = {
   "upload.notAllowed":
     "Nur Eigentümer oder Verwalter dieser Bibliothek können Dateien hinzufügen.",
   "upload.closed":
-    "Diese Bibliothek nimmt keine Dateien an. Eine Administratorin oder ein Administrator öffnet sie in ihren Einstellungen unter Verwaltung für Uploads.",
+    "Diese Bibliothek nimmt keine Dateien an. Eine Administratorin oder ein Administrator öffnet sie in ihren Einstellungen unter Verwaltung › Bibliotheken für Uploads.",
   "upload.waiting": "Wartet",
   "upload.hashing": "Fingerabdruck wird erstellt…",
   "upload.negotiating": "Server wird gefragt…",

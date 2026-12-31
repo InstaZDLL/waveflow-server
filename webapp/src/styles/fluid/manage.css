@@ -1,0 +1,682 @@
+/* Manage: the upkeep of a library and the server's own pages, denser than the
+   music's. The shell marks `main` with `.manage` on every one of them. */
+
+/* ── Heads ───────────────────────────────────────────────────── */
+
+/* A tool's title, not a page of music's: no mark under it, half the display
+   size, and the first card within reach. */
+:where(:root) main.manage {
+  padding-top: var(--space-6);
+}
+
+:where(:root) main.manage .page-header {
+  margin-bottom: var(--space-6);
+}
+
+:where(:root) main.manage .page-header h2 {
+  max-width: none;
+  font-size: var(--text-3xl);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+:where(:root) main.manage .page-header h2::after {
+  content: none;
+}
+
+:where(:root) main.manage .page-heading {
+  gap: var(--space-1);
+}
+
+:where(:root) main.manage .page-header p {
+  max-width: 62ch;
+  margin-top: var(--space-1);
+}
+
+:where(:root) main.manage :is(h3, .danger-zone > strong) {
+  font-size: var(--text-lg);
+  letter-spacing: -0.02em;
+}
+
+:where(:root) main.manage section > h3 {
+  margin-top: 0;
+}
+
+/* ── The rail ────────────────────────────────────────────────── */
+
+/* Thirteen places where the music's rail has nine: its denser rows, taken
+   from a taller window, keep every one of them in view on a laptop. */
+@media (width > 820px) and (max-height: 66rem) {
+  :where(:root) .rail-scroll:has(> .manage-navigation) {
+    margin-top: var(--space-4);
+  }
+
+  :where(:root) .manage-navigation {
+    gap: var(--space-3);
+  }
+
+  :where(:root) .manage-navigation .nav-group {
+    gap: 0;
+  }
+
+  :where(:root)
+    :is(.manage-navigation, .rail-scroll:has(> .manage-navigation) + div)
+    a {
+    min-height: 2.25rem;
+  }
+
+  :where(:root) .manage-navigation .nav-label {
+    padding-bottom: var(--space-1);
+  }
+}
+
+/* ── The places, on a phone ──────────────────────────────────── */
+
+/* One row that scrolls sideways, edge to edge, where the rail is not drawn.
+   The next place shows cut at the edge, which says there are more. */
+:where(:root) .manage-strip {
+  display: none;
+}
+
+@media (width <= 820px) {
+  :where(:root) .manage-strip {
+    position: relative;
+    display: flex;
+    gap: var(--space-2);
+    margin: 0 calc(var(--space-4) * -1) var(--space-6);
+    padding: 0.25rem var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  :where(:root) .manage-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  :where(:root) .manage-strip a {
+    display: inline-flex;
+    min-height: 2.75rem;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-4);
+    border-radius: 999px;
+    background: var(--fe-surface);
+    box-shadow: inset 0 0 0 1px var(--fe-hairline);
+    color: var(--fe-ink-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  :where(:root) .manage-strip a[aria-current="page"] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--fe-ink);
+  }
+
+  :where(:root) .manage-strip a[aria-current="page"] svg {
+    color: var(--accent);
+  }
+}
+
+/* ── Cards ───────────────────────────────────────────────────── */
+
+:where(:root) :is(.admin-panel, .user-row),
+:where(:root)
+  main.manage
+  :is(section, .attention-credits, .duplicate-group)
+  > :is(.resource-list, .attention-rows) {
+  margin: 0;
+  padding: var(--space-6);
+  border: 0;
+  border-radius: var(--fe-radius-card);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+}
+
+/* A list that is a card: its rows carry the air, and the last no rule. */
+:where(:root)
+  main.manage
+  :is(section, .attention-credits, .duplicate-group)
+  > :is(.resource-list, .attention-rows) {
+  padding-block: var(--space-2);
+}
+
+:where(:root) main.manage :is(.resource-list, .attention-rows) > li:last-child {
+  border-bottom: 0;
+}
+
+:where(:root) .admin-panel > h3 {
+  margin: 0 0 var(--space-4);
+}
+
+:where(:root) .admin-panel > p {
+  margin: 0;
+}
+
+:where(:root) .admin-panel > p + :is(ul, form),
+:where(:root) .admin-panel > form + ul {
+  margin-top: var(--space-4);
+}
+
+:where(:root) .admin-panel > .inline-form {
+  margin-bottom: 0;
+}
+
+:where(:root) .admin-panel .resource-list li > div {
+  display: grid;
+  min-width: 0;
+}
+
+/* What a row offers stays on its line while there is room for it. */
+:where(:root) main.manage .resource-list li > .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+:where(:root) .admin-panel .resource-list small {
+  font-size: var(--text-xs);
+}
+
+:where(:root) .admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+:where(:root) .admin-page > * + * {
+  margin-top: var(--space-4);
+}
+
+:where(:root) .admin-page > .page-header + * {
+  margin-top: 0;
+}
+
+/* ── One library, one account ────────────────────────────────── */
+
+:where(:root) .user-row > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+:where(:root) .user-row > header strong {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+/* What opens under a card: a row of it, whose name is the button that opens
+   it, and not a card inside the card. */
+:where(:root) .token-panel {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 1px 0 var(--fe-hairline);
+}
+
+:where(:root) .user-row > * + * {
+  margin-top: var(--space-4);
+}
+
+:where(:root) .user-row > .token-panel + .token-panel {
+  margin-top: 0;
+}
+
+:where(:root) .user-row > .token-panel:last-child {
+  margin-bottom: calc(var(--space-4) * -1);
+}
+
+:where(:root) main.manage .token-panel > h3 {
+  margin: 0;
+  font-family: var(--fe-font);
+  font-size: var(--fe-body);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:where(:root) .token-panel > h3 button {
+  display: flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fe-ink-2);
+  font: inherit;
+  text-align: start;
+}
+
+:where(:root) .token-panel > h3 button::before {
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-inline-end: 0.2rem;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  rotate: -45deg;
+  transition: rotate 180ms var(--fe-ease);
+}
+
+:where(:root) .token-panel > h3 button[aria-expanded="true"]::before {
+  rotate: 45deg;
+}
+
+:where(:root) .token-panel > h3 button:hover {
+  background: none;
+  color: var(--fe-ink);
+}
+
+:where(:root) .token-panel > h3 ~ * {
+  margin-bottom: var(--space-4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root) .token-panel > h3 button::before {
+    transition: none;
+  }
+}
+
+:where(:root) .token-panel .control {
+  min-width: 8rem;
+}
+
+:where(:root) .token-panel > :is(.control, .stacked-form) {
+  max-width: 34rem;
+}
+
+:where(:root) .stacked-form > button[type="submit"] {
+  justify-self: start;
+}
+
+/* The account's Subsonic password. Its button is the second gesture of the
+   card, so it does not take the accent. */
+:where(:root) .credential-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+:where(:root) .credential-form input {
+  max-width: 34rem;
+  flex: 1 1 16rem;
+}
+
+:where(:root) .credential-form > button[type="submit"] {
+  border-color: transparent;
+  background: var(--fe-tone-2);
+  color: var(--fe-ink);
+}
+
+:where(:root) .credential-form > button[type="submit"]:hover {
+  background: var(--fe-tone-3);
+}
+
+/* ── What the server is doing ────────────────────────────────── */
+
+:where(:root) .transcoding-panel {
+  display: grid;
+  gap: var(--space-3);
+}
+
+:where(:root) .transcoding-panel > :is(h3, p) {
+  margin: 0;
+}
+
+:where(:root) .transcoding-panel meter {
+  width: min(100%, 14rem);
+  height: 0.5rem;
+}
+
+:where(:root) .updates-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+:where(:root) .updates-panel p {
+  margin: 0;
+}
+
+/* ── The overview ────────────────────────────────────────────── */
+
+:where(:root) .overview-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root) .overview-card {
+  display: grid;
+  height: 100%;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border-radius: var(--fe-radius-card);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+  color: var(--fe-ink);
+  transition:
+    background-color 180ms var(--fe-ease),
+    box-shadow 180ms var(--fe-ease);
+}
+
+:where(:root) .overview-card:hover {
+  background: var(--fe-surface-2);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline-strong);
+}
+
+:where(:root) .overview-icon {
+  display: grid;
+  width: 2.375rem;
+  height: 2.375rem;
+  margin-bottom: var(--space-2);
+  place-items: center;
+  border-radius: var(--fe-radius-tile);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+:where(:root) .overview-count {
+  font-family: var(--fe-font-display);
+  font-size: var(--text-3xl);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+/* Nothing waits there: the figure steps back, and the eye goes to the cards
+   that ask for something. */
+:where(:root) .overview-count.none {
+  color: var(--fe-ink-3);
+}
+
+:where(:root) .overview-card strong {
+  font-size: var(--fe-body);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+:where(:root) .overview-card small {
+  color: var(--fe-ink-3);
+  font-size: var(--text-xs);
+}
+
+:where(:root) .overview-card small.error {
+  color: var(--danger);
+}
+
+:where(:root) .overview-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+:where(:root) .overview-library {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+}
+
+:where(:root) .overview-library > h3 {
+  margin-bottom: calc(var(--space-3) * -1);
+  overflow-wrap: anywhere;
+}
+
+:where(:root) .overview-library > .action-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+:where(:root) .overview-library > .scan-progress {
+  width: 100%;
+}
+
+:where(:root) .overview-server > h3 {
+  margin-bottom: var(--space-2);
+}
+
+:where(:root) .overview-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root) .overview-lines a {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--fe-rule);
+  color: var(--fe-ink-2);
+}
+
+:where(:root) .overview-lines li:last-child a {
+  border-bottom: 0;
+}
+
+:where(:root) .overview-lines a:hover {
+  color: var(--fe-ink);
+}
+
+:where(:root) .overview-value {
+  color: var(--fe-ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: end;
+}
+
+/* ── Lists to choose from: attention, quality, MusicBrainz ───── */
+
+:where(:root) :is(.attention-categories, .quality-verdicts) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-2);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root) .attention-category {
+  display: flex;
+  height: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--fe-radius-tile);
+  background: var(--fe-surface);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline);
+  color: var(--fe-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition:
+    background-color 180ms var(--fe-ease),
+    box-shadow 180ms var(--fe-ease);
+}
+
+:where(:root) .attention-category:hover {
+  background: var(--fe-surface-2);
+  box-shadow: inset 0 0 0 1px var(--fe-hairline-strong);
+}
+
+:where(:root) .attention-category[aria-current="page"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+:where(:root) .attention-count {
+  min-width: 2rem;
+  padding: 0.2rem var(--space-2);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--fe-ink);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* An empty list stays where it is, so the page keeps its shape as lists
+   empty; it only stops asking. */
+:where(:root) .attention-category.empty {
+  color: var(--fe-ink-3);
+  font-weight: 500;
+}
+
+:where(:root) .attention-category.empty .attention-count {
+  background: transparent;
+  color: var(--fe-ink-3);
+}
+
+:where(:root) :is(.attention-note, .attention-notice) {
+  max-width: 78ch;
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-sm);
+}
+
+:where(:root) .attention-views {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+:where(:root) .attention-views button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+:where(:root) .attention-rows {
+  display: grid;
+  list-style: none;
+}
+
+:where(:root) .attention-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--fe-rule);
+}
+
+:where(:root) .attention-row-main {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+:where(:root) .attention-credit {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+:where(:root) .attention-fragments {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root) .attention-fragment {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background: var(--fe-tone-2);
+  font-size: var(--text-sm);
+}
+
+/* A fragment the library already knows is the strongest hint a split is
+   right, so it reads as a link to that artist. */
+:where(:root) .attention-fragment.known {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+:where(:root) .attention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  gap: var(--space-2);
+}
+
+:where(:root) .attention-group h3 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+/* Two rows of three where six do not fit on one: never five and one. */
+@media (width > 820px) and (width < 84rem) {
+  :where(:root) .overview-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ── On a phone ──────────────────────────────────────────────── */
+
+@media (width <= 820px) {
+  :where(:root) main.manage {
+    padding-top: var(--space-2);
+  }
+
+  :where(:root) main.manage .page-header h2 {
+    font-size: var(--text-2xl);
+  }
+
+  :where(:root) :is(.admin-panel:not(.token-panel), .user-row) {
+    padding: var(--space-4);
+  }
+
+  :where(:root)
+    main.manage
+    :is(section, .attention-credits, .duplicate-group)
+    > :is(.resource-list, .attention-rows) {
+    padding-inline: var(--space-4);
+  }
+
+  :where(:root) .admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :where(:root) .overview-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  /* A column, where a field's basis is its height: asked for its 16 rem, the
+     password's field was a box as tall as the screen. */
+  :where(:root) .credential-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  :where(:root) .credential-form input {
+    max-width: none;
+    flex: none;
+  }
+}
+
+@media (width <= 40rem) {
+  :where(:root) .attention-actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

@@ -489,7 +489,7 @@ removes it. No image address, and no part of an answer, is written to the log.
 ([RFC-028](../rfcs/RFC-028-update-check.md)). Under the default
 `WAVEFLOW_UPDATE_CHECK=ask`, the web client asks the first administrator who
 signs in whether the server may check for new versions, and nothing is sent
-before the answer is yes; it can be changed in Settings › Administration.
+before the answer is yes; it can be changed in Manage › Updates.
 `WAVEFLOW_UPDATE_CHECK=on` turns it on without asking, `off` turns it off and
 the question with it.
 

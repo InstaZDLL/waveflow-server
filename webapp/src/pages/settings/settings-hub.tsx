@@ -1,16 +1,15 @@
 import { Link, Outlet } from "@tanstack/react-router";
 
-import { currentUser } from "../../api";
 import { SourceOffer } from "../../components/layout/source-offer";
 import { type TranslationKey, useI18n } from "../../state/i18n";
-import { mayUploadTo, useLibraryScope } from "../../state/library-scope";
 
 /**
  * Settings, as one place with sections.
  *
- * The rail used to carry five entries under "Account" — Shares, Settings,
- * Scrobbling, Upload and Admin — and the rail scrolled. They are one entry now,
- * and this is what it opens: a section menu over whichever section is open.
+ * What is the account's own: its access, its playback, its scrobbling and its
+ * shares, one entry of the rail and a section menu over whichever is open.
+ * What is the server's or a library's, uploads and administration included,
+ * is Manage's.
  *
  * **Links, not ARIA tabs.** Each section is its own route, so it can be
  * bookmarked, opened in a new tab and walked back from; a tab widget would
@@ -29,14 +28,8 @@ type Section = {
     | "/settings"
     | "/settings/playback"
     | "/settings/scrobbling"
-    | "/settings/shares"
-    | "/settings/upload"
-    | "/settings/admin";
+    | "/settings/shares";
   labelKey: TranslationKey;
-  /** Shown only where the active library takes files from this account. */
-  upload?: boolean;
-  /** Shown only to administrators. */
-  admin?: boolean;
 };
 
 const SECTIONS: Section[] = [
@@ -44,26 +37,13 @@ const SECTIONS: Section[] = [
   { to: "/settings/playback", labelKey: "settings.playback" },
   { to: "/settings/scrobbling", labelKey: "nav.scrobbling" },
   { to: "/settings/shares", labelKey: "nav.shares" },
-  // The gates the rail entries had, moved with them. They hide a section the
-  // account cannot use; the routes still answer, and say why, when reached by
-  // their address — the upload page names which of its two locks is shut, and
-  // the administration route sends anyone else home.
-  { to: "/settings/upload", labelKey: "nav.upload", upload: true },
-  { to: "/settings/admin", labelKey: "nav.admin", admin: true },
 ];
 
 export function SettingsSections() {
   const { t } = useI18n();
-  const { active } = useLibraryScope();
-  const role = currentUser()?.role;
-  const sections = SECTIONS.filter(
-    (section) =>
-      (!section.upload || mayUploadTo(active)) &&
-      (!section.admin || role === "admin"),
-  );
   return (
     <nav className="section-menu" aria-label={t("settings.sections")}>
-      {sections.map((section) => (
+      {SECTIONS.map((section) => (
         <Link
           key={section.to}
           to={section.to}

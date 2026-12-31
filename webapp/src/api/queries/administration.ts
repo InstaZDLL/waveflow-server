@@ -101,6 +101,23 @@ export const workersQuery = () =>
     refetchInterval: WORKERS_REFRESH_MS,
   });
 
+/**
+ * One library as the list answers it now: when it was last scanned, whichever
+ * way the scan was started. Asked again on every arrival, and by the library
+ * feed.
+ */
+export const libraryStateQuery = (libraryId: string) =>
+  queryOptions({
+    queryKey: ["library-state", libraryId],
+    queryFn: async () => {
+      const listed = await listLibraries();
+      const found = listed.find((library) => library.id === libraryId);
+      if (!found) throw new Error("The library is no longer listed");
+      return found;
+    },
+    staleTime: 0,
+  });
+
 export const administrationQuery = () =>
   queryOptions({
     queryKey: ["administration"],

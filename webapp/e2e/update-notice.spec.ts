@@ -1,6 +1,6 @@
 // Telling an administrator a new version is out (RFC-028): the question while
 // nobody has answered, the announcement once a version is known, and the
-// switch in Settings > Administration.
+// switch in Manage > Updates.
 
 import { expect, type Page, test } from "@playwright/test";
 
@@ -100,9 +100,9 @@ test("says nothing when the route is refused", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("turns the check off from Settings > Administration", async ({ page }) => {
+test("turns the check off from Manage > Updates", async ({ page }) => {
   mock.updateStatus = status({ update_available: false });
-  await page.goto("/settings/admin");
+  await page.goto("/settings/admin/updates");
   const panel = page.locator(".updates-panel");
   await expect(
     panel.getByText(

@@ -129,7 +129,7 @@ export const library = {
   "library.active": "Library",
   "library.none": "No library yet",
   "library.noneAdmin":
-    "Your music is not registered on this server yet. Add its folder in Administration, and the first scan starts on its own.",
+    "Your music is not registered on this server yet. Add its folder in Manage › Libraries, and the first scan starts on its own.",
   "library.noneMember":
     "No library is shared with this account yet. Ask the server’s administrator.",
   "library.noneAction": "Add a library",

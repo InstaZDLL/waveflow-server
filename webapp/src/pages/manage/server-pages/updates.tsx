@@ -1,24 +1,39 @@
-// Settings › Administration › Updates: the switch of the update check, and
+// Manage › Updates: the switch of the update check, and
 // what it last found (RFC-028).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { setUpdateCheck } from "../../../api";
+import { setUpdateCheck, type UpdateStatus } from "../../../api";
 import {
   refreshUpdateStatusSoon,
   updateStatusQuery,
 } from "../../../api/queries";
+import { Loading, PageHeader } from "../../../components/layout/page-shell";
 import { useI18n } from "../../../state/i18n";
 
+export function UpdatesPage() {
+  const { t } = useI18n();
+  const { data: status, error } = useQuery(updateStatusQuery());
+  return (
+    <section className="admin-page">
+      <PageHeader
+        kicker={t("nav.group.server")}
+        title={t("update.panel")}
+        detail={
+          status ? t("update.current", { current: status.current }) : undefined
+        }
+      />
+      {status ? <UpdatesPanel status={status} /> : <Loading error={error} />}
+    </section>
+  );
+}
+
 /** The switch of the update check and what it last found; administrators only. */
-export function UpdatesPanel() {
+function UpdatesPanel({ status }: { status: UpdateStatus }) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
-  const { data: status } = useQuery(updateStatusQuery());
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  if (!status) return null;
 
   /** Records the administrator's answer and shows the server's state after it. */
   async function turn(enabled: boolean) {
@@ -45,7 +60,6 @@ export function UpdatesPanel() {
 
   return (
     <article className="admin-panel updates-panel">
-      <h3>{t("update.panel")}</h3>
       <p>{t(status.enabled ? "update.enabled" : "update.disabled")}</p>
       {status.policy === "on" ? (
         <p className="muted">{t("update.policyOn")}</p>

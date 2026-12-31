@@ -1,7 +1,7 @@
-/* The workspace pages: radio, podcasts, folders and the Maintenance hub. */
+/* The workspace pages: radio, podcasts, folders and Manage. */
 
 /* ── Workspace pages ───────────────────────────────────────────
-   Radio, Podcasts, Folders and the Maintenance hub manage something rather
+   Radio, Podcasts, Folders and Manage's pages manage something rather
    than present it, and a wide window is room for more of their cards and
    rows. Their routes mark `main` with `.workspace` (see `staticData.layout`
    in `main.tsx`); every other page keeps the contained column. The class

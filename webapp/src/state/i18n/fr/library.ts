@@ -133,7 +133,7 @@ export const library: Record<keyof typeof en, TranslationValue> = {
   "library.active": "Bibliothèque",
   "library.none": "Aucune bibliothèque pour l’instant",
   "library.noneAdmin":
-    "Votre musique n’est pas encore enregistrée sur ce serveur. Ajoutez son dossier dans Administration, et le premier scan démarre de lui-même.",
+    "Votre musique n’est pas encore enregistrée sur ce serveur. Ajoutez son dossier dans Gestion › Bibliothèques, et le premier scan démarre de lui-même.",
   "library.noneMember":
     "Aucune bibliothèque n’est encore partagée avec ce compte. Demandez à l’administrateur du serveur.",
   "library.noneAction": "Ajouter une bibliothèque",

@@ -41,6 +41,16 @@ import {
   requestsRoute,
 } from "./routes/maintenance";
 import {
+  accountsRoute,
+  activityRoute,
+  adminRoute,
+  librariesRoute,
+  manageRoute,
+  updatesRoute,
+  uploadRoute,
+  workersRoute,
+} from "./routes/manage";
+import {
   authedRoute,
   authorizeRoute,
   loginRoute,
@@ -52,7 +62,6 @@ import {
 } from "./routes/root";
 import {
   accountSettingsRoute,
-  adminRoute,
   legacyAdminRoute,
   legacySharesRoute,
   legacyUploadRoute,
@@ -60,7 +69,6 @@ import {
   scrobblingRoute,
   settingsRoute,
   sharesRoute,
-  uploadRoute,
 } from "./routes/settings";
 
 export const routeTree = rootRoute.addChildren([
@@ -76,14 +84,24 @@ export const routeTree = rootRoute.addChildren([
     albumRoute,
     songsRoute,
     foldersRoute,
-    maintenanceRoute.addChildren([
-      maintenanceIndexRoute,
-      attentionRoute,
-      missingRoute,
-      qualityRoute,
-      duplicatesRoute,
-      requestsRoute,
-      musicbrainzRoute,
+    manageRoute.addChildren([
+      maintenanceRoute.addChildren([
+        maintenanceIndexRoute,
+        attentionRoute,
+        missingRoute,
+        qualityRoute,
+        duplicatesRoute,
+        requestsRoute,
+        musicbrainzRoute,
+      ]),
+      uploadRoute,
+      adminRoute.addChildren([
+        librariesRoute,
+        accountsRoute,
+        activityRoute,
+        updatesRoute,
+        workersRoute,
+      ]),
     ]),
     legacyAttentionRoute,
     legacyMissingRoute,
@@ -110,8 +128,6 @@ export const routeTree = rootRoute.addChildren([
       playbackSettingsRoute,
       scrobblingRoute,
       sharesRoute,
-      uploadRoute,
-      adminRoute,
     ]),
     legacySharesRoute,
     legacyUploadRoute,

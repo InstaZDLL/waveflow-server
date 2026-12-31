@@ -249,10 +249,10 @@ Each holds one folder: the server, its own FFmpeg, a `laptop.env` of settings, t
 
 Everything below is done from the web player, signed in as the administrator.
 
-- **Subsonic apps** sign in with a **dedicated password**, separate from the web one. Set it under **Settings → Administration → Accounts**, in the *Dedicated Subsonic password* field beside the account, with **Rotate credential**. On your own network, point your app at `http://your-host:4533` with that username and password.
+- **Subsonic apps** sign in with a **dedicated password**, separate from the web one. Set it under **Manage → Accounts**, in the *Dedicated Subsonic password* field beside the account, with **Rotate credential**. On your own network, point your app at `http://your-host:4533` with that username and password.
 - **Scrobbling** is linked by each account for itself, under **Settings → External scrobbling**. ListenBrainz works as it is: paste the *user token* from your ListenBrainz settings. Maloja and Last.fm need a line or two in `.env` first, which the [operations guide](docs/guides/operations.md#switching-scrobbling-on) gives.
 - **Artist biographies and portraits, lyrics from LRCLIB and podcasts** are off until switched on in `.env`, because each one contacts another host: the [operations guide](docs/guides/operations.md#switching-metadata-enrichment-on) has one section per feature, and the [privacy page](docs/guides/privacy.md) lists every request they make.
-- **More accounts, and more libraries,** are added under **Settings → Administration**.
+- **More accounts, and more libraries,** are added under **Manage → Accounts** and **Manage → Libraries**.
 
 A change to `.env` reaches the server with `docker compose up -d`, which recreates the container. `docker compose restart` keeps the settings it started with. A variable exported in your shell wins over the same line in `.env`: if `WAVEFLOW_PUBLIC_URL` was exported once, `unset` it. `docker compose config` prints the file as Compose resolved it, and its `environment` section is what the server will receive. Elsewhere, the same lines go where that installation keeps its settings:
 

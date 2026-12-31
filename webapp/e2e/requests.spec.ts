@@ -742,8 +742,8 @@ test("says when older requests could not be read", async ({ page }) => {
 });
 
 /**
- * Requests are an owner's and a manager's. A listener's Maintenance menu does
- * not list them, and their address says whose they are without asking the
+ * Requests are an owner's and a manager's. A listener is given no
+ * way to them, and their address says whose they are without asking the
  * server for anything it would refuse.
  */
 test("keeps requests from a listener", async ({ page }) => {
@@ -767,9 +767,7 @@ test("keeps requests from a listener", async ({ page }) => {
     ),
   ).toBeVisible();
   await expect(
-    page
-      .getByRole("navigation", { name: "Maintenance sections" })
-      .getByRole("link", { name: "Requests" }),
+    page.locator("main, .sidebar").locator('a[href="/maintenance/requests"]'),
   ).toHaveCount(0);
   expect(asked).toEqual([]);
 });

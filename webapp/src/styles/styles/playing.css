@@ -57,9 +57,8 @@
   width: 100%;
 }
 
-/* A hub's sections, for Settings and for Maintenance: a row of tabs over the
-   open section. They are links, one route each, and the open one is the
-   router's `aria-current`. */
+/* Settings' sections: a row of tabs over the open section. They are links,
+   one route each, and the open one is the router's `aria-current`. */
 .section-menu {
   display: flex;
   flex-wrap: wrap;

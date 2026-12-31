@@ -20,11 +20,11 @@ import {
   songsQuery,
 } from "../api/queries";
 import { Icon } from "../components/layout/icons";
-import { maintenanceSections } from "../pages/maintenance/maintenance-hub";
 import { useI18n } from "../state/i18n";
 import { useLibraryScope } from "../state/library-scope";
 import { useSearchNeedle } from "../state/search-needle";
 import { isCurrentTab } from "./current-tab";
+import { ManageRail, useManageEntries } from "./manage-rail";
 import { MoreSheet } from "./more-sheet";
 import {
   GROUP_LABELS,
@@ -80,7 +80,7 @@ async function prepareTab(
     case "/search":
     case "/playing":
     case "/queue":
-    // Its lists are asked for once the page knows the active library.
+    // Cards, each filled as its own count comes.
     case "/maintenance":
     // Several shelves, each drawn as its answer comes: there is no one
     // answer to wait for, and the slowest would hold the page for all.
@@ -136,20 +136,38 @@ export function Brand() {
  *
  * The flags are about authority and not about width, so they apply wherever
  * the entry is rendered — bar or sheet. `primary` is the separate question of
- * what fits on a phone. The upload and administration gates moved with their
- * entries, onto the Settings page's section menu.
+ * what fits on a phone.
  */
 function permitted(
   item: (typeof navigation)[number],
-  role: string | undefined,
-  library: Parameters<typeof maintenanceSections>[0],
+  manages: boolean,
   requestsReached: boolean,
 ): boolean {
   if (item.requests) return requestsReached;
-  return !item.maintenance || maintenanceSections(library, role).length > 0;
+  return !item.manage || manages;
 }
 
-export function Navigation({ mobile = false }: { mobile?: boolean }) {
+/**
+ * A page the router can be sent back to: its route and what filled it, so
+ * that a genre named with a slash or a percent sign is encoded by the router
+ * as it was the first time.
+ */
+export type Place = { to: string; params: object; search: object };
+
+export function Navigation({
+  mobile = false,
+  managing = false,
+  inManage = false,
+  music,
+}: {
+  mobile?: boolean;
+  /** A page of Manage is open, whose rail this one gives its place to. */
+  managing?: boolean;
+  /** The same, whoever reads it: `managing` is for who has that rail. */
+  inManage?: boolean;
+  /** Where the music was left, for the way back out of Manage. */
+  music: Place;
+}) {
   const user = currentUser();
   // The phone's sheet is the way out where the top bar is not drawn; a
   // sign-out the server did not confirm is said there, beside its button.
@@ -171,8 +189,9 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
     asked.data === true ||
     (offered.data?.libraries.some((library) => library.job_kinds.length > 0) ??
       false);
+  const manages = useManageEntries().length > 0;
   const visible = navigation.filter((item) =>
-    permitted(item, user?.role, active, requestsReached),
+    permitted(item, manages, requestsReached),
   );
   // On a phone the bar holds the six things somebody reaches for while
   // listening. Everything else used to be reachable by typing its address and
@@ -243,13 +262,40 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
       aria-busy={pendingTab === item.to}
       aria-label={mobile ? t(item.labelKey) : undefined}
       // Settings is not exact: every section of the page is under it, and
-      // the entry stays the current one in whichever is open.
-      activeOptions={{ exact: item.to === "/" }}
+      // the entry stays the current one in whichever is open. In Manage it
+      // is: two of that area's addresses are under Settings', and neither is
+      // a section of it.
+      activeOptions={{
+        exact: item.to === "/" || (inManage && item.to === "/settings"),
+      }}
     >
       <Icon name={item.icon} />
       <span>{t(item.labelKey)}</span>
     </Link>
   );
+
+  if (!mobile && managing) {
+    return (
+      <>
+        <ManageRail />
+        <div className="sidebar-footer">
+          {visible
+            .filter((item) => item.to === "/settings")
+            .map((item) => entry(item, "nav-action"))}
+          <Link
+            to={music.to as "/"}
+            params={music.params as never}
+            search={music.search as never}
+            className="nav-action"
+            activeOptions={{ exact: true }}
+          >
+            <Icon name="back" />
+            <span>{t("nav.backToMusic")}</span>
+          </Link>
+        </div>
+      </>
+    );
+  }
 
   if (!mobile) {
     return (
@@ -312,6 +358,8 @@ export function Navigation({ mobile = false }: { mobile?: boolean }) {
         <MoreSheet
           sheet={sheet}
           entries={overflow}
+          managing={managing}
+          inManage={inManage}
           pendingTab={pendingTab}
           onNavigate={openTab}
           user={user}

@@ -2,8 +2,7 @@
 
 .search,
 .inline-form,
-.actions,
-.credential-form {
+.actions {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -26,8 +25,6 @@
 }
 
 .collection,
-.admin-panel,
-.user-row,
 .empty-state,
 .error-state {
   padding: var(--space-6);
@@ -43,8 +40,7 @@
   min-width: 0;
 }
 
-.collection-header,
-.user-row > header {
+.collection-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -96,13 +92,6 @@
   max-width: 42rem;
 }
 
-.admin-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
 .stacked-form {
   display: grid;
   gap: var(--space-3);
@@ -111,10 +100,6 @@
 
 .compact li {
   grid-template-columns: minmax(10rem, 1fr) auto;
-}
-
-.credential-form input {
-  flex: 1 1 16rem;
 }
 
 .secret-output {

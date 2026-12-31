@@ -17,6 +17,7 @@ export {
   apiTokensQuery,
   libraryMembersQuery,
   librarySettingsQuery,
+  libraryStateQuery,
   ownApiTokensQuery,
   ownOidcLinkQuery,
   ownSubsonicCredentialQuery,

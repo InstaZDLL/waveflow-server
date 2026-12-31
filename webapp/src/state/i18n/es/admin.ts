@@ -3,8 +3,6 @@ import type { TranslationValue } from "..";
 import type { admin as en } from "../en/admin";
 
 export const admin: Record<keyof typeof en, TranslationValue> = {
-  "admin.title": "Administración",
-  "admin.detail": "Bibliotecas, escaneos y cuentas",
   "admin.libraries": "Bibliotecas",
   "admin.libraryName": "Nombre de la biblioteca",
   "admin.libraryPath": "Ruta absoluta de la carpeta en el servidor",
@@ -126,7 +124,20 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   "scan.lost":
     "No se pudo abrir el flujo de progreso. El escaneo en sí no se ve afectado.",
   "scan.leftOut": "{excluded} excluidos · {links} enlaces no seguidos",
-  "maintenance.sections": "Secciones de mantenimiento",
+  "manage.sections": "Secciones de gestión",
+  "manage.overview": "Resumen",
+  "manage.librariesDetail":
+    "Las carpetas que lee este servidor, sus escaneos y quién puede ver cada una",
+  "manage.accountsDetail":
+    "Quién puede iniciar sesión en este servidor y con qué",
+  "manage.newAccount": "Cuenta nueva",
+  "manage.activityDetail":
+    "Quién escucha ahora y cuánto transcodifica el servidor",
+  "overview.detail":
+    "Lo que esta biblioteca tiene pendiente y lo que hace el servidor",
+  "overview.lastScan": "último escaneo: {when}",
+  "overview.neverScanned": "nunca escaneada",
+  "overview.notCompared": "No se compara con MusicBrainz",
   "maintenance.none": "En esta biblioteca no tienes nada que mantener.",
   "missing.total": {
     one: "{count} archivo que los escaneos ya no encuentran",
@@ -175,7 +186,7 @@ export const admin: Record<keyof typeof en, TranslationValue> = {
   // The update check (RFC-028).
   "update.askTitle": "¿Buscar versiones nuevas?",
   "update.askBody":
-    "Una vez al día, este servidor puede preguntar a download.waveflow.app cuál es la versión más reciente y avisar a los administradores cuando salga una. La petición lleva la versión de este servidor y nada más sobre él. Puedes cambiarlo luego en Ajustes › Administración.",
+    "Una vez al día, este servidor puede preguntar a download.waveflow.app cuál es la versión más reciente y avisar a los administradores cuando salga una. La petición lleva la versión de este servidor y nada más sobre él. Puedes cambiarlo luego en Gestión › Actualizaciones.",
   "update.askYes": "Comprobar una vez al día",
   "update.askNo": "No comprobar",
   "update.title": "WaveFlow Server {version} está disponible",

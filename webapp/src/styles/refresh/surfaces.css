@@ -1,4 +1,4 @@
-/* Tiles, panels, the admin and settings pages, and list rows. */
+/* Tiles, panels, the settings pages, and list rows. */
 
 .grid,
 .skeleton-grid {
@@ -85,8 +85,6 @@
 }
 
 .collection,
-.admin-panel,
-.user-row,
 .empty-state,
 .error-state,
 .settings-panel,
@@ -97,76 +95,13 @@
 }
 
 .collection,
-.admin-panel,
-.user-row,
 .settings-panel {
   padding: var(--space-6);
 }
 
-.settings-grid,
-.admin-grid {
+.settings-grid {
   gap: var(--space-6);
   margin-bottom: var(--space-6);
-}
-
-.admin-page .admin-grid {
-  align-items: start;
-  gap: var(--space-8);
-  margin-bottom: var(--space-8);
-}
-
-.admin-page .admin-grid > .admin-panel,
-.admin-page .user-row,
-.admin-page .now-playing-panel,
-.admin-page .transcoding-panel {
-  background: var(--panel-soft);
-}
-
-.admin-page .stacked-form > button[type="submit"] {
-  justify-self: start;
-  padding-inline: var(--space-6);
-}
-
-.admin-page .credential-form > button[type="submit"] {
-  border-color: var(--line-strong);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text);
-}
-
-.admin-page .credential-form > button[type="submit"]:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.admin-page > .stack {
-  gap: var(--space-6);
-  margin-bottom: var(--space-8);
-}
-
-/* The panels after the accounts — now playing, transcoding, updates — stand
-   one after another at the page's root, where nothing spaced them: the
-   transcoding and updates cards touched. */
-.admin-page > .admin-panel + .admin-panel {
-  margin-top: var(--space-8);
-}
-
-.admin-page .now-playing-panel > h3,
-.admin-page .admin-grid > .admin-panel > h3 {
-  margin-bottom: var(--space-4);
-}
-
-.admin-page .token-panel {
-  margin-top: var(--space-4);
-  border-color: var(--line);
-  background: transparent;
-}
-
-/* The outer list's generic row rule must not add a second divider beneath
-   the membership list's own final row. */
-.admin-page .resource-list > .member-row {
-  padding: 0;
-  border-bottom: 0;
 }
 
 .settings-panel {
