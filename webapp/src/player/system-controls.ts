@@ -1,5 +1,5 @@
 // The system's media controls and the keyboard, driving the player.
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 import { artworkUrl, cachedArtworkUrl, type Song } from "../api";
 import {
@@ -10,6 +10,7 @@ import {
   sounding,
 } from "../lib/aside";
 import type { useI18n } from "../state/i18n";
+import { type FocusOrigin, watchFocusOrigin } from "./focus-origin";
 
 export function setDirectionalMediaSessionHandlers(
   mediaSession: Pick<MediaSession, "setActionHandler">,
@@ -47,6 +48,23 @@ export function setAsideMediaSessionHandlers(
     toggle,
   );
 }
+
+/**
+ * What Space presses when a key brought the focus to it: a button (a menu's
+ * entries are buttons) and a disclosure. A link is not here: Space does not
+ * follow one.
+ *
+ * Reached by a press, they leave Space to the player. A click leaves the focus
+ * on what it pressed, and somebody who has just clicked a title and hits Space
+ * means to pause it, not to start it over.
+ */
+const PRESSED_BY_SPACE = "button, summary";
+
+/**
+ * What Space plays or pauses by itself, however the focus got there: taken
+ * from a clip that was clicked, the key would start the music over it.
+ */
+const PLAYED_BY_SPACE = "audio[controls], video[controls]";
 
 /** The provider's state, refs and controls this part of it reads. */
 type SystemControls = {
@@ -199,8 +217,21 @@ export function useSystemControls({
     };
   }, [aside, asidePlaying, current, playing, t]);
 
+  // Apart from the shortcuts below, which are set again as the player's
+  // controls change: how the focus got there must outlive that.
+  const focus = useRef<FocusOrigin | null>(null);
+  // Whether the Space now held down was taken by the shortcut.
+  const taken = useRef(false);
+  useEffect(() => {
+    const origin = watchFocusOrigin();
+    focus.current = origin;
+    return origin.stop;
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // A window left with Space down never hears it come up.
+      taken.current = false;
       const target = event.target as HTMLElement | null;
       if (
         event.defaultPrevented ||
@@ -215,7 +246,12 @@ export function useSystemControls({
       // The keys act on what the bar shows, as its buttons do.
       const showing = asideRef.current;
       if (event.code === "Space") {
+        if (target?.matches?.(PLAYED_BY_SPACE)) return;
+        if (target?.matches?.(PRESSED_BY_SPACE) && !focus.current?.byPress()) {
+          return;
+        }
         event.preventDefault();
+        taken.current = true;
         if (showing) toggleAside();
         else toggle();
       } else if (event.code === "ArrowRight" || event.code === "ArrowLeft") {
@@ -226,8 +262,20 @@ export function useSystemControls({
         else seek(positionRef.current + step);
       }
     };
+    // Chromium holds a button down for a moment after a tap, and Space coming
+    // up in that moment presses it, whatever became of the key going down: the
+    // music would pause and the title just tapped would start it again.
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || !taken.current) return;
+      taken.current = false;
+      event.preventDefault();
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, [
     seek,
     seekAside,

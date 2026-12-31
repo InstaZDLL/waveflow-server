@@ -147,19 +147,23 @@ export type ClipOpen = ReturnType<typeof useClipOpen>;
  * {@link ClipSession}); a player that is the only one for its opening, as in a
  * dialog, needs none. `closer` hands the caller the same close the button
  * runs, for a dialog's Escape key, which would otherwise take the clip away
- * without giving the track back.
+ * without giving the track back. `takesFocus` puts the focus on the clip as it
+ * appears, for a dialog that holds nothing else: Space is then the clip's own
+ * pause, where the dialog's button or the player would have had it.
  */
 export function ClipPlayer({
   song,
   onClose,
   session,
   closer,
+  takesFocus = false,
   className,
 }: {
   song: Song;
   onClose: () => void;
   session?: ClipSession;
   closer?: { current: (() => void) | null };
+  takesFocus?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -266,6 +270,16 @@ export function ClipPlayer({
     };
   }, [song.id]);
 
+  // Whether the next element takes the focus: the first one, for a dialog, and
+  // one that replaces an element that had it. A renewed ticket must not take
+  // it from the button somebody has moved to meanwhile.
+  const focusNext = useRef(takesFocus);
+  useEffect(() => {
+    if (state.kind !== "playing" || !focusNext.current) return;
+    focusNext.current = false;
+    video.current?.focus();
+  }, [state]);
+
   /**
    * Where the clip stands. A place still waiting for the element's metadata
    * comes first: until then the new element reads 0, and a clip closed or
@@ -328,11 +342,15 @@ export function ClipPlayer({
     renewed.current = true;
     restoreAt.current = position();
     clipUrl(song.id)
-      .then((ticket) =>
+      .then((ticket) => {
+        // Read now and not when the renewal was asked for: the focus may have
+        // moved while the ticket was on its way.
+        focusNext.current =
+          video.current !== null && document.activeElement === video.current;
         setState(
           ticket ? { kind: "playing", url: ticket.url } : { kind: "gone" },
-        ),
-      )
+        );
+      })
       .catch(() => setState({ kind: "failed" }));
   }
 
