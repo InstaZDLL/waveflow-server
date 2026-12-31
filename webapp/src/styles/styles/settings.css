@@ -349,7 +349,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .settings-page .scrobble-row > .scrobble-actions {
+  .settings-page .resource-list li.scrobble-row > .scrobble-actions {
     grid-area: auto;
     justify-content: flex-start;
   }

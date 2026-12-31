@@ -204,6 +204,7 @@
 
 .disk-filing h2 {
   margin: 0;
+  font-size: var(--text-lg);
 }
 
 .disk-filing p,

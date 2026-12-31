@@ -217,7 +217,8 @@
     width: 10.25rem;
   }
 
-  .album-songs .album-actions-heading {
+  /* No room for either word over its column; both stay for a screen reader. */
+  .album-songs :is(.album-actions-heading, .album-duration-heading) {
     font-size: 0;
   }
 

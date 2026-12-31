@@ -170,6 +170,10 @@
   .resource-list li.match-row > .actions {
     max-width: none;
   }
+
+  main.manage .resource-list li.match-row > .actions {
+    justify-content: flex-start;
+  }
 }
 
 /* An empty page that is new to somebody: a discreet symbol, what the page

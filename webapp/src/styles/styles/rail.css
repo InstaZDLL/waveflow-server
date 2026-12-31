@@ -44,8 +44,10 @@
 }
 
 @media (width > 820px) {
-  /* The player bar runs under the rail's foot, so the rail ends above it. */
-  .sidebar {
+  /* The player bar runs under the rail's foot, so the rail ends above it.
+     With nothing to play there is no bar, and the rail keeps its height: on a
+     laptop the room held for it hid the last sections of Manage. */
+  .shell:has(> .player) .sidebar {
     padding-bottom: calc(5.75rem + var(--space-4));
   }
 }
