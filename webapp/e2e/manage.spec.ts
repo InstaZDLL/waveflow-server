@@ -475,6 +475,47 @@ test("keeps a scan in sight across the pages, then tells its date", async ({
   await expect(overview.getByText("Finished")).toHaveCount(0);
 });
 
+/**
+ * How a scan ended is told once: to somebody who was elsewhere when it did,
+ * and not again. Nor does one that cannot be read any more, its library
+ * deleted, bring its error back at every visit.
+ */
+for (const [how, status, told] of [
+  ["ended", 200, "Finished"],
+  ["was deleted", 404, "The progress stream could"],
+] as const) {
+  test(`tells once of a scan that ${how} while another page was open`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "one path, one rail");
+    let away = false;
+    await page.route("**/api/v2/scans/scan-1/events", async (route) => {
+      // Running for as long as the page that started it is open.
+      if (!away) return;
+      if (status === 404) await route.fulfill({ status, json: {} });
+      else await route.fallback();
+    });
+    await page.goto("/settings/admin");
+    await page.getByRole("button", { name: "Scan now" }).first().click();
+    const panel = page.locator(".scan-panel");
+    await expect(panel).toBeVisible();
+    const accounts = places(page).getByRole("link", { name: "Accounts" });
+    const libraries = places(page).getByRole("link", { name: "Libraries" });
+    await accounts.click();
+    await expect(page.getByRole("heading", { name: "Accounts" })).toBeVisible();
+    away = true;
+    await libraries.click();
+    await expect(panel).toContainText(told);
+    await accounts.click();
+    await expect(page.getByRole("heading", { name: "Accounts" })).toBeVisible();
+    await libraries.click();
+    await expect(
+      page.getByRole("button", { name: "Scan now" }).first(),
+    ).toBeVisible();
+    await expect(panel).toHaveCount(0);
+  });
+}
+
 /** Artists wait for a decision as albums do, and none is applied without. */
 test("counts the artists to decide with the albums", async ({ page }) => {
   await serveUpkeep(page);

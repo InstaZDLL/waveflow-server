@@ -25,10 +25,13 @@ const SCAN_STATUS: Record<string, TranslationKey> = {
 export function ScanProgress({
   scanId,
   onDone,
+  onUnreadable,
 }: {
   scanId: string;
   /** Called once, when the scan has ended, whichever way. */
   onDone?: () => void;
+  /** Called when the scan could not be read at all. */
+  onUnreadable?: () => void;
 }) {
   const { t } = useI18n();
   const [job, setJob] = useState<ScanJob | null>(null);
@@ -51,10 +54,16 @@ export function ScanProgress({
   useEffect(() => {
     if (ended) announce.current?.();
   }, [ended]);
+  const unreadable = job === null && lost;
+  const giveUp = useRef(onUnreadable);
+  giveUp.current = onUnreadable;
+  useEffect(() => {
+    if (unreadable) giveUp.current?.();
+  }, [unreadable]);
 
   // A stream that cannot open has to say so: without this the panel waited on
   // a first reading that was never coming, for as long as the page stayed up.
-  if (!job && lost) {
+  if (unreadable) {
     return (
       <p className="error" role="alert">
         {t("scan.lost")}

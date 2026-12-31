@@ -12,8 +12,12 @@ const KEY = ["watched-scan"] as const;
  * Manage is several pages, and a scan outlasts a visit to any of them: kept by
  * the page that started it, its progress was gone on the way to Accounts and
  * back. In the query cache, which a sign-out empties, and fetched from
- * nowhere. One that has ended is dropped as its page is left, so that nobody
- * comes back to a "Finished" of an hour ago.
+ * nowhere.
+ *
+ * How it ended is told once. A scan that ends on screen is dropped as the page
+ * is left; one that ended while another page was open says so on the way back,
+ * since nobody has read it yet, and is dropped then. One that can no longer be
+ * read, its library deleted, is dropped the same way.
  */
 export function useWatchedScan() {
   const client = useQueryClient();
@@ -29,8 +33,8 @@ export function useWatchedScan() {
     (scan: WatchedScan) => client.setQueryData(KEY, scan),
     [client],
   );
-  /** Says the scan has ended: it stays on screen until the page is left. */
-  const ended = useCallback((scanId: string) => {
+  /** Nothing more will come of it: it stays until the page is left. */
+  const settle = useCallback((scanId: string) => {
     over.current = scanId;
   }, []);
   useEffect(
@@ -40,5 +44,5 @@ export function useWatchedScan() {
     },
     [client],
   );
-  return { watched, watch, ended };
+  return { watched, watch, settle };
 }

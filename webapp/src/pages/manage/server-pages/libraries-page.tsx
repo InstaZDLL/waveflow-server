@@ -30,7 +30,7 @@ export function LibrariesPage() {
   const [busy, setBusy] = useState(false);
   // The scan whose progress is on screen — whichever was started last from
   // here. Starting another replaces it rather than stacking panels.
-  const { watched, watch, ended } = useWatchedScan();
+  const { watched, watch, settle } = useWatchedScan();
   const { data, error } = useQuery(administrationQuery());
 
   async function register(event: FormEvent) {
@@ -92,7 +92,8 @@ export function LibrariesPage() {
           <h3>{t("admin.scanning")}</h3>
           <ScanProgress
             scanId={watched.scanId}
-            onDone={() => ended(watched.scanId)}
+            onDone={() => settle(watched.scanId)}
+            onUnreadable={() => settle(watched.scanId)}
           />
         </article>
       ) : null}

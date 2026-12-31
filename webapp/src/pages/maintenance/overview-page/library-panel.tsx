@@ -34,7 +34,7 @@ export function LibraryPanel({ library }: { library: Library }) {
   // tab opened. Refreshing that one instead would start the library feed
   // again from its head, past the changes the scan has just made.
   const { data: state = library } = useQuery(libraryStateQuery(library.id));
-  const { watched, watch, ended: over } = useWatchedScan();
+  const { watched, watch, settle } = useWatchedScan();
   const scan = watched?.libraryId === library.id ? watched.scanId : null;
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -53,7 +53,7 @@ export function LibraryPanel({ library }: { library: Library }) {
   }
 
   function ended(scanId: string) {
-    over(scanId);
+    settle(scanId);
     for (const key of MOVED) {
       void client.invalidateQueries({ queryKey: [key, library.id] });
     }
@@ -92,7 +92,13 @@ export function LibraryPanel({ library }: { library: Library }) {
           {t("admin.scanError")}
         </p>
       ) : null}
-      {scan ? <ScanProgress scanId={scan} onDone={() => ended(scan)} /> : null}
+      {scan ? (
+        <ScanProgress
+          scanId={scan}
+          onDone={() => ended(scan)}
+          onUnreadable={() => settle(scan)}
+        />
+      ) : null}
     </article>
   );
 }
