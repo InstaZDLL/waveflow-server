@@ -538,6 +538,11 @@ from different ones. `similar` lists only artists in libraries this account
 belongs to. The page never waits on a provider: the first request schedules
 the lookup and answers `pending`.
 
+`GET /api/v2/artists/{artist_id}/songs` answers that artist's tracks, record by
+record: by year, the undated last, then disc and track. They are the tracks
+credited to the artist and those of the records credited to them as album
+artist, one row per recording. Paged by `offset` and `limit`, 500 at most.
+
 `GET /api/v2/artists/{artist_id}/top-songs` answers that artist's most played
 tracks **for the calling account**, ordered by `play_count` and then by title.
 It is the native form of `getTopSongs`, through the same service.
@@ -1170,6 +1175,18 @@ a position is the only way to say which copy goes. **A position in
 `remove_indexes` is a position in the list the playlist answers**, which leaves
 out the tracks the account cannot currently read — a file gone from disk, a
 library it left. Those entries are kept, and come back with the track.
+
+**Adding a set of tracks.** Three routes behind an "add to a playlist" window,
+each taking `{"track_ids": [...]}`, 10,000 at most:
+
+| Route | What it does |
+| ----- | ------------ |
+| `POST /api/v2/playlists/membership` | Answers `[{"playlist_id", "held"}]`: how many of the tracks each of the caller's own playlists holds, each counted once. A playlist that holds none is left out. A read: a `read` token may ask it |
+| `POST /api/v2/playlists/{id}/add-missing` | Appends the tracks the playlist does not hold, in the order given, and answers them as `{"added": [...]}`. `added` is empty when the playlist held them all, and `null` for a request whose `X-WaveFlow-Operation-Id` was already applied |
+| `POST /api/v2/playlists/{id}/remove-tracks` | Removes every entry of the tracks, repeats included; `204`. Given what `added` answered, it takes an addition back |
+
+The `add` of a `PATCH` is another verb: it appends every track it is given, a
+second copy included.
 
 **Public playlists.** `"public": true` makes a playlist readable by every other
 account (decision 2). Another account reads it **through its own libraries**: a

@@ -11,9 +11,11 @@ use crate::{
 };
 
 mod enrichment;
+mod playlists;
 mod workers;
 
 use enrichment::EnrichmentDocs;
+use playlists::PlaylistDocs;
 use workers::WorkerDocs;
 
 pub const OPENAPI_JSON_PATH: &str = "/openapi.json";
@@ -112,6 +114,7 @@ pub const SCALAR_PATH: &str = "/reference";
         api::delete_artist_image,
         api::list_artist_image_candidates,
         api::put_artist_deezer_portrait,
+        api::list_artist_songs,
         api::list_artist_top_songs,
         api::list_artist_albums,
         api::search_catalog,
@@ -122,15 +125,6 @@ pub const SCALAR_PATH: &str = "/reference";
         api::get_mix,
         api::list_similar_songs,
         api::list_songs_by_genre,
-        api::list_playlists,
-        api::create_playlist,
-        api::import_playlist,
-        api::export_playlist,
-        api::get_playlist,
-        api::update_playlist,
-        api::move_playlist_entry,
-        api::remove_playlist_entry,
-        api::delete_playlist,
         api::list_smart_playlists,
         api::create_smart_playlist,
         api::preview_smart_playlist,
@@ -295,9 +289,6 @@ pub const SCALAR_PATH: &str = "/reference";
         services::Mix,
         services::SearchResult,
         services::CatalogLookupResult,
-        services::PlaylistItem,
-        services::PlaylistSummary,
-        api::PlaylistListing,
         services::SmartPlaylistItem,
         services::SmartPlaylistPreview,
         services::SmartRules,
@@ -353,10 +344,6 @@ pub const SCALAR_PATH: &str = "/reference";
         crate::remote::update_check::Channel,
         services::UserItem,
         services::OidcLink,
-        api::CreatePlaylistRequest,
-        api::UpdatePlaylistRequest,
-        api::MovePlaylistEntryRequest,
-        api::RemovePlaylistEntryRequest,
         api::RatingRequest,
         api::ScrobbleRequest,
         api::SaveQueueRequest,
@@ -448,7 +435,7 @@ pub const SCALAR_PATH: &str = "/reference";
         media::CanvasResponse,
         api::LibraryEventAckRequest
     )),
-    modifiers(&WorkerDocs, &EnrichmentDocs, &SecurityAddon, &SourceOffer),
+    modifiers(&WorkerDocs, &EnrichmentDocs, &PlaylistDocs, &SecurityAddon, &SourceOffer),
     tags(
         (name = "probes", description = "Process and SQLite health"),
         (name = "authentication", description = "Local WaveFlow sessions")

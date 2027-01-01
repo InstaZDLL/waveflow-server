@@ -203,6 +203,24 @@ pub enum UnresolvedReason {
     Duplicate,
 }
 
+/// How many of a set of tracks one playlist holds.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlaylistMembership {
+    pub playlist_id: Uuid,
+    /// Distinct tracks of the set in the playlist: as many as the set has
+    /// when the playlist holds all of it.
+    pub held: i64,
+}
+
+/// What an addition that repeats nothing did.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlaylistAddition {
+    /// The tracks appended, those the playlist held left out: what to take
+    /// back to undo the addition. `null` when the request repeats one already
+    /// applied, whose answer is not kept.
+    pub added: Option<Vec<Uuid>>,
+}
+
 /// Optional fields a playlist update may blank out. See [`ShareClear`](crate::services::ShareClear).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PlaylistClear {

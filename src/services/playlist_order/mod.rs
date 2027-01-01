@@ -1,4 +1,5 @@
-//! Moving and removing one entry of a playlist, by the position shown.
+//! Moving and removing one entry of a playlist, by the position shown, and
+//! editing one by the tracks an edit is about ([`tracks`]).
 //!
 //! The verb RFC-020 left open. Removal by position and appending were all the
 //! surfaces had, so a listener who wanted a track earlier had to remove it and
@@ -6,6 +7,8 @@
 
 use super::playlists::{playlist_track_ids_on, Reach};
 use super::*;
+
+mod tracks;
 
 /// One edit of one entry, named by the position the caller was shown.
 #[derive(Debug, Clone, Copy)]
@@ -127,24 +130,43 @@ impl DomainServices {
             EntryEdit::Remove => removed(&stored, &visible, at),
         }
         .ok_or(ServiceError::Invalid)?;
+        let receipt = self
+            .store_entries(&mut tx, user_id, &current, &ids, context)
+            .await?;
+        tx.commit().await?;
+        drop(_writer);
+        self.sync.publish(user_id, receipt);
+        self.playlist(user_id, id).await
+    }
+
+    /// Writes `ids` as the whole track list of `current`, and journals it.
+    async fn store_entries(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        user_id: Uuid,
+        current: &PlaylistItem,
+        ids: &[Uuid],
+        context: MutationContext,
+    ) -> Result<MutationReceipt, ServiceError> {
+        let id = current.id;
         let changed_at = now_ms();
         sqlx::query("UPDATE playlist SET updated_at=? WHERE id=? AND owner_user_id=?")
             .bind(changed_at)
             .bind(id.to_string())
             .bind(user_id.to_string())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query("DELETE FROM playlist_track WHERE playlist_id=?")
             .bind(id.to_string())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        replace_playlist_tracks(&mut tx, id, &ids, changed_at).await?;
+        replace_playlist_tracks(tx, id, ids, changed_at).await?;
         // The same payload an update journals: a device mirrors a playlist
         // from its whole track list, and an edit is a new state of it.
-        let receipt = self
+        Ok(self
             .sync
             .complete_operation(
-                &mut tx,
+                tx,
                 user_id,
                 context,
                 "playlist",
@@ -159,11 +181,7 @@ impl DomainServices {
                 }),
                 Some(id),
             )
-            .await?;
-        tx.commit().await?;
-        drop(_writer);
-        self.sync.publish(user_id, receipt);
-        self.playlist(user_id, id).await
+            .await?)
     }
 }
 
