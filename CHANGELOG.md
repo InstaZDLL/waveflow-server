@@ -10,6 +10,54 @@ out first, whether or not it breaks a compile.
 
 ## [Unreleased]
 
+**`POST /api/v2/playlists` and `PATCH /api/v2/playlists/{playlist_id}` take as
+many tracks as a playlist may hold**, 10,000. Both were under the server-wide
+body ceiling of 16 KiB, so a request naming more than about four hundred
+tracks was answered `413` before its length was judged. No response changes
+shape, the Subsonic API is untouched, and the database schema is 2.6.0's.
+
+### Changed
+
+- **The web player is redesigned** ([the
+  plan](docs/plans/web-client-redesign-plan.md)): new colours for the two
+  default themes, a display face for the titles, redrawn icons and one
+  stylesheet in place of three. The fourteen themes and the nine languages
+  stay. Playfair Display leaves the bundle, Manrope enters it.
+- **`/` is a home page, and the albums are at `/albums`.** A mix or a playlist
+  to start, what was played last, the albums added last and the account's
+  playlists. Every other address is what it was.
+- **Explore** (`/explore`) gathers genres, folders, random, recently played,
+  statistics, now playing, radio, podcasts and offline, which leave the rail.
+  The rail lists the account's playlists instead, eight at most.
+- **Manage is an area of its own**, with its rail and an overview: a library's
+  upkeep for its owners and managers, uploads, and the server's pages for an
+  administrator. Settings › Administration becomes five pages there,
+  Libraries, Accounts, Activity, Updates and Workers; `/settings/admin` opens
+  the first. Playback goes on between the two.
+- **On a computer, a top bar** carries back and forward, the search, a press
+  that flips light and dark, and the account with its sign-out. `Ctrl K` or
+  `⌘ K` reaches the search, whose address follows what is typed.
+- **The player opens out as a sheet** from the names in its bar, with every
+  control of it, over the page or on a phone.
+- **A song row ends in a heart and one menu.** "Edit tags" is in that menu;
+  the pencil each row carried is gone. The artists are a grid of portraits.
+- **Removing a podcast's download, deleting an episode and ending a
+  subscription are in a menu**, under the same conditions as before.
+- **Space presses the button a key brought the focus to**, instead of always
+  playing or pausing. After a click or a tap it still plays or pauses.
+- Favourites and the history are read through `POST /api/v2/catalog/lookup`,
+  five hundred tracks a request, instead of one request for each track.
+
+### Fixed
+
+- The focused row of a long list no longer stops under the player.
+- The groups of the Duplicates page no longer touch each other, and on a phone
+  the selection bar of Folders pins itself under the header instead of behind
+  it.
+- A radio station without an image shows its sign again.
+- The logo is written as text when its file does not load, as it does not
+  offline in a browser that never drew it.
+
 ## [2.6.0] — 2026-12-30
 
 The schema gains columns: `credential_expires_at` on `session` and

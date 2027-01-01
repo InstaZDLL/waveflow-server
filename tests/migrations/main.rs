@@ -45,7 +45,7 @@ use waveflow_server::Config;
 /// `the_version_being_shipped_has_its_schema_recorded` now holds it: the PR
 /// that bumps `version` in `Cargo.toml` for a release fails until it adds that
 /// tag here, with the newest migration of that moment as its baseline.
-const RELEASED_SCHEMAS: [(&str, i64); 18] = [
+const RELEASED_SCHEMAS: [(&str, i64); 19] = [
     ("v2.0.0-beta.0", 20_260_823_020_000),
     ("v2.0.0-beta.1", 20_260_914_030_000),
     ("v2.0.0", 20_261_028_000_000),
@@ -64,6 +64,7 @@ const RELEASED_SCHEMAS: [(&str, i64); 18] = [
     ("v2.6.0-beta.0", 20_261_223_000_000),
     ("v2.6.0-beta.1", 20_261_227_010_000),
     ("v2.6.0", 20_261_227_010_000),
+    ("v2.7.0-beta.0", 20_261_227_010_000),
 ];
 
 /// The identifiers the fixture below writes and the assertions read back.
