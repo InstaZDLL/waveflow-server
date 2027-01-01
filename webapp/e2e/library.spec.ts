@@ -376,7 +376,7 @@ test("album view plays its tracks and keeps its compact list readable", async ({
         };
       }),
     );
-  expect(actions).toHaveLength(2);
+  expect(actions).toHaveLength(3);
   for (const action of actions) {
     expect(action.left).toBeGreaterThanOrEqual(20);
     expect(action.right).toBeGreaterThanOrEqual(20);

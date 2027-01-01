@@ -11,7 +11,12 @@ import { ArtistImageControls } from "../../components/artist/artist-image-contro
 import { ArtistSplit } from "../../components/artist/artist-split";
 import { Artwork } from "../../components/artwork/artwork";
 import { AlbumGrid } from "../../components/catalog/album-grid";
+import {
+  type MusicSet,
+  useSetActions,
+} from "../../components/catalog/set-actions";
 import { SongTable } from "../../components/catalog/song-table";
+import { Icon } from "../../components/layout/icons";
 import { Loading } from "../../components/layout/page-shell";
 import { isSplitCandidate } from "../../lib/credit-fragments";
 import {
@@ -124,6 +129,50 @@ function ArtistEnrichmentSection({
   );
 }
 
+/** What an artist's page does with all of their tracks at once. */
+function ArtistActions({ artist }: { artist: MusicSet }) {
+  const { t } = useI18n();
+  const actions = useSetActions();
+  const held = actions.pending.has(artist.id);
+  return (
+    <>
+      <div className="album-actions">
+        <button
+          type="button"
+          className="album-play"
+          disabled={held}
+          onClick={() => actions.play(artist)}
+        >
+          <Icon name="play" size={20} filled />
+          {t("card.play")}
+        </button>
+        <button
+          type="button"
+          className="album-enqueue"
+          disabled={held}
+          onClick={() => actions.enqueue(artist)}
+        >
+          <Icon name="queue" size={18} />
+          {t("card.queue")}
+        </button>
+        <button
+          type="button"
+          className="album-enqueue"
+          onClick={() => actions.addToPlaylist(artist)}
+        >
+          <Icon name="addToPlaylist" size={18} />
+          {t("card.addToPlaylist")}
+        </button>
+      </div>
+      {actions.notice ? (
+        <p className="error" role="alert">
+          {t(actions.notice)}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function ArtistPage({ artistId }: { artistId: string }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
@@ -225,6 +274,9 @@ export function ArtistPage({ artistId }: { artistId: string }) {
         </div>
         {mayChoose ? <ArtistImageControls artist={value} /> : null}
       </header>
+      <ArtistActions
+        artist={{ kind: "artist", id: value.id, title: value.name }}
+      />
       <ArtistEnrichmentSection enrichment={value.enrichment} asking={asking} />
       {/* Shown only once there is a history to show. An artist nobody has
           played has nothing to say here, and a heading above an empty table

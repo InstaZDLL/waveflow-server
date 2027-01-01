@@ -27,7 +27,10 @@ import {
 } from "../lib/aside";
 
 /** Part of `PlayerProvider`, called in its place among the provider's hooks. */
-export function useAsidePlayback(audio: RefObject<HTMLAudioElement | null>) {
+export function useAsidePlayback(
+  audio: RefObject<HTMLAudioElement | null>,
+  started: RefObject<number>,
+) {
   // ── The aside: a station or an episode, beside the queue ──────────────
   //
   // Its own element, and deliberately so. The queue's element is the one the
@@ -134,14 +137,18 @@ export function useAsidePlayback(audio: RefObject<HTMLAudioElement | null>) {
   }, [audio]);
 
   /** Puts an aside in the bar, before its first sample. */
-  const showAside = useCallback((next: Aside, at: number, length: number) => {
-    asideRef.current = next;
-    setAside(next);
-    setAsideError(false);
-    asidePositionRef.current = at;
-    setAsidePosition(at);
-    setAsideDuration(length);
-  }, []);
+  const showAside = useCallback(
+    (next: Aside, at: number, length: number) => {
+      started.current += 1;
+      asideRef.current = next;
+      setAside(next);
+      setAsideError(false);
+      asidePositionRef.current = at;
+      setAsidePosition(at);
+      setAsideDuration(length);
+    },
+    [started],
+  );
 
   useEffect(() => {
     const element = new Audio();

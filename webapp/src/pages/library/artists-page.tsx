@@ -4,13 +4,19 @@ import { useMemo, useState } from "react";
 
 import { artistsQuery } from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
+import {
+  type MusicSet,
+  useSetActions,
+} from "../../components/catalog/set-actions";
 import { ListRoom, useWindowed } from "../../components/catalog/windowed";
 import { FilterField } from "../../components/layout/filter-field";
+import { Icon } from "../../components/layout/icons";
 import {
   EmptyState,
   Loading,
   PageHeader,
 } from "../../components/layout/page-shell";
+import { useSetMenu } from "../../components/menus/set-menu";
 import { matches, normalizeFilter } from "../../lib/filter";
 import { useI18n } from "../../state/i18n";
 import { useScopeId } from "../../state/library-scope";
@@ -18,6 +24,8 @@ import { useScopeId } from "../../state/library-scope";
 export function ArtistsPage() {
   const { t } = useI18n();
   const [filter, setFilter] = useState("");
+  const actions = useSetActions();
+  const { tileProps, menu } = useSetMenu(actions);
   const scope = useScopeId();
   const { data: value, error } = useQuery(artistsQuery(scope));
   const needle = normalizeFilter(filter);
@@ -61,6 +69,11 @@ export function ArtistsPage() {
       {needle && shown.length === 0 ? (
         <EmptyState message={t("browse.noMatch")} />
       ) : null}
+      {actions.notice ? (
+        <p className="error" role="alert">
+          {t(actions.notice)}
+        </p>
+      ) : null}
       <ul
         className="list artist-list artist-grid"
         ref={rows.list}
@@ -71,10 +84,16 @@ export function ArtistsPage() {
             return <ListRoom key={entry.key} height={entry.height} />;
           }
           const artist = shown[entry.index];
+          const set: MusicSet = {
+            kind: "artist",
+            id: artist.id,
+            title: artist.name,
+          };
           return (
             <li
               key={artist.id}
               {...rows.item(entry)}
+              {...tileProps(set)}
               aria-setsize={rows.windowed ? shown.length : undefined}
               aria-posinset={rows.windowed ? entry.index + 1 : undefined}
             >
@@ -89,10 +108,22 @@ export function ArtistsPage() {
               <span className="muted">
                 {t("common.albums", { count: artist.album_count })}
               </span>
+              <div className="card-actions">
+                <button
+                  type="button"
+                  className="card-action"
+                  aria-label={`${t("card.addToPlaylist")}: ${artist.name}`}
+                  title={t("card.addToPlaylist")}
+                  onClick={() => actions.addToPlaylist(set)}
+                >
+                  <Icon name="addToPlaylist" size={16} />
+                </button>
+              </div>
             </li>
           );
         })}
       </ul>
+      {menu}
     </section>
   );
 }

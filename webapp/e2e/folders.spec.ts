@@ -436,6 +436,9 @@ test("files a range of picked tracks at once and makes a playlist of them", asyn
   const state = await serveFiledFolders(page, songs);
   state.folders.push({ id: "folder-1", parent_id: null, name: "Rock" });
   const created: unknown[] = [];
+  await page.route("**/api/v2/playlists/membership", (route) =>
+    route.fulfill({ json: [] }),
+  );
   await page.route("**/api/v2/playlists", async (route) => {
     if (route.request().method() !== "POST") {
       await route.fallback();
@@ -503,13 +506,15 @@ test("files a range of picked tracks at once and makes a playlist of them", asyn
   });
   await lists.getByLabel("New playlist").fill("Rock night");
   await lists.getByRole("button", { name: "Create with these tracks" }).click();
-  await expect(lists).toBeHidden();
+  await expect(lists.getByRole("status")).toHaveText(
+    "3 tracks added to Rock night.",
+  );
   expect(created).toEqual([
     { name: "Rock night", track_ids: ["song-2", "song-3", "song-4"] },
   ]);
-  await expect(page.getByRole("status")).toHaveText(
-    "3 tracks added to Rock night.",
-  );
+  // The window stays open, for another playlist.
+  await page.keyboard.press("Escape");
+  await expect(lists).toBeHidden();
 });
 
 /**

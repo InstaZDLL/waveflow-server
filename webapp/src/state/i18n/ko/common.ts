@@ -21,6 +21,9 @@ export const common: Record<keyof typeof en, TranslationValue> = {
   "file.channels": { one: "모노", other: "{count}채널" },
   "card.play": "재생",
   "card.queue": "재생 대기열에 추가",
+  "card.addToPlaylist": "플레이리스트에 추가",
+  "card.readError": "곡을 불러오지 못했어요. 다시 시도하세요.",
+  "card.noTracks": "여기에는 곡이 없어요.",
   "rating.label": "별점",
   "rating.stars": { one: "별 {count}개", other: "별 {count}개" },
   "source.offer":

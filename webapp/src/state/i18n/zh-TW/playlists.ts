@@ -24,6 +24,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "其他帳號的公開播放清單，只顯示你的音樂庫中有的曲目。",
   "playlists.by": "由 {owner} 建立",
+  "playlists.drag": "拖曳以移動",
   "playlists.moveUp": "將 {title} 上移",
   "playlists.moveDown": "將 {title} 下移",
   "playlists.removeEntry": "從這個播放清單移除 {title}",
@@ -90,11 +91,17 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "bookmarks.detail": "每首曲目一個。再次儲存會更新位置。",
   "bookmarks.save": "儲存目前播放位置",
   "bookmarks.forget": "刪除",
+  "playlistPicker.title": "將「{name}」加入播放清單",
   "playlistPicker.new": "新增播放清單",
   "playlistPicker.name": "名稱",
   "playlistPicker.create": "用這些歌曲建立",
   "playlistPicker.existing": "你的播放清單",
   "playlistPicker.none": "你還沒有播放清單：請在上方為新清單命名。",
   "playlistPicker.loadError": "無法載入你的播放清單。",
-  "playlistPicker.failed": "無法加入這些歌曲，請再試一次。",
+  "playlistPicker.unread": "無法讀取這些歌曲。請關閉此視窗後再試一次。",
+  "playlistPicker.removed": {
+    one: "已從 {name} 移除 {count} 首歌曲。",
+    other: "已從 {name} 移除 {count} 首歌曲。",
+  },
+  "playlistPicker.failed": "無法變更播放清單，請再試一次。",
 };

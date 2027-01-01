@@ -26,6 +26,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "Öffentliche Playlists anderer Konten, mit den Titeln, die deine Bibliotheken enthalten.",
   "playlists.by": "Von {owner}",
+  "playlists.drag": "Zum Verschieben ziehen",
   "playlists.moveUp": "{title} nach oben verschieben",
   "playlists.moveDown": "{title} nach unten verschieben",
   "playlists.removeEntry": "{title} aus dieser Playlist entfernen",
@@ -96,12 +97,19 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "bookmarks.detail": "Eine pro Titel. Erneutes Speichern verschiebt sie.",
   "bookmarks.save": "Diese Position speichern",
   "bookmarks.forget": "Entfernen",
+  "playlistPicker.title": "„{name}“ zu einer Playlist hinzufügen",
   "playlistPicker.new": "Neue Playlist",
   "playlistPicker.name": "Ihr Name",
   "playlistPicker.create": "Mit diesen Titeln erstellen",
   "playlistPicker.existing": "Deine Playlists",
   "playlistPicker.none": "Du hast noch keine Playlist: Benenne oben eine neue.",
   "playlistPicker.loadError": "Deine Playlists konnten nicht geladen werden.",
+  "playlistPicker.unread":
+    "Diese Titel konnten nicht gelesen werden. Schließ dieses Fenster und versuch es noch einmal.",
+  "playlistPicker.removed": {
+    one: "{count} Titel aus {name} entfernt.",
+    other: "{count} Titel aus {name} entfernt.",
+  },
   "playlistPicker.failed":
-    "Die Titel konnten nicht hinzugefügt werden. Versuch es noch einmal.",
+    "Die Playlist konnte nicht geändert werden. Versuch es noch einmal.",
 };

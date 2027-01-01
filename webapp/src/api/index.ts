@@ -65,6 +65,7 @@ export {
   getTracks,
   listAlbums,
   listArtistAlbums,
+  listArtistSongs,
   listArtists,
   listGenreSongs,
   listGenres,
@@ -277,10 +278,12 @@ export {
 export type {
   Playlist,
   PlaylistImport,
+  PlaylistMembership,
   PlaylistSummary,
   UnresolvedEntry,
 } from "./playlists";
 export {
+  addMissingToPlaylist,
   appendToPlaylist,
   createPlaylist,
   deletePlaylist,
@@ -291,7 +294,9 @@ export {
   listPlaylists,
   movePlaylistEntry,
   playlistCoverArtworkId,
+  playlistMembership,
   removePlaylistEntry,
+  removeTracksFromPlaylist,
   setPlaylistPublic,
 } from "./playlists";
 export type {

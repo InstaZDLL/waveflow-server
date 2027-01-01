@@ -21,6 +21,10 @@ export const common: Record<keyof typeof en, TranslationValue> = {
   "file.channels": { one: "Mono", other: "{count} Kanäle" },
   "card.play": "Abspielen",
   "card.queue": "Zur Warteschlange hinzufügen",
+  "card.addToPlaylist": "Zu einer Playlist hinzufügen",
+  "card.readError":
+    "Die Titel konnten nicht gelesen werden. Versuch es noch einmal.",
+  "card.noTracks": "Hier gibt es keine Titel.",
   "rating.label": "Bewertung",
   "rating.stars": { one: "{count} Stern", other: "{count} Sterne" },
   "source.offer": "WaveFlow Server {version} ist freie Software (AGPL-3.0).",

@@ -16,6 +16,51 @@
   font-weight: 600;
 }
 
+/* The window that adds to playlists: the list scrolls and the rest stays. */
+.playlist-picker .folder-pick-list {
+  max-height: min(20rem, 38dvh);
+  overflow-y: auto;
+}
+
+.playlist-picker .folder-pick {
+  padding-block: var(--space-2);
+  padding-inline-start: var(--space-2);
+  border-radius: 0.75rem;
+}
+
+.playlist-picker .folder-pick[aria-pressed="true"],
+.playlist-picker .folder-pick[aria-pressed="mixed"] {
+  border-color: var(--accent);
+}
+
+.playlist-picker button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Already there, and not this window's to take out: still to be read. */
+.playlist-picker .folder-pick[aria-pressed="true"][aria-disabled="true"] {
+  opacity: 1;
+}
+
+.playlist-pick-cover.cover {
+  width: 2.5rem;
+  flex: 0 0 auto;
+  border-radius: 0.375rem;
+}
+
+.playlist-pick-tick {
+  min-width: 2rem;
+  color: var(--accent);
+  font-weight: 700;
+  text-align: end;
+}
+
+.playlist-picker-said {
+  min-height: 1.5em;
+  margin: 0;
+}
+
 /* Smart playlists (RFC-025): beside the ordinary ones, set apart by a rule
    above them and a word after their name. */
 .smart-playlists {

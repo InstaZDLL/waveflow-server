@@ -1,16 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import {
-  appendToPlaylist,
-  createPlaylist,
-  MAX_PLACEMENTS,
-  placeTracks,
-  type Song,
-} from "../../../api";
+import { MAX_PLACEMENTS, placeTracks, type Song } from "../../../api";
 import { FolderPicker } from "../../../components/catalog/folder-picker";
 import { Icon } from "../../../components/layout/icons";
-import { PlaylistPicker } from "../../../components/playlists/playlist-picker";
+import { useAddToPlaylist } from "../../../components/playlists/add-to-playlist";
 import { usePlayer } from "../../../player/player";
 import { useI18n } from "../../../state/i18n";
 
@@ -50,7 +44,8 @@ export function SelectionBar({
   const { t } = useI18n();
   const player = usePlayer();
   const client = useQueryClient();
-  const [dialog, setDialog] = useState<"folder" | "playlist" | null>(null);
+  const addToPlaylist = useAddToPlaylist();
+  const [filing, setFiling] = useState(false);
   const ids = songs.map((song) => song.id);
   const count = ids.length;
 
@@ -70,19 +65,27 @@ export function SelectionBar({
         {t("selection.queue")}
       </button>
       {mayFile ? (
-        <button type="button" onClick={() => setDialog("folder")}>
+        <button type="button" onClick={() => setFiling(true)}>
           <Icon name="folder" size={16} />
           {t("selection.move")}
         </button>
       ) : null}
-      <button type="button" onClick={() => setDialog("playlist")}>
+      <button
+        type="button"
+        onClick={() =>
+          addToPlaylist({
+            title: t("selection.playlistTitle", { count }),
+            load: async () => ids,
+          })
+        }
+      >
         <Icon name="playlists" size={16} />
         {t("selection.playlist")}
       </button>
       <button type="button" className="link" onClick={onClear}>
         {t("selection.clear")}
       </button>
-      {dialog === "folder" ? (
+      {filing ? (
         <FolderPicker
           libraryId={libraryId}
           title={t("selection.moveTitle", { count })}
@@ -111,23 +114,7 @@ export function SelectionBar({
             }
             onDone(t("selection.moved", { count: filed }));
           }}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
-      {dialog === "playlist" ? (
-        <PlaylistPicker
-          title={t("selection.playlistTitle", { count })}
-          onPick={async (playlist) => {
-            await appendToPlaylist(playlist.id, ids);
-            await client.invalidateQueries({ queryKey: ["playlists"] });
-            onDone(t("selection.added", { count, name: playlist.name }));
-          }}
-          onCreate={async (name) => {
-            await createPlaylist(name, ids);
-            await client.invalidateQueries({ queryKey: ["playlists"] });
-            onDone(t("selection.added", { count, name }));
-          }}
-          onClose={() => setDialog(null)}
+          onClose={() => setFiling(false)}
         />
       ) : null}
     </div>

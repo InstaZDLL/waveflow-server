@@ -19,6 +19,13 @@ export type PlayerState = {
    * come back the click is over, so ReplayGain would stay off for that track.
    */
   prime: () => void;
+  /**
+   * Says that something is about to play, for a caller that must read its
+   * tracks first, and answers whether that is still what was asked last. A
+   * slow answer must not take the place of what the listener started since:
+   * another card, a track, a station or an episode.
+   */
+  claim: () => () => boolean;
   /** Appends to the end of the queue without disturbing what is playing. */
   enqueue: (songs: Song[]) => void;
   shuffle: boolean;

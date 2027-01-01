@@ -134,6 +134,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return ticket.url;
   }, []);
 
+  // Counts what was asked to play, whatever it is: see `claim`.
+  const started = useRef(0);
   const {
     side,
     aside,
@@ -148,7 +150,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     playEpisode,
     toggleAside,
     seekAside,
-  } = useAsidePlayback(audio);
+  } = useAsidePlayback(audio, started);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,8 +209,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     resolveStream,
   });
 
+  const claim = useCallback(() => {
+    const mine = ++started.current;
+    return () => mine === started.current;
+  }, []);
+  // Signing out takes the player away: an answer still due plays nothing.
+  useEffect(
+    () => () => {
+      started.current += 1;
+    },
+    [],
+  );
+
   const play = useCallback(
     (next: Song[], at: number) => {
+      started.current += 1;
       // First, inside the gesture that asked for the music.
       prepareGraph();
       stopAside();
@@ -419,6 +434,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       error: playbackError,
       play,
       prime: prepareGraph,
+      claim,
       // Appending to an empty queue selects the first song but does not start
       // it: `autoplay` stays false, so the source effect loads the track and
       // leaves it paused. "Add to queue" that began playing would be a
@@ -495,6 +511,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       playbackError,
       play,
       prepareGraph,
+      claim,
       toggle,
       next,
       previous,

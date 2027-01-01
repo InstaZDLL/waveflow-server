@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { CoverLight } from "../components/artwork/cover-light";
 import { Waiting } from "../components/layout/page-shell";
+import { AddToPlaylistProvider } from "../components/playlists/add-to-playlist";
 import { dismissSplash } from "../lib/splash";
 import { PlayerBar, PlayerProvider } from "../player/player";
 import { useI18n } from "../state/i18n";
@@ -145,37 +146,39 @@ export function Shell() {
     <LibraryScopeProvider>
       <PlayerProvider>
         <SearchNeedleProvider>
-          <CoverLight />
-          <LibraryFeed />
-          <a className="skip-link" href="#main-content">
-            {t("nav.skip")}
-          </a>
-          <div className="shell">
-            <aside className="sidebar">
-              <Brand />
-              <LibraryPicker />
-              {/* The rail and, in its foot, Manage and Settings. Who is signed
-                in and the way out are the top bar's; which theme and which
-                language are the Settings page's, and the top bar keeps only
-                the press that flips light and dark. */}
-              <Rail />
-            </aside>
-            <TopBar wide={workspace} />
-            <header className="mobile-header">
-              <Brand />
-              <LibraryPicker />
-            </header>
-            <main
-              id="main-content"
-              tabIndex={-1}
-              className={layout.join(" ") || undefined}
-            >
-              <ScopedOutlet />
-            </main>
-            <Rail mobile />
-            <PlayerBar />
-          </div>
-          <UpdateNotice />
+          <AddToPlaylistProvider>
+            <CoverLight />
+            <LibraryFeed />
+            <a className="skip-link" href="#main-content">
+              {t("nav.skip")}
+            </a>
+            <div className="shell">
+              <aside className="sidebar">
+                <Brand />
+                <LibraryPicker />
+                {/* The rail and, in its foot, Manage and Settings. Who is signed
+                  in and the way out are the top bar's; which theme and which
+                  language are the Settings page's, and the top bar keeps only
+                  the press that flips light and dark. */}
+                <Rail />
+              </aside>
+              <TopBar wide={workspace} />
+              <header className="mobile-header">
+                <Brand />
+                <LibraryPicker />
+              </header>
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className={layout.join(" ") || undefined}
+              >
+                <ScopedOutlet />
+              </main>
+              <Rail mobile />
+              <PlayerBar />
+            </div>
+            <UpdateNotice />
+          </AddToPlaylistProvider>
         </SearchNeedleProvider>
       </PlayerProvider>
     </LibraryScopeProvider>
