@@ -7,6 +7,7 @@ import {
   asideTransport,
   bookmarkWrite,
   dueForSave,
+  listening,
   reportsPlaybackFailure,
   resumeSeconds,
   SAVE_EVERY_MS,
@@ -138,17 +139,78 @@ describe("where an episode resumes", () => {
   });
 });
 
+describe("how far an episode was heard", () => {
+  it("says what is left of one stopped on the way", () => {
+    expect(listening({ position_ms: 180_000, duration_ms: 720_000 })).toEqual({
+      kind: "started",
+      positionMs: 180_000,
+      leftMs: 540_000,
+      share: 0.25,
+    });
+  });
+
+  it("is finished at its end, or within its last seconds", () => {
+    for (const position_ms of [716_000, 720_000]) {
+      expect(listening({ position_ms, duration_ms: 720_000 }).kind).toBe(
+        "finished",
+      );
+    }
+    expect(listening({ position_ms: 715_000, duration_ms: 720_000 }).kind).toBe(
+      "started",
+    );
+  });
+
+  it("is not finished past the length its feed gives", () => {
+    // Stopped on the way through a file longer than the feed says.
+    const place = { position_ms: 790_000, duration_ms: 720_000 };
+    expect(listening(place)).toEqual({
+      kind: "started",
+      positionMs: 790_000,
+      leftMs: null,
+      share: null,
+    });
+    expect(resumeSeconds(place)).toBe(790);
+  });
+
+  it("is not begun without a place", () => {
+    for (const position_ms of [null, 0]) {
+      expect(listening({ position_ms, duration_ms: 720_000 }).kind).toBe("new");
+    }
+  });
+
+  it("knows only the place when the feed gave no length", () => {
+    expect(listening({ position_ms: 716_000, duration_ms: null })).toEqual({
+      kind: "started",
+      positionMs: 716_000,
+      leftMs: null,
+      share: null,
+    });
+  });
+});
+
 describe("an episode's bookmark", () => {
   it("keeps the place, in whole milliseconds", () => {
-    expect(bookmarkWrite(12.3456, false)).toEqual({
+    expect(bookmarkWrite(12.3456, false, 720_000)).toEqual({
       kind: "set",
       positionMs: 12_346,
     });
-    expect(bookmarkWrite(-1, false)).toEqual({ kind: "set", positionMs: 0 });
+    expect(bookmarkWrite(-1, false, null)).toEqual({
+      kind: "set",
+      positionMs: 0,
+    });
   });
 
-  it("is forgotten once the episode was heard to its end", () => {
-    expect(bookmarkWrite(720, true)).toEqual({ kind: "delete" });
+  it("is the feed's length once the episode was heard to its end", () => {
+    // The file ran 731 seconds where the feed says 720.
+    const write = bookmarkWrite(731, true, 720_000);
+    expect(write).toEqual({ kind: "set", positionMs: 720_000 });
+    expect(listening({ position_ms: 720_000, duration_ms: 720_000 }).kind).toBe(
+      "finished",
+    );
+  });
+
+  it("is forgotten at the end of an episode of unknown length", () => {
+    expect(bookmarkWrite(720, true, null)).toEqual({ kind: "delete" });
   });
 
   it("is written again only once the interval has passed", () => {

@@ -64,30 +64,72 @@ export function asideArtwork(aside: Aside): string | null {
     : aside.episode.artwork_hash;
 }
 
+/** An episode left this close to its end was heard to the end. */
+const HEARD_WITHIN_MS = 5_000;
+
 /**
- * The position an episode resumes from: its bookmark, unless it was left
- * within the last few seconds, which is an episode heard to the end.
+ * How far an account has listened to an episode, from its bookmark: not
+ * begun, heard to the end, or stopped on the way, with what is left of it.
+ *
+ * Only the place is known of an episode whose feed gave no length, and of one
+ * left past the length it gave: the file is longer than the feed says, since
+ * the end itself is written as that length exactly (`bookmarkWrite`).
+ */
+export function listening(episode: {
+  position_ms: number | null;
+  duration_ms: number | null;
+}):
+  | { kind: "new" }
+  | { kind: "finished" }
+  | {
+      kind: "started";
+      positionMs: number;
+      leftMs: number | null;
+      share: number | null;
+    } {
+  const positionMs = episode.position_ms ?? 0;
+  if (positionMs <= 0) return { kind: "new" };
+  if (!episode.duration_ms || positionMs > episode.duration_ms)
+    return { kind: "started", positionMs, leftMs: null, share: null };
+  const leftMs = episode.duration_ms - positionMs;
+  if (leftMs < HEARD_WITHIN_MS) return { kind: "finished" };
+  return {
+    kind: "started",
+    positionMs,
+    leftMs,
+    share: positionMs / episode.duration_ms,
+  };
+}
+
+/**
+ * The position an episode resumes from: its bookmark, unless it was heard to
+ * the end, which starts it over.
  */
 export function resumeSeconds(episode: {
   position_ms: number | null;
   duration_ms: number | null;
 }): number {
-  const position = episode.position_ms ?? 0;
-  if (position <= 0) return 0;
-  if (episode.duration_ms && episode.duration_ms - position < 5_000) return 0;
-  return position / 1000;
+  const heard = listening(episode);
+  return heard.kind === "started" ? heard.positionMs / 1000 : 0;
 }
 
 /**
- * What an episode's bookmark should become: forgotten once the episode has
- * been heard to its end, so that the next play starts it over, and otherwise
- * the place it stopped at.
+ * What an episode's bookmark should become: the place it stopped at, which
+ * for one heard to its end is its length as the feed gives it. That is what
+ * says "finished" on every device, and the next play starts it over. The
+ * file's own length would not do: it can differ from the feed's, which is
+ * what a page holds the place against. Without a length there is nothing to
+ * say it with, and the bookmark is forgotten.
  */
 export function bookmarkWrite(
   currentTime: number,
   ended: boolean,
+  durationMs: number | null,
 ): { kind: "delete" } | { kind: "set"; positionMs: number } {
-  if (ended) return { kind: "delete" };
+  if (ended)
+    return durationMs
+      ? { kind: "set", positionMs: durationMs }
+      : { kind: "delete" };
   return {
     kind: "set",
     positionMs: Math.max(0, Math.round(currentTime * 1000)),

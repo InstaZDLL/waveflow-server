@@ -328,6 +328,11 @@ impl DomainServices {
     }
 
     /// This account's episode bookmarks, most recently changed first.
+    ///
+    /// Without the episodes heard to the end, whose place is their length
+    /// exactly: a client that lists bookmarks offers to resume them, and
+    /// would resume these at their last second. A place *past* the length is
+    /// kept, because a feed can announce less than the file holds.
     pub async fn episode_bookmarks(
         &self,
         user_id: Uuid,
@@ -335,6 +340,7 @@ impl DomainServices {
         let rows = sqlx::query(concat!(
             episode_columns!(),
             "WHERE b.position_ms IS NOT NULL AND e.status<>'deleted' \
+               AND (e.duration_ms IS NULL OR b.position_ms<>e.duration_ms) \
              ORDER BY b.updated_at DESC, e.id"
         ))
         .bind(user_id.to_string())

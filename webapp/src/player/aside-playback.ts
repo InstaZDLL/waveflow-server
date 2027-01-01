@@ -62,16 +62,21 @@ export function useAsidePlayback(audio: RefObject<HTMLAudioElement | null>) {
       const element = side.current;
       if (current?.kind !== "episode" || !element) return;
       // No source yet — its ticket is on its way — or no longer: there is no
-      // place to keep. Once it has one, `currentTime` is the place even before
-      // the metadata, because the resume was set as its start position.
-      if (!element.getAttribute("src")) return;
+      // place to keep. Nor is there before its metadata, or when its file
+      // fails to load: what is kept already stands, and writing zero over it
+      // would forget that the episode was heard to the end.
+      if (!element.getAttribute("src") || element.readyState === 0) return;
       const { id, channel_id: channel } = current.episode;
-      const write = bookmarkWrite(element.currentTime, element.ended);
+      const write = bookmarkWrite(
+        element.currentTime,
+        element.ended,
+        current.episode.duration_ms,
+      );
       lastBookmark.current = Date.now();
       // One after the other, each sent once the last has answered. Two
       // requests in flight together may be served in either order: a seek's
       // `PUT` still on its way when the episode ends would land after the
-      // `DELETE` and bring back the bookmark of an episode heard to the end.
+      // one that says it was heard to the end, and bring back its last second.
       bookmarkChain.current = bookmarkChain.current
         .then(() =>
           write.kind === "delete"
@@ -155,7 +160,7 @@ export function useAsidePlayback(audio: RefObject<HTMLAudioElement | null>) {
       if (queue && !queue.paused) queue.pause();
     };
     // Ending is a pause too, fired with `ended` set, so this one write also
-    // forgets the bookmark of an episode heard to the end.
+    // says that the episode was heard to the end.
     const onPause = () => {
       setAsidePlaying(false);
       saveEpisode(true);

@@ -312,7 +312,8 @@ the bare envelope. `podcasts.channel`, `channel.episode` and
 carries `streamId`, its own id, and `stream` and `download` take it.
 `createBookmark` and `deleteBookmark` take an episode id, and `getBookmarks`
 lists episode bookmarks after the track ones, their `entry` the episode
-(`type="podcast"`).
+(`type="podcast"`). An episode bookmarked at exactly its length was heard to
+the end, and is not listed.
 
 - **The one changed value: `podcastRole`.** It was `false` for every account,
   which was true. It is now `true` for an enabled administrator of a server

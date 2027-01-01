@@ -152,6 +152,38 @@ async fn a_channel_is_subscribed_downloaded_played_bookmarked_and_deleted() {
     assert_eq!(entries[0]["position"], 90_000);
     assert_eq!(entries[0]["entry"]["id"], first.to_string().as_str());
     assert_eq!(entries[0]["entry"]["type"], "podcast");
+    // Heard to the end, the place is the length: still the episode's own
+    // `position_ms`, and no bookmark to resume.
+    for (position, listed) in [(720_000, 0), (720_001, 1)] {
+        let written = send_json(
+            &router,
+            "PUT",
+            &format!("/api/v2/bookmarks/{first}"),
+            &listener_token,
+            Some(json!({ "position_ms": position })),
+        )
+        .await;
+        assert_eq!(written.status(), StatusCode::NO_CONTENT);
+        let read = json_body(
+            send_json(
+                &router,
+                "GET",
+                &format!("/api/v2/podcasts/{channel_id}"),
+                &listener_token,
+                None,
+            )
+            .await,
+        )
+        .await;
+        let heard = episode(&read, "Through a redirect");
+        assert_eq!(heard["duration_ms"], 720_000);
+        assert_eq!(heard["position_ms"], position);
+        let bookmarks = subsonic_json(&router, "getBookmarks", &listener_key, "").await;
+        let entries = bookmarks["subsonic-response"]["bookmarks"]["bookmark"]
+            .as_array()
+            .map_or(0, Vec::len);
+        assert_eq!(entries, listed, "at {position}");
+    }
     subsonic_json(
         &router,
         "deleteBookmark",
@@ -728,4 +760,44 @@ async fn every_podcast_read(
 
 async fn json_or_xml_code(response: Response) -> String {
     String::from_utf8(body_bytes(response).await).unwrap()
+}
+
+/// A feed that corrects an episode's length leaves it finished for whoever
+/// heard it to the end, and moves no other place.
+#[tokio::test]
+async fn a_finished_episode_stays_finished_when_its_feed_corrects_its_length() {
+    let host = fake_host().await;
+    let (_temp, config, state) = podcast_app(|_| {}).await;
+    let (admin, password, key) = account(&state, "pod-length", AccountRole::Admin).await;
+    let (other, _, _) = account(&state, "pod-midway", AccountRole::User).await;
+    let router = waveflow_server::app(&config, state.clone());
+    let token = login_token(&router, "pod-length", &password).await;
+    let (status, channel) = subscribe(&router, &token, &format!("{}/feed.xml", host.base)).await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let id = uuid_of(episode(&channel, "Through a redirect"));
+
+    // As an earlier reading of the feed had it: eleven minutes, not twelve.
+    sqlx::query("UPDATE podcast_episode SET duration_ms=660000 WHERE id=?")
+        .bind(id.to_string())
+        .execute(state.db.pool())
+        .await
+        .unwrap();
+    for (user, place) in [(admin, 660_000), (other, 300_000)] {
+        state
+            .services
+            .set_bookmark(user, id, place, None)
+            .await
+            .unwrap();
+    }
+
+    state.services.refresh_all_podcasts().await;
+
+    let heard = state.services.podcast_episode(admin, id).await.unwrap();
+    assert_eq!(heard.duration_ms, Some(720_000));
+    assert_eq!(heard.position_ms, Some(720_000));
+    let midway = state.services.podcast_episode(other, id).await.unwrap();
+    assert_eq!(midway.position_ms, Some(300_000));
+    let bookmarks = subsonic_json(&router, "getBookmarks", &key, "").await;
+    let listed = bookmarks["subsonic-response"]["bookmarks"]["bookmark"].as_array();
+    assert_eq!(listed.map_or(0, Vec::len), 0);
 }

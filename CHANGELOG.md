@@ -16,6 +16,15 @@ body ceiling of 16 KiB, so a request naming more than about four hundred
 tracks was answered `413` before its length was judged. No response changes
 shape, the Subsonic API is untouched, and the database schema is 2.6.0's.
 
+### Added
+
+- **An episode says how far it was heard**: "Finished", or the time left and a
+  bar, which moves while it plays. Kept for each account, on every device. An
+  episode finished before this version reads as not begun, since nothing was
+  kept of it, and so does one whose feed gives no length. An episode
+  bookmarked at exactly its length is a finished one: `getBookmarks` leaves it
+  out.
+
 ### Changed
 
 - **The web player is redesigned** ([the

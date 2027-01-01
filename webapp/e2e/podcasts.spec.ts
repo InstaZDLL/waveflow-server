@@ -46,7 +46,11 @@ test("subscribes to a podcast, downloads, plays and keeps the place", async ({
 
   // The saved place is shown, and playing resumes from it.
   const second = episodes.locator("li").filter({ hasText: "Second night" });
-  await expect(second).toContainText("resumes at 0:30");
+  await expect(second).toContainText("11:30 left");
+  await expect(second.locator("progress")).toHaveJSProperty(
+    "value",
+    30_000 / 720_000,
+  );
   await expectNoWcagViolations(page);
   await first.getByRole("button", { name: "Play First night" }).click();
   await expect(
@@ -199,7 +203,7 @@ test("plays an episode in the bar, across pages, and resumes it from its bookmar
   await expect(bar).toHaveCount(0);
   await navigateWithin(page, "Podcasts");
   await page.getByRole("button", { name: "Episodes" }).click();
-  await expect(first).toContainText("resumes at 0:1");
+  await expect(first).toContainText(/0:1\d left/);
   await first.getByRole("button", { name: "Play First night" }).click();
   await expect
     .poll(async () => (await episodeElement(page, "ticket-episode-1"))?.paused)
@@ -311,19 +315,20 @@ test("keeps an episode playing when another channel is opened", async ({
 /**
  * The bookmark writes go out one after the other.
  *
- * A seek writes the place; the end of the episode, moments later, forgets it.
- * Sent together, the two can be served in either order, and the `PUT` landing
- * last brought back the bookmark of an episode heard to the end — the next
- * play resumed it at its last second. Here the seek's `PUT` is held in flight
+ * A seek writes the place; the end of the episode, moments later, writes the end.
+ * Sent together, the two can be served in either order, and the seek landing
+ * last would bring back the last second of an episode heard to the end. Here the seek's `PUT` is held in flight
  * across the end of the episode, then let go.
  */
-test("forgets an episode heard to the end even when a write before it was slow", async ({
+test("keeps an episode finished even when a write before it was slow", async ({
   page,
 }) => {
   await recordPlayedElements(page);
   state.channels = [
     channelOf("channel-1", "Night Shift", [
-      episode("episode-1", "First night", { ...ready, duration_ms: 30_000 }),
+      // A second more than the file: the end is the feed's length, which is
+      // what tells it from the place the file stopped at.
+      episode("episode-1", "First night", { ...ready, duration_ms: 31_000 }),
     ]),
   ];
   await page.goto("/podcasts");
@@ -351,20 +356,32 @@ test("forgets an episode heard to the end even when a write before it was slow",
   ).toBeVisible();
 
   release();
-  // Both written, the forgetting last: what the server keeps is no place.
+  // Both written, the end last: what the server keeps is the whole length.
   await expect
     .poll(() =>
       state.bookmarkWrites.map((write) =>
-        typeof write.body === "string" ? write.body : "PUT",
+        typeof write.body === "string"
+          ? write.body
+          : (write.body as { position_ms: number }).position_ms === 31_000,
       ),
     )
-    .toEqual(["PUT", "DELETE"]);
+    .toEqual([false, true]);
   await expect
     .poll(() => state.channels[0].episodes[0].position_ms, { timeout: 3_000 })
-    .toBeNull();
+    .toBe(31_000);
   // And it stays so once the held write has been applied as well.
   await page.waitForTimeout(500);
-  expect(state.channels[0].episodes[0].position_ms).toBeNull();
+  expect(state.channels[0].episodes[0].position_ms).toBe(31_000);
+  // Said on its row, in the bar and out of it.
+  const row = page.locator(".episode-list li");
+  await expect(row).toContainText("Finished");
+  await page
+    .locator(".player")
+    .getByRole("button", { name: "Stop and close" })
+    .click();
+  await expect(row).toContainText("Finished");
+  await expect(row.locator("progress")).toHaveCount(0);
+  await expectNoWcagViolations(page);
 });
 
 /**

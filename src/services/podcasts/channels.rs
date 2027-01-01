@@ -501,6 +501,10 @@ impl DomainServices {
 /// Writes a feed's episodes onto a channel. A known episode is updated —
 /// title, description, dates and enclosure — and keeps its status, so one that
 /// was deleted stays deleted and one that is stored keeps its file.
+///
+/// An episode heard to the end is bookmarked at its length. When the feed
+/// corrects that length the bookmark moves with it, or the episode would read
+/// as stopped a few seconds short of its end.
 pub(super) async fn upsert_episodes(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     channel_id: Uuid,
@@ -508,6 +512,20 @@ pub(super) async fn upsert_episodes(
     now: i64,
 ) -> Result<(), sqlx::Error> {
     for episode in episodes {
+        if let Some(length) = episode.duration_ms.filter(|length| *length > 0) {
+            sqlx::query(
+                "UPDATE podcast_bookmark SET position_ms=? \
+                 WHERE (episode_id, position_ms) IN \
+                   (SELECT id, duration_ms FROM podcast_episode \
+                    WHERE channel_id=? AND guid=? AND duration_ms>0 AND duration_ms<>?)",
+            )
+            .bind(length)
+            .bind(channel_id.to_string())
+            .bind(&episode.guid)
+            .bind(length)
+            .execute(&mut **tx)
+            .await?;
+        }
         sqlx::query(
             "INSERT INTO podcast_episode \
                (id, channel_id, guid, title, description, published_at, duration_ms, \

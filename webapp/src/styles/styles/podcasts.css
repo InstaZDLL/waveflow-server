@@ -189,8 +189,17 @@
   overflow-wrap: anywhere;
 }
 
-/* How far an episode's download has got, under its line: thin, the width
-   of the text, and in the accent. Without a value the browser draws it
+/* Heard to the end: the word and its tick, kept on one line. */
+.episode-finished {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* How far an episode's download has got, or its listener, under its line:
+   thin, the width of the text, and in the accent. Without a value the browser draws it
    moving, which is what a download of unknown length is. */
 .podcast-progress {
   width: 100%;

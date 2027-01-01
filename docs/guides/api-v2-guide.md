@@ -1491,6 +1491,13 @@ nothing. These are the same domain methods behind the Subsonic
 disagree, and bookmarks reach `/api/v2/sync/changes` under the `bookmark`
 entity type like every other piece of user data.
 
+**An episode of a podcast** takes a bookmark by the same `PUT` and `DELETE`,
+under its own id. It is read back as `position_ms` on the episode, and is
+neither in `GET /api/v2/bookmarks` nor in the synchronization journal. Heard to
+the end, its place is its `duration_ms` exactly: show it as finished and play
+it from the start. `getBookmarks` leaves such an episode out. A place past
+`duration_ms` is not an end: the file is longer than its feed says.
+
 ## Internet radio
 
 One list of stations per account. `GET /api/v2/radio-stations` lists them by

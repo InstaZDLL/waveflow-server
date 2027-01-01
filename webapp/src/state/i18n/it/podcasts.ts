@@ -31,6 +31,8 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.play": "Riproduci {title}",
   "podcasts.pause": "Metti in pausa {title}",
   "podcasts.resumeAt": "riprende da {time}",
+  "podcasts.left": "{time} rimanenti",
+  "podcasts.finished": "Terminato",
   "podcasts.status.new": "non scaricato",
   "podcasts.status.downloading": "download in corso",
   "podcasts.status.waiting": "in attesa di download",
