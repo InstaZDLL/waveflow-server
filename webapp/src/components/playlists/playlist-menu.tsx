@@ -149,6 +149,7 @@ export function usePlaylistMenu({
         key={renaming.id}
         name={renaming.name}
         save={(name) => rename(renaming.id, name)}
+        onLateFailure={() => onError(t("playlists.renameError"))}
         onClose={() => setRenaming(null)}
       />
     ) : null,

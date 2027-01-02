@@ -22,7 +22,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.deleteError": "Die Playlist konnte nicht gelöscht werden.",
   "playlists.renameTitle": "„{name}“ umbenennen",
   "playlists.renameError":
-    "Die Playlist konnte nicht umbenannt werden. Versuchen Sie es erneut.",
+    "Die Playlist konnte nicht umbenannt werden. Versuch es noch einmal.",
   "playlists.public": "Für alle Konten sichtbar",
   "playlists.publicError": "Diese Playlist konnte nicht veröffentlicht werden.",
   "playlists.others": "Von anderen Konten",

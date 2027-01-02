@@ -145,7 +145,9 @@ export const playlistRoute = createRoute({
   path: "/playlists/$playlistId",
   component: function PlaylistRoute() {
     const { playlistId } = playlistRoute.useParams();
-    return <PlaylistPage playlistId={playlistId} />;
+    // A page per playlist: a window or a message one left open is not the
+    // next one's.
+    return <PlaylistPage key={playlistId} playlistId={playlistId} />;
   },
 });
 

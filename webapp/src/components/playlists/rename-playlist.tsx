@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { useI18n } from "../../state/i18n";
+import { useBackdropClose } from "../layout/backdrop";
 import { Icon } from "../layout/icons";
 
 /** As long as the server lets a playlist's name be. */
@@ -16,16 +17,20 @@ const MAX_NAME = 200;
 export function RenamePlaylist({
   name,
   save,
+  onLateFailure,
   onClose,
 }: {
   /** The name it has. */
   name: string;
   /** Writes the new one; rejects where it was not written. */
   save: (name: string) => Promise<void>;
+  /** Told of a write that failed once the window was closed on it. */
+  onLateFailure: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdrop = useBackdropClose();
   const field = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const nameId = useId();
@@ -54,31 +59,20 @@ export function RenamePlaylist({
       await save(next);
       dialog.current?.close();
     } catch {
-      setFailed(true);
+      if (dialog.current?.open) setFailed(true);
+      else onLateFailure();
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes a <dialog> natively
     <dialog
       ref={dialog}
       className="folder-picker playlist-picker"
       aria-labelledby={titleId}
       onClose={onClose}
-      onClick={(event) => {
-        // A click on the backdrop lands on the dialog itself, outside its box.
-        const node = dialog.current;
-        if (!node || event.target !== node) return;
-        const box = node.getBoundingClientRect();
-        const inside =
-          event.clientX >= box.left &&
-          event.clientX <= box.right &&
-          event.clientY >= box.top &&
-          event.clientY <= box.bottom;
-        if (!inside) node.close();
-      }}
+      {...backdrop}
     >
       <header>
         <h2 id={titleId}>{t("playlists.renameTitle", { name })}</h2>

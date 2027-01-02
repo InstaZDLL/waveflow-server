@@ -8,22 +8,43 @@ import { playlists, summaryOf } from "./fixtures/catalogue";
 
 test.beforeEach(resetAndMockApi);
 
+/** Something to wait for, and what lets it go. */
+function hold() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 /** A server that keeps the name it is given, and what it was asked. */
 async function mockNamed(page: Page) {
-  const server = { name: "Evening", refuses: false, asks: [] as unknown[] };
+  const server = {
+    name: "Evening",
+    refuses: false,
+    asks: [] as unknown[],
+    /** What a write waits for before it is answered. */
+    writes: Promise.resolve(),
+    /** What a read waits for, once the name has changed. */
+    reads: Promise.resolve(),
+  };
   const now = () => ({ ...playlists[0], name: server.name });
-  await page.route("**/api/v2/playlists?*", (route) =>
-    route.fulfill({ json: [summaryOf(now())] }),
-  );
+  await page.route("**/api/v2/playlists?*", async (route) => {
+    if (server.name !== "Evening") await server.reads;
+    await route.fulfill({ json: [summaryOf(now())] });
+  });
   await page.route("**/api/v2/playlists/playlist-1", async (route) => {
     if (route.request().method() === "PATCH") {
       const ask = route.request().postDataJSON() as { name: string };
       server.asks.push(ask);
+      await server.writes;
       if (server.refuses) {
         await route.fulfill({ status: 503, json: { error: "unavailable" } });
         return;
       }
       server.name = ask.name;
+    } else if (server.name !== "Evening") {
+      await server.reads;
     }
     await route.fulfill({ json: now() });
   });
@@ -109,4 +130,93 @@ test("keeps the name typed when the server does not take it", async ({
   await expect(
     page.getByRole("heading", { name: "Night drive", exact: true }),
   ).toBeVisible();
+});
+
+test("shows the new name before anything is read again", async ({ page }) => {
+  const server = await mockNamed(page);
+  const held = hold();
+  server.reads = held.promise;
+  await page.goto("/playlists");
+  await page.locator(".playlist-tile").getByRole("link").click();
+  const dialog = await openRename(page, "Evening");
+  await dialog.getByLabel("New name").fill("Night drive");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Night drive", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "All playlists" }).click();
+  await expect(page.locator(".playlist-tile")).toContainText("Night drive");
+  held.resolve();
+});
+
+test("says a rename failed after its window was closed", async ({ page }) => {
+  const server = await mockNamed(page);
+  const held = hold();
+  server.writes = held.promise;
+  server.refuses = true;
+  await page.goto("/playlists/playlist-1");
+  const dialog = await openRename(page, "Evening");
+  await dialog.getByLabel("New name").fill("Night drive");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => server.asks.length).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  held.resolve();
+  await expect(
+    page.getByText("The playlist could not be renamed. Try again."),
+  ).toBeVisible();
+});
+
+test("stays open when a selection is dragged out of it", async ({ page }) => {
+  await mockNamed(page);
+  await page.goto("/playlists/playlist-1");
+  const dialog = await openRename(page, "Evening");
+  const field = await dialog.getByLabel("New name").boundingBox();
+  const box = await dialog.boundingBox();
+  if (!field || !box) throw new Error("the window is not drawn");
+  const y = field.y + field.height / 2;
+  // A click first, which puts the caret down: pressed on while the whole name
+  // is selected, the text itself is dragged.
+  await page.mouse.click(field.x + field.width - 20, y);
+  await page.mouse.move(field.x + field.width - 20, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 20, y, { steps: 3 });
+  await page.mouse.move(box.x + 20, box.y - 20, { steps: 3 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+
+  // A click that starts on the backdrop closes it, as before.
+  await page.mouse.click(box.x + 20, box.y - 20);
+  await expect(dialog).toHaveCount(0);
+});
+
+test("closes when Back leads to another playlist", async ({ page }) => {
+  await mockNamed(page);
+  await page.route("**/api/v2/playlists/playlist-2", (route) =>
+    route.fulfill({
+      json: { ...playlists[0], id: "playlist-2", name: "Morning" },
+    }),
+  );
+  await page.route("**/api/v2/playlists?*", (route) =>
+    route.fulfill({
+      json: [
+        summaryOf(playlists[0]),
+        summaryOf({ ...playlists[0], id: "playlist-2", name: "Morning" }),
+      ],
+    }),
+  );
+  await page.goto("/playlists/playlist-2");
+  await expect(page.getByRole("heading", { name: "Morning" })).toBeVisible();
+  // From one playlist to the other without the list between: the router's own
+  // navigation, which is what leaves the page mounted.
+  await page.evaluate(() => {
+    window.history.pushState({}, "", "/playlists/playlist-1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByRole("heading", { name: "Evening" })).toBeVisible();
+  const dialog = await openRename(page, "Evening");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Morning" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
 });
