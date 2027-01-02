@@ -1183,7 +1183,7 @@ each taking `{"track_ids": [...]}`, 10,000 at most:
 | ----- | ------------ |
 | `POST /api/v2/playlists/membership` | Answers `[{"playlist_id", "held"}]`: how many of the tracks each of the caller's own playlists holds, each counted once. A playlist that holds none is left out. A read: a `read` token may ask it |
 | `POST /api/v2/playlists/{id}/add-missing` | Appends the tracks the playlist does not hold, in the order given, and answers them as `{"added": [...]}`. `added` is empty when the playlist held them all, and `null` for a request whose `X-WaveFlow-Operation-Id` was already applied |
-| `POST /api/v2/playlists/{id}/remove-tracks` | Removes every entry of the tracks, repeats included; `204`. Given what `added` answered, it takes an addition back |
+| `POST /api/v2/playlists/{id}/remove-tracks` | Removes every entry of the tracks, repeats included, and answers the tracks that went as `{"removed": [...]}`: not one the playlist did not hold, nor one it keeps because its file is gone. `null` for a request already applied, as above. Given what `added` answered, it takes an addition back |
 
 The `add` of a `PATCH` is another verb: it appends every track it is given, a
 second copy included.

@@ -28,29 +28,42 @@ export function useSetActions() {
   // album's buttons came back to life while its own request was still out, so
   // a second press on "add to queue" queued the album twice.
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  // The same, known at once: a right click's menu has no button to hold.
-  const reading = useRef(new Set<string>());
+  // The reads under way. A right click's menu has no button to hold, so what
+  // it asks of a set being read waits for that same read: "Play" then "Add to
+  // queue" do both, in that order.
+  const reading = useRef(
+    new Map<string, { songs: Promise<Song[]>; waiting: number }>(),
+  );
+  // Those to be queued: asking twice before the first is done is asking once.
+  const queueing = useRef(new Set<string>());
   const [notice, setNotice] = useState<TranslationKey | null>(null);
 
   async function withSongs(set: MusicSet, use: (songs: Song[]) => void) {
-    if (reading.current.has(set.id)) return;
-    reading.current.add(set.id);
+    const read = reading.current.get(set.id) ?? {
+      songs: songsOf(set),
+      waiting: 0,
+    };
+    read.waiting += 1;
+    reading.current.set(set.id, read);
     setNotice(null);
     setPending((current) => new Set(current).add(set.id));
     try {
-      const songs = await songsOf(set);
+      const songs = await read.songs;
       if (songs.length) use(songs);
       // An artist credited as a composer only is listed, and has none.
       else setNotice("card.noTracks");
     } catch {
       setNotice("card.readError");
     } finally {
-      reading.current.delete(set.id);
-      setPending((current) => {
-        const next = new Set(current);
-        next.delete(set.id);
-        return next;
-      });
+      read.waiting -= 1;
+      if (!read.waiting) {
+        reading.current.delete(set.id);
+        setPending((current) => {
+          const next = new Set(current);
+          next.delete(set.id);
+          return next;
+        });
+      }
     }
   }
 
@@ -62,13 +75,18 @@ export function useSetActions() {
     play: (set: MusicSet) => {
       // Inside the click, before the tracks are read (see `prime`).
       player.prime();
-      if (reading.current.has(set.id)) return;
       const wanted = player.claim();
       void withSongs(set, (songs) => {
         if (wanted()) player.play(songs, 0);
       });
     },
-    enqueue: (set: MusicSet) => void withSongs(set, player.enqueue),
+    enqueue: (set: MusicSet) => {
+      if (queueing.current.has(set.id)) return;
+      queueing.current.add(set.id);
+      void withSongs(set, player.enqueue).finally(() =>
+        queueing.current.delete(set.id),
+      );
+    },
     addToPlaylist: (set: MusicSet, returnTo?: HTMLElement | null) =>
       addToPlaylist({
         title: t("playlistPicker.title", { name: set.title }),

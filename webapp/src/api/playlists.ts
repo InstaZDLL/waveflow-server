@@ -173,6 +173,9 @@ export const appendToPlaylist = (id: string, trackIds: string[]) =>
     body: JSON.stringify({ add: trackIds }),
   });
 
+/** As many tracks as a playlist may hold, and as one request may name. */
+export const MAX_PLAYLIST_TRACKS = 10_000;
+
 /** How many of the tracks asked about one of this account's playlists holds. */
 export type PlaylistMembership = { playlist_id: string; held: number };
 
@@ -196,12 +199,15 @@ export const addMissingToPlaylist = (id: string, trackIds: readonly string[]) =>
     body: JSON.stringify({ track_ids: trackIds }),
   });
 
-/** Removes every entry of these tracks, repeats included. */
+/**
+ * Removes every entry of these tracks, repeats included, and answers which
+ * went: an entry whose file is gone stays, for when it comes back.
+ */
 export const removeTracksFromPlaylist = (
   id: string,
   trackIds: readonly string[],
 ) =>
-  call<void>(`/api/v2/playlists/${id}/remove-tracks`, {
+  call<{ removed: string[] | null }>(`/api/v2/playlists/${id}/remove-tracks`, {
     method: "POST",
     body: JSON.stringify({ track_ids: trackIds }),
   });

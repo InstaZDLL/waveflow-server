@@ -99,6 +99,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.none": "你還沒有播放清單：請在上方為新清單命名。",
   "playlistPicker.loadError": "無法載入你的播放清單。",
   "playlistPicker.unread": "無法讀取這些歌曲。請關閉此視窗後再試一次。",
+  "playlistPicker.tooMany": "歌曲數量超過了播放清單的上限（最多 10,000 首）。",
   "playlistPicker.removed": {
     one: "已從 {name} 移除 {count} 首歌曲。",
     other: "已從 {name} 移除 {count} 首歌曲。",

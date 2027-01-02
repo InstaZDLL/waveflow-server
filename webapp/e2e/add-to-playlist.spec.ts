@@ -63,8 +63,9 @@ async function servePlaylists(page: Page, held: Record<string, string[]>) {
       return route.fulfill({ json: { added } });
     }
     if (verb === "remove-tracks") {
-      held[id] = held[id].filter((track) => !body.track_ids.includes(track));
-      return route.fulfill({ status: 204 });
+      const removed = body.track_ids.filter((track) => held[id].includes(track));
+      held[id] = held[id].filter((track) => !removed.includes(track));
+      return route.fulfill({ json: { removed } });
     }
     names["playlist-3"] = body.name ?? "";
     held["playlist-3"] = body.track_ids;
@@ -223,6 +224,109 @@ test("does not play an artist over what was started since", async ({
   await expect(page.locator("#main-content").getByRole("alert")).toHaveText(
     "The tracks could not be read. Try again.",
   );
+});
+
+/** The buttons of the bar choose too: what was asked before does not return. */
+test("does not play an artist over the next track pressed since", async ({
+  page,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v2/artists/artist-1/songs**", async (route) => {
+    await held;
+    await route.fulfill({ json: [song(9, "Aurora", 0, false)] });
+  });
+  await page.goto("/artists/artist-1");
+  const playing = page.locator(".player .player-track strong");
+  await expect(playing).toHaveText("Hidden Place");
+  const play = page
+    .locator(".album-actions")
+    .getByRole("button", { name: "Play", exact: true });
+  await play.click();
+  await expect(play).toBeDisabled();
+  await page
+    .locator(".player")
+    .getByRole("button", { name: "Next track" })
+    .click();
+  await expect(playing).not.toHaveText("Hidden Place");
+  const chosen = await playing.innerText();
+  release();
+  await expect(play).toBeEnabled();
+  await expect(playing).toHaveText(chosen);
+});
+
+/** No playlist can take them: reading them again would change nothing. */
+test("says when there are more tracks than a playlist holds", async ({
+  page,
+}) => {
+  const asks = await servePlaylists(page, {
+    "playlist-1": [],
+    "playlist-2": [],
+  });
+  await page.route("**/api/v2/artists/artist-1/songs**", (route) => {
+    const offset = Number(
+      new URL(route.request().url()).searchParams.get("offset"),
+    );
+    const length = Math.min(500, 10_001 - offset);
+    return route.fulfill({
+      json: Array.from({ length }, (_, at) => ({ id: `many-${offset + at}` })),
+    });
+  });
+  await page.goto("/artists/artist-1");
+  await page
+    .getByRole("button", { name: "Add to playlist", exact: true })
+    .click();
+  const window = page.getByRole("dialog");
+  await expect(window.getByRole("alert")).toHaveText(
+    "These are more tracks than a playlist can hold: 10,000 at most.",
+  );
+  await expect(window.getByRole("button", { name: /^Evening/ })).toHaveCount(0);
+  expect(asks).toEqual([]);
+});
+
+/** A tile's menu is still there while its tracks are read: both are done. */
+test("queues an album asked for while it is being read to play", async ({
+  page,
+  isMobile,
+}) => {
+  // A touch screen's long press on a link is the browser's.
+  test.skip(isMobile);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route("**/api/v2/albums/album-2", async (route) => {
+    reads += 1;
+    await held;
+    await route.fulfill({
+      json: {
+        id: "album-2",
+        title: "Vespertine",
+        songs: [song(8, "Aurora", 0, false)],
+      },
+    });
+  });
+  let queued: string[] = [];
+  await page.route("**/api/v2/queue", (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    queued = route.request().postDataJSON().track_ids;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/albums");
+  const tile = page.locator(".grid li").filter({ hasText: "Vespertine" });
+  for (const name of ["Play", "Add to queue", "Add to queue"]) {
+    await tile.getByRole("link").first().click({ button: "right" });
+    await page
+      .getByRole("menu", { name: "Actions for Vespertine" })
+      .getByRole("menuitem", { name, exact: true })
+      .click();
+  }
+  release();
+  await expect.poll(() => queued).toEqual(["song-8", "song-8"]);
+  expect(reads).toBe(1);
 });
 
 /** A right click on an album's tile, and the button on its cover. */

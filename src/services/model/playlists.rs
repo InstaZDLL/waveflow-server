@@ -221,6 +221,15 @@ pub struct PlaylistAddition {
     pub added: Option<Vec<Uuid>>,
 }
 
+/// What taking tracks out of a playlist did.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlaylistRemoval {
+    /// The tracks that left the playlist, each once. One it did not hold is
+    /// not among them, nor one it keeps because its file is gone. `null` when
+    /// the request repeats one already applied, whose answer is not kept.
+    pub removed: Option<Vec<Uuid>>,
+}
+
 /// Optional fields a playlist update may blank out. See [`ShareClear`](crate::services::ShareClear).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PlaylistClear {

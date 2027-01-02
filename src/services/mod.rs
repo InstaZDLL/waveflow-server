@@ -339,8 +339,8 @@ pub use model::{
     },
     playlists::{
         playlist_cover_version, ListedCovers, PlaylistAddition, PlaylistClear, PlaylistImport,
-        PlaylistItem, PlaylistMembership, PlaylistSummary, UnresolvedEntry, UnresolvedReason,
-        PLAYLIST_COVER_TILES,
+        PlaylistItem, PlaylistMembership, PlaylistRemoval, PlaylistSummary, UnresolvedEntry,
+        UnresolvedReason, PLAYLIST_COVER_TILES,
     },
     uploads::{
         CanvasBlob, CommittedUpload, UploadDecision, UploadOffer, UploadSessionState, UploadVerdict,

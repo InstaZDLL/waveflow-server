@@ -5,6 +5,7 @@ import {
   addMissingToPlaylist,
   createPlaylist,
   currentUser,
+  MAX_PLAYLIST_TRACKS,
   type PlaylistSummary,
   playlistCoverArtworkId,
   playlistMembership,
@@ -62,6 +63,8 @@ export function PlaylistPicker({
   const [tracks, setTracks] = useState<readonly string[] | null>(null);
   const [holds, setHolds] = useState<ReadonlyMap<string, Hold>>(new Map());
   const [unread, setUnread] = useState(false);
+  // More than any playlist can take: reading them again would not help.
+  const [tooMany, setTooMany] = useState(false);
   // By playlist: one may be written while another is pressed.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState(false);
@@ -85,6 +88,10 @@ export function PlaylistPicker({
     void (async () => {
       try {
         const ids = [...new Set(await load())];
+        if (ids.length > MAX_PLAYLIST_TRACKS) {
+          if (!left) setTooMany(true);
+          return;
+        }
         const held = ids.length ? await playlistMembership(ids) : [];
         if (left) return;
         setHolds(
@@ -152,14 +159,19 @@ export function PlaylistPicker({
           t("selection.added", { count: added.length, name: playlist.name }),
         );
       } else {
-        await removeTracksFromPlaylist(playlist.id, act.tracks);
+        // One whose file went since stays in the playlist, out of sight: it
+        // is not counted as held, and not said to have been removed.
+        const { removed } = await removeTracksFromPlaylist(
+          playlist.id,
+          act.tracks,
+        );
         hold(playlist.id, ({ held }) => ({
           held: Math.max(0, held - act.tracks.length),
           added: [],
         }));
         setSaid(
           t("playlistPicker.removed", {
-            count: act.tracks.length,
+            count: (removed ?? act.tracks).length,
             name: playlist.name,
           }),
         );
@@ -238,6 +250,10 @@ export function PlaylistPicker({
       {(error && !data) || unread ? (
         <p className="error" role="alert">
           {t(unread ? "playlistPicker.unread" : "playlistPicker.loadError")}
+        </p>
+      ) : tooMany ? (
+        <p className="error" role="alert">
+          {t("playlistPicker.tooMany")}
         </p>
       ) : tracks && !tracks.length ? (
         <p className="muted">{t("card.noTracks")}</p>

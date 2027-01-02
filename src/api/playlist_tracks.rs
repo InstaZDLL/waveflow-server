@@ -52,23 +52,23 @@ pub async fn add_missing_playlist_tracks(
 }
 
 /// Removes every entry the caller is shown of the tracks named, repeats
-/// included. A track the playlist does not hold is passed over, so asking
-/// twice is asking once.
-#[utoipa::path(post, path = "/api/v2/playlists/{playlist_id}/remove-tracks", tag = "user-data", params(("playlist_id" = Uuid, Path)), request_body = PlaylistTracksRequest, responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+/// included, and answers which tracks went. A track the playlist does not hold
+/// is passed over, so asking twice is asking once.
+#[utoipa::path(post, path = "/api/v2/playlists/{playlist_id}/remove-tracks", tag = "user-data", params(("playlist_id" = Uuid, Path)), request_body = PlaylistTracksRequest, responses((status = 200, body = crate::services::PlaylistRemoval), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
 pub async fn remove_playlist_tracks(
     State(state): State<AppState>,
     Caller { user, .. }: Caller<Writes>,
     Path(playlist_id): Path<Uuid>,
     headers: HeaderMap,
     Json(request): Json<PlaylistTracksRequest>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<crate::services::PlaylistRemoval>, ApiError> {
     let context = mutation_context(&state, &headers, user.id).await?;
     state
         .services
         .remove_playlist_tracks(user.id, playlist_id, &request.track_ids, context)
         .await
-        .map_err(service_error)?;
-    Ok(StatusCode::NO_CONTENT)
+        .map(Json)
+        .map_err(service_error)
 }
 
 /// These three routes, each taking as many tracks as a playlist may hold.

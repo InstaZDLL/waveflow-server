@@ -27,6 +27,7 @@ use crate::{api, services};
         services::PlaylistSummary,
         services::PlaylistMembership,
         services::PlaylistAddition,
+        services::PlaylistRemoval,
         api::PlaylistListing,
         api::CreatePlaylistRequest,
         api::UpdatePlaylistRequest,

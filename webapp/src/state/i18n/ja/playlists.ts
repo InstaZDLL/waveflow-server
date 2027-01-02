@@ -106,6 +106,8 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.loadError": "プレイリストを読み込めませんでした。",
   "playlistPicker.unread":
     "これらの曲を読み込めませんでした。このウィンドウを閉じて、もう一度お試しください。",
+  "playlistPicker.tooMany":
+    "プレイリストに入れられる曲数（最大10,000曲）を超えています。",
   "playlistPicker.removed": {
     one: "{name}から{count}曲を削除しました。",
     other: "{name}から{count}曲を削除しました。",

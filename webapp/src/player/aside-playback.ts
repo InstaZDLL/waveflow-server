@@ -257,6 +257,7 @@ export function useAsidePlayback(
         // Already loaded: carry on from where it is, and not from the
         // bookmark the page read before it was last paused.
         if (element.paused) {
+          started.current += 1;
           pauseQueue();
           void element.play().catch(() => undefined);
         }
@@ -292,7 +293,7 @@ export function useAsidePlayback(
         }
       })();
     },
-    [pauseQueue, saveEpisode, showAside, silenceSide],
+    [pauseQueue, saveEpisode, showAside, silenceSide, started],
   );
 
   const toggleAside = useCallback(() => {
@@ -319,10 +320,11 @@ export function useAsidePlayback(
       playEpisode(current.episode);
       return;
     }
+    started.current += 1;
     pauseQueue();
     setAsideError(false);
     void element.play().catch(() => undefined);
-  }, [pauseQueue, playEpisode, playLive, silenceSide]);
+  }, [pauseQueue, playEpisode, playLive, silenceSide, started]);
 
   const seekAside = useCallback(
     (seconds: number) => {

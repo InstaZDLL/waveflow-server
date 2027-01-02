@@ -77,33 +77,44 @@ impl DomainServices {
         })
     }
 
-    /// Removes every entry of `tracks` this account is shown. Hidden entries
-    /// stay, for when their track comes back, as they do for a removal by
-    /// position.
+    /// Removes every entry of `tracks` this account is shown, and answers the
+    /// tracks that went. Hidden entries stay, for when their track comes back,
+    /// as they do for a removal by position.
     pub async fn remove_playlist_tracks(
         &self,
         user_id: Uuid,
         id: Uuid,
         tracks: &[Uuid],
         context: MutationContext,
-    ) -> Result<(), ServiceError> {
-        self.edit_tracks(
-            user_id,
-            id,
-            tracks,
-            "remove-tracks",
-            context,
-            |stored, visible, asked| {
-                let gone: HashSet<Uuid> = asked.iter().copied().collect();
-                stored
-                    .iter()
-                    .copied()
-                    .filter(|track| !(visible.contains(track) && gone.contains(track)))
-                    .collect()
-            },
-        )
-        .await?;
-        Ok(())
+    ) -> Result<PlaylistRemoval, ServiceError> {
+        let mut removed = Vec::new();
+        let applied = self
+            .edit_tracks(
+                user_id,
+                id,
+                tracks,
+                "remove-tracks",
+                context,
+                |stored, visible, asked| {
+                    let held: HashSet<Uuid> = stored.iter().copied().collect();
+                    let mut gone = HashSet::new();
+                    removed = asked
+                        .iter()
+                        .copied()
+                        .filter(|track| held.contains(track) && visible.contains(track))
+                        .filter(|track| gone.insert(*track))
+                        .collect();
+                    stored
+                        .iter()
+                        .copied()
+                        .filter(|track| !gone.contains(track))
+                        .collect()
+                },
+            )
+            .await?;
+        Ok(PlaylistRemoval {
+            removed: applied.then_some(removed),
+        })
     }
 
     /// One edit of a playlist's track list by the tracks it is about. Answers

@@ -292,6 +292,7 @@ export {
   importPlaylist,
   listPlaylistSummaries,
   listPlaylists,
+  MAX_PLAYLIST_TRACKS,
   movePlaylistEntry,
   playlistCoverArtworkId,
   playlistMembership,

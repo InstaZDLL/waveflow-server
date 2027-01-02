@@ -55,6 +55,9 @@ export function offered<T extends { id: string; created_at: number }>(
   return [...playlists].sort(
     (one, other) =>
       Number(changedAt.has(one.id)) - Number(changedAt.has(other.id)) ||
-      rank(other) - rank(one),
+      rank(other) - rank(one) ||
+      // As the server lists those changed at once, and whatever order it
+      // lists them in after one more change.
+      one.id.localeCompare(other.id),
   );
 }

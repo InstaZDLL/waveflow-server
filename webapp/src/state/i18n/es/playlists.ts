@@ -105,6 +105,8 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.loadError": "No se pudieron cargar tus listas.",
   "playlistPicker.unread":
     "No se pudieron leer estas canciones. Cierra esta ventana e inténtalo de nuevo.",
+  "playlistPicker.tooMany":
+    "Son más canciones de las que caben en una lista: 10 000 como máximo.",
   "playlistPicker.removed": {
     one: "{count} canción quitada de {name}.",
     other: "{count} canciones quitadas de {name}.",

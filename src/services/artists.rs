@@ -126,7 +126,9 @@ impl DomainServices {
     ///
     /// Which tracks are the artist's is [`artist_credit_clause!`], as for the
     /// most played ones. One row per recording, the version that stands for it
-    /// (RFC-036 decision 6). Every ordering ends on `id`, so a page neither
+    /// (RFC-036 decision 6). The title is the record's, not the one each file
+    /// carries: two files of one record may spell it differently, and their
+    /// track numbers would stop counting. Every ordering ends on `id`, so a page neither
     /// repeats a row nor skips one.
     pub async fn artist_songs(
         &self,
@@ -143,7 +145,7 @@ impl DomainServices {
             song_preferred_clause!(),
             artist_credit_clause!("?"),
             ") AS s LEFT JOIN album al ON al.id=s.album_id \
-             ORDER BY al.year NULLS LAST, s.album_title COLLATE NOCASE NULLS LAST, \
+             ORDER BY al.year NULLS LAST, al.title COLLATE NOCASE NULLS LAST, \
                       s.album_id, s.disc_number NULLS LAST, s.track_number NULLS LAST, \
                       s.title COLLATE NOCASE, s.id LIMIT ? OFFSET ?"
         ))

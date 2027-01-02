@@ -103,6 +103,8 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.loadError": "플레이리스트를 불러오지 못했어요.",
   "playlistPicker.unread":
     "이 곡들을 불러오지 못했어요. 창을 닫고 다시 시도하세요.",
+  "playlistPicker.tooMany":
+    "플레이리스트에 담을 수 있는 곡 수(최대 10,000곡)를 넘었어요.",
   "playlistPicker.removed": {
     one: "{name}에서 {count}곡을 뺐어요.",
     other: "{name}에서 {count}곡을 뺐어요.",

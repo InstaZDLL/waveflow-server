@@ -138,7 +138,11 @@ async fn an_addition_repeats_no_track_and_can_be_taken_back() {
     assert_eq!(refused.status(), StatusCode::NOT_FOUND);
 
     let undone = post(&router, &token, &remove, &[a.clone(), c.clone()]).await;
-    assert_eq!(undone.status(), StatusCode::NO_CONTENT);
+    assert_eq!(undone.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(undone).await,
+        serde_json::json!({ "removed": [a, c] })
+    );
     assert_eq!(stored(&state, &id).await, [b]);
     assert_eq!(journalled(&state).await, before + 2);
 }
@@ -172,14 +176,15 @@ async fn an_edit_without_effect_is_not_applied_by_its_repeat() {
             )
             .await
             .unwrap()
-            .status()
     };
 
-    assert_eq!(remove().await, StatusCode::NO_CONTENT);
+    let first = json_body(remove().await).await;
+    assert_eq!(first, serde_json::json!({ "removed": [] }));
     let add = format!("/api/v2/playlists/{id}/add-missing");
     let added = post(&router, &token, &add, std::slice::from_ref(&track)).await;
     assert_eq!(added.status(), StatusCode::OK);
-    assert_eq!(remove().await, StatusCode::NO_CONTENT);
+    let repeat = json_body(remove().await).await;
+    assert_eq!(repeat, serde_json::json!({ "removed": null }));
     assert_eq!(stored(&state, &id).await, [track.as_str()]);
 }
 
@@ -208,8 +213,13 @@ async fn taking_tracks_back_removes_every_copy_and_keeps_hidden_entries() {
         .unwrap();
 
     let uri = format!("/api/v2/playlists/{id}/remove-tracks");
-    let undone = post(&router, &token, &uri, &[a, hidden.clone()]).await;
-    assert_eq!(undone.status(), StatusCode::NO_CONTENT);
+    let undone = post(&router, &token, &uri, &[a.clone(), hidden.clone()]).await;
+    assert_eq!(undone.status(), StatusCode::OK);
+    // The hidden one is still there, so it is not answered as gone.
+    assert_eq!(
+        json_body(undone).await,
+        serde_json::json!({ "removed": [a] })
+    );
     assert_eq!(stored(&state, &id).await, [hidden]);
 }
 
@@ -268,6 +278,11 @@ async fn an_artists_tracks_come_record_by_record() {
             .await
             .unwrap();
     }
+    // One record whose files spell its title differently keeps its own order.
+    sqlx::query("UPDATE track SET album_title='Zost' WHERE title='Army of Me'")
+        .execute(state.db.pool())
+        .await
+        .unwrap();
     let artist: String = sqlx::query_scalar("SELECT id FROM artist WHERE name='Björk'")
         .fetch_one(state.db.pool())
         .await

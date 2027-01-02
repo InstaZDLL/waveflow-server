@@ -98,6 +98,8 @@ export const playlists = {
   "playlistPicker.loadError": "Your playlists could not be loaded.",
   "playlistPicker.unread":
     "These tracks could not be read. Close this window and try again.",
+  "playlistPicker.tooMany":
+    "These are more tracks than a playlist can hold: 10,000 at most.",
   "playlistPicker.removed": {
     one: "{count} track removed from {name}.",
     other: "{count} tracks removed from {name}.",

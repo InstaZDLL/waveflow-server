@@ -57,4 +57,15 @@ describe("offered", () => {
       "old",
     ]);
   });
+
+  it("keeps the place of those changed at once, however they are listed", () => {
+    const one = { id: "a", created_at: 1 };
+    const other = { id: "b", created_at: 1 };
+    const changedAt = new Map([
+      ["a", 10],
+      ["b", 10],
+    ]);
+    expect(offered([one, other], changedAt)).toEqual([one, other]);
+    expect(offered([other, one], changedAt)).toEqual([one, other]);
+  });
 });

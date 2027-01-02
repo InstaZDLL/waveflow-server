@@ -263,6 +263,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const startPlayback = useCallback(() => {
     const element = audio.current;
     if (!element || !current || !element.paused) return;
+    // Without a source nothing will play: what was asked before still may.
+    if (element.getAttribute("src") && !element.error) started.current += 1;
     prepareGraph();
     void element
       .play()
@@ -359,8 +361,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     else pausePlayback();
   }, [pausePlayback, startPlayback]);
 
+  // A press that leads to another track is a choice made since; one at the
+  // end of the queue changes nothing, and what was asked before still plays.
+  const chose = useCallback((target: number | null) => {
+    if (target !== null && target !== indexRef.current) started.current += 1;
+  }, []);
+
   // Both are pressed, so both are a gesture the graph can be built in.
   const next = useCallback(() => {
+    chose(
+      advance(orderRef.current, indexRef.current, repeatRef.current, false),
+    );
     prepareGraph();
     stopAside();
     localMutation.current = true;
@@ -371,9 +382,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       autoplay.current = target !== value;
       return target;
     });
-  }, [prepareGraph, stopAside]);
+  }, [chose, prepareGraph, stopAside]);
 
   const previous = useCallback(() => {
+    chose(retreat(orderRef.current, indexRef.current, repeatRef.current));
     prepareGraph();
     stopAside();
     localMutation.current = true;
@@ -383,7 +395,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       autoplay.current = target !== value;
       return target;
     });
-  }, [prepareGraph, stopAside]);
+  }, [chose, prepareGraph, stopAside]);
 
   const seek = useCallback(
     (seconds: number) => {
