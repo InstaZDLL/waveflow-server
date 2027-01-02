@@ -346,3 +346,31 @@ test("takes a name back whose rename was still being saved", async ({
   ).toBeVisible();
   expect(server.asks).toEqual([{ name: "Night drive" }, { name: "Evening" }]);
 });
+
+test("gives up on a save that is never answered, and sends the next", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const server = await mockNamed(page);
+  server.writes = hold().promise;
+  await page.goto("/playlists/playlist-1");
+  const first = await openRename(page, "Evening");
+  await first.getByLabel("New name").fill("Night drive");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => server.asks.length).toBe(1);
+  await page.keyboard.press("Escape");
+  const second = await openRename(page, "Evening");
+  await second.getByLabel("New name").fill("Morning");
+  await page.keyboard.press("Enter");
+  await expect(second.getByLabel("New name")).not.toBeEditable();
+  expect(server.asks).toHaveLength(1);
+
+  // The connection is back by the time the first is given up.
+  server.writes = Promise.resolve();
+  await page.clock.fastForward(30_000);
+  await expect(second).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Morning", exact: true }),
+  ).toBeVisible();
+  expect(server.asks).toEqual([{ name: "Night drive" }, { name: "Morning" }]);
+});

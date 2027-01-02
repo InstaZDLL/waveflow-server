@@ -121,10 +121,15 @@ export const getPlaylist = (id: string) =>
   call<Playlist>(`/api/v2/playlists/${encodeURIComponent(id)}`);
 
 /** Gives a playlist another name. */
-export const renamePlaylist = (id: string, name: string) =>
+export const renamePlaylist = (
+  id: string,
+  name: string,
+  signal?: AbortSignal,
+) =>
   call<Playlist>(`/api/v2/playlists/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify({ name }),
+    signal,
   });
 
 /** Publishes a playlist to every account on the server, or withdraws it. */

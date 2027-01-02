@@ -21,6 +21,12 @@ import { RenamePlaylist } from "./rename-playlist";
 const renames = new Map<string, Promise<void>>();
 
 /**
+ * How long a rename is waited for. Without an end, one whose connection died
+ * would hold every later one of the same playlist behind it.
+ */
+const RENAME_TIMEOUT_MS = 30_000;
+
+/**
  * The menu's entries wired to the server, for the two screens that show one:
  * the list of playlists and a playlist's own page. `dialog` is the window one
  * of them opens, for the screen to draw.
@@ -92,7 +98,11 @@ export function usePlaylistMenu({
     const write = async () => {
       await before?.catch(() => undefined);
       if (session !== sessionGeneration) return;
-      const answer = await renamePlaylist(id, name);
+      const given = new AbortController();
+      const timer = setTimeout(() => given.abort(), RENAME_TIMEOUT_MS);
+      const answer = await renamePlaylist(id, name, given.signal).finally(() =>
+        clearTimeout(timer),
+      );
       const same = session === sessionGeneration;
       keepEdited(client, playlistQuery(id).queryKey, answer, same);
       const listing = playlistsQuery().queryKey;
@@ -106,10 +116,11 @@ export function usePlaylistMenu({
           ),
         same,
       );
-      void reload();
     };
     const run: Promise<void> = write().finally(() => {
       if (renames.get(id) === run) renames.delete(id);
+      // Failed too: one given up on may have been written all the same.
+      void reload();
     });
     renames.set(id, run);
     return run;
