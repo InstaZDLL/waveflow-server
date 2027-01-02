@@ -199,6 +199,15 @@ describe("whether what plays is at its end", () => {
     expect(at(655, 660)).toBe(false);
   });
 
+  it("is not, for most of a very short one", () => {
+    expect(at(1, 4)).toBe(false);
+    expect(at(3.5, 4)).toBe(true);
+    const place = (position_ms: number) =>
+      listening({ position_ms, duration_ms: 4_000 }).kind;
+    expect(place(1_000)).toBe("started");
+    expect(place(4_000)).toBe("finished");
+  });
+
   it("is not, while the file's length is not known", () => {
     expect(at(656, Number.NaN)).toBe(false);
     expect(at(656, Number.POSITIVE_INFINITY)).toBe(false);

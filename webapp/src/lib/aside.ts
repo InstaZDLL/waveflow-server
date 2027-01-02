@@ -64,8 +64,13 @@ export function asideArtwork(aside: Aside): string | null {
     : aside.episode.artwork_hash;
 }
 
-/** An episode left this close to its end was heard to the end. */
-const HEARD_WITHIN_MS = 5_000;
+/**
+ * Whether so little is left of an episode that it was heard to the end: five
+ * seconds, or the last sixth of one under half a minute, which five seconds
+ * could cover from its start.
+ */
+const isHeard = (leftMs: number, lengthMs: number) =>
+  leftMs <= 0 || leftMs < Math.min(5_000, lengthMs / 6);
 
 /**
  * How far an account has listened to an episode, from its bookmark: not
@@ -92,7 +97,7 @@ export function listening(episode: {
   if (!episode.duration_ms || positionMs > episode.duration_ms)
     return { kind: "started", positionMs, leftMs: null, share: null };
   const leftMs = episode.duration_ms - positionMs;
-  if (leftMs < HEARD_WITHIN_MS) return { kind: "finished" };
+  if (isHeard(leftMs, episode.duration_ms)) return { kind: "finished" };
   return {
     kind: "started",
     positionMs,
@@ -125,7 +130,9 @@ export function atEnd(element: {
 }): boolean {
   if (element.ended) return true;
   const length = shownDuration(element.duration);
-  return length > 0 && (length - element.currentTime) * 1000 < HEARD_WITHIN_MS;
+  return (
+    length > 0 && isHeard((length - element.currentTime) * 1000, length * 1000)
+  );
 }
 
 /**
