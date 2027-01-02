@@ -4,7 +4,6 @@ import { type ReactNode, useState } from "react";
 import {
   appendToPlaylist,
   deletePlaylist,
-  type PlaylistSummary,
   renamePlaylist,
   sessionGeneration,
   setPlaylistPublic,
@@ -17,6 +16,9 @@ import { type TranslationKey, useI18n } from "../../state/i18n";
 import type { ActionMenuItem } from "../menus/action-menu";
 import { downloadPlaylist } from "./playlist-import";
 import { RenamePlaylist } from "./rename-playlist";
+
+/** The last rename of each playlist, while it is being written. */
+const renames = new Map<string, Promise<void>>();
 
 /**
  * The menu's entries wired to the server, for the two screens that show one:
@@ -66,27 +68,50 @@ export function usePlaylistMenu({
   }
   const reload = () => client.invalidateQueries({ queryKey: ["playlists"] });
 
+  /** The name shown for a playlist now, or `known` where none is held. */
+  const nameShown = (id: string, known: string) =>
+    client.getQueryData(playlistQuery(id).queryKey)?.name ??
+    client
+      .getQueryData(playlistsQuery().queryKey)
+      ?.find((entry) => entry.id === id)?.name ??
+    known;
+
   /**
    * Writes the new name and shows it at once, in the listing and on the page
    * of the playlist, before either is read again: the window closes on it.
+   *
+   * After the one still being written for the same playlist, whose window was
+   * closed on it: sent together, the older could be the one that stays.
    */
-  async function rename(id: string, name: string) {
+  function rename({ id, name: known }: MenuPlaylist, name: string) {
     onError(null);
     const session = sessionGeneration;
-    const answer = await renamePlaylist(id, name);
-    const same = session === sessionGeneration;
-    keepEdited(client, playlistQuery(id).queryKey, answer, same);
-    const listing = playlistsQuery().queryKey;
-    const listed = client.getQueryData<PlaylistSummary[]>(listing);
-    keepEdited(
-      client,
-      listing,
-      listed?.map((entry) =>
-        entry.id === id ? { ...entry, name: answer.name } : entry,
-      ),
-      same,
-    );
-    void reload();
+    const before = renames.get(id);
+    const write = async () => {
+      await before?.catch(() => undefined);
+      if (session !== sessionGeneration) return;
+      if (name === nameShown(id, known)) return;
+      const answer = await renamePlaylist(id, name);
+      const same = session === sessionGeneration;
+      keepEdited(client, playlistQuery(id).queryKey, answer, same);
+      const listing = playlistsQuery().queryKey;
+      keepEdited(
+        client,
+        listing,
+        client
+          .getQueryData(listing)
+          ?.map((entry) =>
+            entry.id === id ? { ...entry, name: answer.name } : entry,
+          ),
+        same,
+      );
+      void reload();
+    };
+    const run: Promise<void> = write().finally(() => {
+      if (renames.get(id) === run) renames.delete(id);
+    });
+    renames.set(id, run);
+    return run;
   }
 
   const items = (
@@ -148,8 +173,12 @@ export function usePlaylistMenu({
       <RenamePlaylist
         key={renaming.id}
         name={renaming.name}
-        save={(name) => rename(renaming.id, name)}
-        onLateFailure={() => onError(t("playlists.renameError"))}
+        save={(name) => rename(renaming, name)}
+        onLateFailure={() => {
+          // One sent since says how it went: this name was given up.
+          if (renames.has(renaming.id)) return;
+          onError(t("playlists.renameError"));
+        }}
         onClose={() => setRenaming(null)}
       />
     ) : null,

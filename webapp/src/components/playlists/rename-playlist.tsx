@@ -4,7 +4,7 @@ import { useI18n } from "../../state/i18n";
 import { useBackdropClose } from "../layout/backdrop";
 import { Icon } from "../layout/icons";
 
-/** As long as the server lets a playlist's name be. */
+/** As long as the server lets a playlist's name be, in characters. */
 const MAX_NAME = 200;
 
 /**
@@ -22,7 +22,7 @@ export function RenamePlaylist({
 }: {
   /** The name it has. */
   name: string;
-  /** Writes the new one; rejects where it was not written. */
+  /** Writes the one typed; rejects where it was not written. */
   save: (name: string) => Promise<void>;
   /** Told of a write that failed once the window was closed on it. */
   onLateFailure: () => void;
@@ -34,6 +34,7 @@ export function RenamePlaylist({
   const field = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const nameId = useId();
+  const tooLongId = useId();
   const [value, setValue] = useState(name);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -41,18 +42,19 @@ export function RenamePlaylist({
   useEffect(() => {
     const node = dialog.current;
     if (node && !node.open) node.showModal();
-    // Ready to be typed over, rather than on the button that closes.
+    // Ready to be typed over, rather than on the button that closes. Focused
+    // by name: `select` alone leaves the focus where it was in Safari.
+    field.current?.focus();
     field.current?.select();
   }, []);
 
+  const next = value.trim();
+  // Counted as the server counts: `maxLength` counts an emoji as two.
+  const tooLong = [...next].length > MAX_NAME;
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const next = value.trim();
-    if (!next || busy) return;
-    if (next === name) {
-      dialog.current?.close();
-      return;
-    }
+    if (!next || tooLong || busy) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -95,17 +97,25 @@ export function RenamePlaylist({
           id={nameId}
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          maxLength={MAX_NAME}
+          // What is being saved is what is shown until it is answered. Not
+          // `disabled`, which drops the keyboard's focus.
+          readOnly={busy}
+          aria-invalid={tooLong}
+          aria-describedby={tooLong ? tooLongId : undefined}
         />
         <button
           type="submit"
           className="action-primary"
-          // Not `disabled`, which drops the keyboard's focus.
-          aria-disabled={busy || !value.trim()}
+          aria-disabled={busy || tooLong || !next}
         >
           {t("filed.rename")}
         </button>
       </form>
+      {tooLong ? (
+        <p className="error" role="alert" id={tooLongId}>
+          {t("playlists.nameTooLong", { limit: MAX_NAME })}
+        </p>
+      ) : null}
       {failed ? (
         <p className="error" role="alert">
           {t("playlists.renameError")}

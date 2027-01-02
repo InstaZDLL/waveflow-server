@@ -22,6 +22,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.renameTitle": "「{name}」の名前を変更",
   "playlists.renameError":
     "プレイリストの名前を変更できませんでした。もう一度お試しください。",
+  "playlists.nameTooLong": "名前は{limit}文字までです。",
   "playlists.public": "すべてのアカウントに公開",
   "playlists.publicError": "このプレイリストを公開できませんでした。",
   "playlists.others": "ほかのアカウントのプレイリスト",

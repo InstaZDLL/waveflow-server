@@ -17,6 +17,7 @@ export const playlists = {
   "playlists.deleteError": "The playlist could not be deleted.",
   "playlists.renameTitle": "Rename “{name}”",
   "playlists.renameError": "The playlist could not be renamed. Try again.",
+  "playlists.nameTooLong": "A name holds up to {limit} characters.",
   "playlists.public": "Visible to every account",
   "playlists.publicError": "That playlist could not be published.",
   "playlists.others": "From other accounts",

@@ -20,6 +20,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.deleteError": "无法删除歌单。",
   "playlists.renameTitle": "重命名“{name}”",
   "playlists.renameError": "无法重命名这个歌单。请重试。",
+  "playlists.nameTooLong": "名称最多 {limit} 个字符。",
   "playlists.public": "所有账户可见",
   "playlists.publicError": "无法公开这个歌单。",
   "playlists.others": "来自其他账户",

@@ -21,7 +21,7 @@ function hold() {
 async function mockNamed(page: Page) {
   const server = {
     name: "Evening",
-    refuses: false,
+    refuses: false as boolean | "once",
     asks: [] as unknown[],
     /** What a write waits for before it is answered. */
     writes: Promise.resolve(),
@@ -39,6 +39,7 @@ async function mockNamed(page: Page) {
       server.asks.push(ask);
       await server.writes;
       if (server.refuses) {
+        if (server.refuses === "once") server.refuses = false;
         await route.fulfill({ status: 503, json: { error: "unavailable" } });
         return;
       }
@@ -219,4 +220,77 @@ test("closes when Back leads to another playlist", async ({ page }) => {
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Morning" })).toBeVisible();
   await expect(dialog).toHaveCount(0);
+});
+
+test("holds the name while it is being saved", async ({ page }) => {
+  const server = await mockNamed(page);
+  const held = hold();
+  server.writes = held.promise;
+  await page.goto("/playlists/playlist-1");
+  const dialog = await openRename(page, "Evening");
+  const field = dialog.getByLabel("New name");
+  await field.fill("Night drive");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => server.asks.length).toBe(1);
+  await page.keyboard.type(" home");
+  await expect(field).toHaveValue("Night drive");
+  await expect(field).toBeFocused();
+  held.resolve();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("sends a second name after the first, which it replaces", async ({
+  page,
+}) => {
+  const server = await mockNamed(page);
+  const held = hold();
+  server.writes = held.promise;
+  server.refuses = "once";
+  await page.goto("/playlists/playlist-1");
+  const first = await openRename(page, "Evening");
+  await first.getByLabel("New name").fill("Night drive");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => server.asks.length).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(first).toHaveCount(0);
+
+  const second = await openRename(page, "Evening");
+  await second.getByLabel("New name").fill("Morning");
+  await page.keyboard.press("Enter");
+  // Held until the first is answered.
+  await page.waitForTimeout(300);
+  expect(server.asks).toEqual([{ name: "Night drive" }]);
+  held.resolve();
+  await expect(
+    page.getByRole("heading", { name: "Morning", exact: true }),
+  ).toBeVisible();
+  expect(server.asks).toEqual([{ name: "Night drive" }, { name: "Morning" }]);
+  // The first was refused, and given up: nothing is said of it.
+  await expect(
+    page.getByText("The playlist could not be renamed. Try again."),
+  ).toHaveCount(0);
+});
+
+test("counts a name as the server does, and says one is too long", async ({
+  page,
+}) => {
+  const server = await mockNamed(page);
+  await page.goto("/playlists/playlist-1");
+  const dialog = await openRename(page, "Evening");
+  const field = dialog.getByLabel("New name");
+  await field.fill("n".repeat(201));
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "A name holds up to 200 characters.",
+  );
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  expect(server.asks).toEqual([]);
+
+  // 200 characters, the last of which takes two places in a string.
+  const name = `${"n".repeat(199)}🎵`;
+  await field.fill(name);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  expect(server.asks).toEqual([{ name }]);
 });

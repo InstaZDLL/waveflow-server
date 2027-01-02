@@ -23,6 +23,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.renameTitle": "„{name}“ umbenennen",
   "playlists.renameError":
     "Die Playlist konnte nicht umbenannt werden. Versuch es noch einmal.",
+  "playlists.nameTooLong": "Ein Name hat höchstens {limit} Zeichen.",
   "playlists.public": "Für alle Konten sichtbar",
   "playlists.publicError": "Diese Playlist konnte nicht veröffentlicht werden.",
   "playlists.others": "Von anderen Konten",
