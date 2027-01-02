@@ -10,6 +10,7 @@ import {
 
 import {
   deleteBookmark,
+  getPodcastChannel,
   type PodcastEpisode,
   type RadioStation,
   setBookmark,
@@ -18,6 +19,7 @@ import {
 import { podcastChannelQuery } from "../api/queries";
 import {
   type Aside,
+  atEnd,
   bookmarkWrite,
   dueForSave,
   reportsPlaybackFailure,
@@ -66,12 +68,9 @@ export function useAsidePlayback(audio: RefObject<HTMLAudioElement | null>) {
       // fails to load: what is kept already stands, and writing zero over it
       // would forget that the episode was heard to the end.
       if (!element.getAttribute("src") || element.readyState === 0) return;
-      const { id, channel_id: channel } = current.episode;
-      const write = bookmarkWrite(
-        element.currentTime,
-        element.ended,
-        current.episode.duration_ms,
-      );
+      const { id, channel_id: channel, duration_ms: known } = current.episode;
+      const heard = atEnd(element);
+      const write = bookmarkWrite(element.currentTime, heard, known);
       lastBookmark.current = Date.now();
       // One after the other, each sent once the last has answered. Two
       // requests in flight together may be served in either order: a seek's
@@ -83,6 +82,19 @@ export function useAsidePlayback(audio: RefObject<HTMLAudioElement | null>) {
             ? deleteBookmark(id)
             : setBookmark(id, write.positionMs),
         )
+        .then(async () => {
+          // The end is the length the feed gives, and a refresh may have
+          // corrected it since the episode started: the page would hold the
+          // old one against the new. Read after the write, which a tab being
+          // closed must not lose, and not through the query client, which
+          // waits for the network where the server may be this machine.
+          if (!heard) return;
+          const read = await getPodcastChannel(channel).catch(() => null);
+          const length = read?.episodes?.find(
+            (entry) => entry.id === id,
+          )?.duration_ms;
+          if (length && length !== known) await setBookmark(id, length);
+        })
         .then(() => {
           if (refresh)
             void queryClient.invalidateQueries({

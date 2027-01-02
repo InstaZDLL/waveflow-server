@@ -114,8 +114,23 @@ export function resumeSeconds(episode: {
 }
 
 /**
+ * Whether what plays is at its end, or so near that it was heard to it. Held
+ * against the file's own length, which is what the listener hears: a place
+ * in its last seconds can be a minute short of the length the feed gives.
+ */
+export function atEnd(element: {
+  readonly currentTime: number;
+  readonly duration: number;
+  readonly ended: boolean;
+}): boolean {
+  if (element.ended) return true;
+  const length = shownDuration(element.duration);
+  return length > 0 && (length - element.currentTime) * 1000 < HEARD_WITHIN_MS;
+}
+
+/**
  * What an episode's bookmark should become: the place it stopped at, which
- * for one heard to its end is its length as the feed gives it. That is what
+ * for one heard to its end (`atEnd`) is its length as the feed gives it. That is what
  * says "finished" on every device, and the next play starts it over. The
  * file's own length would not do: it can differ from the feed's, which is
  * what a page holds the place against. Without a length there is nothing to
@@ -123,10 +138,10 @@ export function resumeSeconds(episode: {
  */
 export function bookmarkWrite(
   currentTime: number,
-  ended: boolean,
+  heard: boolean,
   durationMs: number | null,
 ): { kind: "delete" } | { kind: "set"; positionMs: number } {
-  if (ended)
+  if (heard)
     return durationMs
       ? { kind: "set", positionMs: durationMs }
       : { kind: "delete" };

@@ -315,7 +315,7 @@ test("keeps an episode playing when another channel is opened", async ({
 /**
  * The bookmark writes go out one after the other.
  *
- * A seek writes the place; the end of the episode, moments later, writes the end.
+ * A seek writes the place; the end of the episode, seconds later, writes the end.
  * Sent together, the two can be served in either order, and the seek landing
  * last would bring back the last second of an episode heard to the end. Here the seek's `PUT` is held in flight
  * across the end of the episode, then let go.
@@ -342,14 +342,18 @@ test("keeps an episode finished even when a write before it was slow", async ({
   state.bookmarkGate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // A second before the end: the seek's write is sent, and held.
+  // Before its last five seconds, which count as the end: the seek's write
+  // is sent, and held.
   const seek = page.locator(".player").getByRole("slider", { name: "Seek" });
-  await seek.fill("29");
+  await seek.fill("24");
   await seek.dispatchEvent("mouseup");
   await expect.poll(() => state.bookmarkWrites.length).toBe(1);
   // The episode ends while that write is still out.
   await expect
-    .poll(async () => (await episodeElement(page, "ticket-episode-1"))?.paused)
+    .poll(
+      async () => (await episodeElement(page, "ticket-episode-1"))?.paused,
+      { timeout: 15_000 },
+    )
     .toBe(true);
   await expect(
     page.locator(".player").getByRole("button", { name: "Play" }),
@@ -382,6 +386,44 @@ test("keeps an episode finished even when a write before it was slow", async ({
   await expect(row).toContainText("Finished");
   await expect(row.locator("progress")).toHaveCount(0);
   await expectNoWcagViolations(page);
+});
+
+/**
+ * Paused in the last seconds of its file, an episode was heard to the end, and
+ * stays so once out of the bar: the page then holds its place against the
+ * feed's length, here longer than the file and corrected while it played.
+ */
+test("keeps an episode finished that was paused in its last seconds", async ({
+  page,
+}) => {
+  await recordPlayedElements(page);
+  state.channels = [
+    channelOf("channel-1", "Night Shift", [
+      episode("episode-1", "First night", { ...ready, duration_ms: 31_000 }),
+    ]),
+  ];
+  await page.goto("/podcasts");
+  await page.getByRole("button", { name: "Episodes" }).click();
+  await page.getByRole("button", { name: "Play First night" }).click();
+  await expect
+    .poll(async () => (await episodeElement(page, "ticket-episode-1"))?.paused)
+    .toBe(false);
+  state.channels[0].episodes[0].duration_ms = 40_000;
+
+  const bar = page.locator(".player");
+  const seek = bar.getByRole("slider", { name: "Seek" });
+  await seek.fill("26");
+  await seek.dispatchEvent("mouseup");
+  await bar.getByRole("button", { name: "Pause" }).click();
+  const row = page.locator(".episode-list li");
+  await expect(row).toContainText("Finished");
+  await expect
+    .poll(() => state.channels[0].episodes[0].position_ms)
+    .toBe(40_000);
+  await bar.getByRole("button", { name: "Stop and close" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(row).toContainText("0:40");
+  await expect(row).toContainText("Finished");
 });
 
 /**

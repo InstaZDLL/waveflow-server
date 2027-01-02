@@ -5,6 +5,7 @@ import {
   asideArtwork,
   asideMetadata,
   asideTransport,
+  atEnd,
   bookmarkWrite,
   dueForSave,
   listening,
@@ -185,6 +186,22 @@ describe("how far an episode was heard", () => {
       leftMs: null,
       share: null,
     });
+  });
+});
+
+describe("whether what plays is at its end", () => {
+  const at = (currentTime: number, duration: number, ended = false) =>
+    atEnd({ currentTime, duration, ended });
+
+  it("is at its end, or within its last seconds", () => {
+    expect(at(660, 660, true)).toBe(true);
+    expect(at(656, 660)).toBe(true);
+    expect(at(655, 660)).toBe(false);
+  });
+
+  it("is not, while the file's length is not known", () => {
+    expect(at(656, Number.NaN)).toBe(false);
+    expect(at(656, Number.POSITIVE_INFINITY)).toBe(false);
   });
 });
 
