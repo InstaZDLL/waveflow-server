@@ -18,6 +18,9 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.createError": "플레이리스트를 만들 수 없어요.",
   "playlists.queueError": "이 플레이리스트에 재생 대기열을 추가할 수 없어요.",
   "playlists.deleteError": "플레이리스트를 삭제할 수 없어요.",
+  "playlists.renameTitle": "‘{name}’ 이름 바꾸기",
+  "playlists.renameError":
+    "플레이리스트의 이름을 바꿀 수 없어요. 다시 시도해 주세요.",
   "playlists.public": "모든 계정에 공개",
   "playlists.publicError": "플레이리스트를 공개할 수 없어요.",
   "playlists.others": "다른 계정의 플레이리스트",

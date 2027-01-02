@@ -29,6 +29,7 @@ leaves out an episode heard to its end.
   tile's menu: every track, record by record.
 - **A playlist's rows have a grip** to drag them by. A finger drags by it too,
   where only the arrows moved a row before.
+- **A playlist can be renamed**, from its menu, on its page or on its tile.
 - **An episode says how far it was heard**: "Finished", or the time left and a
   bar, which moves while it plays. Kept for each account, on every device. An
   episode finished before this version reads as not begun, since nothing was

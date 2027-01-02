@@ -20,6 +20,9 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.queueError":
     "Die Warteschlange konnte dieser Playlist nicht hinzugefügt werden.",
   "playlists.deleteError": "Die Playlist konnte nicht gelöscht werden.",
+  "playlists.renameTitle": "„{name}“ umbenennen",
+  "playlists.renameError":
+    "Die Playlist konnte nicht umbenannt werden. Versuchen Sie es erneut.",
   "playlists.public": "Für alle Konten sichtbar",
   "playlists.publicError": "Diese Playlist konnte nicht veröffentlicht werden.",
   "playlists.others": "Von anderen Konten",

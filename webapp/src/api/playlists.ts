@@ -120,6 +120,13 @@ export const listPlaylistSummaries = () =>
 export const getPlaylist = (id: string) =>
   call<Playlist>(`/api/v2/playlists/${encodeURIComponent(id)}`);
 
+/** Gives a playlist another name. */
+export const renamePlaylist = (id: string, name: string) =>
+  call<Playlist>(`/api/v2/playlists/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+
 /** Publishes a playlist to every account on the server, or withdraws it. */
 export const setPlaylistPublic = (id: string, isPublic: boolean) =>
   call<Playlist>(`/api/v2/playlists/${id}`, {

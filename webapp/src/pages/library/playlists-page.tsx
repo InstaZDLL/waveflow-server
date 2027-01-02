@@ -44,7 +44,9 @@ export function PlaylistsPage() {
   // Shared with the smart playlists below: the last Play pressed on this
   // page wins, whichever section its card sits in.
   const latestPlay = useLatestPress();
-  const menu = usePlaylistMenu({ onError: setMutationError });
+  const { items: menu, dialog } = usePlaylistMenu({
+    onError: setMutationError,
+  });
   const { data: value, error } = useQuery(playlistsQuery());
 
   async function create(event: FormEvent) {
@@ -158,6 +160,7 @@ export function PlaylistsPage() {
       ) : null}
       {/* Rules rather than a track list, beside the ordinary ones (RFC-025). */}
       <SmartPlaylistsSection latestPlay={latestPlay} />
+      {dialog}
     </section>
   );
 }

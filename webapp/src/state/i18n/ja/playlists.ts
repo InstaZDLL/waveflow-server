@@ -19,6 +19,9 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.queueError":
     "再生キューをこのプレイリストに追加できませんでした。",
   "playlists.deleteError": "プレイリストを削除できませんでした。",
+  "playlists.renameTitle": "「{name}」の名前を変更",
+  "playlists.renameError":
+    "プレイリストの名前を変更できませんでした。もう一度お試しください。",
   "playlists.public": "すべてのアカウントに公開",
   "playlists.publicError": "このプレイリストを公開できませんでした。",
   "playlists.others": "ほかのアカウントのプレイリスト",

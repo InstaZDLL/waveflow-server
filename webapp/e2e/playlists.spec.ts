@@ -207,6 +207,7 @@ test("lists another account's public playlist apart, and read-only", async ({
   await expect(page.getByRole("menuitem")).toHaveText([
     "Add queue",
     "Save as .m3u8",
+    "Rename",
     "Delete",
   ]);
   await expect(

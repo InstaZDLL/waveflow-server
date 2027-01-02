@@ -6,6 +6,7 @@ const verbs = (): Required<PlaylistVerbs> => ({
   play: vi.fn(),
   addQueue: vi.fn(),
   save: vi.fn(),
+  rename: vi.fn(),
   publish: vi.fn(),
   remove: vi.fn(),
 });
@@ -26,6 +27,7 @@ describe("playlistMenuItems", () => {
       "play",
       "add-queue",
       "save",
+      "rename",
       "public",
       "delete",
     ]);
@@ -52,7 +54,7 @@ describe("playlistMenuItems", () => {
       verbs: verbs(),
       t,
     });
-    expect(keys(items)).toEqual(["public", "delete"]);
+    expect(keys(items)).toEqual(["rename", "public", "delete"]);
   });
 
   it("has no Play where the screen has one of its own", () => {

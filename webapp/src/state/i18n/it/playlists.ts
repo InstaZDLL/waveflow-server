@@ -16,6 +16,9 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.queueError":
     "Non è stato possibile aggiungere la coda a questa playlist.",
   "playlists.deleteError": "Non è stato possibile eliminare la playlist.",
+  "playlists.renameTitle": "Rinomina “{name}”",
+  "playlists.renameError":
+    "Non è stato possibile rinominare la playlist. Riprova.",
   "playlists.public": "Visibile a tutti gli account",
   "playlists.publicError": "Non è stato possibile pubblicare questa playlist.",
   "playlists.others": "Da altri account",
