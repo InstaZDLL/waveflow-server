@@ -51,7 +51,11 @@ export function usePlaylistMenu({
   const { t } = useI18n();
   const player = usePlayer();
   const client = useQueryClient();
-  const [renaming, setRenaming] = useState<MenuPlaylist | null>(null);
+  const [renaming, setRenaming] = useState<{
+    playlist: MenuPlaylist;
+    /** Opened while another name was being written: its own may be gone. */
+    raced: boolean;
+  } | null>(null);
 
   async function attempt(
     action: () => Promise<unknown>,
@@ -68,14 +72,6 @@ export function usePlaylistMenu({
   }
   const reload = () => client.invalidateQueries({ queryKey: ["playlists"] });
 
-  /** The name shown for a playlist now, or `known` where none is held. */
-  const nameShown = (id: string, known: string) =>
-    client.getQueryData(playlistQuery(id).queryKey)?.name ??
-    client
-      .getQueryData(playlistsQuery().queryKey)
-      ?.find((entry) => entry.id === id)?.name ??
-    known;
-
   /**
    * Writes the new name and shows it at once, in the listing and on the page
    * of the playlist, before either is read again: the window closes on it.
@@ -83,14 +79,19 @@ export function usePlaylistMenu({
    * After the one still being written for the same playlist, whose window was
    * closed on it: sent together, the older could be the one that stays.
    */
-  function rename({ id, name: known }: MenuPlaylist, name: string) {
+  function rename(
+    { playlist, raced }: NonNullable<typeof renaming>,
+    name: string,
+  ) {
+    const { id } = playlist;
     onError(null);
     const session = sessionGeneration;
     const before = renames.get(id);
+    // The name the window was opened on, unchanged: nothing to ask for.
+    if (!before && !raced && name === playlist.name) return Promise.resolve();
     const write = async () => {
       await before?.catch(() => undefined);
       if (session !== sessionGeneration) return;
-      if (name === nameShown(id, known)) return;
       const answer = await renamePlaylist(id, name);
       const same = session === sessionGeneration;
       keepEdited(client, playlistQuery(id).queryKey, answer, same);
@@ -141,7 +142,7 @@ export function usePlaylistMenu({
           ),
         rename: () => {
           onError(null);
-          setRenaming(playlist);
+          setRenaming({ playlist, raced: renames.has(playlist.id) });
         },
         publish: (isPublic) =>
           void attempt(async () => {
@@ -171,12 +172,12 @@ export function usePlaylistMenu({
     items,
     dialog: renaming ? (
       <RenamePlaylist
-        key={renaming.id}
-        name={renaming.name}
+        key={renaming.playlist.id}
+        name={renaming.playlist.name}
         save={(name) => rename(renaming, name)}
         onLateFailure={() => {
           // One sent since says how it went: this name was given up.
-          if (renames.has(renaming.id)) return;
+          if (renames.has(renaming.playlist.id)) return;
           onError(t("playlists.renameError"));
         }}
         onClose={() => setRenaming(null)}

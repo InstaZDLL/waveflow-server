@@ -22,6 +22,8 @@ async function mockNamed(page: Page) {
   const server = {
     name: "Evening",
     refuses: false as boolean | "once",
+    /** The name the list alone answers: changed since the page was read. */
+    listed: null as string | null,
     asks: [] as unknown[],
     /** What a write waits for before it is answered. */
     writes: Promise.resolve(),
@@ -31,7 +33,9 @@ async function mockNamed(page: Page) {
   const now = () => ({ ...playlists[0], name: server.name });
   await page.route("**/api/v2/playlists?*", async (route) => {
     if (server.name !== "Evening") await server.reads;
-    await route.fulfill({ json: [summaryOf(now())] });
+    await route.fulfill({
+      json: [summaryOf({ ...now(), name: server.listed ?? server.name })],
+    });
   });
   await page.route("**/api/v2/playlists/playlist-1", async (route) => {
     if (route.request().method() === "PATCH") {
@@ -44,6 +48,7 @@ async function mockNamed(page: Page) {
         return;
       }
       server.name = ask.name;
+      server.listed = null;
     } else if (server.name !== "Evening") {
       await server.reads;
     }
@@ -293,4 +298,51 @@ test("counts a name as the server does, and says one is too long", async ({
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   expect(server.asks).toEqual([{ name }]);
+});
+
+test("sends a name its own page still shows, when the list shows another", async ({
+  page,
+}) => {
+  const server = await mockNamed(page);
+  // Renamed from another device: the list was read since, its page was not.
+  server.listed = "Night drive";
+  await page.goto("/playlists/playlist-1");
+  await expect(
+    page.getByRole("heading", { name: "Evening", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "All playlists" }).click();
+  await expect(page.locator(".playlist-tile")).toContainText("Night drive");
+  const dialog = await openRename(page, "Night drive");
+  await dialog.getByLabel("New name").fill("Evening");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".playlist-tile")).toContainText("Evening");
+  expect(server.asks).toEqual([{ name: "Evening" }]);
+});
+
+test("takes a name back whose rename was still being saved", async ({
+  page,
+}) => {
+  const server = await mockNamed(page);
+  const held = hold();
+  server.writes = held.promise;
+  await page.goto("/playlists/playlist-1");
+  const first = await openRename(page, "Evening");
+  await first.getByLabel("New name").fill("Night drive");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => server.asks.length).toBe(1);
+  await page.keyboard.press("Escape");
+
+  // Opened on the old name, which is no longer the playlist's once answered.
+  const second = await openRename(page, "Evening");
+  held.resolve();
+  await expect(
+    page.locator("main h2", { hasText: "Night drive" }),
+  ).toBeVisible();
+  await second.getByLabel("New name").press("Enter");
+  await expect(second).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Evening", exact: true }),
+  ).toBeVisible();
+  expect(server.asks).toEqual([{ name: "Night drive" }, { name: "Evening" }]);
 });
