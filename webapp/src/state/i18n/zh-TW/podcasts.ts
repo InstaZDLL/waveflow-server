@@ -33,6 +33,8 @@ export const podcasts: Record<keyof typeof en, TranslationValue> = {
   "podcasts.play": "播放 {title}",
   "podcasts.pause": "暫停 {title}",
   "podcasts.resumeAt": "從 {time} 繼續",
+  "podcasts.left": "剩餘 {time}",
+  "podcasts.finished": "已聽完",
   "podcasts.status.new": "未下載",
   "podcasts.status.downloading": "下載中",
   "podcasts.status.waiting": "等待下載",

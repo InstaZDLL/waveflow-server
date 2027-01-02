@@ -10,6 +10,7 @@ import {
 
 import {
   deleteBookmark,
+  getPodcastChannel,
   type PodcastEpisode,
   type RadioStation,
   setBookmark,
@@ -18,6 +19,7 @@ import {
 import { podcastChannelQuery } from "../api/queries";
 import {
   type Aside,
+  atEnd,
   bookmarkWrite,
   dueForSave,
   reportsPlaybackFailure,
@@ -65,22 +67,37 @@ export function useAsidePlayback(
       const element = side.current;
       if (current?.kind !== "episode" || !element) return;
       // No source yet — its ticket is on its way — or no longer: there is no
-      // place to keep. Once it has one, `currentTime` is the place even before
-      // the metadata, because the resume was set as its start position.
-      if (!element.getAttribute("src")) return;
-      const { id, channel_id: channel } = current.episode;
-      const write = bookmarkWrite(element.currentTime, element.ended);
+      // place to keep. Nor is there before its metadata, or when its file
+      // fails to load: what is kept already stands, and writing zero over it
+      // would forget that the episode was heard to the end.
+      if (!element.getAttribute("src") || element.readyState === 0) return;
+      const { id, channel_id: channel, duration_ms: known } = current.episode;
+      const heard = atEnd(element);
+      const write = bookmarkWrite(element.currentTime, heard, known);
       lastBookmark.current = Date.now();
       // One after the other, each sent once the last has answered. Two
       // requests in flight together may be served in either order: a seek's
       // `PUT` still on its way when the episode ends would land after the
-      // `DELETE` and bring back the bookmark of an episode heard to the end.
+      // one that says it was heard to the end, and bring back its last second.
       bookmarkChain.current = bookmarkChain.current
         .then(() =>
           write.kind === "delete"
             ? deleteBookmark(id)
             : setBookmark(id, write.positionMs),
         )
+        .then(async () => {
+          // The end is the length the feed gives, and a refresh may have
+          // corrected it since the episode started: the page would hold the
+          // old one against the new. Read after the write, which a tab being
+          // closed must not lose, and not through the query client, which
+          // waits for the network where the server may be this machine.
+          if (!heard) return;
+          const read = await getPodcastChannel(channel).catch(() => null);
+          const length = read?.episodes?.find(
+            (entry) => entry.id === id,
+          )?.duration_ms;
+          if (length && length !== known) await setBookmark(id, length);
+        })
         .then(() => {
           if (refresh)
             void queryClient.invalidateQueries({
@@ -162,7 +179,7 @@ export function useAsidePlayback(
       if (queue && !queue.paused) queue.pause();
     };
     // Ending is a pause too, fired with `ended` set, so this one write also
-    // forgets the bookmark of an episode heard to the end.
+    // says that the episode was heard to the end.
     const onPause = () => {
       setAsidePlaying(false);
       saveEpisode(true);

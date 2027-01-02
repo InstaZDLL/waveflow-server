@@ -5,9 +5,7 @@ import {
   ApiError,
   deletePodcastEpisode,
   downloadPodcastEpisode,
-  formatDuration,
   type PodcastDownloads,
-  type PodcastEpisode,
   removePodcastDownload,
 } from "../../api";
 import { podcastChannelQuery, podcastsQuery } from "../../api/queries";
@@ -22,21 +20,16 @@ import {
   ActionMenu,
   type ActionMenuItem,
 } from "../../components/menus/action-menu";
-import { resumeSeconds } from "../../lib/aside";
 import {
   awaitsDownload,
   downloadRefusal,
   downloadStanding,
-  episodeErrorSentence,
   formatBytes,
-  formatShare,
   removalRefusal,
 } from "../../lib/podcast-downloads";
 import { usePlayer } from "../../player/player";
 import { type TranslationKey, useI18n } from "../../state/i18n";
-
-const statusKey = (status: PodcastEpisode["status"]) =>
-  `podcasts.status.${status}` as TranslationKey;
+import { EpisodeLine, PlayingEpisodeLine } from "./episode-line";
 
 /** How often an open channel is read again while one of its episodes downloads. */
 const DOWNLOADING_POLL_MS = 2000;
@@ -214,11 +207,7 @@ export function ChannelEpisodes({
         <ul className="episode-list">
           {episodes.map((episode) => {
             const isPlaying = current?.id === episode.id && player.asidePlaying;
-            const resume = resumeSeconds(episode);
             const standing = downloadStanding(episode);
-            const sentence = episode.error
-              ? episodeErrorSentence(episode.error)
-              : null;
             const menu: ActionMenuItem[] = [];
             if (episode.can_remove_download) {
               menu.push({
@@ -304,48 +293,11 @@ export function ChannelEpisodes({
                 )}
                 <div className="episode-copy">
                   <strong>{episode.title}</strong>
-                  <span className="muted">
-                    {episode.published_at
-                      ? new Date(episode.published_at).toLocaleDateString()
-                      : ""}
-                    {episode.duration_ms
-                      ? ` · ${formatDuration(episode.duration_ms)}`
-                      : ""}
-                    {` · ${
-                      standing?.kind === "waiting"
-                        ? t("podcasts.status.waiting")
-                        : standing
-                          ? t("podcasts.status.downloadingPart", {
-                              progress:
-                                standing.kind === "measured"
-                                  ? formatShare(standing.share, locale)
-                                  : formatBytes(standing.received, locale),
-                            })
-                          : t(statusKey(episode.status))
-                    }`}
-                    {episode.status === "error" && episode.error
-                      ? ` (${sentence ? t(sentence) : episode.error})`
-                      : ""}
-                    {resume > 0
-                      ? ` · ${t("podcasts.resumeAt", { time: formatDuration(resume * 1000) })}`
-                      : ""}
-                  </span>
-                  {/* The bar says nothing the line above does not: it is
-                      left out of what a screen reader announces, which
-                      would otherwise read each step of it. With no share
-                      to show it runs without one. */}
-                  {standing ? (
-                    <progress
-                      className="podcast-progress"
-                      aria-hidden="true"
-                      max={1}
-                      value={
-                        standing.kind === "measured"
-                          ? standing.share
-                          : undefined
-                      }
-                    />
-                  ) : null}
+                  {current?.id === episode.id ? (
+                    <PlayingEpisodeLine episode={episode} />
+                  ) : (
+                    <EpisodeLine episode={episode} />
+                  )}
                 </div>
                 {/* What takes the copy away is behind the row's menu, as it
                     is on a station: a press that loses something is never

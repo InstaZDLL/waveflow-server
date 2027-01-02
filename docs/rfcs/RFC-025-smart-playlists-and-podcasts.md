@@ -453,7 +453,8 @@ default), `getPodcastEpisode` (OpenSubsonic), `refreshPodcasts`,
 An account's position in an episode is kept by the bookmark surfaces it would
 use for a track: native `PUT` and `DELETE /api/v2/bookmarks/{id}`, Subsonic
 `createBookmark` and `deleteBookmark`, all accept an episode id. `getBookmarks`
-lists episode bookmarks after the track ones, their entry the episode. Natively
+lists episode bookmarks after the track ones, their entry the episode, except
+those at exactly the episode's length, which was heard to the end. Natively
 an episode carries the reader's `position_ms`.
 
 They are stored beside the track bookmarks, in `podcast_bookmark`, rather than
@@ -469,8 +470,10 @@ manager, a channel's episodes with their state, and a player of the page's
 own. An episode is not a track — no album, not scrobbled, not in the queue the
 server keeps — so, like a radio station, it plays from its own element, and the
 music player is paused when it starts. The position is written to the bookmark
-every fifteen seconds and on pause, cleared when the episode ends, and read
-back to resume. Leaving the page stops the episode, with its place kept.
+every fifteen seconds and on pause, and read back to resume. An episode heard
+to its end is kept at its `duration_ms`, which the page shows as finished and
+plays from the start; `getBookmarks` leaves it out. One whose feed gives no
+length has its bookmark cleared instead. Leaving the page stops the episode, with its place kept.
 
 ## What does not change
 

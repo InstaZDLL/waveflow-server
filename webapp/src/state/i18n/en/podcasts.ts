@@ -31,6 +31,8 @@ export const podcasts = {
   "podcasts.play": "Play {title}",
   "podcasts.pause": "Pause {title}",
   "podcasts.resumeAt": "resumes at {time}",
+  "podcasts.left": "{time} left",
+  "podcasts.finished": "Finished",
   "podcasts.status.new": "not downloaded",
   "podcasts.status.downloading": "downloading",
   "podcasts.status.waiting": "waiting to download",

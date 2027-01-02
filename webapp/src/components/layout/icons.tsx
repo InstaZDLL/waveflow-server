@@ -35,6 +35,7 @@ export type IconName =
   | "scrobbling"
   | "more"
   | "close"
+  | "check"
   | "upload"
   | "radio"
   | "clip"
@@ -232,6 +233,8 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="5" cy="12" r="1" />
     </>
   ),
+  // Lucide `check`. Done: an episode heard to the end.
+  check: <path d="M20 6 9 17l-5-5" />,
   // Lucide `x`.
   close: <path d="M18 6L6 18M6 6l12 12" />,
   // Lucide `upload`.
