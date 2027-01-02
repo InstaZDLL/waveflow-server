@@ -63,7 +63,9 @@ async function servePlaylists(page: Page, held: Record<string, string[]>) {
       return route.fulfill({ json: { added } });
     }
     if (verb === "remove-tracks") {
-      const removed = body.track_ids.filter((track) => held[id].includes(track));
+      const removed = body.track_ids.filter((track) =>
+        held[id].includes(track),
+      );
       held[id] = held[id].filter((track) => !removed.includes(track));
       return route.fulfill({ json: { removed } });
     }
