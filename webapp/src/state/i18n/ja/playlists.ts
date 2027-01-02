@@ -25,6 +25,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "ほかのアカウントの公開プレイリストです。あなたのライブラリにある曲が表示されます。",
   "playlists.by": "作成者：{owner}",
+  "playlists.drag": "ドラッグして移動",
   "playlists.moveUp": "{title}を上へ移動",
   "playlists.moveDown": "{title}を下へ移動",
   "playlists.removeEntry": "{title}をこのプレイリストから削除",
@@ -95,6 +96,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
     "1曲につき1か所保存できます。保存し直すと上書きされます。",
   "bookmarks.save": "この位置を保存",
   "bookmarks.forget": "削除",
+  "playlistPicker.title": "「{name}」をプレイリストに追加",
   "playlistPicker.new": "新しいプレイリスト",
   "playlistPicker.name": "名前",
   "playlistPicker.create": "この曲で作成",
@@ -102,5 +104,14 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.none":
     "プレイリストはまだありません。上で新しいプレイリストに名前を付けてください。",
   "playlistPicker.loadError": "プレイリストを読み込めませんでした。",
-  "playlistPicker.failed": "曲を追加できませんでした。もう一度お試しください。",
+  "playlistPicker.unread":
+    "これらの曲を読み込めませんでした。このウィンドウを閉じて、もう一度お試しください。",
+  "playlistPicker.tooMany":
+    "プレイリストに入れられる曲数（最大10,000曲）を超えています。",
+  "playlistPicker.removed": {
+    one: "{name}から{count}曲を削除しました。",
+    other: "{name}から{count}曲を削除しました。",
+  },
+  "playlistPicker.failed":
+    "プレイリストを変更できませんでした。もう一度お試しください。",
 };

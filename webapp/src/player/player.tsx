@@ -134,6 +134,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return ticket.url;
   }, []);
 
+  // Counts what was asked to play, whatever it is: see `claim`.
+  const started = useRef(0);
   const {
     side,
     aside,
@@ -148,7 +150,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     playEpisode,
     toggleAside,
     seekAside,
-  } = useAsidePlayback(audio);
+  } = useAsidePlayback(audio, started);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,8 +209,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     resolveStream,
   });
 
+  const claim = useCallback(() => {
+    const mine = ++started.current;
+    return () => mine === started.current;
+  }, []);
+  // Signing out takes the player away: an answer still due plays nothing.
+  useEffect(
+    () => () => {
+      started.current += 1;
+    },
+    [],
+  );
+
   const play = useCallback(
     (next: Song[], at: number) => {
+      started.current += 1;
       // First, inside the gesture that asked for the music.
       prepareGraph();
       stopAside();
@@ -248,6 +263,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const startPlayback = useCallback(() => {
     const element = audio.current;
     if (!element || !current || !element.paused) return;
+    // Without a source nothing will play: what was asked before still may.
+    if (element.getAttribute("src") && !element.error) started.current += 1;
     prepareGraph();
     void element
       .play()
@@ -344,8 +361,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     else pausePlayback();
   }, [pausePlayback, startPlayback]);
 
+  // A press that leads to another track is a choice made since; one at the
+  // end of the queue changes nothing, and what was asked before still plays.
+  const chose = useCallback((target: number | null) => {
+    if (target !== null && target !== indexRef.current) started.current += 1;
+  }, []);
+
   // Both are pressed, so both are a gesture the graph can be built in.
   const next = useCallback(() => {
+    chose(
+      advance(orderRef.current, indexRef.current, repeatRef.current, false),
+    );
     prepareGraph();
     stopAside();
     localMutation.current = true;
@@ -356,9 +382,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       autoplay.current = target !== value;
       return target;
     });
-  }, [prepareGraph, stopAside]);
+  }, [chose, prepareGraph, stopAside]);
 
   const previous = useCallback(() => {
+    chose(retreat(orderRef.current, indexRef.current, repeatRef.current));
     prepareGraph();
     stopAside();
     localMutation.current = true;
@@ -368,7 +395,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       autoplay.current = target !== value;
       return target;
     });
-  }, [prepareGraph, stopAside]);
+  }, [chose, prepareGraph, stopAside]);
 
   const seek = useCallback(
     (seconds: number) => {
@@ -419,6 +446,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       error: playbackError,
       play,
       prime: prepareGraph,
+      claim,
       // Appending to an empty queue selects the first song but does not start
       // it: `autoplay` stays false, so the source effect loads the track and
       // leaves it paused. "Add to queue" that began playing would be a
@@ -442,6 +470,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         );
       },
       clear: () => {
+        // What was asked to play and is still being read would fill it again.
+        started.current += 1;
         localMutation.current = true;
         const element = audio.current;
         queueRef.current = [];
@@ -495,6 +525,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       playbackError,
       play,
       prepareGraph,
+      claim,
       toggle,
       next,
       previous,

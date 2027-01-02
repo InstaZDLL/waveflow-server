@@ -41,6 +41,7 @@ mod lyrics;
 mod m3u_import;
 mod now_playing;
 mod playlist_summaries;
+mod playlist_tracks;
 mod playlists;
 mod queue_revision;
 mod radio;

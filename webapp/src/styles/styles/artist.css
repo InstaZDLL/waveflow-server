@@ -361,6 +361,15 @@
   gap: var(--space-3);
 }
 
+/* The tile's button, on the portrait's edge as an album's are on its cover. */
+.artist-grid li {
+  position: relative;
+}
+
+.artist-grid li:is(:hover, :focus-within) .card-actions {
+  opacity: 1;
+}
+
 .artist-grid .artist-avatar {
   width: min(100%, 9rem);
   box-shadow: 0 0.75rem 1.75rem var(--fe-shadow-soft);

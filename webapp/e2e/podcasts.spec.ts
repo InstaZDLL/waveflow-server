@@ -3,6 +3,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { expectNoWcagViolations } from "./fixtures/accessibility";
+import { artistDetail, song } from "./fixtures/catalogue";
 import { PIXEL } from "./fixtures/media";
 import { signOutFromAccountMenu } from "./fixtures/navigation";
 import { navigateWithin } from "./fixtures/radio";
@@ -451,4 +452,58 @@ test("offers a listener no podcast control it may not use", async ({
     .filter({ hasText: "First night" });
   await expect(first).toContainText("not downloaded");
   await expect(first.getByRole("button", { name: "Download" })).toHaveCount(0);
+});
+
+/**
+ * Resuming an episode is a choice as well: an artist asked for before, and
+ * slow to be read, does not take its place.
+ */
+test("keeps an episode resumed while an artist was being read", async ({
+  page,
+}) => {
+  state.channels = [
+    channelOf("channel-1", "Night Shift", [
+      episode("episode-1", "First night", { ...ready, duration_ms: 30_000 }),
+    ]),
+  ];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v2/artists**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v2/artists") {
+      const { id, name, album_count } = artistDetail;
+      return route.fulfill({
+        json: [{ id, name, album_count, artwork_hash: null }],
+      });
+    }
+    if (path === "/api/v2/artists/artist-1") {
+      return route.fulfill({ json: artistDetail });
+    }
+    if (!path.endsWith("/songs")) return route.fulfill({ json: [] });
+    await held;
+    return route.fulfill({ json: [song(9, "Aurora", 0, false)] });
+  });
+  await page.goto("/podcasts");
+  await page.getByRole("button", { name: "Episodes" }).click();
+  await page.getByRole("button", { name: "Play First night" }).click();
+  const bar = page.locator(".player");
+  await bar.getByRole("button", { name: "Pause" }).click();
+
+  await navigateWithin(page, "Artists");
+  await page
+    .locator("#main-content")
+    .getByRole("link", { name: /Björk/ })
+    .first()
+    .click();
+  const play = page
+    .locator(".album-actions")
+    .getByRole("button", { name: "Play", exact: true });
+  await play.click();
+  await expect(play).toBeDisabled();
+  await bar.getByRole("button", { name: "Play", exact: true }).click();
+  release();
+  await expect(play).toBeEnabled();
+  await expect(bar.locator(".player-track strong")).toHaveText("First night");
 });

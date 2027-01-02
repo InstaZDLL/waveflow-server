@@ -216,7 +216,7 @@ export function SongTable({
   return (
     <div className="songs-scroll">
       <table
-        className={`songs${variant === "album" ? " album-songs" : ""}${selection ? " picking" : ""}${rows.windowed ? " windowed" : ""}`}
+        className={`songs${variant === "album" ? " album-songs" : ""}${reorder ? " reorderable" : ""}${selection ? " picking" : ""}${rows.windowed ? " windowed" : ""}`}
         // Rows left out are still rows of the table: it says how many it
         // has, and each drawn one which it is.
         aria-rowcount={rows.windowed ? songs.length + headed : undefined}
@@ -316,9 +316,23 @@ export function SongTable({
                   </td>
                 ) : null}
                 <td className="index">
-                  {numbering === "track"
-                    ? (song.track ?? position + 1)
-                    : position + 1}
+                  {reorder ? (
+                    // For a pointer: the list's own controls move the row
+                    // from a keyboard, and say so to a screen reader.
+                    <span
+                      className="row-grip"
+                      title={t("playlists.drag")}
+                      aria-hidden="true"
+                      {...dragging.gripProps(position)}
+                    >
+                      <Icon name="grip" size={16} />
+                    </span>
+                  ) : null}
+                  <span className="row-number">
+                    {numbering === "track"
+                      ? (song.track ?? position + 1)
+                      : position + 1}
+                  </span>
                 </td>
                 <td>
                   <button

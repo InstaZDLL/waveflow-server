@@ -24,6 +24,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "Les playlists publiques des autres comptes, avec les pistes que vos bibliothèques contiennent.",
   "playlists.by": "Par {owner}",
+  "playlists.drag": "Glisser pour déplacer",
   "playlists.moveUp": "Monter {title}",
   "playlists.moveDown": "Descendre {title}",
   "playlists.removeEntry": "Retirer {title} de cette playlist",
@@ -92,6 +93,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "bookmarks.detail": "Une par piste. Enregistrer à nouveau la déplace.",
   "bookmarks.save": "Enregistrer cette position",
   "bookmarks.forget": "Oublier",
+  "playlistPicker.title": "Ajouter « {name} » à une playlist",
   "playlistPicker.new": "Nouvelle playlist",
   "playlistPicker.name": "Son nom",
   "playlistPicker.create": "Créer avec ces titres",
@@ -99,5 +101,13 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.none":
     "Vous n’avez pas encore de playlist : nommez-en une ci-dessus.",
   "playlistPicker.loadError": "Vos playlists n’ont pas pu être chargées.",
-  "playlistPicker.failed": "Les titres n’ont pas pu être ajoutés. Réessayez.",
+  "playlistPicker.unread":
+    "Ces titres n’ont pas pu être lus. Fermez cette fenêtre et réessayez.",
+  "playlistPicker.tooMany":
+    "Cela fait plus de titres qu’une playlist ne peut en contenir : 10 000 au maximum.",
+  "playlistPicker.removed": {
+    one: "{count} titre retiré de {name}.",
+    other: "{count} titres retirés de {name}.",
+  },
+  "playlistPicker.failed": "La playlist n’a pas pu être modifiée. Réessayez.",
 };

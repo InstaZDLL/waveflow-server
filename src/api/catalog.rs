@@ -228,6 +228,35 @@ pub async fn list_artist_albums(
         .map_err(service_error)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ArtistSongQuery {
+    pub offset: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+/// An artist's tracks, record by record in the order of their years.
+///
+/// The tracks credited to the artist, and those of the records credited to
+/// them as album artist: what playing an artist plays. One row per recording,
+/// whatever number of files hold it.
+#[utoipa::path(get, path = "/api/v2/artists/{artist_id}/songs", tag = "catalog", params(("artist_id" = Uuid, Path), ("offset" = Option<i64>, Query), ("limit" = Option<i64>, Query)), responses((status = 200, body = [crate::services::SongItem]), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse)))]
+pub async fn list_artist_songs(
+    State(state): State<AppState>,
+    Path(artist_id): Path<Uuid>,
+    Query(query): Query<ArtistSongQuery>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::services::SongItem>>, ApiError> {
+    let user = authenticated(&state, &headers, Access::Read).await?;
+    let page =
+        crate::services::BrowsePage::new(query.offset, query.limit).map_err(service_error)?;
+    state
+        .services
+        .artist_songs(user.id, artist_id, page)
+        .await
+        .map(Json)
+        .map_err(service_error)
+}
+
 /// An artist's most played tracks, for this account.
 ///
 /// Its own route rather than a field on [`get_artist`]: the artist page draws

@@ -240,6 +240,42 @@ button[aria-pressed="true"].star {
   cursor: grab;
 }
 
+/* The dots that say a row moves, before its number. A finger on them holds
+   the row: no scroll, no selection, and a target as tall as the row allows. */
+.songs.reorderable .index {
+  width: 4.25rem;
+  white-space: nowrap;
+}
+
+.row-grip {
+  display: inline-grid;
+  width: 1.75rem;
+  height: 2.5rem;
+  place-items: center;
+  color: var(--fe-ink-3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  vertical-align: middle;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+}
+
+@media (max-width: 680px) {
+  /* A phone's row has no room for both, and the grip is what acts. */
+  .songs.reorderable .index {
+    width: 2rem;
+  }
+
+  .songs.reorderable .row-number {
+    display: none;
+  }
+}
+
+.songs tr:hover .row-grip {
+  color: var(--fe-ink);
+}
+
 .songs tr.dragging {
   opacity: 0.45;
 }

@@ -109,7 +109,7 @@ test("a track's menu opens its clip in a dialog", async ({ page }) => {
   await title.focus();
   await page.keyboard.press("Shift+F10");
   const menu = page.getByRole("menu", { name: "Actions for Hidden Place" });
-  await expect(menu.getByRole("menuitem").nth(2)).toHaveText("Watch the clip");
+  await expect(menu.getByRole("menuitem").nth(3)).toHaveText("Watch the clip");
   await menu.getByRole("menuitem", { name: "Watch the clip" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Music video" });

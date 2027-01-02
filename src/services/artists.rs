@@ -120,6 +120,49 @@ impl DomainServices {
             .ok_or(ServiceError::NotFound)
     }
 
+    /// An artist's tracks, in the order of their records: by year, then the
+    /// record's title, its disc and its track. What plays an artist, and what
+    /// adds one to a playlist.
+    ///
+    /// Which tracks are the artist's is [`artist_credit_clause!`], as for the
+    /// most played ones. One row per recording, the version that stands for it
+    /// (RFC-036 decision 6). The title is the record's, not the one each file
+    /// carries: two files of one record may spell it differently, and their
+    /// track numbers would stop counting. Every ordering ends on `id`, so a page neither
+    /// repeats a row nor skips one.
+    pub async fn artist_songs(
+        &self,
+        user_id: Uuid,
+        artist_id: Uuid,
+        page: BrowsePage,
+    ) -> Result<Vec<SongItem>, ServiceError> {
+        let mut connection = self.db.pool().acquire().await?;
+        self.authorize_entity_on(&mut connection, user_id, "artist", artist_id)
+            .await?;
+        let mut songs = sqlx::query(concat!(
+            "SELECT s.* FROM (",
+            song_select!(),
+            song_preferred_clause!(),
+            artist_credit_clause!("?"),
+            ") AS s LEFT JOIN album al ON al.id=s.album_id \
+             ORDER BY al.year NULLS LAST, al.title COLLATE NOCASE NULLS LAST, \
+                      s.album_id, s.disc_number NULLS LAST, s.track_number NULLS LAST, \
+                      s.title COLLATE NOCASE, s.id LIMIT ? OFFSET ?"
+        ))
+        .bind(user_id.to_string())
+        .bind(artist_id.to_string())
+        .bind(artist_id.to_string())
+        .bind(page.limit)
+        .bind(page.offset)
+        .fetch_all(&mut *connection)
+        .await?
+        .into_iter()
+        .map(song_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+        attach_song_relations(&mut connection, user_id, &mut songs).await?;
+        Ok(songs)
+    }
+
     /// The account's most played tracks of one artist, counted from local
     /// history.
     ///

@@ -13,8 +13,21 @@ out first, whether or not it breaks a compile.
 **`POST /api/v2/playlists` and `PATCH /api/v2/playlists/{playlist_id}` take as
 many tracks as a playlist may hold**, 10,000. Both were under the server-wide
 body ceiling of 16 KiB, so a request naming more than about four hundred
-tracks was answered `413` before its length was judged. No response changes
-shape, the Subsonic API is untouched, and the database schema is 2.6.0's.
+tracks was answered `413` before its length was judged. Four routes are new:
+`GET /api/v2/artists/{artist_id}/songs`, and `membership`, `add-missing` and
+`remove-tracks` under `/api/v2/playlists`. No response changes shape, the
+Subsonic API is untouched, and the database schema is 2.6.0's.
+
+### Added
+
+- **"Add to a playlist"** in the menu of every track, on an album, on an
+  artist, and on their tiles, by a button or a right click. The window stays
+  open, says which playlists hold the tracks already, adds none twice, and a
+  second press takes the addition back.
+- **An artist plays and queues as an album does**, from their page or their
+  tile's menu: every track, record by record.
+- **A playlist's rows have a grip** to drag them by. A finger drags by it too,
+  where only the arrows moved a row before.
 
 ### Changed
 

@@ -22,6 +22,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "Le playlist pubbliche degli altri account, con i brani presenti nelle tue librerie.",
   "playlists.by": "Di {owner}",
+  "playlists.drag": "Trascina per spostare",
   "playlists.moveUp": "Sposta su {title}",
   "playlists.moveDown": "Sposta giù {title}",
   "playlists.removeEntry": "Rimuovi {title} da questa playlist",
@@ -91,6 +92,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
     "Una per brano. Salvando di nuovo, la posizione si sposta.",
   "bookmarks.save": "Salva questa posizione",
   "bookmarks.forget": "Elimina",
+  "playlistPicker.title": "Aggiungi “{name}” a una playlist",
   "playlistPicker.new": "Nuova playlist",
   "playlistPicker.name": "Il suo nome",
   "playlistPicker.create": "Crea con questi brani",
@@ -98,5 +100,13 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.none":
     "Non hai ancora nessuna playlist: dai un nome a una nuova qui sopra.",
   "playlistPicker.loadError": "Impossibile caricare le tue playlist.",
-  "playlistPicker.failed": "Impossibile aggiungere i brani. Riprova.",
+  "playlistPicker.unread":
+    "Impossibile leggere questi brani. Chiudi questa finestra e riprova.",
+  "playlistPicker.tooMany":
+    "Sono più brani di quanti ne possa contenere una playlist: al massimo 10.000.",
+  "playlistPicker.removed": {
+    one: "{count} brano rimosso da {name}.",
+    other: "{count} brani rimossi da {name}.",
+  },
+  "playlistPicker.failed": "Impossibile modificare la playlist. Riprova.",
 };

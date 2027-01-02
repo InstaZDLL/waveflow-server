@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { formatDuration } from "../../api";
 import { albumQuery, artistAlbumsQuery } from "../../api/queries";
 import { Artwork } from "../../components/artwork/artwork";
+import { useSetActions } from "../../components/catalog/set-actions";
 import { SongTable } from "../../components/catalog/song-table";
 import { Icon } from "../../components/layout/icons";
 import { Loading } from "../../components/layout/page-shell";
@@ -12,6 +13,7 @@ import { useI18n } from "../../state/i18n";
 export function AlbumPage({ albumId }: { albumId: string }) {
   const { t } = useI18n();
   const player = usePlayer();
+  const { addToPlaylist } = useSetActions();
   const { data: value, error } = useQuery(albumQuery(albumId));
   // The artist's albums alone, not a library paged through to keep six of
   // them, and not the artist's page, which would ask a provider. Kept to the
@@ -93,6 +95,17 @@ export function AlbumPage({ albumId }: { albumId: string }) {
           >
             <Icon name="queue" size={18} />
             {t("album.addQueue")}
+          </button>
+          <button
+            type="button"
+            className="album-enqueue"
+            disabled={value.songs.length === 0}
+            onClick={() =>
+              addToPlaylist({ kind: "album", id: value.id, title: value.title })
+            }
+          >
+            <Icon name="addToPlaylist" size={18} />
+            {t("card.addToPlaylist")}
           </button>
         </div>
         <SongTable songs={value.songs} numbering="track" variant="album" />

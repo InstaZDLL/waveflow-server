@@ -26,6 +26,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "Listas de reproducción públicas de otras cuentas, con las pistas que tienen tus bibliotecas.",
   "playlists.by": "De {owner}",
+  "playlists.drag": "Arrastrar para mover",
   "playlists.moveUp": "Subir {title}",
   "playlists.moveDown": "Bajar {title}",
   "playlists.removeEntry": "Quitar {title} de esta lista",
@@ -94,6 +95,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "bookmarks.detail": "Una por pista. Si vuelves a guardar, se mueve.",
   "bookmarks.save": "Guardar esta posición",
   "bookmarks.forget": "Eliminar",
+  "playlistPicker.title": "Añadir «{name}» a una lista",
   "playlistPicker.new": "Nueva lista",
   "playlistPicker.name": "Su nombre",
   "playlistPicker.create": "Crear con estas canciones",
@@ -101,6 +103,13 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.none":
     "Aún no tienes ninguna lista: ponle nombre a una nueva arriba.",
   "playlistPicker.loadError": "No se pudieron cargar tus listas.",
-  "playlistPicker.failed":
-    "No se pudieron añadir las canciones. Inténtalo de nuevo.",
+  "playlistPicker.unread":
+    "No se pudieron leer estas canciones. Cierra esta ventana e inténtalo de nuevo.",
+  "playlistPicker.tooMany":
+    "Son más canciones de las que caben en una lista: 10 000 como máximo.",
+  "playlistPicker.removed": {
+    one: "{count} canción quitada de {name}.",
+    other: "{count} canciones quitadas de {name}.",
+  },
+  "playlistPicker.failed": "No se pudo modificar la lista. Inténtalo de nuevo.",
 };

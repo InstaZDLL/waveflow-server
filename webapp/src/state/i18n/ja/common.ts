@@ -21,6 +21,9 @@ export const common: Record<keyof typeof en, TranslationValue> = {
   "file.channels": { one: "モノラル", other: "{count}ch" },
   "card.play": "再生",
   "card.queue": "再生キューに追加",
+  "card.addToPlaylist": "プレイリストに追加",
+  "card.readError": "曲を読み込めませんでした。もう一度お試しください。",
+  "card.noTracks": "ここには曲がありません。",
   "rating.label": "評価",
   "rating.stars": { one: "星{count}つ", other: "星{count}つ" },
   "source.offer":

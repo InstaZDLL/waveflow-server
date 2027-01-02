@@ -82,12 +82,12 @@ fn every_user_data_mutation_advertises_the_operation_id_protocol() {
     use utoipa::openapi::RefOr;
     use utoipa::OpenApi;
 
-    // Sixteen today: the favourite, rating, play-queue and now-playing
+    // Eighteen today: the favourite, rating, play-queue and now-playing
     // mutations, the playlist import — which claims an operation like
     // every other playlist creation, because that is the verb it calls —
-    // and the move and the removal of one playlist entry, which journal as
-    // an update does. A new one lands here deliberately, not silently.
-    let expected = 16;
+    // the move and the removal of one playlist entry, and the addition and
+    // removal of a set of tracks, which journal as an update does. A new one lands here deliberately, not silently.
+    let expected = 18;
     let openapi = super::ApiDoc::openapi();
     let mut checked = 0;
     for (path, item) in &openapi.paths.paths {

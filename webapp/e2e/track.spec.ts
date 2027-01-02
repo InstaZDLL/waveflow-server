@@ -56,6 +56,7 @@ test("opens a track's properties from its context menu", async ({ page }) => {
   await expect(menu.getByRole("menuitem")).toHaveText([
     "Play",
     "Add to queue",
+    "Add to a playlist…",
     "Download",
     // RFC-022: this browser supports Cache Storage, so it offers the copy.
     "Keep for offline",
@@ -66,15 +67,16 @@ test("opens a track's properties from its context menu", async ({ page }) => {
     "Edit tags",
     "Move to folder…",
   ]);
-  await expect(menu.getByRole("menuitem", { name: "Play" })).toBeFocused();
+  await expect(
+    menu.getByRole("menuitem", { name: "Play", exact: true }),
+  ).toBeFocused();
   // Where focus is shows on its own, not only as a faint tint.
-  await expect(menu.getByRole("menuitem", { name: "Play" })).toHaveCSS(
-    "outline-style",
-    "solid",
-  );
+  await expect(
+    menu.getByRole("menuitem", { name: "Play", exact: true }),
+  ).toHaveCSS("outline-style", "solid");
   // Past "Keep for offline" (RFC-022) and the album and artist entries, the
-  // seventh item.
-  for (let press = 0; press < 6; press += 1) {
+  // eighth item.
+  for (let press = 0; press < 7; press += 1) {
     await page.keyboard.press("ArrowDown");
   }
   await expect(
@@ -105,7 +107,7 @@ test("opens a track's properties from its context menu", async ({ page }) => {
 
   // The backdrop, outside the panel's box, does close it.
   await page.keyboard.press("Shift+F10");
-  for (let press = 0; press < 6; press += 1) {
+  for (let press = 0; press < 7; press += 1) {
     await page.keyboard.press("ArrowDown");
   }
   await page.keyboard.press("Enter");
@@ -126,7 +128,7 @@ test("opens a track's properties from its context menu", async ({ page }) => {
   await row.click({ button: "right" });
   await expect(menu).toBeVisible();
   await menu
-    .getByRole("menuitem", { name: "Play" })
+    .getByRole("menuitem", { name: "Play", exact: true })
     .dispatchEvent("wheel", { deltaY: 120, bubbles: true });
   await expect(menu).toHaveCount(0);
 });

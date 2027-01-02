@@ -1,4 +1,13 @@
-import { type DragEvent, useEffect, useState } from "react";
+import {
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type TouchEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 /**
  * What a row dragged to another place in its own list carries. A type of its
@@ -58,6 +67,21 @@ export function sameRows(
   );
 }
 
+/** How close to an edge of the window a held row scrolls the page. */
+const EDGE_PX = 130;
+/** The most it scrolls by, in pixels a frame. */
+const EDGE_SPEED = 14;
+
+/**
+ * How far the page scrolls in a frame with a finger at `y`: nothing in the
+ * middle of the window, and faster the nearer it is to the top or the bottom.
+ */
+export function edgeScroll(y: number, height: number): number {
+  const edge = Math.min(EDGE_PX, height / 3);
+  const into = y < edge ? y - edge : Math.max(0, y - (height - edge));
+  return Math.round(Math.max(-1, Math.min(1, into / edge)) * EDGE_SPEED);
+}
+
 /** How rows are moved by dragging, where a list lets them be. */
 export type RowReorder = {
   /** Held while a move is being saved: one edit at a time. */
@@ -74,11 +98,15 @@ export type RowReorder = {
  * shows a line on the side the dragged row would land on; dropping it there
  * asks for the move, and dropping it anywhere else asks for nothing.
  *
+ * **A finger drags by the grip** at the head of the row, and by nothing else:
+ * a touch browser has no native drag, or starts it on a long press, which on a
+ * track's row is what opens its menu. The grip takes no scroll and no long
+ * press, so a finger put on it holds the row at once; the page is then
+ * scrolled from here as the finger nears an edge.
+ *
  * **A pointer's way, and not the only one.** A keyboard has no drag and a
  * screen reader cannot follow one, so the list keeps its own controls and
- * this adds to them. Nor is it offered where the pointer is a finger: a touch
- * browser that drags at all starts on a long press, which on a track's row
- * is what opens its menu.
+ * this adds to them.
  */
 export function useRowReorder(
   reorder: RowReorder | undefined,
@@ -91,6 +119,8 @@ export function useRowReorder(
     rows: readonly string[];
     over: number | null;
     after: boolean;
+    /** The finger that holds the row, or `null` for the browser's own drag. */
+    finger: number | null;
   } | null>(null);
   // No drag at all once the list is no longer the one the row was picked up
   // from: see `sameRows`.
@@ -99,7 +129,8 @@ export function useRowReorder(
   useEffect(() => {
     if (stale) setDrag(null);
   }, [stale]);
-  const active = reorder !== undefined && !reorder.disabled && FINE_POINTER;
+  const movable = reorder !== undefined && !reorder.disabled;
+  const active = movable && FINE_POINTER;
   const live = held !== null;
 
   // A drag ends on the row it started from, which a long list may have taken
@@ -129,6 +160,103 @@ export function useRowReorder(
     };
   }, [live]);
 
+  // What the finger's listeners read as it lifts, and not as it landed.
+  const latest = useRef({ ids, reorder, movable });
+  useLayoutEffect(() => {
+    latest.current = { ids, reorder, movable };
+  });
+  const finger = held?.finger ?? null;
+  const from = held?.from ?? null;
+  const picked = held?.rows ?? null;
+  useEffect(() => {
+    if (finger === null || from === null || picked === null) return;
+    let at: { x: number; y: number } | null = null;
+    let spot: { over: number; after: boolean } | null = null;
+    let frame = 0;
+    const look = () => {
+      if (!at) return;
+      const row = document
+        .elementFromPoint(at.x, at.y)
+        ?.closest<HTMLElement>("[data-reorder]");
+      const box = row?.getBoundingClientRect();
+      spot =
+        row && box
+          ? {
+              over: Number(row.dataset.reorder),
+              after: at.y > box.top + box.height / 2,
+            }
+          : null;
+      const over = spot?.over ?? null;
+      const after = spot?.after ?? false;
+      setDrag((current) =>
+        current && (current.over !== over || current.after !== after)
+          ? { ...current, over, after }
+          : current,
+      );
+    };
+    const roll = () => {
+      const by = at ? edgeScroll(at.y, window.innerHeight) : 0;
+      if (by) {
+        window.scrollBy({ top: by, behavior: "instant" });
+        look();
+      }
+      frame = requestAnimationFrame(roll);
+    };
+    const move = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== finger) return;
+      at = { x: event.clientX, y: event.clientY };
+      look();
+    };
+    const lift = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== finger) return;
+      setDrag(null);
+      const now = latest.current;
+      if (!spot || !now.movable || !sameRows(picked, now.ids)) return;
+      const to = landing(from, spot.over, spot.after);
+      if (to !== null) now.reorder?.onMove(from, to);
+    };
+    const drop = (event: globalThis.PointerEvent) => {
+      if (event.pointerId === finger) setDrag(null);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", lift);
+    document.addEventListener("pointercancel", drop);
+    frame = requestAnimationFrame(roll);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", lift);
+      document.removeEventListener("pointercancel", drop);
+    };
+  }, [finger, from, picked]);
+
+  /** What the grip of the row at `position` answers: a finger, and no more. */
+  function gripProps(position: number) {
+    return {
+      onPointerDown: (event: PointerEvent<HTMLElement>) => {
+        // A mouse drags the row natively, where rows are draggable: on a
+        // tablet, whose first pointer is a finger, they are not.
+        if (event.pointerType === "mouse" && (active || event.button !== 0))
+          return;
+        if (!movable || held) return;
+        setDrag({
+          from: position,
+          rows: ids,
+          over: null,
+          after: false,
+          finger: event.pointerId,
+        });
+      },
+      // The row's own long press opens its menu: not from here.
+      onTouchStart: (event: TouchEvent<HTMLElement>) => event.stopPropagation(),
+      onContextMenu: (event: MouseEvent<HTMLElement>) => {
+        if (held?.finger == null) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+    };
+  }
+
   function rowProps(position: number) {
     // One shape either way, so the table reads `className` without asking.
     if (!reorder) return { className: "" };
@@ -141,6 +269,7 @@ export function useRowReorder(
       target === null ? "" : drag?.after ? "drop-after" : "drop-before",
     ].filter(Boolean);
     return {
+      "data-reorder": position,
       draggable: active || undefined,
       className: marks.join(" "),
       onDragStart: (event: DragEvent<HTMLElement>) => {
@@ -152,6 +281,7 @@ export function useRowReorder(
           rows: ids,
           over: null,
           after: false,
+          finger: null,
         });
       },
       onDragOver: (event: DragEvent<HTMLElement>) => {
@@ -181,5 +311,5 @@ export function useRowReorder(
     };
   }
 
-  return { rowProps };
+  return { rowProps, gripProps };
 }

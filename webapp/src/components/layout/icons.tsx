@@ -17,6 +17,8 @@ export type IconName =
   | "heart"
   | "playlists"
   | "queue"
+  | "addToPlaylist"
+  | "grip"
   | "shares"
   | "admin"
   | "logout"
@@ -134,6 +136,19 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M16 5H3m8 7H3m8 7H3m18-3V5" />
       <circle cx="18" cy="16" r="3" />
+    </>
+  ),
+  // Lucide `list-plus`. A list, and one more thing in it.
+  addToPlaylist: <path d="M16 5H3m8 7H3m13 7H3m15-10v6m3-3h-6" />,
+  // Lucide `grip-vertical`. Dots to hold a row by.
+  grip: (
+    <>
+      <circle cx="9" cy="5" r="1" />
+      <circle cx="9" cy="12" r="1" />
+      <circle cx="9" cy="19" r="1" />
+      <circle cx="15" cy="5" r="1" />
+      <circle cx="15" cy="12" r="1" />
+      <circle cx="15" cy="19" r="1" />
     </>
   ),
   // Lucide `share-2`.

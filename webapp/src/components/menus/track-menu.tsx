@@ -24,6 +24,7 @@ import { useI18n } from "../../state/i18n";
 import { mayCorrectTracks, useLibraryScope } from "../../state/library-scope";
 import { FolderPicker } from "../catalog/folder-picker";
 import { Icon } from "../layout/icons";
+import { useAddToPlaylist } from "../playlists/add-to-playlist";
 import { ClipDialog } from "../track/clip-dialog";
 import { TrackProperties } from "../track/track-properties";
 import { PopupMenu, type PopupMenuItem } from "./popup-menu";
@@ -86,6 +87,7 @@ export function useTrackMenu() {
   } | null>(null);
   const client = useQueryClient();
   const { t } = useI18n();
+  const addToPlaylist = useAddToPlaylist();
   // A long press that opened the menu is followed, as the finger lifts, by the
   // click the browser synthesises for the tap it thinks it saw; on a row whose
   // title plays the track, that click would start playback under the menu.
@@ -251,6 +253,14 @@ export function useTrackMenu() {
               opened={opened}
               onClose={close}
               onDownloadFailed={() => setDownloadFailed(true)}
+              onAddToPlaylist={(song) => {
+                setOpened(null);
+                addToPlaylist({
+                  title: t("playlistPicker.title", { name: song.title }),
+                  load: async () => [song.id],
+                  returnTo: opened.returnTo,
+                });
+              }}
               onProperties={(song) => {
                 setProperties({ song, returnTo: opened.returnTo });
                 setOpened(null);
@@ -344,6 +354,7 @@ function DownloadFailed({ onDismiss }: { onDismiss: () => void }) {
 function TrackMenu({
   opened,
   onClose,
+  onAddToPlaylist,
   onProperties,
   onMove,
   onWatch,
@@ -351,6 +362,7 @@ function TrackMenu({
 }: {
   opened: Opened;
   onClose: () => void;
+  onAddToPlaylist: (song: Song) => void;
   onProperties: (song: Song) => void;
   onMove: (song: Song) => void;
   onWatch: (song: Song) => void;
@@ -377,6 +389,13 @@ function TrackMenu({
       icon: "queue",
       label: t("trackMenu.queue"),
       run: () => player.enqueue([song]),
+    },
+    {
+      key: "playlist",
+      icon: "addToPlaylist",
+      label: t("selection.playlist"),
+      run: () => onAddToPlaylist(song),
+      opensDialog: true,
     },
     // Only for a track the server says has one: the summary rides on the
     // song, so the entry costs no request to decide (RFC-029 decision 8).

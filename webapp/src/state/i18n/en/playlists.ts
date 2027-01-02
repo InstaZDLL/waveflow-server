@@ -21,6 +21,7 @@ export const playlists = {
   "playlists.othersDetail":
     "Public playlists of other accounts, with the tracks your libraries hold.",
   "playlists.by": "By {owner}",
+  "playlists.drag": "Drag to move",
   "playlists.moveUp": "Move {title} up",
   "playlists.moveDown": "Move {title} down",
   "playlists.removeEntry": "Remove {title} from this playlist",
@@ -88,11 +89,20 @@ export const playlists = {
   "bookmarks.detail": "One per track. Saving again moves it.",
   "bookmarks.save": "Save this position",
   "bookmarks.forget": "Forget",
+  "playlistPicker.title": "Add “{name}” to a playlist",
   "playlistPicker.new": "New playlist",
   "playlistPicker.name": "Its name",
   "playlistPicker.create": "Create with these tracks",
   "playlistPicker.existing": "Your playlists",
   "playlistPicker.none": "You have no playlist yet: name a new one above.",
   "playlistPicker.loadError": "Your playlists could not be loaded.",
-  "playlistPicker.failed": "The tracks could not be added. Try again.",
+  "playlistPicker.unread":
+    "These tracks could not be read. Close this window and try again.",
+  "playlistPicker.tooMany":
+    "These are more tracks than a playlist can hold: 10,000 at most.",
+  "playlistPicker.removed": {
+    one: "{count} track removed from {name}.",
+    other: "{count} tracks removed from {name}.",
+  },
+  "playlistPicker.failed": "The playlist could not be changed. Try again.",
 } as const;

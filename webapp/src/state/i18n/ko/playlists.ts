@@ -24,6 +24,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.othersDetail":
     "다른 계정의 공개 플레이리스트예요. 내 보관함에 있는 곡만 표시돼요.",
   "playlists.by": "만든 사람: {owner}",
+  "playlists.drag": "드래그하여 이동",
   "playlists.moveUp": "{title} 위로 이동",
   "playlists.moveDown": "{title} 아래로 이동",
   "playlists.removeEntry": "이 플레이리스트에서 {title} 삭제",
@@ -92,6 +93,7 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "bookmarks.detail": "곡마다 하나씩 저장돼요. 다시 저장하면 위치가 바뀌어요.",
   "bookmarks.save": "현재 위치 저장",
   "bookmarks.forget": "삭제",
+  "playlistPicker.title": "‘{name}’을(를) 플레이리스트에 추가",
   "playlistPicker.new": "새 플레이리스트",
   "playlistPicker.name": "이름",
   "playlistPicker.create": "이 곡들로 만들기",
@@ -99,5 +101,13 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlistPicker.none":
     "아직 플레이리스트가 없어요. 위에서 새 플레이리스트 이름을 정하세요.",
   "playlistPicker.loadError": "플레이리스트를 불러오지 못했어요.",
-  "playlistPicker.failed": "곡을 추가하지 못했어요. 다시 시도하세요.",
+  "playlistPicker.unread":
+    "이 곡들을 불러오지 못했어요. 창을 닫고 다시 시도하세요.",
+  "playlistPicker.tooMany":
+    "플레이리스트에 담을 수 있는 곡 수(최대 10,000곡)를 넘었어요.",
+  "playlistPicker.removed": {
+    one: "{name}에서 {count}곡을 뺐어요.",
+    other: "{name}에서 {count}곡을 뺐어요.",
+  },
+  "playlistPicker.failed": "플레이리스트를 변경하지 못했어요. 다시 시도하세요.",
 };

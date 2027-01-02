@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { landing, sameRows } from "./row-reorder";
+import { edgeScroll, landing, sameRows } from "./row-reorder";
 
 /** Moves `from` to `to` as the server does: taken out, then put back. */
 function moved(list: string[], from: number, to: number): string[] {
@@ -83,5 +83,25 @@ describe("landing", () => {
         }
       }
     }
+  });
+});
+
+describe("edgeScroll", () => {
+  it("holds the page still in the middle of the window", () => {
+    expect(edgeScroll(400, 800)).toBe(0);
+    expect(edgeScroll(130, 800)).toBe(0);
+    expect(edgeScroll(670, 800)).toBe(0);
+  });
+
+  it("scrolls up near the top and down near the bottom, faster further in", () => {
+    expect(edgeScroll(60, 800)).toBeLessThan(0);
+    expect(edgeScroll(10, 800)).toBeLessThan(edgeScroll(60, 800));
+    expect(edgeScroll(790, 800)).toBeGreaterThan(edgeScroll(740, 800));
+    expect(edgeScroll(-50, 800)).toBe(-14);
+    expect(edgeScroll(900, 800)).toBe(14);
+  });
+
+  it("leaves a still middle in a short window", () => {
+    expect(edgeScroll(150, 300)).toBe(0);
   });
 });

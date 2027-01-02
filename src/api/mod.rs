@@ -40,6 +40,7 @@ mod oidc;
 mod oidc_links;
 mod playback;
 mod playlist_moves;
+mod playlist_tracks;
 mod playlists;
 mod podcast_directory;
 mod podcasts;
@@ -82,6 +83,7 @@ pub use oidc::*;
 pub use oidc_links::*;
 pub use playback::*;
 pub use playlist_moves::*;
+pub use playlist_tracks::*;
 pub use playlists::*;
 pub use podcast_directory::*;
 pub use podcasts::*;
@@ -368,6 +370,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v2/artists/{artist_id}/image/portrait/deezer",
             put(put_artist_deezer_portrait),
         )
+        .route("/api/v2/artists/{artist_id}/songs", get(list_artist_songs))
         .route(
             "/api/v2/artists/{artist_id}/top-songs",
             get(list_artist_top_songs),
@@ -405,6 +408,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v2/playlists/{playlist_id}/export",
             get(export_playlist),
         )
+        .merge(playlist_tracks_router())
         .route(
             "/api/v2/playlists/{playlist_id}/move",
             post(move_playlist_entry),

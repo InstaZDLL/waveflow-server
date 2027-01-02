@@ -340,6 +340,10 @@ export const removeArtistImage = async (
 export const listArtistAlbums = (id: string) =>
   call<Album[]>(`/api/v2/artists/${id}/albums`);
 
+/** An artist’s tracks, record by record from the oldest: every page of them. */
+export const listArtistSongs = (id: string) =>
+  collect<Song>(`/api/v2/artists/${id}/songs`, {});
+
 /**
  * An artist’s most played tracks, for this account.
  *

@@ -173,6 +173,45 @@ export const appendToPlaylist = (id: string, trackIds: string[]) =>
     body: JSON.stringify({ add: trackIds }),
   });
 
+/** As many tracks as a playlist may hold, and as one request may name. */
+export const MAX_PLAYLIST_TRACKS = 10_000;
+
+/** How many of the tracks asked about one of this account's playlists holds. */
+export type PlaylistMembership = { playlist_id: string; held: number };
+
+/**
+ * Which of this account's playlists hold some of `trackIds`, each track
+ * counted once. A playlist that holds none is not in the answer.
+ */
+export const playlistMembership = (trackIds: readonly string[]) =>
+  call<PlaylistMembership[]>("/api/v2/playlists/membership", {
+    method: "POST",
+    body: JSON.stringify({ track_ids: trackIds }),
+  });
+
+/**
+ * Appends those of `trackIds` the playlist does not hold, and answers which:
+ * what {@link removeTracksFromPlaylist} is given to take the addition back.
+ */
+export const addMissingToPlaylist = (id: string, trackIds: readonly string[]) =>
+  call<{ added: string[] | null }>(`/api/v2/playlists/${id}/add-missing`, {
+    method: "POST",
+    body: JSON.stringify({ track_ids: trackIds }),
+  });
+
+/**
+ * Removes every entry of these tracks, repeats included, and answers which
+ * went: an entry whose file is gone stays, for when it comes back.
+ */
+export const removeTracksFromPlaylist = (
+  id: string,
+  trackIds: readonly string[],
+) =>
+  call<{ removed: string[] | null }>(`/api/v2/playlists/${id}/remove-tracks`, {
+    method: "POST",
+    body: JSON.stringify({ track_ids: trackIds }),
+  });
+
 /**
  * Moves the entry shown at `from` so it is shown at `to`. `trackId` is the
  * track the caller believes sits at `from`: the server refuses the move (409)
