@@ -22,8 +22,9 @@ export type PlayerState = {
   /**
    * Says that something is about to play, for a caller that must read its
    * tracks first, and answers whether that is still what was asked last. A
-   * slow answer must not take the place of what the listener started since:
-   * another card, a track, a station or an episode.
+   * slow answer must not take the place of what the listener started since —
+   * another card, a track, a station or an episode — nor fill a queue emptied
+   * since.
    */
   claim: () => () => boolean;
   /** Appends to the end of the queue without disturbing what is playing. */

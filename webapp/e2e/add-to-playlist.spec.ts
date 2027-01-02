@@ -6,6 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { expectNoWcagViolations } from "./fixtures/accessibility";
 import { resetAndMockApi } from "./fixtures/api";
 import { playlists, song, summaryOf } from "./fixtures/catalogue";
+import { navigateWithin } from "./fixtures/radio";
 
 test.beforeEach(resetAndMockApi);
 
@@ -257,6 +258,38 @@ test("does not play an artist over the next track pressed since", async ({
   release();
   await expect(play).toBeEnabled();
   await expect(playing).toHaveText(chosen);
+});
+
+/** Nor does it fill the queue again once that was emptied. */
+test("leaves a queue emptied while an artist was being read", async ({
+  page,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let answered = 0;
+  await page.route("**/api/v2/artists/artist-1/songs**", async (route) => {
+    await held;
+    await route.fulfill({ json: [song(9, "Aurora", 0, false)] });
+    answered += 1;
+  });
+  await page.goto("/artists/artist-1");
+  await expect(page.locator(".player .player-track strong")).toHaveText(
+    "Hidden Place",
+  );
+  await page
+    .locator(".album-actions")
+    .getByRole("button", { name: "Play", exact: true })
+    .click();
+  await navigateWithin(page, "Queue");
+  await page.getByRole("button", { name: "Clear queue" }).click();
+  await expect(page.locator(".player")).toHaveCount(0);
+  release();
+  await expect.poll(() => answered).toBe(1);
+  // An absence: the answer is given the time to be used.
+  await page.waitForTimeout(500);
+  await expect(page.locator(".player")).toHaveCount(0);
 });
 
 /** No playlist can take them: reading them again would change nothing. */

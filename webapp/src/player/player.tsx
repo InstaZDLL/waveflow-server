@@ -470,6 +470,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         );
       },
       clear: () => {
+        // What was asked to play and is still being read would fill it again.
+        started.current += 1;
         localMutation.current = true;
         const element = audio.current;
         queueRef.current = [];
