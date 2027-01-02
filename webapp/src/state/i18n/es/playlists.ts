@@ -20,6 +20,10 @@ export const playlists: Record<keyof typeof en, TranslationValue> = {
   "playlists.queueError":
     "No se pudo añadir la cola a esta lista de reproducción.",
   "playlists.deleteError": "No se pudo eliminar la lista de reproducción.",
+  "playlists.renameTitle": "Renombrar «{name}»",
+  "playlists.renameError":
+    "No se pudo cambiar el nombre de la lista de reproducción. Inténtalo de nuevo.",
+  "playlists.nameTooLong": "Un nombre tiene como máximo {limit} caracteres.",
   "playlists.public": "Visible para todas las cuentas",
   "playlists.publicError": "No se pudo publicar esa lista de reproducción.",
   "playlists.others": "De otras cuentas",

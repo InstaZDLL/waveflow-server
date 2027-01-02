@@ -42,7 +42,7 @@ export function PlaylistPage({ playlistId }: { playlistId: string }) {
   const [mutationError, setMutationError] = useState<string | null>(null);
   // What the last move did, for a reader who cannot see the row jump.
   const [notice, setNotice] = useState<string | null>(null);
-  const menu = usePlaylistMenu({
+  const { items: menu, dialog } = usePlaylistMenu({
     onError: setMutationError,
     onRemoved: () => navigate({ to: "/playlists" }),
   });
@@ -256,6 +256,7 @@ export function PlaylistPage({ playlistId }: { playlistId: string }) {
           <p className="muted">{t("playlists.emptyOne")}</p>
         )}
       </div>
+      {dialog}
     </section>
   );
 }

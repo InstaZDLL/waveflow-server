@@ -22,6 +22,7 @@ import {
 } from "../../lib/playlist-picks";
 import { useI18n } from "../../state/i18n";
 import { Artwork } from "../artwork/artwork";
+import { useBackdropClose } from "../layout/backdrop";
 import { FilterField } from "../layout/filter-field";
 import { Icon } from "../layout/icons";
 
@@ -57,6 +58,7 @@ export function PlaylistPicker({
   const { t } = useI18n();
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdrop = useBackdropClose();
   const titleId = useId();
   const nameId = useId();
   const { data, error } = useQuery(playlistsQuery());
@@ -192,24 +194,12 @@ export function PlaylistPicker({
   }
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes a <dialog> natively
     <dialog
       ref={dialog}
       className="folder-picker playlist-picker"
       aria-labelledby={titleId}
       onClose={onClose}
-      onClick={(event) => {
-        // A click on the backdrop lands on the dialog itself, outside its box.
-        const node = dialog.current;
-        if (!node || event.target !== node) return;
-        const box = node.getBoundingClientRect();
-        const inside =
-          event.clientX >= box.left &&
-          event.clientX <= box.right &&
-          event.clientY >= box.top &&
-          event.clientY <= box.bottom;
-        if (!inside) node.close();
-      }}
+      {...backdrop}
     >
       <header>
         <h2 id={titleId}>{title}</h2>

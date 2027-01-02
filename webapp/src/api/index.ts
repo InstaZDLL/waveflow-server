@@ -298,6 +298,7 @@ export {
   playlistMembership,
   removePlaylistEntry,
   removeTracksFromPlaylist,
+  renamePlaylist,
   setPlaylistPublic,
 } from "./playlists";
 export type {

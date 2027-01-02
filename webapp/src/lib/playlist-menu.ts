@@ -16,6 +16,7 @@ export type PlaylistVerbs = {
   play?: () => void;
   addQueue: () => void;
   save: () => void;
+  rename: () => void;
   publish: (isPublic: boolean) => void;
   remove: () => void;
 };
@@ -62,6 +63,7 @@ export function playlistMenuItems({
   }
   if (mine) {
     items.push(
+      { key: "rename", label: t("filed.rename"), run: verbs.rename },
       {
         key: "public",
         label: t("playlists.public"),
