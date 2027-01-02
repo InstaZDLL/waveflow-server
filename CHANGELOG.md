@@ -15,8 +15,9 @@ many tracks as a playlist may hold**, 10,000. Both were under the server-wide
 body ceiling of 16 KiB, so a request naming more than about four hundred
 tracks was answered `413` before its length was judged. Four routes are new:
 `GET /api/v2/artists/{artist_id}/songs`, and `membership`, `add-missing` and
-`remove-tracks` under `/api/v2/playlists`. No response changes shape, the
-Subsonic API is untouched, and the database schema is 2.6.0's.
+`remove-tracks` under `/api/v2/playlists`. No response changes shape, and the
+database schema is 2.6.0's. On the Subsonic API, `getBookmarks` alone moves: it
+leaves out an episode heard to its end.
 
 ### Added
 
@@ -28,9 +29,6 @@ Subsonic API is untouched, and the database schema is 2.6.0's.
   tile's menu: every track, record by record.
 - **A playlist's rows have a grip** to drag them by. A finger drags by it too,
   where only the arrows moved a row before.
-
-### Added
-
 - **An episode says how far it was heard**: "Finished", or the time left and a
   bar, which moves while it plays. Kept for each account, on every device. An
   episode finished before this version reads as not begun, since nothing was
